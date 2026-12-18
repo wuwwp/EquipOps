@@ -1,119 +1,119 @@
-# EquipOps Design Baseline (Draft)
+# EquipOps 设计基线（草案）
 
-> Status: **Draft — design in progress.** This document describes the planned business scope, state machine, domain rules, AI boundaries, and test approach before implementation starts.
+> 状态：**草案 — 设计进行中。** 本文描述开始实现前的计划业务范围、状态机、领域规则、AI 边界与测试方案。
 >
-> Version: 0.1-draft · 2026-12-18
+> 版本：0.1-draft · 2026-12-18
 
-## 1. Scope
+## 1. 范围
 
-- One manufacturing plant, three workshops, one equipment category in the first release: **air compressors** (10–20 units).
-- Four roles: **operator**, **technician**, **maintenance supervisor**, **storekeeper**.
-- Work-order source: manual report (QR / web / mobile) and simulated sensor alarm. No real PLC/SCADA integration; the alarm simulator emits the same JSON contract a real gateway would.
-- Out of scope for phase 1: motors, gear pumps, preventive-maintenance plans, inspections, multi-tenant SaaS, billing, procurement, ERP/MES integration, native mobile apps, multi-agent orchestration.
+- 一个制造工厂、3 个车间；一期只做 **空压机** 一种设备（10~20 台）。
+- 4 个角色：**操作工、维修工、维修主管、备件员**。
+- 工单来源：人工报修（扫码 / 电脑 / 手机）和模拟传感器告警。不接真实 PLC/SCADA；告警模拟器发出与真实网关相同格式的 JSON 消息。
+- 一期不做：电机、齿轮泵、保养计划、点检、多租户 SaaS、订阅计费、采购、ERP/MES 对接、原生 App、多 Agent 编排。
 
-## 2. Roles and Responsibilities
+## 2. 角色与职责
 
-| Role | Channel | Main actions |
+| 角色 | 端 | 主要动作 |
 |---|---|---|
-| Operator | Mobile H5 | Scan equipment QR, report fault (photos), accept/reject repair |
-| Technician | Mobile H5 | Accept work order, pre-work safety confirmation, repair log, request spare parts, submit acceptance |
-| Maintenance supervisor | PC console | Dispatch, transfer approval, duplicate handling, safety-permit approval, close work order, reports |
-| Storekeeper | PC console | Stock, confirm reservation, issue/return parts, restock |
+| 操作工 | 手机 H5 | 扫码报修（拍照）、验收通过/不通过 |
+| 维修工 | 手机 H5 | 接单、开工前安全确认、维修记录、申请备件、提交验收 |
+| 维修主管 | 电脑端 | 派单、转单审批、重复报修裁决、安全许可审批、关单、看报表 |
+| 备件员 | 电脑端 | 库存、确认预占、发料/退库、补货入库 |
 
-All safety approvals in phase 1 are performed by the maintenance supervisor. Authorization is enforced by the backend; hiding buttons is not a security control.
+一期所有安全审批由维修主管完成。权限由后端校验，不能只靠前端隐藏按钮。
 
-## 3. Work-Order State Machine
+## 3. 工单状态机
 
 ```text
-pending_dispatch → assigned → accepted → in_progress → pending_acceptance → pending_close → completed
+待派单 → 已派单 → 已接单 → 维修中 → 待验收 → 待关单 → 已完成
 
-accepted        → paused → in_progress      (safety permit released; no repair cycle before pause)
-in_progress     → paused → in_progress      (same repair cycle continues; pause seconds accumulate)
-pending_acceptance → returned → in_progress (new repair cycle, is_rework = true)
-pending_dispatch / assigned / accepted / paused (no repair cycle yet) → cancelled
+已接单   → 暂停 → 维修中      （安全许可已放行；暂停前没有维修周期）
+维修中   → 暂停 → 维修中      （同一维修周期继续，暂停秒数累加）
+待验收   → 退回返工 → 维修中  （新维修周期，is_rework = true）
+待派单 / 已派单 / 已接单 / 暂停（尚未开始任何维修周期） → 已取消
 ```
 
-Key definitions:
+关键定义：
 
-- **Safety permit** is a separate result object, not a work-order status: `HOLD` (blocker), `APPROVAL_REQUIRED` (pending approval), `RELEASE`. Every evaluation is versioned. Only `RELEASE` allows entry to `in_progress`.
-- **Repair cycle** represents one complete repair attempt: from the first entry to `in_progress` until `pending_acceptance`. Pause does not end the cycle; `pause_seconds` accumulates. Rework creates a new cycle with `is_rework = true`. `MTTR = average(ended_at - started_at - pause_seconds)`.
-- **SLA class** is snapshotted at work-order creation from `equipment.criticality`. Changing priority does not recalculate deadlines. Response SLA: creation → `accepted`; resolution SLA: creation → `pending_acceptance`; paused time is excluded.
-- **Pause reasons** in phase 1: `waiting_parts`, `other`.
+- **安全许可**是独立结果对象，不是工单状态：`阻断(HOLD)`、`待审批(APPROVAL_REQUIRED)`、`放行(RELEASE)`；每次评估保留版本。只有 `放行` 才能进入“维修中”。
+- **维修周期**代表一次完整维修尝试：从第一次进入“维修中”到“待验收”。暂停不结束周期，`pause_seconds` 累加；返工创建新周期（`is_rework = true`）。`MTTR = 平均(ended_at - started_at - pause_seconds)`。
+- **SLA 等级**在创建工单时从 `equipment.criticality` 复制快照；修改工单优先级不重算截止时间。响应 SLA：创建 → 已接单；解决 SLA：创建 → 待验收；暂停期间停表。
+- **暂停原因**一期只有 `waiting_parts`（等备件）、`other`。
 
-## 4. Business Rules
+## 4. 业务规则
 
-### 4.1 Duplicate Work Orders
+### 4.1 重复工单
 
-- A single open work order is allowed per `equipment + standard fault type code` (e.g., fault code E057 / high exhaust temperature maps to `overheat`).
-- While an open work order exists, new reports/alarms for the same equipment and fault **merge into the original** as source events; they do not create a second work order.
-- A new work order can be created only after the original is completed or cancelled. A different fault type code can create a new work order.
-- MySQL enforces uniqueness with a generated `active_dedup_key` column (dedup key for open statuses, `NULL` otherwise) plus a unique index. Concurrent creation returns the existing open work order (HTTP 200) after the first successful create (HTTP 201).
-- `work_order_source_event` is one-to-many and unique on `(source_type, source_event_id)`. Duplicate event → HTTP 200 with `duplicate=true` and the existing work order; same event id with a different `payload_hash` → HTTP 409.
+- 同一 `设备 + 标准故障类型代码`（如故障码 E057 / 排气温度高映射为 `overheat`）只允许存在一个**开放工单**。
+- 原工单仍开放时，同设备同故障的新报修/告警只能**并入原工单**（写入来源事件），不能建第二张。
+- 只有原工单完成或取消后，才允许为同设备同故障创建新工单；不同故障类型代码可直接新建。
+- MySQL 用 `active_dedup_key` 生成列（开放状态为 dedup_key，其他为 `NULL`）+ 唯一索引保证唯一；并发创建首个请求 201，其余 200 返回原工单。
+- `work_order_source_event` 是一对多，唯一约束 `(source_type, source_event_id)`。同一事件重复到达 → 200 `duplicate=true` + 原工单；同事件 ID 但 `payload_hash` 不同 → 409。
 
-### 4.2 Safety Permit Gate
+### 4.2 安全许可闸门
 
-- **Blockers → HOLD**: LOTO (lockout/tagout), energy-isolation verification, technician qualification, approved work instruction, critical-equipment safety permit approval.
-- **Pending approval → APPROVAL_REQUIRED**: shutdown window not approved, emergency-work escalation not completed. These are approved by the maintenance supervisor in phase 1.
-- **Release → RELEASE**: all blockers cleared and no pending approvals.
-- Missing spare parts are **not** a safety-permit approval; they put the work order into `paused` (`waiting_parts`).
-- Any change or approval triggers a **full re-evaluation** of all checks, producing a new permit version.
-- Low-risk rule (fixed in phase 1): `equipment.criticality = C` and not marked critical/high-risk uses a simplified check; A/B classes use the full permit.
+- **阻断项 → 阻断（HOLD）**：上锁挂牌（LOTO）、能源隔离验证、维修工资质、批准版作业指导书、关键设备安全作业许可。
+- **待审批项 → 待审批（APPROVAL_REQUIRED）**：停机窗口未批准、紧急作业未升级；一期由维修主管审批。
+- **放行（RELEASE）**：阻断项全部满足且无待审批项。
+- 备件未到位**不算**安全许可待审批，而是让工单进入 `暂停`（`waiting_parts`）。
+- 任何修改或审批后必须**重新评估全部检查项**，生成新的许可版本。
+- 低风险规则（一期固定）：`equipment.criticality = C` 且非关键/高风险走简化检查；A/B 类走完整安全许可。
 
-### 4.3 Spare Parts
+### 4.3 备件
 
-- Quantities: `on_hand_quantity`, `reserved_quantity`, `available_quantity = on_hand - reserved`, `issued_quantity`, `returned_quantity`; reservations also track `released_quantity`.
-- Reservation does not reduce `on_hand`; it increases `reserved` atomically when available ≥ requested quantity.
-- Issue is an atomic conditional update: issued quantity ≤ remaining reservation (`quantity - issued_quantity - released_quantity`) and ≤ `on_hand_quantity`. Concurrent issues against one reservation succeed once; the other returns 409.
-- Restock (`receive`) increases `on_hand` and writes a stock movement plus audit log. It does **not** automatically continue a paused work order; a technician/supervisor explicitly resumes it after parts are available and the safety permit is re-checked.
-- Cancellation/merge releases active reservations (`released_quantity`), and already-issued parts go through return flow.
-- Stock cannot be negative; direct stock edits are forbidden. Closing a work order is rejected with 409 if active/partially issued reservations remain.
+- 字段：`on_hand_quantity`、`reserved_quantity`、`available_quantity = on_hand - reserved`、`issued_quantity`、`returned_quantity`；预占表记录 `released_quantity`。
+- 预占不扣现有库存；`available >= 数量` 时原子增加 `reserved`。
+- 发料是条件原子更新：发料数量 ≤ 预占剩余（`quantity - issued_quantity - released_quantity`）且 ≤ `on_hand_quantity`。两个请求同时发同一预占：一个成功、一个 409。
+- 补货入库（`receive`）增加 `on_hand`，写库存流水和审计；**不会自动继续暂停的工单**，需要维修工/主管在备件到位后显式点“继续维修”，并重新检查安全许可与备件状态。
+- 取消/合并工单释放活跃预占（`released_quantity`）；已发料部分走退库。
+- 库存不能为负；不能直接改库存。关单时若还有 `active/partially_issued` 预占，返回 409。
 
-### 4.4 Downtime and Acceptance
+### 4.4 停机与验收
 
-- Downtime starts from the earliest fault/alarm time when the report is marked as downtime (or the alarm is a downtime alarm).
-- One active downtime per equipment. Additional work orders for other faults attach to the existing downtime through `downtime_work_order` (primary/linked/merged); the start time remains the earliest.
-- Downtime ends when the last active linked work order is accepted; operator acceptance with no other unfinished work orders also sets equipment back to `running` and moves the work order to `pending_close`.
-- Supervisor closes the work order after reviewing completion evidence. Completed work orders are immutable; corrections are stored as separate correction records.
-- Idempotency: create, accept, reserve, issue, return, acceptance, close, and cancel require `Idempotency-Key`, scoped by `(actor, endpoint, key)` and kept 24 hours. Same key + same body replays the first response (`Idempotent-Replay: true`); same key + different body returns 409. State/concurrency conflicts also return 409.
+- 报修勾选“是否停机=是”或停机类告警时创建停机记录，开始时间取最早故障/告警时间。
+- 同一设备只有一条活跃停机记录；同设备其他故障工单通过 `downtime_work_order`（primary/linked/merged）关联已有停机，开始时间保持最早。
+- 最后一个关联的活跃工单验收通过时停机结束；操作工验收通过且没有其他未完成工单时，设备状态改回 `running`，工单进入“待关单”。
+- 维修主管审核完成证据后关单。已完成工单不可修改；修正通过单独的更正记录完成。
+- 幂等：创建、接单、预占、发料、退库、验收、关单、取消都要求 `Idempotency-Key`，作用域 `(操作人, 接口, key)`，保留 24 小时。同 key 同请求体 → 回放第一次响应（`Idempotent-Replay: true`）；同 key 不同请求体 → 409。状态/并发冲突也返回 409。
 
-## 5. AI Assistant Boundary
+## 5. AI 助手边界
 
-- The assistant is available only during `in_progress`; it is a single orchestration (local retrieval + one model call), with read-only tools.
-- Retrieval: persistent SQLite FTS5 / BM25, filtered by `equipment_type = air_compressor` through a join with the document table. No vector database, RRF, or reranker in phase 1.
-- Output: possible causes, repair steps, spare-part suggestions, citations (document id, page, section, snippet), and an evidence label: `sufficient`, `limited`, `needs_human_review`, or `no_relevant_evidence`. No citation → no percentage shown.
-- The UI shows two separate blocks: **Manual excerpt (local retrieval)** and **AI suggestion (licensed external-ready corpus only)**.
-- The assistant never changes work-order state, closes orders, modifies stock, controls equipment, or invents evidence.
-- Licensing: documents carry `license_status` (`confirmed` / `review_required` / `local_only`) and `license_tag` (`external_ok` / `local_only`). Only `confirmed + external_ok` content may be placed in a model prompt. Copyrighted manuals stay local-only for retrieval/display and are not sent to third-party models. `review_required` defaults to local-only until verified.
+- 只在“维修中”出现；单次编排（本地检索 + 一次模型调用），只读工具。
+- 检索：持久化 SQLite FTS5 / BM25，通过文档表 JOIN 按 `equipment_type = 空压机` 过滤；一期不做向量库、RRF、重排。
+- 输出：可能原因、维修步骤、备件建议、引用（文档 ID、页码、章节、原文片段）和依据标签：`依据充分`、`依据有限`、`需要人工复核`、`未找到相关依据`；没有引用不显示百分比。
+- 页面永久分成两块：**【手册原文（本地检索）】** 与 **【AI 建议（仅基于可外发语料的参考建议）】**。
+- AI 助手不改工单状态、不关单、不动库存、不控制设备、不编造证据。
+- 许可控制：文档带 `license_status`（`confirmed` / `review_required` / `local_only`）和 `license_tag`（`external_ok` / `local_only`）；只有 `confirmed + external_ok` 的内容才能进模型 prompt。版权手册只本地检索/展示，不发给第三方模型；`review_required` 在核对前默认按 `local_only` 处理。
 
-## 6. Testing and Acceptance Plan
+## 6. 测试与验收计划
 
-- **Rule tests**: state transitions, repair-cycle model, concurrent accept/reserve/issue/create, non-negative stock, safety blocking, duplicate/merge rules, acceptance/rework, SLA clocks with an injectable clock, permissions (401/403/404/409/400), idempotency.
-- **End-to-end scenarios (5)**: normal repair; accepted-but-missing-part → pause → first repair cycle; acceptance rework; duplicate alarm; LOTO `HOLD` → fix → re-evaluate. A separate test covers `APPROVAL_REQUIRED` approve/reject.
-- **Golden work orders**: 20 cases with expected final state, safety result, stock, audit, and notification.
-- **AI RAG evaluation**: 50 questions (about 80% Chinese) using only `confirmed + external_ok` corpus; citation accuracy = matched questions ÷ 50 ≥ 90%; low-evidence routing to human = 100%. A separate local-manual retrieval test covers `local_only` documents and is not counted in AI citation accuracy.
-- **Leakage control**: 20% of cases/documents are held out from the retrieval index for evaluation; questions are paraphrased.
-- **Fault injection**: tool timeout, 429, 500, invalid parameters, empty retrieval, insufficient parts.
-- Evaluation reports record model name/version, prompt hash, corpus version/hash, evaluation script version, random seed, dependency versions, and Docker image digests.
+- **规则测试**：状态迁移、维修周期模型、并发接单/预占/发料/创建、库存非负、安全阻断、重复/合并规则、验收返工、可注入时钟的 SLA、权限（401/403/404/409/400）、幂等。
+- **端到端场景（5 个）**：正常维修；已接单缺备件 → 暂停 → 首次进入维修中；验收返工；重复告警；LOTO 阻断 → 补齐 → 重新评估。另有单独测试覆盖 `待审批` 的批准/拒绝。
+- **金标工单**：20 个，带期望的最终状态、安全许可、库存、审计、通知。
+- **AI RAG 评测**：50 条问题（约 80% 中文），只用 `confirmed + external_ok` 语料；引用正确率 = 引用集合匹配的题数 ÷ 50，通过标准 ≥ 90%；低依据/无依据转人工 100%。另有单独的本机手册检索测试测 `local_only` 文档，不计入 AI 引用正确率。
+- **防泄漏**：20% 案例/文档不进入检索索引，只用于评测；问题人工改写。
+- **故障注入**：工具超时、429、500、参数错误、无检索结果、备件不足。
+- 评测报告记录：模型名/版本、提示词哈希、语料版本/哈希、评测脚本版本、随机种子、依赖版本、Docker 镜像 digest。
 
-## 7. Technology Stack (Phase 1)
+## 7. 技术栈（一期）
 
-- Java 21 LTS; Spring Boot 4.2.1; `spring-boot-starter-webmvc`; MyBatis-Plus 3.5.19; Spring Security 7.2.1 with OAuth2 Resource Server (Nimbus JWT); MySQL 8.4 LTS; Flyway 12.11.0; springdoc-openapi 3.3.0; Actuator + Micrometer.
-- Vue 3.5 + Vite 7.3 + TypeScript + Element Plus 2.14 (PC) + Vant 4.10 (H5) + ECharts.
-- Python 3.12 + FastAPI 0.168.3 + LangChain 1.7.0 (single orchestration) + Uvicorn 0.58.0 + SQLite FTS5.
-- Docker Compose + Nginx (HTTPS); 2C4G target deployment with memory limits.
-- Deliberately excluded in phase 1: Redis, MQ, MQTT, SSE, vector databases, RRF/rerank, workflow engines, Spring AI, native apps, multi-tenant SaaS.
+- Java：Java 21 LTS、Spring Boot 4.2.1、`spring-boot-starter-webmvc`、MyBatis-Plus 3.5.19、Spring Security 7.2.1 + OAuth2 Resource Server（Nimbus JWT）、MySQL 8.4 LTS、Flyway 12.11.0、springdoc-openapi 3.3.0、Actuator + Micrometer。
+- 前端：Vue 3.5 + Vite 7.3 + TypeScript + Element Plus 2.14（电脑端）+ Vant 4.10（H5）+ ECharts。
+- Python：Python 3.12 + FastAPI 0.168.3 + LangChain 1.7.0（单次编排）+ Uvicorn 0.58.0 + SQLite FTS5。
+- 部署：Docker Compose + Nginx（HTTPS）；目标 2C4G 部署并设置内存上限。
+- 一期明确不做：Redis、MQ、MQTT、SSE、向量数据库、RRF/重排、工作流引擎、Spring AI、原生 App、多租户 SaaS。
 
-## 8. Licensing and Data
+## 8. 许可与数据
 
-- Synthetic demo data only; no real customer/employee data.
-- Publicly licensed sample documents (e.g., MIT-0 maintenance samples) and CC BY-SA datasets may be indexed with attribution and share-alike compliance.
-- Copyrighted equipment manuals are not redistributed and are used only for local reference; they are not sent to external model providers.
-- `NOTICE` lists third-party licenses and attributions.
+- 演示数据全部为合成数据，不使用真实客户/员工数据。
+- 可引入有公开许可的样例文档（如 MIT-0 维护样例）和 CC BY-SA 数据集，保留署名并遵守同协议。
+- 版权设备手册不重新分发，仅本地参考使用；不发送给外部模型服务。
+- 第三方许可与署名记录在 `NOTICE`。
 
-## 9. Open Design Items (Draft)
+## 9. 未决设计项（草案）
 
-- Finalize data model DDL and API contracts.
-- Finalize notification strategy, SLA values per class, and report definitions.
-- Finalize the 20 golden work orders, 50 AI evaluation questions, and local manual retrieval test fixtures.
-- Verify MySQL 8.4 migration, Testcontainers, Docker Compose, and memory footprint on a 2C4G host.
-- Confirm license status of datasets before including them in the formal AI evaluation set.
+- 确定数据模型 DDL 与 API 契约。
+- 确定通知策略、各等级 SLA 具体取值、报表口径。
+- 确定 20 个金标工单、50 条 AI 评测问题、本机手册检索测试夹具。
+- 在 2C4G 环境验证 MySQL 8.4 迁移、Testcontainers、Docker Compose 和内存占用。
+- 在纳入正式 AI 评测集前确认相关数据集的许可状态。
