@@ -38,9 +38,11 @@ flowchart LR
 | 层 | 技术栈 |
 |---|---|
 | Java 后端 | Java 21 LTS、Spring Boot 4.2.1、MyBatis-Plus 3.5.19、Spring Security 7.2.1（OAuth2 Resource Server / JWT）、MySQL 8.4 LTS、Flyway 12.11.0、springdoc-openapi 3.3.0 |
-| 前端 | Vue 3.5.47、Vite 7.3.8、TypeScript、Element Plus 2.14.10（电脑端）、Vant 4.10.2（H5）、ECharts、Axios |
+| 前端 | Vue 3.5.47、Vite 7.3.8、TypeScript、Element Plus 2.14.10（电脑端）、Vant 4.10.2（H5）、ECharts 6.1.0、Axios 1.22.0 |
 | AI 助手 | Python 3.12、FastAPI 0.168.3、LangChain 1.7.0（单次编排）、Uvicorn 0.58.0、Pydantic 2.14.4、SQLite FTS5 / BM25 |
-| 部署 | Docker Compose、Nginx、HTTPS；Actuator + Micrometer |
+| 部署 | Docker Compose v5.8.1、Nginx、HTTPS；Actuator + Micrometer；基础镜像以 digest 固定 |
+
+> 精确版本（含 Tika 3.4.0、ZXing 3.5.4、Testcontainers 2.0.5 等）以 [docs/design.md](docs/design.md) 与各专项文档为准。
 
 ## 计划目录结构
 

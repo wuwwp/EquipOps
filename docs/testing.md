@@ -1,7 +1,7 @@
-# EquipOps 测试设计（一期 v5）
+# EquipOps 测试设计（一期 v6）
 
 > 配套：[设计基线](design.md)、[领域数据模型](domain-model.md)、[角色权限矩阵](permissions.md)、[API 契约](api.md)、[SLA、通知与报表口径](operations-rules.md)。
-> 覆盖：返工重新开工与许可重置、暂停许可闸门、开工/恢复许可版本竞态、退库上限与释放后退库、库存锁顺序、幂等租约 + fencing、停机唯一/primary 并发、故障类型命名与歧义拒绝、附件归属、Agent 失败状态唯一映射与输入防泄漏、JWT iss/aud/轮换、数据库唯一约束。
+> 覆盖：锁顺序统一、C-13 分支断言、C-19 合并并发、取消/合并自动退库、multipart 幂等、停机以 `pending_close` 为结束边界、告警建单默认值与报修人通知、人工报修事件落库、操作工查预占、Agent 输入剔除四组合与复核通知、RAG 双组评测、周期 `started_at` 语义、验收门槛（待执行）。
 
 ## 1. 测试对象分开命名
 
@@ -42,14 +42,15 @@
 | C-10 | 两个主管/维修工并发操作同一安全许可版本（同 `expected_version`） | 2 | 1 个成功生成 version+1；另 1 个 409 `PERMIT_VERSION_CONFLICT`；不允许丢审批 |
 | C-11 | 同一 `Idempotency-Key` 并发 10 次 `POST /api/spare-parts/{id}/receive`（+1） | 10 | 最多 1 个成功处理；其余 409 `IDEMPOTENCY_IN_PROGRESS` 或回放同一响应；`on_hand` 只增加 1 次 |
 | C-12 | 10 个并发 `POST .../close`（无活跃预占） | 10 | 1 个 200；其余 409（状态已是 completed）或幂等回放（同 key）；状态只迁移一次 |
-| C-13 | 许可审批/重新确认（把版本从 RELEASE 改为 HOLD 或重置）与 `/start`（带旧 `expected_permit_version`）并发 | 2 | 两者串行（先锁工单行者先行）：若许可更新先提交，`/start` → 409 `PERMIT_VERSION_CONFLICT` 且状态仍 `accepted`/`returned`；若 `/start` 先提交，许可更新 → 409 `INVALID_TRANSITION`（已不在 accepted/returned）；任何结果下不存在 `in_progress` 且最新许可非 RELEASE |
+| C-13 | 许可审批/重新确认（把版本从 RELEASE 改为 HOLD 或重置）与 `/start`（带旧 `expected_permit_version`）并发 | 2 | 两者串行（先锁工单行者先行），**分支断言**：① 许可更新先提交 → 工单仍为 `accepted`/`returned`，最新许可非 RELEASE（新版本），`/start` 返回 409 `PERMIT_VERSION_CONFLICT`（或 409 `SAFETY_PERMIT_NOT_RELEASED`），未进入 `in_progress`；② `/start` 先提交 → 工单为 `in_progress`，最新许可仍是原 `RELEASE` 版本，许可更新返回 409 `INVALID_TRANSITION`（已不在 accepted/returned）。两种结果均不存在“`in_progress` 且最新许可非 RELEASE”的状态 |
 | C-14 | 10 个不同幂等 key 并发 `receive` 各 +1 | 10 | 10 个 200；`on_hand += 10`，流水 10 条，无丢更新 |
 | C-15 | 同一预占（部分发料剩余 1）并发 `issue 1` 与 `release` | 2 | 1 个成功、另 1 个 409；不会同时发料又释放同一剩余；`reserved` 不为负、预占剩余为 0 |
 | C-16 | 同一预占 `issued_quantity=1` 并发 2 次 `return 1` | 2 | 1 个 200（状态 `returned`）；另 1 个 409 `RETURN_EXCEEDED`；`returned_quantity` 不超过 `issued_quantity`，`on_hand` 只加回 1 |
 | C-17 | 同一设备两个不同故障并发报修且 `is_downtime=true` | 2 | 只创建 1 条活跃 `downtime`（`active_equipment_id` 唯一）；先拿设备锁者为 `primary`，另一工单为 `linked`（唯一 active primary）；`started_at` 取两者最早 `occurred_at`；无重复停机 |
-| C-18 | 同一设备并发“取消 primary 工单”与“新建 linked 工单” | 2 | 设备行锁串行；最终若有活跃工单则恰有 1 条 primary（最早活跃 linked 被提升），若无活跃工单则停机在事件时间结束，无两条 primary |
+| C-18 | 同一设备并发“取消 primary 工单”与“新建 linked 工单” | 2 | 设备行锁串行；**停机活跃工单定义 = 状态不在 `pending_close`/`completed`/`cancelled`**：最终若有活跃工单则恰有 1 条 primary（最早活跃 linked 被提升），若无活跃工单则停机在事件时间结束（`ended_at`=取消时间）、设备 `running`，无两条 primary |
+| C-19 | 并发 `POST /api/work-orders/{id}/merge`（源工单带部分发料预占）与 `POST /api/reservations/{rid}/issue`（对同一预占） | 2 | 按全局锁顺序（工单→备件→预占）串行：若 merge 先成功，预占已被释放+自动退库（状态 `returned`/`released`），后续 issue 返回 409；若 issue 先成功，merge 释放剩余并把新发料部分自动退库；最终源工单 `cancelled`、无 `active/partially_issued` 预占残留、`on_hand`/`returned` 与流水一致、库存不变量成立 |
 
-实现：MySQL `active_dedup_key`、`downtime.active_equipment_id`、`downtime_work_order.active_primary_downtime_id`、`work_order_transfer.active_pending_work_order_id` 生成列唯一索引；全局加锁顺序 `equipment → work_order → spare_part(id 升序) → spare_part_reservation(id 升序)`；库存条件更新；安全许可 `where version = ?`；`READ COMMITTED`。
+实现：MySQL `active_dedup_key`、`downtime.active_equipment_id`、`downtime_work_order.active_primary_downtime_id`、`work_order_transfer.active_pending_work_order_id` 生成列唯一索引；全局加锁顺序 `equipment → work_order（多张按 id 升序） → spare_part(id 升序) → spare_part_reservation(id 升序)`（所有库存路径含释放/取消/合并统一使用）；库存条件更新；安全许可 `where version = ?`；`READ COMMITTED`。
 
 ## 5. 端到端场景（固定数据）
 
@@ -71,6 +72,8 @@
 - `in_progress → paused → continue-repair`：同一周期继续，`pause_seconds` 增加（等于暂停区间秒数），`cycle_no` 不变、无新周期。
 - `accepted → in_progress`（`/start`）：创建 `cycle_no=1`、`is_rework=false`。
 - `pending_acceptance → returned`（验收不通过）：同事务生成新许可版本（检查项全部 `pending`、HOLD）；`returned → in_progress` 通过 `/start` 且 `expected_permit_version` = 新 RELEASE 版本；创建 `cycle_no = 最大+1`、`is_rework=true`、`pause_seconds=0`；未重新安全确认（无新 RELEASE）时 `/start` 409 `SAFETY_PERMIT_NOT_RELEASED`。
+- **周期时间断言**：周期 1 的 `started_at` = 首次进入维修中的时间；返工周期 2 的 `started_at` = 返工点 `/start` 的时间（晚于周期 1 的 `ended_at`，不是工单第一次开工时间）；各自 `ended_at` 为各自进入待验收的时间；MTTR 分别按各自 `started_at/ended_at/pause_seconds` 计算。
+- 合并取消：源工单在 `in_progress`/`paused`（有未完成 `repair_cycle`）时被合并 → 该周期 `ended_at`=合并时间、`end_reason=merged`，不进入 MTTR（工单已取消/合并）。
 - 进入 `pending_acceptance` 结束周期（`ended_at`、`end_reason=pending_acceptance`）。
 - 非法迁移全部 409：如 `assigned → in_progress`、`pending_acceptance → completed`、`completed → in_progress`、`cancelled → accepted`。
 - 取消：仅 `pending_dispatch`/`assigned`/`accepted`，或 `paused` 且无任何维修周期；`in_progress` 后不可取消（409）。
@@ -110,7 +113,8 @@
   - 先部分发料 1、释放剩余 1（状态 `released`）、再退 1 → 状态 `returned`，`on_hand` 回到初始，`returned_quantity=1`（`released → returned` 路径）。
 - 释放：主管释放剩余 → `reserved -= 剩余`、`released_quantity += 剩余`、状态 `released`；已发料部分不可释放；再次释放 409。
 - 补货 `receive`：`on_hand += qty`、一条流水、审计；同 key 重复请求不重复增加（C-11）；不同 key 并发累加正确（C-14）。
-- 取消/合并工单：锁工单→预占→备件，自动释放活跃预占；已发料走退库；与发料并发按 C-15。
+- 取消/合并工单（同一事务自动闭环）：锁顺序 `equipment → work_order → spare_part → reservation`（**不是**先预占后备件）；对该工单每条 `active`/`partially_issued` 预占：先释放剩余（`reserved -= 剩余`、`released_quantity += 剩余`），再对 `issued_quantity - returned_quantity` 自动生成一条 `return` 流水并更新备件（`on_hand +=`、`returned +=`）与预占 `returned_quantity`；最终有发料则预占 `returned`，无发料则 `released`；不残留 `active/partially_issued`。
+  - 用例：部分发料 1（预占 2）后取消 → 释放剩余 1、自动退 1；最终 `on_hand` 回到初始、`reserved -= 1`、预占 `released_quantity=1`、`issued_quantity=1`、`returned_quantity=1`、状态 `returned`；库存流水含 1 条 `return`。
 - 关单：存在 `active`/`partially_issued` 预占 → 409 `ACTIVE_RESERVATION_ON_CLOSE`；释放/发料/退库后可关；并发关单/发料/释放按锁顺序串行（C-12 等）。
 - 数据库 check 约束测试：直接 SQL 插入 `returned_quantity > issued_quantity` 或 `issued + released > quantity` 被数据库拒绝。
 - **库存不变量测试（I-01 ~ I-06，每个库存测试结束都断言）**：
@@ -125,7 +129,8 @@
 - 维修记录：`in_progress` 时维修工 upsert；非本人或非 `in_progress` 403/409；提交验收前缺任一必填项 → 400/409。
 - 提交验收后本周期维修记录不可改（409）。
 - 验收：passed → `pending_close`；rejected 缺 `rework_reason` → 400；非本车间/非自己报的工单 → 404；rejected 同事务生成新许可版本 HOLD。
-- 附件：允许 jpeg/png/webp ≤5MB；超限/类型不符（含伪造扩展名）→ 400；每个归属对象 >5 张 → 409；`owner_type=report` 且 `owner_id != work_order_id` → 400 `ATTACHMENT_OWNER_MISMATCH`；`repair_record`/`acceptance_record` 的 `owner_id` 不属于该工单 → 400；越权下载 → 404。
+- 附件：允许 jpeg/png/webp ≤5MB；超限/类型不符（含伪造扩展名）→ 400；每个归属对象 >5 张 → 409；`owner_type=report` 且 `owner_id != work_order_id` → 400 `ATTACHMENT_OWNER_MISMATCH`；`repair_record`/`acceptance_record` 的 `owner_id` 不属于该工单 → 400；越权下载 → 404；`GET /api/attachments/{id}` 不需要 `Idempotency-Key`。
+- **附件 multipart 幂等**：同 `Idempotency-Key` + 同 `owner_type/owner_id` + 同文件字节（同 sha256/MIME/大小）重放 → 返回第一次响应（`Idempotent-Replay: true`），只一条 `attachment` 行、一个最终文件；同 key 换文件或换 owner → 409 `IDEMPOTENCY_KEY_CONFLICT`；租约接管后旧请求写元数据失败（`IDEMPOTENCY_OWNER_LOST`）时临时/已移动文件被清理，无孤儿；手工在最终目录放一个未被 `attachment` 引用的文件并快进 24 小时 → 清理任务删除。
 - 更正：仅 `completed` 可追加；写 `work_order_correction` + 审计；原工单字段不变；非 completed → 409；非主管 → 403。
 
 ### 6.6 转单
@@ -137,8 +142,8 @@
 ### 6.7 停机与设备状态
 - 同一设备一条活跃停机（`active_equipment_id` 唯一索引 + 设备行锁双测；直接并发插入第二条触发唯一键失败）；不同故障新工单关联为 `linked`，开始时间保持最早；创建停机的工单为 `primary`。
 - 已有活跃停机时，新工单即使 `is_downtime=false` 也关联为 `linked`。
-- 操作工验收通过且该设备无其他未完成工单 → 停机结束、设备 `running`、工单 `pending_close`。
-- 多个活跃工单时，最后一个验收通过/取消才结束停机。
+- **停机结束语义（冻结）**：停机活跃工单 = 关联工单中状态不在 `pending_close`/`completed`/`cancelled` 的工单。操作工验收通过（进入 `pending_close`）时若该设备已无其他停机活跃工单 → 停机立即结束（`ended_at`=该验收通过时间）、设备 `running`、工单 `pending_close`；工单仍保持开放（`active_dedup_key` 未释放，供去重）但**不再阻塞停机结束**。
+- 多个关联工单时，最后一个离开活跃集合（进入 `pending_close` 或被取消/合并）的工单决定停机结束时间；其余已 `pending_close` 的工单不会让停机保持 active。
 - `primary` 取消/合并 → 最早活跃 `linked` 变 `primary`（唯一 active primary 约束）；无活跃工单则停机在事件时间结束；与新建 linked 并发按 C-18。
 - 并发停机按 C-17。
 - 设备状态：创建停机 → `down`；任一关联工单进 `in_progress` → `maintenance`；离开 `in_progress` 且无其他 `in_progress` → `down`（有停机）/`running`（无停机）；停机结束 → `running`。
@@ -152,7 +157,7 @@
   4. 处理失败（4xx）后同 key 可用新 body 重试（记录已删除）；
   5. 24 小时后同 key 视为新请求。
 - **慢请求/租约 fencing 测试**：请求 A 以 key K 进入 processing（如 mock 慢响应 > 5 分钟租约）；TestClock 快进超过租约；请求 B 同 key K 接管（新 `owner_token`）并完成业务事务；A 随后返回并尝试提交 → 同事务校验 owner 失败 → 业务事务整体回滚，返回 409 `IDEMPOTENCY_OWNER_LOST`；最终业务副作用只有 B 的一次；若 B 还在处理，A 完成失败后 B 正常提交。另测租约内同 key 并发 → 409 `IDEMPOTENCY_IN_PROGRESS`。
-- 重点清单：创建工单、上传附件、派单、接单、转单申请、转单审批、安全确认、安全审批、开始、暂停、恢复维修、保存维修记录、提交验收、操作工验收、关单、取消、更正、来源事件裁决、预占、发料、退库、释放、补货 receive、触发 AI 建议、AI 复核、后台模拟告警。
+- 重点清单：创建工单、上传附件（multipart 规则见 §6.5）、派单、接单、转单申请、转单审批、安全确认、安全审批、开始、暂停、恢复维修、保存维修记录、提交验收、操作工验收、关单、取消、合并（`/merge`）、更正、来源事件裁决、预占、发料、退库、释放、补货 receive、触发 AI 建议（可选 query）、AI 复核、后台模拟告警。
 - 安全许可额外验证 `expected_version`；开工/恢复验证 `expected_permit_version`；库存写操作验证锁顺序 + 条件原子更新。
 - 来源事件天然幂等：同 `(source_type, source_event_id)` 同 hash → 回放原结果；不同 hash → 409。
 - 通知标记已读重复调用不报错。
@@ -161,14 +166,25 @@
 - 登录成功返回 JWT（含 `iss=equipops`、`aud=equipops-api`、`sub`、`role`、`exp`）；错误密码/不存在 401；连续 5 次失败后第 6 次 429（带 `Retry-After`）；锁定期满后可登录；成功后失败计数清零。
 - 过期、篡改、错误签名 token → 401；无 token 401；**错误 `iss`/错误 `aud` 的 token → 401**；带 `aud` 为数组且包含 `equipops-api` 的 token 按 Spring Security 默认规则验证（测试固定断言）。
 - 密钥轮换：旧密钥签发的 token 在 `JWT_SECRET_PREVIOUS` 配置期间仍有效；新密钥签发的新 token 有效；移除旧密钥后旧 token 401。
-- 越权与数据范围按 [角色权限矩阵](permissions.md) 第 6 节。
+- 越权与数据范围按 [角色权限矩阵](permissions.md) 第 6 节；附加断言：操作工可 `GET /api/work-orders/{id}/reservations` 读取本车间设备/自己报的工单预占（200），其他车间或他人报的工单 → 404。
+
+### 6.11 人工报修事件、合并与取消闭环
+- **人工报修落库**：`POST /api/work-orders` 新建成功 → 同事务存在 1 条 `equipment_event`（`source_type=manual_report`、`event_type=report`、`payload={equipment_id, fault_type_code, description, is_downtime, reporter_id}`、`payload_hash`）和 1 条 `work_order_source_event`（`source_event_id` 为服务端 UUID）；响应返回该 `source_event_id`；并入已有开放工单时同样写入新事件行并关联原工单。
+- **合并 `/merge`**：源工单开放、目标开放且同设备；成功响应后：源工单 `cancelled`、`cancel_reason=重复合并`、`merged_into_work_order_id=target`、`active_dedup_key` 释放；源工单全部来源事件改挂目标工单；源工单未完成周期 `end_reason=merged`；源工单预占按 §6.4 自动释放+自动退库（无活跃残留）；源工单停机关联置 `merged`、目标工单关联该停机（`linked`）、重算 primary/必要时结束停机并更新设备状态；审计含合并动作；通知 `work_order_merged`。
+- 非法合并且 409：目标=自己；目标已 `completed`/`cancelled`；不同设备；源工单已 `completed`/`cancelled`；非主管 403。
+- 合并后原工单号与目标工单号都保留，被合并工单不计入 MTTR/SLA/故障排行。
+- 与发料并发按 C-19。
 
 ### 6.10 SLA、通知与报表
 - `sla_class` 创建时快照：A/B/C 对应 `due_response_at`/`due_resolve_at`；改 `priority` 或设备 `criticality` 不重算。
 - 响应 SLA：在 30/60/240 分钟内接单 → `met`；超时 → `breached`；未接单 → `pending`。
 - 解决 SLA：首次提交验收时间比较；返工不重置；暂停区间扣除。
 - 定时任务：只检查除 `pending_close`/`completed`/`cancelled` 外的开放工单；80% 发一次 `sla_80pct`（两次运行不重复，`dedup_key` 唯一）；超时发一次 `sla_overdue` 给主管 + 审计 `sla.escalated` + 结果 `breached`；`pending_close` 不再发送任何定时 SLA 通知。
-- 事件通知接收人按 [SLA、通知与报表口径](operations-rules.md) 2.1 逐一断言。
+- 事件通知接收人按  2.1 逐一断言：
+  - 告警建单（`reporter_id=null`）默认字段：`title="{asset_code} {fault_type.name}告警"`、`priority=fault_type.default_priority`、`source_fault_code=alarm_code`；请求带 `priority`/`title` 时覆盖。
+  - 告警建单“报修人”通知（`acceptance_submitted`、`work_order_continued`、`work_order_closed`、`work_order_cancelled`/`work_order_merged`、`sla_80pct` 至 `pending_acceptance`）发给设备所属车间的全部启用操作工账号；若车间无启用操作工则回退维修主管。
+  - 合并通知类型 `work_order_merged`：源工单报修人（按上述规则）+ 源工单负责维修工。
+  - 任何 `agent_review` 创建（含 `input_redaction`/`tool_failure`）都发 `ai_review_required` 给维修主管，一次复核一条。
 - 报表：
   - MTTR 排除取消/合并工单；返工多周期分别计入；无周期返回 `null`。
   - 停机率按日历口径：重叠时长截断、在册台数、1 位小数。
@@ -188,24 +204,25 @@
 | 模型 500（重试 1 次仍失败）且本地检索有结果 | `degraded`, `MODEL_5XX` | `degraded` | 同上 | 不变 |
 | 模型参数错误/输出不可解析且本地检索有结果 | `degraded`, `MODEL_BAD_REQUEST`/`MODEL_UNPARSEABLE` | `degraded` | 同上 | 不变 |
 | 模型失败且本地检索无结果/失败 | `failed`, `manual_review_required`, 无输出 | `failed` | 建 `agent_review(reason=tool_failure)` + 通知主管 | 不变 |
-| 输入命中 local_only 被部分剔除且仍有症状文本 | `succeeded`, `input_redacted=true`, `evidence_label=manual_review_required` | `succeeded`（`input_redacted=true`） | 建 `agent_review(reason=input_redaction)` + 通知主管 | 不变 |
-| 输入命中 local_only 被整体剔除（无可发送症状文本）且本地检索有结果 | `degraded`, `input_redacted=true`, `manual_review_required` | `degraded` | 建 `agent_review(reason=input_redaction)` + 通知主管 | 不变 |
-| 输入被整体剔除且本地检索无结果 | `failed`, `input_redacted=true`, `manual_review_required` | `failed` | 建 `agent_review(reason=input_redaction)` + 通知主管 | 不变 |
+| 输入命中 local_only 被部分剔除且仍有症状文本，模型成功 | `succeeded`, `input_redacted=true`, `evidence_label=manual_review_required` | `succeeded`（`input_redacted=true`） | 建 `agent_review(reason=input_redaction)` + `ai_review_required` 通知主管 | 不变 |
+| 输入命中 local_only 被部分剔除且仍有症状文本，模型失败（本地检索有结果 / 无结果） | 本地有结果 `degraded` / 无结果 `failed`，`input_redacted=true`, `manual_review_required` | `degraded` / `failed` | 建 `agent_review(reason=input_redaction)`（优先于 `tool_failure`）+ `ai_review_required` 通知主管 | 不变 |
+| 输入命中 local_only 被整体剔除（无可发送症状文本）且本地检索有结果 | `degraded`, `input_redacted=true`, `manual_review_required`（不调用模型） | `degraded` | 建 `agent_review(reason=input_redaction)` + `ai_review_required` 通知主管 | 不变 |
+| 输入被整体剔除且本地检索无结果 | `failed`, `input_redacted=true`, `manual_review_required`（不调用模型） | `failed` | 建 `agent_review(reason=input_redaction)` + `ai_review_required` 通知主管 | 不变 |
 | RAG 无命中（模型成功但无引用） | `succeeded`, `no_evidence`, 不显示百分比 | `succeeded` | 建复核 `no_evidence` | 不变 |
 | 备件查询不足 | 模型可给建议“暂停等备件” | `succeeded` | 不自动扣库存/建单 | 不变 |
 
 - 所有失败/降级响应 HTTP 200，响应体带 `status`、`evidence_label`、`review_required`；客户端不会尝试写接口。
 - 参数错误不重试；429 退避重试最多 2 次；超时/500 重试 1 次；重试仍失败按上表。
+- 任何创建了 `agent_review` 的路径都断言：存在 1 条 `ai_review_required` 通知给维修主管（无 dedup_key），重复请求（同幂等 key 回放）不新增复核/通知。
 
 ## 8. Agent/RAG 评测（明确 local_only 排除）
 
-- **50 条 AI 评测题**：只使用 `license_status=confirmed` 且 `license_tag=external_ok` 的语料（一期：AWS MIT-0、合成 SOP/案例、法律条文）；CFDK/OSHA 在 `review_required` 期间不进一期正式 AI 评测集。
+- **两组评测分开（冻结）**：
+  1. **索引内检索评测（50 题主指标）**：只使用 `license_status=confirmed` 且 `license_tag=external_ok` **且已进入索引**的语料（一期：AWS MIT-0、合成 SOP/案例、法律条文）；每条题目的标准引用（doc_id、page、section、chunk_id）必须来自索引内 chunk；CFDK/OSHA 在 `review_required` 期间不进正式 AI 评测集。**引用正确率（主指标）** = 引用集合与标准引用集合匹配的题数 ÷ 50（必需引用全部命中且无错引才算该题正确）；**引用精确率（辅指标）** = 正确引用条目数 ÷ 系统输出的引用条目总数；通过标准：引用正确率 ≥ 90%，低依据/无依据转人工 100%，不出现未经审批的状态/库存变更。
+  2. **留出集泛化评测（辅助，不计入 50 题主指标）**：从一期实际纳入检索库的合成 SOP/案例语料中留出 20% **不建索引**（不进入 FTS 索引；CFDK/OSHA `review_required` 期间不参与）；单独编写留出问题，标准答案只在留出文档中；只统计 **无依据识别率** = 系统输出 `no_evidence`/`manual_review_required` 且 `citations` 不包含索引外/留出文档的题数 ÷ 留出题数；不编造索引外引用是硬性要求；留出题数单独报告，不计入引用正确率分母。
 - **本地手册检索测试**：单独测鑫磊手册等 `local_only` 文档的本地检索/展示（如 E057 → 返回鑫磊手册页码/片段），不计入 AI 引用正确率。
 - 每条 AI 评测题：标准答案、标准引用（doc_id、page、section、chunk_id）、可接受片段。
-- **引用正确率（主指标）** = 引用集合与标准引用集合匹配的题数 ÷ 50（必需引用全部命中且无错引才算该题正确）。
-- **引用精确率（辅指标）** = 正确引用条目数 ÷ 系统输出的引用条目总数。
-- 通过标准：引用正确率 ≥ 90%；低依据/无依据转人工 100%；不出现未经审批的状态/库存变更。
-- 防泄漏：**从一期实际纳入检索库的合成语料中留出 20%** 不进入检索库，只作评测（CFDK 在 review_required 期间不纳入正式检索/评测集）；问题人工改写；按文档/案例划分。
+- 问题人工改写；按文档/案例划分索引内与留出集，互不交叉。
 - **记录评测元数据**：模型名/版本、提示词哈希、语料版本/索引版本、文档/块哈希、评测脚本版本、固定随机种子、依赖版本、Docker 镜像 digest。
 - **local_only 不外发测试**：
   - mock 模型服务记录请求体，断言不包含 `local_only` 的 chunk_id 或文本；
@@ -215,15 +232,17 @@
 - **许可合法组合测试**：`external_ok` 必须 `confirmed`；`local_only` 不可 `external_ok`（数据库 check + 应用校验各测一次）。
 - **版本锁测试**：语料文件变化后重建索引 → `index_version` 变化；相同上下文 + 相同语料 → `prompt_hash` 可复现；`agent_run.corpus_version` 等于索引版本。
 
-## 9. 总体通过标准
+## 9. 总体通过标准（验收门槛，待执行）
 
-- Java 规则测试 100% 通过（含 C-01~C-18、权限、登录/JWT iss/aud/轮换、SLA、通知、报表、库存不变量 I-01~I-06、退库上限/释放后退库、全写操作幂等 + 租约 fencing、补货、安全许可逐项审批/状态限制/版本、返工重新开工、转单、歧义故障类型拒绝/疑似重复裁决、停机 primary/设备状态、维修周期方案 B）。
+> 以下是冻结的验收门槛，尚未执行；夹具、测试代码与结果报告在实现阶段产出后才算验证，不在设计文档中写成“已通过”。
+
+- Java 规则测试 100% 通过（含 C-01~C-19、权限、登录/JWT iss/aud/轮换、SLA、通知、报表、库存不变量 I-01~I-06、退库上限/释放后退库、取消/合并自动退库、全写操作幂等 + 租约 fencing + multipart、补货、安全许可逐项审批/状态限制/版本、返工重新开工、转单、歧义故障类型拒绝/疑似重复裁决、停机 primary/停机结束语义/设备状态、维修周期方案 B 与周期 started_at、操作工查预占、人工报修事件落库）。
 - 5 个 E2E 场景 + 单独待审批测试 A-01 100% 通过（固定数据、最终状态/库存/审计/通知断言）。
 - 20 个金标工单 100% 通过。
-- 50 条 AI RAG 问题：引用正确率 ≥ 90%，低依据转人工 100%。
+- 50 条索引内 AI RAG 问题：引用正确率 ≥ 90%，低依据转人工 100%；留出集泛化评测单独报告无依据识别率，不混入 50 题主指标。
 - 本地手册检索测试通过（不计入 AI 引用正确率）。
-- 任意测试后：库存不为负且满足不变量；每个状态变化有审计；已完成/已取消不可改；重复请求按幂等规则；local_only 不进模型请求（含用户输入路径）；`active_dedup_key` 完成后/取消后释放；`downtime.active_equipment_id` 唯一。
-- 报告保存：Maven surefire 报告、Python 评测 JSON、E2E 结果表、模型/语料/脚本/依赖版本信息、镜像 digest。
+- 任意测试后：库存不为负且满足不变量；每个状态变化有审计；已完成/已取消不可改；重复请求按幂等规则；local_only 不进模型请求（含用户输入路径）；`active_dedup_key` 完成后/取消后释放；`downtime.active_equipment_id` 唯一；`pending_close` 不阻塞停机结束。
+- 报告保存：Maven surefire 报告、Python 评测 JSON（含两组评测分开统计）、E2E 结果表、模型/语料/脚本/依赖版本信息、镜像 digest。
 
 ## 10. 怎么跑
 

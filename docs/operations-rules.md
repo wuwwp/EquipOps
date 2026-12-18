@@ -1,4 +1,4 @@
-# EquipOps：SLA、通知与报表口径（v2，冻结）
+# EquipOps：SLA、通知与报表口径（v3，冻结）
 
 > 配套：[设计基线](design.md)、[领域数据模型](domain-model.md)、[API 契约](api.md)。
 > 本文冻结一期可验收的 SLA 具体值、通知策略与报表统计口径；测试断言以本文为准。
@@ -40,6 +40,7 @@
 
 - 渠道：数据库 `notification` 表；前端进入页面/刷新/轮询（如 30 秒）拉取未读；不做 SSE、邮件、短信、App 推送。
 - 通知在业务事务提交后写入（同事务写 `notification` 行即可；站内无外发，不需要 outbox）。
+- **“报修人”接收人规则（冻结）**：取 `work_order.reporter_id`；当 `reporter_id` 为空（告警建单）时，改为通知该设备所属车间的全部启用操作工账号（`user.role='operator' and user.workshop=equipment.workshop and enabled=1`，按 `user.id` 升序）；若不存在此类账号，回退通知维修主管。人工报修/主管代报修的 `reporter_id` 为当时登录用户。
 
 ### 2.1 事件通知（实时，每条业务事件一次）
 | 触发 | 接收人 | 类型 |
@@ -56,8 +57,9 @@
 | 操作工验收通过 | 维修主管 | `acceptance_passed` |
 | 操作工验收不通过（退回返工） | 负责维修工 | `acceptance_rejected` |
 | 主管关单 | 负责维修工 + 报修人 | `work_order_closed` |
-| 主管取消工单 | 报修人；若已派单/已接单则通知负责维修工 | `work_order_cancelled` |
-| AI 建议低依据/无依据/证据冲突/工具失败，进入复核队列 | 维修主管 | `ai_review_required` |
+| 主管取消工单 | 报修人（按“报修人接收人规则”）；若已派单/已接单则通知负责维修工 | `work_order_cancelled` |
+| 主管合并重复工单（源工单被合并取消） | 源工单报修人（按“报修人接收人规则”）；源工单负责维修工（若已派单/已接单） | `work_order_merged` |
+| AI 建议进入复核队列：低依据（`low_evidence`）、无依据（`no_evidence`）、证据冲突（`evidence_conflict`）、模型/检索失败（`tool_failure`）、输入含仅本地内容被剔除（`input_redaction`）——任何 `agent_review` 创建时 | 维修主管 | `ai_review_required` |
 | 主管完成 AI 复核 | 发起 AI 建议的维修工 | `ai_review_result` |
 
 > 注：主管审批安全许可的结果同时体现在工单详情；`safety_approval_result` 只发给负责维修工。
@@ -71,6 +73,7 @@
 ### 2.3 幂等
 - 定时通知：`dedup_key` 唯一，重复运行不重发。
 - 事件通知：由触发它的业务写接口的 `Idempotency-Key` 保证不重复触发；业务状态迁移失败/重复回放不会再次写通知。
+- AI 复核通知：一次 `agent_review` 记录对应一条 `ai_review_required` 通知（不设 dedup_key，由触发请求的幂等记录保证不重复）。
 
 ## 3. 报表口径（一期）
 
