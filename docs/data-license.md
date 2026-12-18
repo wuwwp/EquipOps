@@ -1,4 +1,4 @@
-# EquipOps 数据与许可（v5）
+# EquipOps 数据与许可（v6）
 
 > 配套：[设计基线](design.md)、[领域数据模型](domain-model.md)、[测试设计](testing.md)。
 > 更新：2026-12-18。本文记录一期语料、索引设计、许可三态矩阵、版本锁与防泄漏规则。
@@ -16,7 +16,7 @@
 | AWS 维护样例 | 源：https://github.com/aws-samples/sample-agentic-maintenance-assistant | 12 份 PDF / 7,974 字 | **confirmed / external_ok**（MIT-0） | 可公开、可改编、可发外部模型；做 SOP/故障报告/备件目录/巡检表样例 |
 | 合成空压机 SOP / 故障案例 | 自己编写 | 若干 | **confirmed / external_ok**（自有） | AI 生成建议的主要语料；覆盖 E057 排气温度高、压力不足、异响、漏油等 |
 | 特种设备安全法 | https://www.gov.cn/zhengce/2013-06/30/content_2602288.htm | 全文 | **confirmed / external_ok**（公开法律，引用条文） | 安全规则/合规问答 |
-| CFDK 中文空压机维修工单 | https://github.com/chentao1999/CFDK | 约 1.1 万条、45 字段、6 千多条文本对 | **review_required**（README 写 CC BY-SA 3.0；需确认服务商条款；确认前默认 local_only） | 本地检索/评测；确认后可 external_ok（署名+同协议） |
+| CFDK 中文空压机维修工单 | https://github.com/chentao1999/CFDK | 约 1.1 万条、45 字段、6 千多条文本对 | **review_required**（README 写 CC BY-SA 3.0；需确认服务商条款；确认前默认 local_only） | 确认前**不进入一期正式检索库/正式 AI 评测集**，仅作本地候选资料；确认并记录确认人/日期后才可按 external_ok 纳入（署名+同协议） |
 | 鑫磊空压机中文说明书 | 厂商官网公开 PDF：https://www.xinlei.com/public/uploads/files/20240311/5c45b1de595a4ef604a84e6c6ec9659f.pdf | 36 页 / 14,357 字 | **local_only**（版权） | 只本地检索/展示；不发外部模型；做本地手册检索测试；可据此写合成 SOP |
 | 汇川 ACC-F 控制器手册 | 公开 PDF（搜索“汇川 ACC-F 空压机控制器用户手册”） | 待核验 | 候选，**不进一期基线** | 二期候选；核验页数/字数后再入清单 |
 | 国标（GB/T 33172/33173/33174 等） | https://openstd.samr.gov.cn/ | 在线查阅 | **local_only** | 只做参照；不整本复制入库/不外发 |
@@ -45,7 +45,9 @@
 - 索引元数据 `rag_index_meta`：`index_version`（全部文档 `file_hash` + 块 `text_hash` 排序后 sha256）、`corpus_version`（如 `2026-12-v1`）、`built_at`、`doc_count`、`chunk_count`。
 - 建库脚本：可重复执行（按 doc_id 删除旧块再插入，或按文件哈希跳过）；内容未变时 `index_version` 不变，变了则变化；输出建库报告（文档数、块数、索引版本、失败文件）。
 - 检索：FTS5/BM25；**设备类型过滤通过 `rag_chunk JOIN rag_document ON doc_id` 后 `WHERE rag_document.equipment_type = ?`**；返回文档名、页码、章节、原文片段、分数、`text_hash`。
-- 版本锁：`agent_run` 记录 `prompt_hash`、`sent_chunk_ids`（只能是 confirmed + external_ok）、`local_excerpts`（本地展示用，不发给模型）、`model_name/model_version`、`temperature=0`、`corpus_version`（= `index_version`）、`response_hash`；不保存完整 prompt 原文。
+- 版本锁：`agent_run` 记录 `prompt_hash`、`sent_chunk_ids`（只能是 confirmed + external_ok）、`local_excerpts`（本地展示用，不发给模型）、`input_redacted`/`redacted_fields`、`model_name/model_version`、`temperature=0`、`corpus_version`（= `index_version`）、`response_hash`；不保存完整 prompt 原文。
+- 数据库归属：`rag_document`、`rag_chunk`、`rag_chunk_fts`、`rag_index_meta` 只在 Python 侧 SQLite 索引文件（Java 不读写）；`agent_run`、`agent_review` 存 MySQL（与工单/通知/审计同库事务）。
+- 输入防泄漏：Java 传入的自由文本（description/query/raw_fault_text ≤500 字，历史摘要每条 ≤200 字最多 5 条）在构造 prompt 前与所有 `local_only` chunk 做规范化 20 字连续重叠检测，命中则剔除该字段、返回 `input_redacted=true` 与 `redacted_fields`，建 `agent_review(reason=input_redaction)`。
 - 一期不建 `knowledge_article`（关单生成知识草稿放二期）。
 - 检索结果分两路：
   - `local_only`：只做本地展示，不进模型 prompt；
@@ -85,7 +87,7 @@
 - 引用判定：答案必须引用允许的 doc_id + 页码/章节 + 片段；引用不存在/不相关判错。
 - **引用正确率（主指标）** = 引用集合与标准引用集合匹配的题数 ÷ 50（必需引用全部命中且无错引）。
 - **引用精确率（辅指标）** = 正确引用条目数 ÷ 系统输出引用条目总数。
-- 防泄漏：从 CFDK/合成案例中留出 20% 不进入检索库，只作评测；问题人工改写；按文档/案例划分。
+- 防泄漏：**从一期实际纳入检索库的合成 SOP/案例语料中留出 20%** 不进入检索库，只作评测（CFDK 在 `review_required` 期间不进入正式检索库，也不参与该 20% 留出）；问题人工改写；按文档/案例划分。
 - 评测报告记录：模型名/版本、提示词哈希、语料版本/索引版本、文档/块哈希、评测脚本版本、固定随机种子、依赖版本、Docker 镜像 digest。
 - 合成数据：固定随机种子，保存生成脚本版本（如 `generator v1.0 + seed 20261217`）。
 

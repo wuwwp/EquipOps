@@ -1,4 +1,4 @@
-# EquipOps：SLA、通知与报表口径（v1，冻结）
+# EquipOps：SLA、通知与报表口径（v2，冻结）
 
 > 配套：[设计基线](design.md)、[领域数据模型](domain-model.md)、[API 契约](api.md)。
 > 本文冻结一期可验收的 SLA 具体值、通知策略与报表统计口径；测试断言以本文为准。
@@ -28,7 +28,7 @@
 
 ### 1.3 定时任务
 - 每分钟执行一次（Spring Scheduling，单实例；可注入 `Clock` 供测试快进）。
-- 对每个开放状态（不含 `pending_close`、`completed`、`cancelled`）工单检查未结束的 SLA（响应：尚未 `accepted`；解决：尚未首次 `pending_acceptance`）：
+- 对每个开放状态（不含 `pending_close`、`completed`、`cancelled`；其中 `pending_close` 的响应/解决 SLA 都已结束，不再检查）工单检查未结束的 SLA（响应：尚未 `accepted`；解决：尚未首次 `pending_acceptance`）：
   - 已用时间 ≥ 时限 × 80% 且 < 时限 → 发一次 80% 提醒；
   - 已用时间 > 时限 → 发一次超时通知 + 置 `breached` + 写审计 `sla.escalated`。
 - 定时通知用 `notification.dedup_key` 唯一约束保证幂等：
@@ -65,7 +65,7 @@
 ### 2.2 定时/升级通知
 | 触发 | 接收人 | 类型 |
 |---|---|---|
-| 响应/解决 SLA 到 80% | 当前责任人：`pending_dispatch`/`pending_close` → 维修主管；`assigned` → 被派维修工 + 维修主管；`accepted`/`in_progress`/`paused`/`returned` → 负责维修工；`pending_acceptance` → 报修人 | `sla_80pct` |
+| 响应/解决 SLA 到 80% | 当前责任人：`pending_dispatch` → 维修主管；`assigned` → 被派维修工 + 维修主管；`accepted`/`in_progress`/`paused`/`returned` → 负责维修工；`pending_acceptance` → 报修人（响应 SLA 已结束，只可能提醒解决 SLA；`pending_close` 不发送定时 SLA 通知） | `sla_80pct` |
 | 响应/解决 SLA 超时 | 维修主管 | `sla_overdue`（同时写审计 `sla.escalated`） |
 
 ### 2.3 幂等
@@ -96,8 +96,8 @@
 
 ### 3.4 故障排行
 - 数据源：`work_order`。
-- 范围：`created_at` 落在 `[from, to)` 的有效工单，按 `fault_type`（标准 code）分组计数；
-- 按次数降序、同次数按 `fault_type` 升序；返回故障类型中文名。
+- 范围：`created_at` 落在 `[from, to)` 的有效工单，按 `fault_type_code`（标准故障类型代码）分组计数；
+- 按次数降序、同次数按 `fault_type_code` 升序；返回故障类型中文名（`fault_type.name`）。
 
 ### 3.5 备件消耗
 - 数据源：`stock_movement`。

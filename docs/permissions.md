@@ -1,4 +1,4 @@
-# EquipOps 角色权限矩阵（一期 v4）
+# EquipOps 角色权限矩阵（一期 v5）
 
 > 配套：[设计基线](design.md)、[领域数据模型](domain-model.md)、[API 契约](api.md)、[SLA、通知与报表口径](operations-rules.md)、[测试设计](testing.md)。
 
@@ -34,9 +34,9 @@
 | 查看安全许可版本 | 本车间/自己报的（只读） | own（只读） | ✓ | — |
 | 提交安全确认 | — | own | — | — |
 | 安全许可审批（逐项批准/拒绝） | — | — | ✓ | — |
-| 开始维修 | — | own | — | — |
-| 暂停（等备件） | — | own | ✓ | — |
-| 恢复维修（满足条件） | — | own | ✓ | — |
+| 开始维修 / 返工重新开工（带 `expected_permit_version`） | — | own | — | — |
+| 暂停（等备件；从已接单暂停前须已放行） | — | own | ✓ | — |
+| 恢复维修（带 `expected_permit_version`，满足条件） | — | own | ✓ | — |
 | 填写/修改维修记录 | — | own（`in_progress` 时） | — | — |
 | 上传维修照片/完成证据 | — | own | — | — |
 | 提交验收 | — | own | — | — |
@@ -62,23 +62,25 @@
 
 ## 3. 认证与 HTTP 状态码
 
-- 本地登录：`POST /api/auth/login` 用户名+密码（BCrypt）；成功后由 Java 签发 HS256 JWT（30 分钟），客户端带 `Authorization: Bearer`；密钥来自环境变量 `JWT_SECRET`。
+- 本地登录：`POST /api/auth/login` 用户名+密码（BCrypt）；成功后由 Java 签发 HS256 JWT（30 分钟），客户端带 `Authorization: Bearer`；密钥来自环境变量 `JWT_SECRET`，轮换用 `JWT_SECRET_PREVIOUS` 仅验签过渡。
+- Resource Server 必须校验签名、`exp`（容忍 60 秒偏移）、`iss=equipops`、`aud=equipops-api`；不匹配返回 401。
 - 连续 5 次登录失败锁 15 分钟，返回 429；不区分用户不存在/密码错误（统一 401）。
 - 无 refresh token、无服务端登出。
 
 | 场景 | 返回 |
 |---|---|
-| 未登录 / token 失效 / 签名错误 | `401` |
+| 未登录 / token 失效 / 签名错误 / 错误 iss 或 aud | `401` |
 | 登录失败（凭据错误） | `401` |
 | 登录失败次数过多，账号锁定 | `429`（带 `Retry-After`） |
 | 已登录但角色不允许 | `403` |
 | 资源不存在 / 不在自己数据范围 | `404`（不暴露是否存在） |
-| 参数校验失败 / 缺少 Idempotency-Key / 缺少 expected_version | `400` |
-| 状态不允许（非法迁移、已完成/已取消再改） | `409` |
-| 并发冲突（已被别人接单、库存不足、关单时仍有活跃预占、恢复条件不满足） | `409` |
-| 幂等冲突（同 key 不同 body / 处理中） | `409` |
-| 安全许可版本冲突 | `409` |
-| 来源事件同 ID 不同内容 | `409` |
+| 参数校验失败 / 缺少 Idempotency-Key / 缺少 expected_version / 缺少 expected_permit_version / 数量 ≤ 0 | `400` |
+| 故障类型未知或映射不唯一 / 附件归属不匹配 | `400`（`FAULT_TYPE_UNKNOWN` / `FAULT_TYPE_AMBIGUOUS` / `ATTACHMENT_OWNER_MISMATCH`） |
+| 状态不允许（非法迁移、已完成/已取消再改、非 accepted/returned 提交许可） | `409` |
+| 并发冲突（已被别人接单、库存不足、超额退库、关单时仍有活跃预占、恢复条件不满足） | `409`（含 `RETURN_EXCEEDED`） |
+| 幂等冲突（同 key 不同 body / 租约内处理中 / 接管后旧请求） | `409`（`IDEMPOTENCY_KEY_CONFLICT` / `IDEMPOTENCY_IN_PROGRESS` / `IDEMPOTENCY_OWNER_LOST`） |
+| 安全许可版本冲突 / 未放行 | `409`（`PERMIT_VERSION_CONFLICT` / `SAFETY_PERMIT_NOT_RELEASED`） |
+| 来源事件同 ID 不同内容 | `409`（`SOURCE_EVENT_CONFLICT`） |
 | 成功 | `200`（创建 `201`） |
 
 ## 4. 幂等约定（全写操作）
@@ -87,9 +89,10 @@
 - 作用域：`(操作人, 接口, Idempotency-Key)`；保留 24 小时。
 - 相同 key + 相同请求体 → 回放第一次的响应（状态码与 body 相同，响应头 `Idempotent-Replay: true`），不重复生效。
 - 相同 key + 不同请求体 → `409 IDEMPOTENCY_KEY_CONFLICT`。
-- 同一 key 并发处理中 → `409 IDEMPOTENCY_IN_PROGRESS`；只缓存 2xx 响应，失败删除记录允许同 key 重试。
+- 同一 key 并发处理中（5 分钟租约内）→ `409 IDEMPOTENCY_IN_PROGRESS`；只缓存 2xx 响应，失败删除记录允许同 key 重试。
+- 租约到期后允许接管（更换所有者令牌）；原请求晚到提交时因令牌不匹配整体回滚并返回 `409 IDEMPOTENCY_OWNER_LOST`，不会双写。
 - 幂等回放不算“重复提交冲突”；真正的状态冲突返回 `409`。
-- 安全许可提交/审批额外要求 body 带 `expected_version`（当前最新版本号；首次为 0），不一致 `409 PERMIT_VERSION_CONFLICT`。
+- 安全许可提交/审批额外要求 body 带 `expected_version`（当前最新版本号；首次为 0），不一致 `409 PERMIT_VERSION_CONFLICT`；开始/返工重新开工/恢复维修要求 `expected_permit_version`，版本不一致 `409 PERMIT_VERSION_CONFLICT`，非 `RELEASE` `409 SAFETY_PERMIT_NOT_RELEASED`。
 
 ## 5. 数据范围
 
@@ -102,7 +105,7 @@
 
 ## 6. 权限与幂等测试
 
-- 角色 × 操作矩阵：允许 2xx，不允许 403；未登录 401；越界资源 404；登录失败/锁定 401/429。
+- 角色 × 操作矩阵：允许 2xx，不允许 403；未登录 401；越界资源 404；登录失败/锁定 401/429；错误 `iss`/`aud` 或过期 token 401；密钥轮换期间旧 token 可用、移除旧密钥后 401。
 - 越权：操作工调派工 → 403；维修工调审批 → 403；备件员调关单 → 403；维修工看别人的工单 → 404；备件员看维修记录 → 404/403。
-- 状态冲突：已接单再次接单（不同 key）→ 409；已完成再改 → 409；库存不足发料 → 409；关单时存在 active/partially_issued 预占 → 409；恢复条件不满足 → 409；安全许可 `expected_version` 过期 → 409。
-- 幂等：每一类业务写接口至少一条同 key 同 body 回放（不重复生效，补货不重复加库存、发料不重复扣库存、审批不重复产生版本）与同 key 不同 body 409 的测试。
+- 状态冲突：已接单再次接单（不同 key）→ 409；已完成再改 → 409；库存不足发料 → 409；超额退库 → 409；关单时存在 active/partially_issued 预占 → 409；恢复条件不满足 → 409；非 accepted/returned 提交安全许可 → 409；安全许可 `expected_version`/`expected_permit_version` 过期 → 409；未放行开工/恢复/从已接单暂停 → 409 `SAFETY_PERMIT_NOT_RELEASED`。
+- 幂等：每一类业务写接口至少一条同 key 同 body 回放（不重复生效，补货不重复加库存、发料不重复扣库存、审批不重复产生版本）与同 key 不同 body 409 的测试；另测租约接管后旧请求回滚（`IDEMPOTENCY_OWNER_LOST`）。
