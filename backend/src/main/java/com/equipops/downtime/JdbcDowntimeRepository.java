@@ -1,0 +1,102 @@
+package com.equipops.downtime;
+
+import java.sql.PreparedStatement;
+import java.sql.Statement;
+import java.sql.Types;
+import java.time.Instant;
+import java.time.LocalDateTime;
+import java.time.ZoneOffset;
+import java.util.Optional;
+
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.jdbc.support.GeneratedKeyHolder;
+import org.springframework.jdbc.support.KeyHolder;
+import org.springframework.stereotype.Repository;
+
+@Repository
+public class JdbcDowntimeRepository implements DowntimeRepository {
+
+    private static final String SELECT_ACTIVE_FOR_UPDATE = "select id, equipment_id, started_at, reason, source, status "
+            + "from downtime where equipment_id = ? and status = 'active' order by id desc limit 1 for update";
+    private static final String INSERT_DOWNTIME = "insert into downtime "
+            + "(equipment_id, started_at, ended_at, reason, source, status, created_at) "
+            + "values (?, ?, null, ?, ?, ?, ?)";
+    private static final String UPDATE_STARTED_AT = "update downtime set started_at = ? "
+            + "where id = ? and status = 'active'";
+    private static final String SELECT_LINK = "select count(*) from downtime_work_order "
+            + "where downtime_id = ? and work_order_id = ?";
+    private static final String INSERT_LINK = "insert into downtime_work_order "
+            + "(downtime_id, work_order_id, relation_type, created_at) values (?, ?, ?, ?)";
+
+    private final JdbcTemplate jdbcTemplate;
+
+    public JdbcDowntimeRepository(JdbcTemplate jdbcTemplate) {
+        this.jdbcTemplate = jdbcTemplate;
+    }
+
+    @Override
+    public Optional<DowntimeRecord> findActiveByEquipmentIdForUpdate(long equipmentId) {
+        return jdbcTemplate.query(SELECT_ACTIVE_FOR_UPDATE, (resultSet, rowNumber) ->
+                new DowntimeRecord(
+                        resultSet.getLong("id"),
+                        resultSet.getLong("equipment_id"),
+                        toInstant(resultSet.getObject("started_at", LocalDateTime.class)),
+                        resultSet.getString("reason"),
+                        resultSet.getString("source"),
+                        resultSet.getString("status")), equipmentId)
+                .stream().findFirst();
+    }
+
+    @Override
+    public long create(NewDowntime downtime) {
+        KeyHolder keyHolder = new GeneratedKeyHolder();
+        jdbcTemplate.update(connection -> {
+            PreparedStatement statement = connection.prepareStatement(INSERT_DOWNTIME, Statement.RETURN_GENERATED_KEYS);
+            statement.setLong(1, downtime.equipmentId());
+            statement.setObject(2, toLocalDateTime(downtime.startedAt()));
+            if (downtime.reason() == null) {
+                statement.setNull(3, Types.VARCHAR);
+            } else {
+                statement.setString(3, downtime.reason());
+            }
+            statement.setString(4, downtime.source());
+            statement.setString(5, downtime.status());
+            statement.setObject(6, toLocalDateTime(downtime.createdAt()));
+            return statement;
+        }, keyHolder);
+        Number key = keyHolder.getKey();
+        if (key == null) {
+            throw new IllegalStateException("Failed to obtain downtime id");
+        }
+        return key.longValue();
+    }
+
+    @Override
+    public void updateStartedAt(long downtimeId, Instant startedAt) {
+        jdbcTemplate.update(UPDATE_STARTED_AT, toLocalDateTime(startedAt), downtimeId);
+    }
+
+    @Override
+    public boolean existsLink(long downtimeId, long workOrderId) {
+        Integer count = jdbcTemplate.queryForObject(SELECT_LINK, Integer.class, downtimeId, workOrderId);
+        return count != null && count > 0;
+    }
+
+    @Override
+    public void linkWorkOrder(long downtimeId, long workOrderId, String relationType, Instant createdAt) {
+        jdbcTemplate.update(INSERT_LINK, statement -> {
+            statement.setLong(1, downtimeId);
+            statement.setLong(2, workOrderId);
+            statement.setString(3, relationType);
+            statement.setObject(4, toLocalDateTime(createdAt));
+        });
+    }
+
+    private static LocalDateTime toLocalDateTime(Instant instant) {
+        return LocalDateTime.ofInstant(instant, ZoneOffset.UTC);
+    }
+
+    private static Instant toInstant(LocalDateTime value) {
+        return value == null ? null : value.toInstant(ZoneOffset.UTC);
+    }
+}

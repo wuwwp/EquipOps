@@ -33,6 +33,14 @@ public interface CatalogRepository {
     record FaultTypeRecord(String code, String name, String defaultPriority, String equipmentType) {
     }
 
+    record FaultTypeDetailRecord(
+            String code,
+            String name,
+            String defaultPriority,
+            String equipmentType,
+            List<String> aliases) {
+    }
+
     Optional<EquipmentRecord> findEquipmentByActiveQrToken(String token);
 
     List<EquipmentRecord> findEquipment(int page, int size);
@@ -40,6 +48,14 @@ public interface CatalogRepository {
     long countEquipment();
 
     Optional<EquipmentRecord> findEquipmentById(long id);
+
+    Optional<EquipmentRecord> lockEquipmentById(long id);
+
+    Optional<FaultTypeDetailRecord> findActiveFaultTypeByCode(String code);
+
+    List<FaultTypeDetailRecord> findActiveFaultTypeDetails();
+
+    void updateEquipmentStatus(long equipmentId, String status, Instant updatedAt);
 
     Optional<ActiveDowntimeRecord> findActiveDowntime(long equipmentId);
 

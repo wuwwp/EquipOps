@@ -1,5 +1,6 @@
 package com.equipops.testsupport;
 
+import java.time.Instant;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.HashMap;
@@ -49,6 +50,14 @@ public class InMemoryCatalogRepository implements CatalogRepository {
     }
 
     public synchronized void addFaultType(FaultTypeRecord faultType, boolean active) {
+        faultTypes.add(new FaultTypeState(
+                new FaultTypeDetailRecord(
+                        faultType.code(), faultType.name(), faultType.defaultPriority(),
+                        faultType.equipmentType(), List.of()),
+                active));
+    }
+
+    public synchronized void addFaultType(FaultTypeDetailRecord faultType, boolean active) {
         faultTypes.add(new FaultTypeState(faultType, active));
     }
 
@@ -84,6 +93,41 @@ public class InMemoryCatalogRepository implements CatalogRepository {
     }
 
     @Override
+    public synchronized Optional<EquipmentRecord> lockEquipmentById(long id) {
+        return Optional.ofNullable(equipmentById.get(id));
+    }
+
+    @Override
+    public synchronized Optional<FaultTypeDetailRecord> findActiveFaultTypeByCode(String code) {
+        return faultTypes.stream()
+                .filter(FaultTypeState::active)
+                .map(FaultTypeState::faultType)
+                .filter(faultType -> faultType.code().equals(code))
+                .findFirst();
+    }
+
+    @Override
+    public synchronized List<FaultTypeDetailRecord> findActiveFaultTypeDetails() {
+        return faultTypes.stream()
+                .filter(FaultTypeState::active)
+                .map(FaultTypeState::faultType)
+                .sorted(Comparator.comparing(FaultTypeDetailRecord::code))
+                .toList();
+    }
+
+    @Override
+    public synchronized void updateEquipmentStatus(long equipmentId, String status, Instant updatedAt) {
+        EquipmentRecord current = equipmentById.get(equipmentId);
+        if (current == null) {
+            return;
+        }
+        equipmentById.put(equipmentId, new EquipmentRecord(
+                current.id(), current.assetCode(), current.name(), current.equipmentType(),
+                current.workshop(), current.location(), current.criticality(), status,
+                current.commissionedOn(), current.createdAt(), updatedAt));
+    }
+
+    @Override
     public synchronized Optional<ActiveDowntimeRecord> findActiveDowntime(long equipmentId) {
         return Optional.ofNullable(activeDowntimes.get(equipmentId));
     }
@@ -98,13 +142,15 @@ public class InMemoryCatalogRepository implements CatalogRepository {
         return faultTypes.stream()
                 .filter(FaultTypeState::active)
                 .map(FaultTypeState::faultType)
-                .sorted(Comparator.comparing(FaultTypeRecord::code))
+                .sorted(Comparator.comparing(FaultTypeDetailRecord::code))
+                .map(faultType -> new FaultTypeRecord(
+                        faultType.code(), faultType.name(), faultType.defaultPriority(), faultType.equipmentType()))
                 .toList();
     }
 
     private record TokenState(long equipmentId, boolean active) {
     }
 
-    private record FaultTypeState(FaultTypeRecord faultType, boolean active) {
+    private record FaultTypeState(FaultTypeDetailRecord faultType, boolean active) {
     }
 }

@@ -1,0 +1,160 @@
+package com.equipops.workorder;
+
+import java.sql.PreparedStatement;
+import java.sql.Statement;
+import java.sql.Types;
+import java.time.Instant;
+import java.time.LocalDateTime;
+import java.time.ZoneOffset;
+import java.util.List;
+import java.util.Optional;
+
+import org.springframework.dao.DuplicateKeyException;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.jdbc.support.GeneratedKeyHolder;
+import org.springframework.jdbc.support.KeyHolder;
+import org.springframework.stereotype.Repository;
+
+@Repository
+public class JdbcWorkOrderRepository implements WorkOrderRepository {
+
+    private static final String OPEN_STATUSES = "'pending_dispatch', 'assigned', 'accepted', 'in_progress', "
+            + "'paused', 'pending_acceptance', 'returned'";
+    private static final String COLUMNS = "id, order_no, equipment_id, equipment_type, sla_class, source_type, "
+            + "fault_type_code, priority, status, title, description, is_downtime, reporter_id, created_at";
+    private static final String SELECT_OPEN_BY_DEDUP_FOR_UPDATE = "select " + COLUMNS
+            + " from work_order where equipment_id = ? and fault_type_code = ? and status in (" + OPEN_STATUSES + ") "
+            + "order by id asc limit 1 for update";
+    private static final String SELECT_BY_ID = "select " + COLUMNS + " from work_order where id = ?";
+    private static final String INSERT_WORK_ORDER = "insert into work_order "
+            + "(order_no, equipment_id, equipment_type, sla_class, source_type, fault_type_code, "
+            + "source_fault_code, priority, status, title, description, is_downtime, reporter_id, "
+            + "dedup_key, created_at, updated_at) "
+            + "values (?, ?, ?, ?, ?, ?, null, ?, ?, ?, ?, ?, ?, ?, ?, ?)";
+    private static final String INSERT_INITIAL_HISTORY = "insert into work_order_status_history "
+            + "(work_order_id, from_status, to_status, operator_id, reason, entered_at, left_at) "
+            + "values (?, null, ?, ?, null, ?, null)";
+    private static final String INSERT_SEQUENCE_ROW = "insert into work_order_no_seq (biz_date, last_seq) "
+            + "values (?, 0) on duplicate key update last_seq = last_seq";
+    private static final String SELECT_SEQUENCE_FOR_UPDATE = "select last_seq from work_order_no_seq "
+            + "where biz_date = ? for update";
+    private static final String UPDATE_SEQUENCE = "update work_order_no_seq set last_seq = ? where biz_date = ?";
+
+    private final JdbcTemplate jdbcTemplate;
+
+    public JdbcWorkOrderRepository(JdbcTemplate jdbcTemplate) {
+        this.jdbcTemplate = jdbcTemplate;
+    }
+
+    @Override
+    public Optional<WorkOrderRecord> findOpenByDedupKeyForUpdate(long equipmentId, String faultTypeCode) {
+        return jdbcTemplate.query(SELECT_OPEN_BY_DEDUP_FOR_UPDATE, this::mapRow, equipmentId, faultTypeCode)
+                .stream().findFirst();
+    }
+
+    @Override
+    public Optional<WorkOrderRecord> findById(long id) {
+        return jdbcTemplate.query(SELECT_BY_ID, this::mapRow, id).stream().findFirst();
+    }
+
+    @Override
+    public long insert(NewWorkOrder workOrder) {
+        KeyHolder keyHolder = new GeneratedKeyHolder();
+        try {
+            jdbcTemplate.update(connection -> {
+                PreparedStatement statement = connection.prepareStatement(
+                        INSERT_WORK_ORDER, Statement.RETURN_GENERATED_KEYS);
+                statement.setString(1, workOrder.orderNo());
+                statement.setLong(2, workOrder.equipmentId());
+                statement.setString(3, workOrder.equipmentType());
+                statement.setString(4, workOrder.slaClass());
+                statement.setString(5, workOrder.sourceType());
+                statement.setString(6, workOrder.faultTypeCode());
+                statement.setString(7, workOrder.priority());
+                statement.setString(8, workOrder.status());
+                statement.setString(9, workOrder.title());
+                if (workOrder.description() == null) {
+                    statement.setNull(10, Types.VARCHAR);
+                } else {
+                    statement.setString(10, workOrder.description());
+                }
+                statement.setInt(11, workOrder.isDowntime() ? 1 : 0);
+                if (workOrder.reporterId() == null) {
+                    statement.setNull(12, Types.BIGINT);
+                } else {
+                    statement.setLong(12, workOrder.reporterId());
+                }
+                statement.setString(13, workOrder.dedupKey());
+                statement.setObject(14, toLocalDateTime(workOrder.createdAt()));
+                statement.setObject(15, toLocalDateTime(workOrder.updatedAt()));
+                return statement;
+            }, keyHolder);
+        } catch (DuplicateKeyException exception) {
+            if (isActiveDedupKeyViolation(exception)) {
+                throw new DuplicateDedupKeyException(exception);
+            }
+            throw exception;
+        }
+        Number key = keyHolder.getKey();
+        if (key == null) {
+            throw new IllegalStateException("Failed to obtain work order id");
+        }
+        return key.longValue();
+    }
+
+    @Override
+    public void insertInitialStatusHistory(long workOrderId, String toStatus, Long operatorId, Instant enteredAt) {
+        jdbcTemplate.update(INSERT_INITIAL_HISTORY, statement -> {
+            statement.setLong(1, workOrderId);
+            statement.setString(2, toStatus);
+            if (operatorId == null) {
+                statement.setNull(3, Types.BIGINT);
+            } else {
+                statement.setLong(3, operatorId);
+            }
+            statement.setObject(4, toLocalDateTime(enteredAt));
+        });
+    }
+
+    @Override
+    public int nextOrderNoSequence(String bizDate) {
+        jdbcTemplate.update(INSERT_SEQUENCE_ROW, bizDate);
+        List<Integer> current = jdbcTemplate.query(SELECT_SEQUENCE_FOR_UPDATE,
+                (resultSet, rowNumber) -> resultSet.getInt("last_seq"), bizDate);
+        int next = (current.isEmpty() ? 0 : current.getFirst()) + 1;
+        jdbcTemplate.update(UPDATE_SEQUENCE, next, bizDate);
+        return next;
+    }
+
+    private WorkOrderRecord mapRow(java.sql.ResultSet resultSet, int rowNumber) throws java.sql.SQLException {
+        LocalDateTime createdAt = resultSet.getObject("created_at", LocalDateTime.class);
+        return new WorkOrderRecord(
+                resultSet.getLong("id"),
+                resultSet.getString("order_no"),
+                resultSet.getLong("equipment_id"),
+                resultSet.getString("equipment_type"),
+                resultSet.getString("sla_class"),
+                resultSet.getString("source_type"),
+                resultSet.getString("fault_type_code"),
+                resultSet.getString("priority"),
+                resultSet.getString("status"),
+                resultSet.getString("title"),
+                resultSet.getString("description"),
+                resultSet.getBoolean("is_downtime"),
+                resultSet.getObject("reporter_id", Long.class),
+                toInstant(createdAt));
+    }
+
+    private static boolean isActiveDedupKeyViolation(DuplicateKeyException exception) {
+        String message = exception.getMessage();
+        return message != null && message.contains("active_dedup_key");
+    }
+
+    private static LocalDateTime toLocalDateTime(Instant instant) {
+        return LocalDateTime.ofInstant(instant, ZoneOffset.UTC);
+    }
+
+    private static Instant toInstant(LocalDateTime value) {
+        return value == null ? null : value.toInstant(ZoneOffset.UTC);
+    }
+}

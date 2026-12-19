@@ -1,0 +1,28 @@
+package com.equipops.downtime;
+
+import java.time.Instant;
+import java.util.Optional;
+
+/**
+ * Persistence port for downtime rows and downtime-work-order relations.
+ * The caller holds the equipment row lock and transaction.
+ */
+public interface DowntimeRepository {
+
+    record DowntimeRecord(long id, long equipmentId, Instant startedAt, String reason, String source, String status) {
+    }
+
+    record NewDowntime(long equipmentId, Instant startedAt, String reason, String source, String status,
+                       Instant createdAt) {
+    }
+
+    Optional<DowntimeRecord> findActiveByEquipmentIdForUpdate(long equipmentId);
+
+    long create(NewDowntime downtime);
+
+    void updateStartedAt(long downtimeId, Instant startedAt);
+
+    boolean existsLink(long downtimeId, long workOrderId);
+
+    void linkWorkOrder(long downtimeId, long workOrderId, String relationType, Instant createdAt);
+}
