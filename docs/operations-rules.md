@@ -1,4 +1,4 @@
-# EquipOps：SLA、通知与报表口径（v11，冻结）
+# EquipOps：SLA、通知与报表口径（v12，冻结）
 
 > 配套：[设计基线](design.md)、[领域数据模型](domain-model.md)、[API 契约](api.md)。
 > 本文冻结一期可验收的 SLA 具体值、通知策略与报表统计口径；测试断言以本文为准。
@@ -57,8 +57,7 @@
 | 操作工验收通过 | 维修主管 | `acceptance_passed` |
 | 操作工验收不通过（退回返工） | 负责维修工 | `acceptance_rejected` |
 | 主管关单 | 负责维修工 + 报修人 | `work_order_closed` |
-| 主管取消工单 | 报修人（按“报修人接收人规则”）；若已派单/已接单则通知负责维修工 | `work_order_cancelled` |
-| 主管合并重复工单（源工单被合并取消） | 源工单报修人（按“报修人接收人规则”）；源工单负责维修工（若已派单/已接单） | `work_order_merged` |
+| 主管取消工单 | 报修人（按“报修人接收人规则”）；若已指派（`assigned`/`accepted`/`paused`）则通知负责维修工 | `work_order_cancelled` |
 | AI 建议进入复核队列：低依据（`low_evidence`）、无依据（`no_evidence`）、证据冲突（`evidence_conflict`）、模型/检索失败（`tool_failure`）、输入含仅本地内容被剔除（`input_redaction`）、Java 二次许可校验失败（`license_violation`）——任何 `agent_review` 创建时 | 维修主管 | `ai_review_required` |
 | 维修工补证据后重开 AI 复核（`needs_more_evidence → pending`） | 维修主管 | `ai_review_required` |
 | 主管完成 AI 复核（approved/rejected/needs_more_evidence） | 发起 AI 建议的维修工 | `ai_review_result` |
@@ -81,8 +80,8 @@
 统计区间 `[from, to)`，默认最近 7 天；时区按工厂本地时区（Asia/Shanghai）解释后转 UTC 查询；`from`、`to` 必填或使用默认值。
 
 ### 3.1 工单统计范围（通用）
-- **有效工单**：指定统计范围内，`status` 不为 `cancelled` 且没有 `merged_into_work_order_id` 的工单。
-- 被取消/被合并工单不计入 MTTR、故障排行、SLA 达成率。
+- **有效工单**：指定统计范围内，`status` 不为 `cancelled` 的工单。
+- 被取消工单不计入 MTTR、故障排行、SLA 达成率。
 - 所有报表返回所用 `from`/`to`、时区与口径说明字段，便于核对。
 
 ### 3.2 MTTR（平均维修时间）
@@ -116,4 +115,4 @@
 - 分母为 0 时返回 `null`，界面显示“暂无数据”。
 
 ### 3.7 工作台（实时快照，非区间报表）
-- 今日待派单数、维修中数、待验收数、待关单数、当前超时工单数（`response_sla_result='breached'` 或 `resolve_sla_result='breached'` 且未完成）、当前未结束停机数、当日 MTTR（按 3.2 以今天 `[00:00, now]` 计算）。
+- 今日待派单数、维修中数、待验收数、待关单数、当前超时工单数（`status` 不为 `completed`/`cancelled`，且 `response_sla_result='breached'` 或 `resolve_sla_result='breached'`）、当前未结束停机数、当日 MTTR（按 3.2 以今天 `[00:00, now]` 计算）。
