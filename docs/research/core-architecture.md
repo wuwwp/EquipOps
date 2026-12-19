@@ -44,7 +44,7 @@
 | `work_order` 行（状态、指派、时间戳、暂停快照、取消/关单字段） | `workorder` | 建单/并入、派单、接单、开工、暂停、恢复、提交验收、验收、关单、取消 | 行锁 + 条件更新 `where id=? and status=?`；生成列 `active_dedup_key` 唯一索引；`order_no` 唯一 |
 | `work_order_status_history` | `workorder` | 每次工单状态迁移 | 与 `work_order` 同事务：旧当前行写 `left_at`，插入新当前行 `left_at=null` |
 | `work_order_pause` + 工单暂停快照 | `workorder` | 暂停、恢复、取消（暂停中） | 每次进入暂停一行；恢复/取消闭合打开行；取消不清空最近一次快照 |
-| `work_order_no_seq` | `workorder` | 建单 | 独立短事务（`REQUIRES_NEW`）行锁自增，回滚消耗的序号不补号；`biz_date` 按 Asia/Shanghai |
+| `work_order_no_seq` | `workorder` | 建单 | 与建单在同一事务内锁 `work_order_no_seq` 行自增；`biz_date` 按 Asia/Shanghai |
 | `repair_cycle` / `repair_record` | `repair`（或并入 `workorder`，二选一后固定） | 开工/恢复、保存维修记录、提交验收 | `(work_order_id, cycle_no)` 唯一、`repair_record(repair_cycle_id)` 唯一；条件更新状态 |
 | `acceptance_record` | `repair` | 操作工验收 | `repair_cycle_id` 唯一；`rejected` 必须有 `rework_reason` |
 | `safety_permit` / `safety_permit_check` | `permit` | 安全确认、许可审批、验收退回（第二阶段转单批准） | `(work_order_id, version)` 唯一；`expected_version`；无记录时 `latest_version=0` |
@@ -71,7 +71,7 @@
 | 用例 | 锁顺序 | 主要写入 | 关键校验与失败码 |
 |---|---|---|---|
 | 登录 | 锁 `user` 行（失败计数） | `user.failed_login_count/locked_until/last_login_at` | 1–4 次 401、第 5 次 401 + 锁 15 分钟、第 6 次起 429 `AUTH_ACCOUNT_LOCKED`；用户名+IP 10 次/分 429 `AUTH_RATE_LIMITED` |
-| 人工报修 / 告警接收（建单或并入） | 锁 `equipment` → 目标 `work_order`（并入时）→ `work_order_no_seq`（仅新建，独立短事务） | `equipment_event`、`work_order_source_event`、`work_order`、`downtime`/`downtime_work_order`、`equipment.status`、历史、审计 | 时间窗口 `EVENT_TIME_OUT_OF_RANGE`；故障类型 `FAULT_TYPE_UNKNOWN`/`FAULT_TYPE_AMBIGUOUS`；来源事件同 ID 不同 hash `SOURCE_EVENT_CONFLICT`；`active_dedup_key` 唯一冲突 → 查回原单并入；`dedup_review_status=pending` 规则 |
+| 人工报修 / 告警接收（建单或并入） | 锁 `equipment` → 目标 `work_order`（并入时）→ `work_order_no_seq`（仅新建，与建单同一事务） | `equipment_event`、`work_order_source_event`、`work_order`、`downtime`/`downtime_work_order`、`equipment.status`、历史、审计 | 时间窗口 `EVENT_TIME_OUT_OF_RANGE`；故障类型 `FAULT_TYPE_UNKNOWN`/`FAULT_TYPE_AMBIGUOUS`；来源事件同 ID 不同 hash `SOURCE_EVENT_CONFLICT`；`active_dedup_key` 唯一冲突 → 查回原单并入；`dedup_review_status=pending` 规则 |
 | 疑似重复裁决 | 锁 `work_order_source_event` 行 | 裁决字段 + 审计 | 仅 `pending` 可裁决；`comment` 必填；`resolved_separate` 不建单不迁移 |
 | 派单 | 锁 `work_order` | 状态/指派/历史/审计 | 仅 `pending_dispatch`；维修工必须启用；否则 409 `INVALID_TRANSITION`/400 |
 | 接单 | 锁 `work_order` | 状态、`accepted_at`（仅首次）、历史、审计 | 非被派维修工 404；条件更新 `assigned → accepted`，并发失败 409 |
@@ -280,7 +280,7 @@ HTTP
 - 状态迁移统一经 `WorkOrderTransitionRecorder`：条件更新 `work_order`（影响 0 行 → 409 `INVALID_TRANSITION`）→ 关闭旧 `status_history` 行并插入新行 → 写审计；任何绕过该组件的状态写入被架构测试拒绝。
 - 安全许可：每次提交/审批都在 `expected_version` 校验通过后插入 `version=latest+1` 新快照及检查项；`risk_level` 由 `equipment.criticality` 决定（A/B `full`，C `simplified`）；版本 0 仅在应用层存在。`/start`、`/continue-repair` 先锁工单再调用 `PermitService.requireReleased`。
 - 维修周期：`/start` 创建 `cycle_no=1,is_rework=false`（`accepted` 首次）或 `max+1,is_rework=true`（`returned` 返工）；暂停不结束周期；`/continue-repair` 对已有周期累加 `pause_seconds`，无周期则创建第 1 个周期（`accepted→paused` 首次恢复）；`/submit-acceptance` 写当前周期 `ended_at`。
-- 建单：`equipment_event` + `work_order_source_event` + 工单同事务；`OrderNoAllocator` 用独立短事务锁 `work_order_no_seq`（失败/回滚留空号）；`active_dedup_key` 唯一键捕获重复后查回开放工单并入；故障类型解析顺序和默认值严格按 `design.md` §4.1。
+- 建单：`equipment_event` + `work_order_source_event` + 工单同事务；`OrderNoAllocator` 与建单在同一事务内锁 `work_order_no_seq` 行自增；`active_dedup_key` 唯一键捕获重复后查回开放工单并入；故障类型解析顺序和默认值严格按 `design.md` §4.1。
 - 停机：`DowntimeService` + `EquipmentStatusSynchronizer` 是设备状态的唯一推导入口；每次涉及停机/状态的迁移都按 `domain-model.md` §2.5 重算 `equipment.status`（`down`/`maintenance`/`running`）。
 - 审计：`AuditRecorder` 只追加；`before`/`after` 记录结构化字段，统一脱敏（不含密码哈希、token、密钥、附件内容），`trace_id` 从 MDC 贯穿；登录失败、非法迁移尝试、审批/裁决均留痕。审计 action 命名在阶段一冻结为 `domain.action` 形式（如 `work_order.created`、`work_order.safety_confirmed`、`spare_part.issued`）。
 
