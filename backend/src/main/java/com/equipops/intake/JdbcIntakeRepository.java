@@ -6,6 +6,7 @@ import java.sql.Types;
 import java.time.Instant;
 import java.time.LocalDateTime;
 import java.time.ZoneOffset;
+import java.util.List;
 import java.util.Optional;
 
 import org.springframework.dao.DuplicateKeyException;
@@ -13,6 +14,10 @@ import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.support.GeneratedKeyHolder;
 import org.springframework.jdbc.support.KeyHolder;
 import org.springframework.stereotype.Repository;
+
+import tools.jackson.core.JacksonException;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.json.JsonMapper;
 
 @Repository
 public class JdbcIntakeRepository implements IntakeRepository {
@@ -29,11 +34,27 @@ public class JdbcIntakeRepository implements IntakeRepository {
     private static final String SELECT_SOURCE_EVENT = "select id, work_order_id, equipment_event_id, source_type, "
             + "source_event_id, event_type, event_time, payload_hash, dedup_review_status, dedup_review_reason "
             + "from work_order_source_event where source_type = ? and source_event_id = ?";
+    private static final String COUNT_SOURCE_EVENTS = "select count(*) from work_order_source_event "
+            + "where dedup_review_status = ?";
+    private static final String SELECT_SOURCE_EVENT_PAGE = "select wose.id, wose.work_order_id, wose.source_type, "
+            + "wose.source_event_id, wose.event_type, wose.event_time, wose.dedup_review_status, "
+            + "wose.dedup_review_reason, wose.reviewed_by, wose.reviewed_at, wose.review_comment, ee.payload "
+            + "from work_order_source_event wose "
+            + "join equipment_event ee on ee.id = wose.equipment_event_id "
+            + "where wose.dedup_review_status = ? "
+            + "order by wose.created_at desc, wose.id desc limit ? offset ?";
+    private static final String LOCK_SOURCE_EVENT_FOR_REVIEW = "select id, work_order_id, dedup_review_status "
+            + "from work_order_source_event where id = ? for update";
+    private static final String MARK_SOURCE_EVENT_REVIEWED = "update work_order_source_event "
+            + "set dedup_review_status = ?, reviewed_by = ?, reviewed_at = ?, review_comment = ? "
+            + "where id = ? and dedup_review_status = 'pending'";
 
     private final JdbcTemplate jdbcTemplate;
+    private final JsonMapper jsonMapper;
 
-    public JdbcIntakeRepository(JdbcTemplate jdbcTemplate) {
+    public JdbcIntakeRepository(JdbcTemplate jdbcTemplate, JsonMapper jsonMapper) {
         this.jdbcTemplate = jdbcTemplate;
+        this.jsonMapper = jsonMapper;
     }
 
     @Override
@@ -117,6 +138,77 @@ public class JdbcIntakeRepository implements IntakeRepository {
                         resultSet.getString("dedup_review_status"),
                         resultSet.getString("dedup_review_reason")), sourceType, sourceEventId)
                 .stream().findFirst();
+    }
+
+    @Override
+    public SourceEventPage findSourceEvents(String dedupReviewStatus, int page, int size) {
+        Long total = jdbcTemplate.queryForObject(
+                COUNT_SOURCE_EVENTS, Long.class, dedupReviewStatus);
+        long offset = (long) (page - 1) * size;
+        List<SourceEventView> items = jdbcTemplate.query(SELECT_SOURCE_EVENT_PAGE,
+                this::mapSourceEventView, dedupReviewStatus, size, offset);
+        return new SourceEventPage(items, total == null ? 0L : total);
+    }
+
+    @Override
+    public Optional<SourceEventReviewState> lockSourceEventForReview(long eventRowId) {
+        return jdbcTemplate.query(LOCK_SOURCE_EVENT_FOR_REVIEW, (resultSet, rowNumber) ->
+                new SourceEventReviewState(
+                        resultSet.getLong("id"),
+                        resultSet.getLong("work_order_id"),
+                        resultSet.getString("dedup_review_status")), eventRowId)
+                .stream().findFirst();
+    }
+
+    @Override
+    public boolean markSourceEventReviewed(long eventRowId, String dedupReviewStatus, long reviewedBy,
+                                           Instant reviewedAt, String reviewComment) {
+        int updated = jdbcTemplate.update(MARK_SOURCE_EVENT_REVIEWED, statement -> {
+            statement.setString(1, dedupReviewStatus);
+            statement.setLong(2, reviewedBy);
+            statement.setObject(3, toLocalDateTime(reviewedAt));
+            statement.setString(4, reviewComment);
+            statement.setLong(5, eventRowId);
+        });
+        return updated == 1;
+    }
+
+    private SourceEventView mapSourceEventView(java.sql.ResultSet resultSet, int rowNumber)
+            throws java.sql.SQLException {
+        String payloadJson = resultSet.getString("payload");
+        String sourceFaultCode = null;
+        String rawFaultText = null;
+        if (payloadJson != null) {
+            try {
+                JsonNode payload = jsonMapper.readTree(payloadJson);
+                sourceFaultCode = textField(payload, "alarm_code");
+                rawFaultText = textField(payload, "raw_fault_text");
+                if (rawFaultText == null) {
+                    rawFaultText = textField(payload, "description");
+                }
+            } catch (JacksonException exception) {
+                throw new IllegalStateException("Invalid equipment_event.payload JSON", exception);
+            }
+        }
+        return new SourceEventView(
+                resultSet.getLong("id"),
+                resultSet.getLong("work_order_id"),
+                resultSet.getString("source_type"),
+                resultSet.getString("source_event_id"),
+                resultSet.getString("event_type"),
+                toInstant(resultSet.getObject("event_time", LocalDateTime.class)),
+                sourceFaultCode,
+                rawFaultText,
+                resultSet.getString("dedup_review_status"),
+                resultSet.getString("dedup_review_reason"),
+                resultSet.getObject("reviewed_by", Long.class),
+                toInstant(resultSet.getObject("reviewed_at", LocalDateTime.class)),
+                resultSet.getString("review_comment"));
+    }
+
+    private static String textField(JsonNode payload, String field) {
+        JsonNode value = payload.get(field);
+        return value == null || value.isNull() ? null : value.stringValue();
     }
 
     private static LocalDateTime toLocalDateTime(Instant instant) {

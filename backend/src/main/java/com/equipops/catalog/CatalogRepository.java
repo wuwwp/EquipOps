@@ -51,6 +51,8 @@ public interface CatalogRepository {
 
     Optional<EquipmentRecord> lockEquipmentById(long id);
 
+    Optional<EquipmentRecord> lockEquipmentByAssetCode(String assetCode);
+
     Optional<FaultTypeDetailRecord> findActiveFaultTypeByCode(String code);
 
     List<FaultTypeDetailRecord> findActiveFaultTypeDetails();

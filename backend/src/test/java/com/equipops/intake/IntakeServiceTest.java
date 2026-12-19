@@ -66,7 +66,7 @@ class IntakeServiceTest {
     void duplicateDedupKeyInsertFallsBackToExistingOpenWorkOrderMerge() {
         workOrderDelegate.seedExistingOrder(new WorkOrderRepository.WorkOrderRecord(
                 5L, "WO-20261217-0001", 100L, "air_compressor", "A", "manual_report",
-                "overheat", "urgent", "pending_dispatch", "CP-01-001 排气温度高", "原报修",
+                "overheat", null, "urgent", "pending_dispatch", "CP-01-001 排气温度高", "原报修",
                 true, 1L, T0));
         RaceSimulatingWorkOrderRepository racingRepository =
                 new RaceSimulatingWorkOrderRepository(workOrderDelegate);
@@ -107,7 +107,7 @@ class IntakeServiceTest {
         clock.setInstant(T0.plus(Duration.ofMinutes(10)));
         workOrderDelegate.seedExistingOrder(new WorkOrderRepository.WorkOrderRecord(
                 5L, "WO-20261217-0001", 100L, "air_compressor", "A", "manual_report",
-                "overheat", "urgent", "pending_dispatch", "CP-01-001 排气温度高", "原报修",
+                "overheat", null, "urgent", "pending_dispatch", "CP-01-001 排气温度高", "原报修",
                 true, 1L, T0));
         IntakeService service = newService(workOrderDelegate);
 

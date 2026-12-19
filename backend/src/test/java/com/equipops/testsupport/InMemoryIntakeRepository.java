@@ -1,6 +1,8 @@
 package com.equipops.testsupport;
 
+import java.time.Instant;
 import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -10,18 +12,28 @@ import java.util.concurrent.atomic.AtomicLong;
 import com.equipops.intake.DuplicateSourceEventException;
 import com.equipops.intake.IntakeRepository;
 
+import tools.jackson.core.JacksonException;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.json.JsonMapper;
+
 public class InMemoryIntakeRepository implements IntakeRepository {
+
+    private static final JsonMapper MAPPER = JsonMapper.builder().build();
 
     private final AtomicLong eventIds = new AtomicLong(1);
     private final AtomicLong sourceIds = new AtomicLong(1);
     private final Map<String, StoredEquipmentEvent> eventsBySource = new LinkedHashMap<>();
-    private final Map<String, SourceEventRecord> sourceEventsBySource = new LinkedHashMap<>();
+    private final Map<Long, StoredEquipmentEvent> eventsById = new LinkedHashMap<>();
+    private final Map<String, StoredSourceEvent> sourceEventsBySource = new LinkedHashMap<>();
+    private final Map<Long, StoredSourceEvent> sourceEventsById = new LinkedHashMap<>();
 
     public synchronized void clear() {
         eventIds.set(1);
         sourceIds.set(1);
         eventsBySource.clear();
+        eventsById.clear();
         sourceEventsBySource.clear();
+        sourceEventsById.clear();
     }
 
     @Override
@@ -31,7 +43,9 @@ public class InMemoryIntakeRepository implements IntakeRepository {
             throw new DuplicateSourceEventException(new IllegalStateException("duplicate source event"));
         }
         long id = eventIds.getAndIncrement();
-        eventsBySource.put(key, new StoredEquipmentEvent(id, event));
+        StoredEquipmentEvent stored = new StoredEquipmentEvent(id, event);
+        eventsBySource.put(key, stored);
+        eventsById.put(id, stored);
         return id;
     }
 
@@ -47,7 +61,7 @@ public class InMemoryIntakeRepository implements IntakeRepository {
     @Override
     public synchronized long insertSourceEvent(NewSourceEvent event) {
         long id = sourceIds.getAndIncrement();
-        SourceEventRecord record = new SourceEventRecord(
+        StoredSourceEvent stored = new StoredSourceEvent(
                 id,
                 event.workOrderId(),
                 event.equipmentEventId(),
@@ -57,24 +71,144 @@ public class InMemoryIntakeRepository implements IntakeRepository {
                 event.eventTime(),
                 event.payloadHash(),
                 event.dedupReviewStatus(),
-                event.dedupReviewReason());
-        sourceEventsBySource.put(event.sourceType() + ":" + event.sourceEventId(), record);
+                event.dedupReviewReason(),
+                event.createdAt(),
+                null,
+                null,
+                null);
+        sourceEventsBySource.put(event.sourceType() + ":" + event.sourceEventId(), stored);
+        sourceEventsById.put(id, stored);
         return id;
     }
 
     @Override
     public synchronized Optional<SourceEventRecord> findSourceEvent(String sourceType, String sourceEventId) {
-        return Optional.ofNullable(sourceEventsBySource.get(sourceType + ":" + sourceEventId));
+        StoredSourceEvent stored = sourceEventsBySource.get(sourceType + ":" + sourceEventId);
+        return stored == null ? Optional.empty() : Optional.of(stored.toRecord());
+    }
+
+    @Override
+    public synchronized SourceEventPage findSourceEvents(String dedupReviewStatus, int page, int size) {
+        List<StoredSourceEvent> matching = sourceEventsById.values().stream()
+                .filter(event -> event.dedupReviewStatus().equals(dedupReviewStatus))
+                .sorted(Comparator.comparing(StoredSourceEvent::createdAt).reversed()
+                        .thenComparing(Comparator.comparingLong(StoredSourceEvent::id).reversed()))
+                .toList();
+        long offset = (long) (page - 1) * size;
+        int from = (int) Math.min(matching.size(), offset);
+        int to = (int) Math.min(matching.size(), offset + size);
+        List<SourceEventView> items = matching.subList(from, to).stream()
+                .map(this::toView)
+                .toList();
+        return new SourceEventPage(items, matching.size());
+    }
+
+    @Override
+    public synchronized Optional<SourceEventReviewState> lockSourceEventForReview(long eventRowId) {
+        StoredSourceEvent stored = sourceEventsById.get(eventRowId);
+        if (stored == null) {
+            return Optional.empty();
+        }
+        return Optional.of(new SourceEventReviewState(
+                stored.id(), stored.workOrderId(), stored.dedupReviewStatus()));
+    }
+
+    @Override
+    public synchronized boolean markSourceEventReviewed(long eventRowId, String dedupReviewStatus, long reviewedBy,
+                                                        Instant reviewedAt, String reviewComment) {
+        StoredSourceEvent stored = sourceEventsById.get(eventRowId);
+        if (stored == null || !"pending".equals(stored.dedupReviewStatus())) {
+            return false;
+        }
+        StoredSourceEvent updated = new StoredSourceEvent(
+                stored.id(),
+                stored.workOrderId(),
+                stored.equipmentEventId(),
+                stored.sourceType(),
+                stored.sourceEventId(),
+                stored.eventType(),
+                stored.eventTime(),
+                stored.payloadHash(),
+                dedupReviewStatus,
+                stored.dedupReviewReason(),
+                stored.createdAt(),
+                reviewedBy,
+                reviewedAt,
+                reviewComment);
+        String key = stored.sourceType() + ":" + stored.sourceEventId();
+        sourceEventsBySource.put(key, updated);
+        sourceEventsById.put(eventRowId, updated);
+        return true;
     }
 
     public synchronized List<StoredEquipmentEvent> equipmentEvents() {
-        return List.copyOf(new ArrayList<>(eventsBySource.values()));
+        return List.copyOf(new ArrayList<>(eventsById.values()));
     }
 
     public synchronized List<SourceEventRecord> sourceEvents() {
-        return List.copyOf(new ArrayList<>(sourceEventsBySource.values()));
+        return sourceEventsById.values().stream().map(StoredSourceEvent::toRecord).toList();
+    }
+
+    private SourceEventView toView(StoredSourceEvent event) {
+        StoredEquipmentEvent equipmentEvent = eventsById.get(event.equipmentEventId());
+        String sourceFaultCode = null;
+        String rawFaultText = null;
+        if (equipmentEvent != null) {
+            try {
+                JsonNode payload = MAPPER.readTree(equipmentEvent.event().payloadJson());
+                sourceFaultCode = textField(payload, "alarm_code");
+                rawFaultText = textField(payload, "raw_fault_text");
+                if (rawFaultText == null) {
+                    rawFaultText = textField(payload, "description");
+                }
+            } catch (JacksonException exception) {
+                throw new IllegalStateException("Invalid in-memory event payload JSON", exception);
+            }
+        }
+        return new SourceEventView(
+                event.id(),
+                event.workOrderId(),
+                event.sourceType(),
+                event.sourceEventId(),
+                event.eventType(),
+                event.eventTime(),
+                sourceFaultCode,
+                rawFaultText,
+                event.dedupReviewStatus(),
+                event.dedupReviewReason(),
+                event.reviewedBy(),
+                event.reviewedAt(),
+                event.reviewComment());
+    }
+
+    private static String textField(JsonNode payload, String field) {
+        JsonNode value = payload.get(field);
+        return value == null || value.isNull() ? null : value.stringValue();
     }
 
     public record StoredEquipmentEvent(long id, NewEquipmentEvent event) {
+    }
+
+    private record StoredSourceEvent(
+            long id,
+            long workOrderId,
+            long equipmentEventId,
+            String sourceType,
+            String sourceEventId,
+            String eventType,
+            Instant eventTime,
+            String payloadHash,
+            String dedupReviewStatus,
+            String dedupReviewReason,
+            Instant createdAt,
+            Long reviewedBy,
+            Instant reviewedAt,
+            String reviewComment) {
+
+        private SourceEventRecord toRecord() {
+            return new SourceEventRecord(
+                    id, workOrderId, equipmentEventId, sourceType, sourceEventId, eventType,
+                    eventTime, payloadHash, dedupReviewStatus, dedupReviewReason);
+        }
     }
 }

@@ -98,6 +98,13 @@ public class InMemoryCatalogRepository implements CatalogRepository {
     }
 
     @Override
+    public synchronized Optional<EquipmentRecord> lockEquipmentByAssetCode(String assetCode) {
+        return equipmentById.values().stream()
+                .filter(equipment -> equipment.assetCode().equals(assetCode))
+                .findFirst();
+    }
+
+    @Override
     public synchronized Optional<FaultTypeDetailRecord> findActiveFaultTypeByCode(String code) {
         return faultTypes.stream()
                 .filter(FaultTypeState::active)

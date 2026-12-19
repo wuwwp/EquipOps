@@ -1,6 +1,7 @@
 package com.equipops.intake;
 
 import java.time.Instant;
+import java.util.List;
 import java.util.Optional;
 
 /**
@@ -56,4 +57,33 @@ public interface IntakeRepository {
     long insertSourceEvent(NewSourceEvent event);
 
     Optional<SourceEventRecord> findSourceEvent(String sourceType, String sourceEventId);
+
+    SourceEventPage findSourceEvents(String dedupReviewStatus, int page, int size);
+
+    Optional<SourceEventReviewState> lockSourceEventForReview(long eventRowId);
+
+    boolean markSourceEventReviewed(long eventRowId, String dedupReviewStatus, long reviewedBy,
+                                    Instant reviewedAt, String reviewComment);
+
+    record SourceEventView(
+            long eventRowId,
+            long workOrderId,
+            String sourceType,
+            String sourceEventId,
+            String eventType,
+            Instant eventTime,
+            String sourceFaultCode,
+            String rawFaultText,
+            String dedupReviewStatus,
+            String dedupReviewReason,
+            Long reviewedBy,
+            Instant reviewedAt,
+            String reviewComment) {
+    }
+
+    record SourceEventPage(List<SourceEventView> items, long total) {
+    }
+
+    record SourceEventReviewState(long eventRowId, long workOrderId, String dedupReviewStatus) {
+    }
 }

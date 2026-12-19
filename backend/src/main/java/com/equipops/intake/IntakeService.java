@@ -1,5 +1,6 @@
 package com.equipops.intake;
 
+import java.math.BigDecimal;
 import java.text.Normalizer;
 import java.time.Duration;
 import java.time.Instant;
@@ -7,12 +8,15 @@ import java.time.OffsetDateTime;
 import java.time.format.DateTimeFormatter;
 import java.time.format.DateTimeParseException;
 import java.time.temporal.ChronoUnit;
+import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
+import java.util.regex.Pattern;
 
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
@@ -22,11 +26,13 @@ import com.equipops.catalog.CatalogRepository.EquipmentRecord;
 import com.equipops.catalog.CatalogRepository.FaultTypeDetailRecord;
 import com.equipops.downtime.DowntimeService;
 import com.equipops.downtime.DowntimeService.IntakeDowntimeAttachment;
+import com.equipops.intake.IntakeRepository.ExistingEquipmentEvent;
 import com.equipops.intake.IntakeRepository.NewEquipmentEvent;
 import com.equipops.intake.IntakeRepository.NewSourceEvent;
 import com.equipops.intake.IntakeRepository.SourceEventRecord;
 import com.equipops.shared.audit.AuditEntry;
 import com.equipops.shared.audit.AuditRecorder;
+import com.equipops.shared.canonical.CanonicalizationException;
 import com.equipops.shared.canonical.HashService;
 import com.equipops.shared.web.ApiException;
 import com.equipops.shared.web.TraceIdFilter;
@@ -40,15 +46,18 @@ import tools.jackson.core.JacksonException;
 import tools.jackson.databind.json.JsonMapper;
 
 /**
- * Manual report intake transaction script: validates the event time window,
- * locks the equipment, writes equipment_event + work_order_source_event +
- * work_order (new or merged), attaches downtime and records audit.
+ * Intake transaction script shared by manual reports and alarms: validates the
+ * event time window, locks the equipment row, resolves fault types, writes
+ * equipment_event + work_order_source_event + work_order (new or merged),
+ * attaches downtime and records audit in one transaction.
  */
 @Service
 public class IntakeService {
 
     public static final String SOURCE_TYPE_MANUAL_REPORT = "manual_report";
+    public static final String SOURCE_TYPE_ALARM = "alarm";
     public static final String EVENT_TYPE_REPORT = "report";
+    public static final String EVENT_TYPE_ALARM = "alarm";
     public static final String STATUS_PENDING_DISPATCH = "pending_dispatch";
     public static final String DEDUP_NONE = "none";
     public static final String DEDUP_PENDING = "pending";
@@ -58,10 +67,15 @@ public class IntakeService {
     private static final Set<String> ALLOWED_ROLES = Set.of("operator", "technician", "supervisor");
     private static final Set<String> ALLOWED_PRIORITIES = Set.of("urgent", "high", "medium", "low");
     private static final int MAX_DESCRIPTION_LENGTH = 500;
+    private static final int MAX_RAW_FAULT_TEXT_LENGTH = 500;
     private static final int MAX_TITLE_LENGTH = 255;
+    private static final int MAX_ALARM_CODE_LENGTH = 64;
     private static final Duration EARLIEST_OFFSET = Duration.ofHours(24);
     private static final Duration LATEST_OFFSET = Duration.ofMinutes(5);
     private static final Duration DEDUP_WINDOW = Duration.ofSeconds(300);
+    private static final Pattern UUID_PATTERN = Pattern.compile(
+            "^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$");
+    private static final JsonMapper PAYLOAD_JSON_MAPPER = JsonMapper.builder().build();
 
     private final CatalogRepository catalogRepository;
     private final IntakeRepository intakeRepository;
@@ -94,7 +108,7 @@ public class IntakeService {
         if (actor == null || !ALLOWED_ROLES.contains(actor.role())) {
             throw ApiException.forbidden("无权限执行该操作");
         }
-        CreateWorkOrderRequest request = parseRequest(rawBody);
+        CreateWorkOrderRequest request = parseRaw(rawBody, CreateWorkOrderRequest.class);
         ValidatedReport report = validateReport(request);
         Instant now = clock.instant().truncatedTo(ChronoUnit.MILLIS);
         Instant rawOccurredAt = report.occurredAt() == null ? now : report.occurredAt();
@@ -115,7 +129,6 @@ public class IntakeService {
                 ? equipment.assetCode() + " " + faultType.name()
                 : report.title();
         boolean isDowntime = Boolean.TRUE.equals(report.isDowntime());
-        String sourceEventId = UUID.randomUUID().toString();
 
         Map<String, Object> payload = new LinkedHashMap<>();
         payload.put("equipment_id", equipment.id());
@@ -124,164 +137,304 @@ public class IntakeService {
         payload.put("is_downtime", isDowntime);
         payload.put("reporter_id", actor.userId());
         String payloadJson = jsonMapper.writeValueAsString(payload);
-        String payloadHash = HashService.payloadHash(payloadJson);
+        String payloadHash = hashPayload(payloadJson);
+
+        EventContext context = new EventContext(
+                SOURCE_TYPE_MANUAL_REPORT,
+                EVENT_TYPE_REPORT,
+                UUID.randomUUID().toString(),
+                equipment,
+                faultType,
+                activeFaultTypes,
+                priority,
+                title,
+                report.description(),
+                null,
+                actor.userId(),
+                isDowntime,
+                true,
+                List.of(report.description()),
+                occurredAt,
+                now,
+                payloadJson,
+                payloadHash,
+                actor,
+                ip);
+        return processEvent(context);
+    }
+
+    public IntakeResult handleIntegrationAlarm(String rawBody, String ip) {
+        AlarmEventRequest request = parseRaw(rawBody, AlarmEventRequest.class);
+        if (request.equipment_code() == null || request.equipment_code().isBlank()) {
+            throw ApiException.badRequest("equipment_code 必填");
+        }
+        String sourceEventId = normalizeUuid(request.source_event_id());
+        ValidatedAlarm alarm = validateAlarm(
+                request.occurred_at(),
+                request.alarm_code(),
+                request.fault_type_code(),
+                request.raw_fault_text(),
+                request.temperature_c(),
+                request.vibration_mm_s(),
+                request.current_a(),
+                request.is_downtime(),
+                request.priority(),
+                request.title());
+        Instant now = clock.instant().truncatedTo(ChronoUnit.MILLIS);
+        validateEventTimeWindow(now, alarm.occurredAt());
+        Instant occurredAt = alarm.occurredAt().truncatedTo(ChronoUnit.MILLIS);
+
+        EquipmentRecord equipment = catalogRepository.lockEquipmentByAssetCode(request.equipment_code())
+                .orElseThrow(() -> ApiException.notFound("设备不存在"));
+        String payloadJson = buildAlarmPayloadJson(equipment.assetCode(), alarm);
+        String payloadHash = hashPayload(payloadJson);
+
+        Optional<ExistingEquipmentEvent> existing = intakeRepository.findEquipmentEvent(
+                SOURCE_TYPE_ALARM, sourceEventId);
+        if (existing.isPresent()) {
+            return resolveDuplicateSourceEvent(SOURCE_TYPE_ALARM, existing.get(), payloadHash, sourceEventId);
+        }
+
+        List<FaultTypeDetailRecord> activeFaultTypes = catalogRepository.findActiveFaultTypeDetails();
+        FaultTypeDetailRecord faultType = resolveAlarmFaultType(alarm, activeFaultTypes);
+        String priority = alarm.priority() == null ? faultType.defaultPriority() : alarm.priority();
+        String title = alarm.title() == null
+                ? equipment.assetCode() + " " + faultType.name() + "告警"
+                : alarm.title();
+        EventContext context = new EventContext(
+                SOURCE_TYPE_ALARM,
+                EVENT_TYPE_ALARM,
+                sourceEventId,
+                equipment,
+                faultType,
+                activeFaultTypes,
+                priority,
+                title,
+                null,
+                alarm.alarmCode(),
+                null,
+                alarm.isDowntime(),
+                alarm.faultTypeCode() != null,
+                conflictTexts(alarm.rawFaultText(), alarm.alarmCode()),
+                occurredAt,
+                now,
+                payloadJson,
+                payloadHash,
+                null,
+                ip);
+        return processEvent(context);
+    }
+
+    public IntakeResult handleSimulatedAlarm(long equipmentId, IntakeActor actor, String rawBody, String ip) {
+        if (actor == null || !"supervisor".equals(actor.role())) {
+            throw ApiException.forbidden("无权限执行该操作");
+        }
+        if (equipmentId < 1) {
+            throw ApiException.badRequest("设备 ID 不合法");
+        }
+        SimulatedAlarmRequest request = parseRaw(rawBody, SimulatedAlarmRequest.class);
+        ValidatedAlarm alarm = validateAlarm(
+                request.occurred_at(),
+                request.alarm_code(),
+                request.fault_type_code(),
+                request.raw_fault_text(),
+                request.temperature_c(),
+                request.vibration_mm_s(),
+                request.current_a(),
+                request.is_downtime(),
+                request.priority(),
+                request.title());
+        Instant now = clock.instant().truncatedTo(ChronoUnit.MILLIS);
+        validateEventTimeWindow(now, alarm.occurredAt());
+        Instant occurredAt = alarm.occurredAt().truncatedTo(ChronoUnit.MILLIS);
+
+        EquipmentRecord equipment = catalogRepository.lockEquipmentById(equipmentId)
+                .orElseThrow(() -> ApiException.notFound("设备不存在"));
+        String payloadJson = buildAlarmPayloadJson(equipment.assetCode(), alarm);
+        String payloadHash = hashPayload(payloadJson);
+        String sourceEventId = UUID.randomUUID().toString();
+
+        List<FaultTypeDetailRecord> activeFaultTypes = catalogRepository.findActiveFaultTypeDetails();
+        FaultTypeDetailRecord faultType = resolveAlarmFaultType(alarm, activeFaultTypes);
+        String priority = alarm.priority() == null ? faultType.defaultPriority() : alarm.priority();
+        String title = alarm.title() == null
+                ? equipment.assetCode() + " " + faultType.name() + "告警"
+                : alarm.title();
+        EventContext context = new EventContext(
+                SOURCE_TYPE_ALARM,
+                EVENT_TYPE_ALARM,
+                sourceEventId,
+                equipment,
+                faultType,
+                activeFaultTypes,
+                priority,
+                title,
+                null,
+                alarm.alarmCode(),
+                null,
+                alarm.isDowntime(),
+                alarm.faultTypeCode() != null,
+                conflictTexts(alarm.rawFaultText(), alarm.alarmCode()),
+                occurredAt,
+                now,
+                payloadJson,
+                payloadHash,
+                actor,
+                ip);
+        return processEvent(context);
+    }
+
+    private IntakeResult processEvent(EventContext context) {
+        Optional<ExistingEquipmentEvent> existing = intakeRepository.findEquipmentEvent(
+                context.sourceType(), context.sourceEventId());
+        if (existing.isPresent()) {
+            return resolveDuplicateSourceEvent(
+                    context.sourceType(), existing.get(), context.payloadHash(), context.sourceEventId());
+        }
 
         long equipmentEventId;
         try {
             equipmentEventId = intakeRepository.insertEquipmentEvent(new NewEquipmentEvent(
-                    equipment.id(),
-                    SOURCE_TYPE_MANUAL_REPORT,
-                    sourceEventId,
-                    EVENT_TYPE_REPORT,
-                    occurredAt,
-                    payloadJson,
-                    payloadHash,
-                    now,
-                    now));
+                    context.equipment().id(),
+                    context.sourceType(),
+                    context.sourceEventId(),
+                    context.eventType(),
+                    context.occurredAt(),
+                    context.payloadJson(),
+                    context.payloadHash(),
+                    context.now(),
+                    context.now()));
         } catch (DuplicateSourceEventException exception) {
-            return resolveDuplicateSourceEvent(sourceEventId, payloadHash);
+            ExistingEquipmentEvent raced = intakeRepository
+                    .findEquipmentEvent(context.sourceType(), context.sourceEventId())
+                    .orElseThrow(() -> new IllegalStateException("Existing source event disappeared", exception));
+            return resolveDuplicateSourceEvent(
+                    context.sourceType(), raced, context.payloadHash(), context.sourceEventId());
         }
 
-        return workOrderRepository.findOpenByDedupKeyForUpdate(equipment.id(), faultType.code())
-                .map(existing -> mergeInto(
-                        existing, equipment, faultType, activeFaultTypes, report.description(), isDowntime,
-                        occurredAt, now, equipmentEventId, sourceEventId, payloadHash, actor, ip))
-                .orElseGet(() -> createNew(
-                        equipment, faultType, activeFaultTypes, priority, title, report.description(), isDowntime,
-                        occurredAt, now, equipmentEventId, sourceEventId, payloadHash, actor, ip));
+        Optional<WorkOrderRecord> open = workOrderRepository.findOpenByDedupKeyForUpdate(
+                context.equipment().id(), context.faultType().code());
+        if (open.isPresent()) {
+            return mergeInto(context, open.get(), equipmentEventId);
+        }
+        return createNew(context, equipmentEventId);
     }
 
-    private IntakeResult createNew(EquipmentRecord equipment,
-                                   FaultTypeDetailRecord faultType,
-                                   List<FaultTypeDetailRecord> activeFaultTypes,
-                                   String priority,
-                                   String title,
-                                   String description,
-                                   boolean isDowntime,
-                                   Instant occurredAt,
-                                   Instant now,
-                                   long equipmentEventId,
-                                   String sourceEventId,
-                                   String payloadHash,
-                                   IntakeActor actor,
-                                   String ip) {
-        String orderNo = orderNoAllocator.next(now);
-        String dedupKey = equipment.id() + ":" + faultType.code();
+    private IntakeResult createNew(EventContext context, long equipmentEventId) {
+        String orderNo = orderNoAllocator.next(context.now());
+        String dedupKey = context.equipment().id() + ":" + context.faultType().code();
         long workOrderId;
         try {
             workOrderId = workOrderRepository.insert(new NewWorkOrder(
                     orderNo,
-                    equipment.id(),
-                    equipment.equipmentType(),
-                    equipment.criticality(),
-                    SOURCE_TYPE_MANUAL_REPORT,
-                    faultType.code(),
-                    priority,
+                    context.equipment().id(),
+                    context.equipment().equipmentType(),
+                    context.equipment().criticality(),
+                    context.sourceType(),
+                    context.faultType().code(),
+                    context.sourceFaultCode(),
+                    context.priority(),
                     STATUS_PENDING_DISPATCH,
-                    title,
-                    description,
-                    isDowntime,
-                    actor.userId(),
+                    context.title(),
+                    context.description(),
+                    context.isDowntime(),
+                    context.reporterId(),
                     dedupKey,
-                    now,
-                    now));
+                    context.now(),
+                    context.now()));
         } catch (DuplicateDedupKeyException exception) {
             WorkOrderRecord existing = workOrderRepository
-                    .findOpenByDedupKeyForUpdate(equipment.id(), faultType.code())
+                    .findOpenByDedupKeyForUpdate(context.equipment().id(), context.faultType().code())
                     .orElseThrow(() -> new IllegalStateException(
                             "Open work order not found after active_dedup_key conflict", exception));
-            return mergeInto(existing, equipment, faultType, activeFaultTypes, description, isDowntime,
-                    occurredAt, now, equipmentEventId, sourceEventId, payloadHash, actor, ip);
+            return mergeInto(context, existing, equipmentEventId);
         }
 
         workOrderRepository.insertInitialStatusHistory(
-                workOrderId, STATUS_PENDING_DISPATCH, actor.userId(), now);
+                workOrderId, STATUS_PENDING_DISPATCH, context.reporterId(), context.now());
         IntakeDowntimeAttachment downtime = downtimeService.attachOnIntake(
-                equipment.id(), workOrderId, faultType.name(), occurredAt, isDowntime, now);
+                context.equipment().id(), workOrderId, context.sourceType(),
+                context.faultType().name(), context.occurredAt(), context.isDowntime(), context.now());
         intakeRepository.insertSourceEvent(new NewSourceEvent(
                 workOrderId,
                 equipmentEventId,
-                SOURCE_TYPE_MANUAL_REPORT,
-                sourceEventId,
-                EVENT_TYPE_REPORT,
-                occurredAt,
-                payloadHash,
+                context.sourceType(),
+                context.sourceEventId(),
+                context.eventType(),
+                context.occurredAt(),
+                context.payloadHash(),
                 DEDUP_NONE,
                 null,
-                now));
+                context.now()));
 
         Map<String, Object> after = new LinkedHashMap<>();
         after.put("order_no", orderNo);
         after.put("status", STATUS_PENDING_DISPATCH);
-        after.put("equipment_id", equipment.id());
-        after.put("fault_type_code", faultType.code());
-        after.put("source_type", SOURCE_TYPE_MANUAL_REPORT);
-        after.put("reporter_id", actor.userId());
-        after.put("priority", priority);
-        after.put("is_downtime", isDowntime);
+        after.put("equipment_id", context.equipment().id());
+        after.put("fault_type_code", context.faultType().code());
+        after.put("source_type", context.sourceType());
+        after.put("reporter_id", context.reporterId());
+        after.put("priority", context.priority());
+        after.put("is_downtime", context.isDowntime());
         after.put("downtime_id", downtime.downtimeId());
         after.put("downtime_role", downtime.relationType());
         auditRecorder.record(new AuditEntry(
-                actor.userId(), actor.role(), "work_order.created", "work_order", workOrderId,
-                null, after, TraceIdFilter.currentTraceId(), ip, now));
+                actorId(context.actor()), actorRole(context.actor()),
+                "work_order.created", "work_order", workOrderId,
+                null, after, TraceIdFilter.currentTraceId(), context.ip(), context.now()));
 
         return new IntakeResult(
-                201, workOrderId, orderNo, STATUS_PENDING_DISPATCH, sourceEventId,
+                201, workOrderId, orderNo, STATUS_PENDING_DISPATCH, context.sourceEventId(),
                 false, false, DEDUP_NONE, null);
     }
 
-    private IntakeResult mergeInto(WorkOrderRecord target,
-                                   EquipmentRecord equipment,
-                                   FaultTypeDetailRecord faultType,
-                                   List<FaultTypeDetailRecord> activeFaultTypes,
-                                   String description,
-                                   boolean isDowntime,
-                                   Instant occurredAt,
-                                   Instant now,
-                                   long equipmentEventId,
-                                   String sourceEventId,
-                                   String payloadHash,
-                                   IntakeActor actor,
-                                   String ip) {
+    private IntakeResult mergeInto(EventContext context, WorkOrderRecord target, long equipmentEventId) {
         String dedupReason = determineDedupReason(
-                target, occurredAt, description, faultType.code(), activeFaultTypes);
+                target,
+                context.occurredAt(),
+                context.faultType().code(),
+                context.explicitFaultTypeCode(),
+                context.conflictTexts(),
+                context.activeFaultTypes());
         String dedupStatus = dedupReason == null ? DEDUP_NONE : DEDUP_PENDING;
         intakeRepository.insertSourceEvent(new NewSourceEvent(
                 target.id(),
                 equipmentEventId,
-                SOURCE_TYPE_MANUAL_REPORT,
-                sourceEventId,
-                EVENT_TYPE_REPORT,
-                occurredAt,
-                payloadHash,
+                context.sourceType(),
+                context.sourceEventId(),
+                context.eventType(),
+                context.occurredAt(),
+                context.payloadHash(),
                 dedupStatus,
                 dedupReason,
-                now));
+                context.now()));
         downtimeService.attachOnIntake(
-                equipment.id(), target.id(), faultType.name(), occurredAt, isDowntime, now);
+                context.equipment().id(), target.id(), context.sourceType(),
+                context.faultType().name(), context.occurredAt(), context.isDowntime(), context.now());
 
         Map<String, Object> before = new LinkedHashMap<>();
         before.put("work_order_id", target.id());
         before.put("status", target.status());
         Map<String, Object> after = new LinkedHashMap<>();
         after.put("order_no", target.orderNo());
-        after.put("source_event_id", sourceEventId);
-        after.put("source_type", SOURCE_TYPE_MANUAL_REPORT);
+        after.put("source_event_id", context.sourceEventId());
+        after.put("source_type", context.sourceType());
         after.put("dedup_review_status", dedupStatus);
         after.put("dedup_review_reason", dedupReason);
         auditRecorder.record(new AuditEntry(
-                actor.userId(), actor.role(), "work_order.merged", "work_order", target.id(),
-                before, after, TraceIdFilter.currentTraceId(), ip, now));
+                actorId(context.actor()), actorRole(context.actor()),
+                "work_order.merged", "work_order", target.id(),
+                before, after, TraceIdFilter.currentTraceId(), context.ip(), context.now()));
 
         return new IntakeResult(
-                200, target.id(), target.orderNo(), target.status(), sourceEventId,
+                200, target.id(), target.orderNo(), target.status(), context.sourceEventId(),
                 true, false, dedupStatus, dedupReason);
     }
 
-    private IntakeResult resolveDuplicateSourceEvent(String sourceEventId, String payloadHash) {
-        IntakeRepository.ExistingEquipmentEvent existing = intakeRepository
-                .findEquipmentEvent(SOURCE_TYPE_MANUAL_REPORT, sourceEventId)
-                .orElseThrow(() -> new IllegalStateException("Existing source event disappeared"));
+    private IntakeResult resolveDuplicateSourceEvent(String sourceType,
+                                                     ExistingEquipmentEvent existing,
+                                                     String payloadHash,
+                                                     String sourceEventId) {
         if (!existing.payloadHash().equals(payloadHash)) {
             throw new ApiException(
                     HttpStatus.CONFLICT,
@@ -291,7 +444,7 @@ public class IntakeService {
                     null);
         }
         SourceEventRecord sourceEvent = intakeRepository
-                .findSourceEvent(SOURCE_TYPE_MANUAL_REPORT, sourceEventId)
+                .findSourceEvent(sourceType, sourceEventId)
                 .orElseThrow(() -> new IllegalStateException("Source event link missing for duplicate event"));
         WorkOrderRecord workOrder = workOrderRepository.findById(sourceEvent.workOrderId())
                 .orElseThrow(() -> new IllegalStateException("Work order missing for duplicate source event"));
@@ -307,60 +460,138 @@ public class IntakeService {
                 sourceEvent.dedupReviewReason());
     }
 
+    private FaultTypeDetailRecord resolveAlarmFaultType(ValidatedAlarm alarm,
+                                                        List<FaultTypeDetailRecord> activeFaultTypes) {
+        if (alarm.faultTypeCode() != null) {
+            return activeFaultTypes.stream()
+                    .filter(candidate -> candidate.code().equals(alarm.faultTypeCode()))
+                    .findFirst()
+                    .orElseThrow(() -> unknownFaultType());
+        }
+        if (alarm.alarmCode() != null && !alarm.alarmCode().isBlank()) {
+            String normalizedCode = normalizeForAliasMatch(alarm.alarmCode()).trim();
+            List<FaultTypeDetailRecord> matches = activeFaultTypes.stream()
+                    .filter(candidate -> candidate.aliases().stream()
+                            .anyMatch(alias -> normalizeForAliasMatch(alias).trim().equals(normalizedCode)))
+                    .toList();
+            if (matches.size() == 1) {
+                return matches.getFirst();
+            }
+            if (matches.size() > 1) {
+                throw ambiguousFaultType(matches);
+            }
+        }
+        if (alarm.rawFaultText() != null && !alarm.rawFaultText().isBlank()) {
+            String normalizedText = normalizeForAliasMatch(alarm.rawFaultText());
+            List<FaultTypeDetailRecord> matches = activeFaultTypes.stream()
+                    .filter(candidate -> candidate.aliases().stream().anyMatch(alias -> {
+                        String normalizedAlias = normalizeForAliasMatch(alias).trim();
+                        return !normalizedAlias.isEmpty() && normalizedText.contains(normalizedAlias);
+                    }))
+                    .toList();
+            if (matches.size() == 1) {
+                return matches.getFirst();
+            }
+            if (matches.size() > 1) {
+                throw ambiguousFaultType(matches);
+            }
+        }
+        throw unknownFaultType();
+    }
+
     private static String determineDedupReason(WorkOrderRecord target,
                                                Instant occurredAt,
-                                               String description,
                                                String faultTypeCode,
+                                               boolean explicitFaultTypeCode,
+                                               List<String> conflictTexts,
                                                List<FaultTypeDetailRecord> activeFaultTypes) {
         Instant windowStart = target.createdAt();
         Instant windowEnd = windowStart.plus(DEDUP_WINDOW);
         if (occurredAt.isBefore(windowStart) || occurredAt.isAfter(windowEnd)) {
             return REASON_OVER_300S;
         }
-        if (hasOtherFaultAlias(description, faultTypeCode, activeFaultTypes)) {
+        if (explicitFaultTypeCode && hasOtherFaultAlias(conflictTexts, faultTypeCode, activeFaultTypes)) {
             return REASON_CONTENT_CONFLICT;
         }
         return null;
     }
 
-    private static boolean hasOtherFaultAlias(String description,
+    private static boolean hasOtherFaultAlias(List<String> texts,
                                               String selectedCode,
                                               List<FaultTypeDetailRecord> activeFaultTypes) {
-        if (description == null || description.isEmpty()) {
-            return false;
-        }
-        String normalizedDescription = normalizeForAliasMatch(description);
-        for (FaultTypeDetailRecord candidate : activeFaultTypes) {
-            if (candidate.code().equals(selectedCode)) {
+        for (String text : texts) {
+            if (text == null || text.isEmpty()) {
                 continue;
             }
-            for (String alias : candidate.aliases()) {
-                if (alias == null || alias.isBlank()) {
+            String normalizedText = normalizeForAliasMatch(text);
+            for (FaultTypeDetailRecord candidate : activeFaultTypes) {
+                if (candidate.code().equals(selectedCode)) {
                     continue;
                 }
-                String normalizedAlias = normalizeForAliasMatch(alias).trim();
-                if (!normalizedAlias.isEmpty() && normalizedDescription.contains(normalizedAlias)) {
-                    return true;
+                for (String alias : candidate.aliases()) {
+                    if (alias == null || alias.isBlank()) {
+                        continue;
+                    }
+                    String normalizedAlias = normalizeForAliasMatch(alias).trim();
+                    if (!normalizedAlias.isEmpty() && normalizedText.contains(normalizedAlias)) {
+                        return true;
+                    }
                 }
             }
         }
         return false;
     }
 
-    private static String normalizeForAliasMatch(String text) {
-        return Normalizer.normalize(text, Normalizer.Form.NFKC).toLowerCase(Locale.ROOT);
+    private String buildAlarmPayloadJson(String equipmentCode, ValidatedAlarm alarm) {
+        Map<String, Object> payload = new LinkedHashMap<>();
+        payload.put("equipment_code", equipmentCode);
+        payload.put("occurred_at", alarm.occurredAtLiteral());
+        if (alarm.alarmCode() != null) {
+            payload.put("alarm_code", alarm.alarmCode());
+        }
+        if (alarm.faultTypeCode() != null) {
+            payload.put("fault_type_code", alarm.faultTypeCode());
+        }
+        if (alarm.rawFaultText() != null) {
+            payload.put("raw_fault_text", alarm.rawFaultText());
+        }
+        if (alarm.temperatureC() != null) {
+            payload.put("temperature_c", alarm.temperatureC());
+        }
+        if (alarm.vibrationMmS() != null) {
+            payload.put("vibration_mm_s", alarm.vibrationMmS());
+        }
+        if (alarm.currentA() != null) {
+            payload.put("current_a", alarm.currentA());
+        }
+        payload.put("is_downtime", alarm.isDowntime());
+        if (alarm.priority() != null) {
+            payload.put("priority", alarm.priority());
+        }
+        if (alarm.title() != null) {
+            payload.put("title", alarm.title());
+        }
+        return PAYLOAD_JSON_MAPPER.writeValueAsString(payload);
     }
 
-    private CreateWorkOrderRequest parseRequest(String rawBody) {
+    private static String hashPayload(String payloadJson) {
+        try {
+            return HashService.payloadHash(payloadJson);
+        } catch (CanonicalizationException exception) {
+            throw ApiException.badRequest("请求参数不合法");
+        }
+    }
+
+    private <T> T parseRaw(String rawBody, Class<T> type) {
         if (rawBody == null || rawBody.isBlank()) {
             throw ApiException.badRequest("请求参数不合法");
         }
         try {
-            CreateWorkOrderRequest request = jsonMapper.readValue(rawBody, CreateWorkOrderRequest.class);
-            if (request == null) {
+            T parsed = jsonMapper.readValue(rawBody, type);
+            if (parsed == null) {
                 throw ApiException.badRequest("请求参数不合法");
             }
-            return request;
+            return parsed;
         } catch (JacksonException exception) {
             throw ApiException.badRequest("请求参数不合法");
         }
@@ -387,12 +618,7 @@ public class IntakeService {
         }
         Instant occurredAt = null;
         if (request.occurred_at() != null) {
-            try {
-                occurredAt = OffsetDateTime.parse(request.occurred_at(), DateTimeFormatter.ISO_OFFSET_DATE_TIME)
-                        .toInstant();
-            } catch (DateTimeParseException exception) {
-                throw ApiException.badRequest("occurred_at 必须为带偏移的 ISO-8601 时间");
-            }
+            occurredAt = parseOccurredAt(request.occurred_at());
         }
         return new ValidatedReport(
                 request.equipment_id(),
@@ -402,6 +628,70 @@ public class IntakeService {
                 occurredAt,
                 request.priority(),
                 request.title());
+    }
+
+    private static ValidatedAlarm validateAlarm(String occurredAtRaw,
+                                                String alarmCode,
+                                                String faultTypeCode,
+                                                String rawFaultText,
+                                                BigDecimal temperatureC,
+                                                BigDecimal vibrationMmS,
+                                                BigDecimal currentA,
+                                                Boolean isDowntime,
+                                                String priority,
+                                                String title) {
+        if (occurredAtRaw == null || occurredAtRaw.isBlank()) {
+            throw ApiException.badRequest("occurred_at 必填");
+        }
+        Instant occurredAt = parseOccurredAt(occurredAtRaw);
+        if (alarmCode != null && codePointLength(alarmCode) > MAX_ALARM_CODE_LENGTH) {
+            throw ApiException.badRequest("alarm_code 超过最大长度");
+        }
+        if (rawFaultText != null && codePointLength(rawFaultText) > MAX_RAW_FAULT_TEXT_LENGTH) {
+            throw ApiException.badRequest("raw_fault_text 超过最大长度");
+        }
+        if (title != null && codePointLength(title) > MAX_TITLE_LENGTH) {
+            throw ApiException.badRequest("title 超过最大长度");
+        }
+        if (priority != null && !ALLOWED_PRIORITIES.contains(priority)) {
+            throw ApiException.badRequest("priority 不合法");
+        }
+        String explicitCode = faultTypeCode == null || faultTypeCode.isBlank() ? null : faultTypeCode;
+        return new ValidatedAlarm(
+                occurredAtRaw,
+                occurredAt,
+                alarmCode,
+                explicitCode,
+                rawFaultText,
+                temperatureC,
+                vibrationMmS,
+                currentA,
+                Boolean.TRUE.equals(isDowntime),
+                priority,
+                title);
+    }
+
+    private static Instant parseOccurredAt(String value) {
+        try {
+            return OffsetDateTime.parse(value, DateTimeFormatter.ISO_OFFSET_DATE_TIME).toInstant();
+        } catch (DateTimeParseException exception) {
+            throw ApiException.badRequest("occurred_at 必须为带偏移的 ISO-8601 时间");
+        }
+    }
+
+    private static String normalizeUuid(String raw) {
+        if (raw == null || raw.isBlank()) {
+            throw ApiException.badRequest("source_event_id 必填");
+        }
+        if (!UUID_PATTERN.matcher(raw).matches()) {
+            throw ApiException.badRequest("source_event_id 必须为 UUID");
+        }
+        try {
+            UUID parsed = UUID.fromString(raw);
+            return parsed.toString();
+        } catch (IllegalArgumentException exception) {
+            throw ApiException.badRequest("source_event_id 必须为 UUID");
+        }
     }
 
     private static void validateEventTimeWindow(Instant now, Instant occurredAt) {
@@ -425,12 +715,44 @@ public class IntakeService {
         }
     }
 
+    private static List<String> conflictTexts(String... texts) {
+        List<String> result = new ArrayList<>();
+        for (String text : texts) {
+            if (text != null && !text.isEmpty()) {
+                result.add(text);
+            }
+        }
+        return List.copyOf(result);
+    }
+
+    private static String normalizeForAliasMatch(String text) {
+        return Normalizer.normalize(text, Normalizer.Form.NFKC).toLowerCase(Locale.ROOT);
+    }
+
+    private static Long actorId(IntakeActor actor) {
+        return actor == null ? null : actor.userId();
+    }
+
+    private static String actorRole(IntakeActor actor) {
+        return actor == null ? null : actor.role();
+    }
+
     private static ApiException unknownFaultType() {
         return new ApiException(
                 HttpStatus.BAD_REQUEST,
                 "FAULT_TYPE_UNKNOWN",
                 "故障类型不存在或未启用",
                 Map.of(),
+                null);
+    }
+
+    private static ApiException ambiguousFaultType(List<FaultTypeDetailRecord> matches) {
+        List<String> candidates = matches.stream().map(FaultTypeDetailRecord::code).toList();
+        return new ApiException(
+                HttpStatus.BAD_REQUEST,
+                "FAULT_TYPE_AMBIGUOUS",
+                "故障类型映射不唯一",
+                Map.of("candidates", candidates),
                 null);
     }
 
@@ -446,5 +768,42 @@ public class IntakeService {
             Instant occurredAt,
             String priority,
             String title) {
+    }
+
+    private record ValidatedAlarm(
+            String occurredAtLiteral,
+            Instant occurredAt,
+            String alarmCode,
+            String faultTypeCode,
+            String rawFaultText,
+            BigDecimal temperatureC,
+            BigDecimal vibrationMmS,
+            BigDecimal currentA,
+            boolean isDowntime,
+            String priority,
+            String title) {
+    }
+
+    private record EventContext(
+            String sourceType,
+            String eventType,
+            String sourceEventId,
+            EquipmentRecord equipment,
+            FaultTypeDetailRecord faultType,
+            List<FaultTypeDetailRecord> activeFaultTypes,
+            String priority,
+            String title,
+            String description,
+            String sourceFaultCode,
+            Long reporterId,
+            boolean isDowntime,
+            boolean explicitFaultTypeCode,
+            List<String> conflictTexts,
+            Instant occurredAt,
+            Instant now,
+            String payloadJson,
+            String payloadHash,
+            IntakeActor actor,
+            String ip) {
     }
 }

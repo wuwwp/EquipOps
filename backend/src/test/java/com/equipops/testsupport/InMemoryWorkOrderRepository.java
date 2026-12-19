@@ -65,6 +65,7 @@ public class InMemoryWorkOrderRepository implements WorkOrderRepository {
                 workOrder.slaClass(),
                 workOrder.sourceType(),
                 workOrder.faultTypeCode(),
+                workOrder.sourceFaultCode(),
                 workOrder.priority(),
                 workOrder.status(),
                 workOrder.title(),

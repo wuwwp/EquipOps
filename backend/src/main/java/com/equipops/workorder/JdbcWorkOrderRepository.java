@@ -21,7 +21,8 @@ public class JdbcWorkOrderRepository implements WorkOrderRepository {
     private static final String OPEN_STATUSES = "'pending_dispatch', 'assigned', 'accepted', 'in_progress', "
             + "'paused', 'pending_acceptance', 'returned'";
     private static final String COLUMNS = "id, order_no, equipment_id, equipment_type, sla_class, source_type, "
-            + "fault_type_code, priority, status, title, description, is_downtime, reporter_id, created_at";
+            + "fault_type_code, source_fault_code, priority, status, title, description, is_downtime, "
+            + "reporter_id, created_at";
     private static final String SELECT_OPEN_BY_DEDUP_FOR_UPDATE = "select " + COLUMNS
             + " from work_order where equipment_id = ? and fault_type_code = ? and status in (" + OPEN_STATUSES + ") "
             + "order by id asc limit 1 for update";
@@ -30,7 +31,7 @@ public class JdbcWorkOrderRepository implements WorkOrderRepository {
             + "(order_no, equipment_id, equipment_type, sla_class, source_type, fault_type_code, "
             + "source_fault_code, priority, status, title, description, is_downtime, reporter_id, "
             + "dedup_key, created_at, updated_at) "
-            + "values (?, ?, ?, ?, ?, ?, null, ?, ?, ?, ?, ?, ?, ?, ?, ?)";
+            + "values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)";
     private static final String INSERT_INITIAL_HISTORY = "insert into work_order_status_history "
             + "(work_order_id, from_status, to_status, operator_id, reason, entered_at, left_at) "
             + "values (?, null, ?, ?, null, ?, null)";
@@ -70,23 +71,28 @@ public class JdbcWorkOrderRepository implements WorkOrderRepository {
                 statement.setString(4, workOrder.slaClass());
                 statement.setString(5, workOrder.sourceType());
                 statement.setString(6, workOrder.faultTypeCode());
-                statement.setString(7, workOrder.priority());
-                statement.setString(8, workOrder.status());
-                statement.setString(9, workOrder.title());
+                if (workOrder.sourceFaultCode() == null) {
+                    statement.setNull(7, Types.VARCHAR);
+                } else {
+                    statement.setString(7, workOrder.sourceFaultCode());
+                }
+                statement.setString(8, workOrder.priority());
+                statement.setString(9, workOrder.status());
+                statement.setString(10, workOrder.title());
                 if (workOrder.description() == null) {
-                    statement.setNull(10, Types.VARCHAR);
+                    statement.setNull(11, Types.VARCHAR);
                 } else {
-                    statement.setString(10, workOrder.description());
+                    statement.setString(11, workOrder.description());
                 }
-                statement.setInt(11, workOrder.isDowntime() ? 1 : 0);
+                statement.setInt(12, workOrder.isDowntime() ? 1 : 0);
                 if (workOrder.reporterId() == null) {
-                    statement.setNull(12, Types.BIGINT);
+                    statement.setNull(13, Types.BIGINT);
                 } else {
-                    statement.setLong(12, workOrder.reporterId());
+                    statement.setLong(13, workOrder.reporterId());
                 }
-                statement.setString(13, workOrder.dedupKey());
-                statement.setObject(14, toLocalDateTime(workOrder.createdAt()));
-                statement.setObject(15, toLocalDateTime(workOrder.updatedAt()));
+                statement.setString(14, workOrder.dedupKey());
+                statement.setObject(15, toLocalDateTime(workOrder.createdAt()));
+                statement.setObject(16, toLocalDateTime(workOrder.updatedAt()));
                 return statement;
             }, keyHolder);
         } catch (DuplicateKeyException exception) {
@@ -136,6 +142,7 @@ public class JdbcWorkOrderRepository implements WorkOrderRepository {
                 resultSet.getString("sla_class"),
                 resultSet.getString("source_type"),
                 resultSet.getString("fault_type_code"),
+                resultSet.getString("source_fault_code"),
                 resultSet.getString("priority"),
                 resultSet.getString("status"),
                 resultSet.getString("title"),

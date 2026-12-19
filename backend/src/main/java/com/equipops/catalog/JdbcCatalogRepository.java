@@ -30,6 +30,8 @@ public class JdbcCatalogRepository implements CatalogRepository {
             + " from equipment e where e.id = ?";
     private static final String SELECT_EQUIPMENT_BY_ID_FOR_UPDATE = "select " + EQUIPMENT_COLUMNS
             + " from equipment e where e.id = ? for update";
+    private static final String SELECT_EQUIPMENT_BY_ASSET_FOR_UPDATE = "select " + EQUIPMENT_COLUMNS
+            + " from equipment e where e.asset_code = ? for update";
     private static final String UPDATE_EQUIPMENT_STATUS = "update equipment set status = ?, updated_at = ? "
             + "where id = ?";
     private static final String COUNT_EQUIPMENT = "select count(*) from equipment";
@@ -81,6 +83,12 @@ public class JdbcCatalogRepository implements CatalogRepository {
     @Override
     public Optional<EquipmentRecord> lockEquipmentById(long id) {
         return jdbcTemplate.query(SELECT_EQUIPMENT_BY_ID_FOR_UPDATE, this::mapEquipment, id)
+                .stream().findFirst();
+    }
+
+    @Override
+    public Optional<EquipmentRecord> lockEquipmentByAssetCode(String assetCode) {
+        return jdbcTemplate.query(SELECT_EQUIPMENT_BY_ASSET_FOR_UPDATE, this::mapEquipment, assetCode)
                 .stream().findFirst();
     }
 

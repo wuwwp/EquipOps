@@ -31,6 +31,7 @@ public class DowntimeService {
 
     public IntakeDowntimeAttachment attachOnIntake(long equipmentId,
                                                    long workOrderId,
+                                                   String sourceType,
                                                    String faultTypeName,
                                                    Instant occurredAt,
                                                    boolean isDowntime,
@@ -52,7 +53,7 @@ public class DowntimeService {
             return IntakeDowntimeAttachment.none();
         }
         long downtimeId = downtimeRepository.create(new NewDowntime(
-                equipmentId, occurredAt, faultTypeName, SOURCE_MANUAL_REPORT, "active", now));
+                equipmentId, occurredAt, faultTypeName, sourceType, "active", now));
         downtimeRepository.linkWorkOrder(downtimeId, workOrderId, RELATION_PRIMARY, now);
         catalogRepository.updateEquipmentStatus(equipmentId, "down", now);
         return new IntakeDowntimeAttachment(downtimeId, RELATION_PRIMARY);
