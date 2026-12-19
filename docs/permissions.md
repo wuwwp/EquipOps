@@ -1,4 +1,4 @@
-# EquipOps 角色权限矩阵（一期 v7）
+# EquipOps 角色权限矩阵（一期 v8）
 
 > 配套：[设计基线](design.md)、[领域数据模型](domain-model.md)、[API 契约](api.md)、[SLA、通知与报表口径](operations-rules.md)、[测试设计](testing.md)。
 
@@ -54,7 +54,8 @@
 | 手动触发模拟告警（后台按钮） | — | — | ✓ | — |
 | 查看 AI 建议 | — | own（维修中） | ✓ | — |
 | 发起 AI 建议 | — | own（仅 `in_progress`） | — | — |
-| AI 复核队列（认可/驳回/要求补证据） | — | — | ✓ | — |
+| AI 复核（认可/驳回/要求补证据；仅 `pending` 且带 `expected_version`） | — | — | ✓ | — |
+| AI 复核重开（仅 `needs_more_evidence`，维修工补证据后重开；带 `expected_version`） | — | own 工单（发起该 AI 建议的维修工本人） | — | — |
 | 验收（通过/不通过） | 本车间设备 + 自己报的 | — | — | — |
 | 关单 | — | — | ✓（且不能有活跃/部分发料预占） | — |
 | 取消工单（待派单/已派单/已接单，或暂停且无维修周期） | — | — | ✓ | — |
@@ -68,7 +69,7 @@
 - 本地登录：`POST /api/auth/login` 用户名+密码（BCrypt）；成功后由 Java 签发 HS256 JWT（30 分钟），客户端带 `Authorization: Bearer`；密钥来自环境变量 `JWT_SECRET`，轮换用 `JWT_SECRET_PREVIOUS` 仅验签过渡。
 - JWT claim 使用**单数 `role`**（单值小写角色枚举 `operator`/`technician`/`supervisor`/`storekeeper`，不使用 `roles` 复数）；Resource Server 映射为 `ROLE_<大写>`。
 - Resource Server 必须校验签名、`exp`（容忍 60 秒偏移）、`iss=equipops`、`aud=equipops-api`；不匹配返回 401。
-- 连续 5 次登录失败锁 15 分钟，返回 429；不区分用户不存在/密码错误（统一 401）。
+- 登录失败不区分用户不存在/密码错误（统一 401）；第 1–4 次失败 401，第 5 次失败仍 401 并设置 `locked_until=now+15 分钟`；第 6 次起（含锁定期内任意密码）返回 429 `AUTH_ACCOUNT_LOCKED` + `Retry-After`；锁定到期或成功登录清零计数。
 - 无 refresh token、无服务端登出。
 
 | 场景 | 返回 |
@@ -89,7 +90,7 @@
 
 ## 4. 幂等约定（全写操作）
 
-- **要求 `Idempotency-Key` 的接口**：除 `POST /api/auth/login`、`POST /api/integrations/alarms`（来源事件天然幂等）、通知标记已读（天然幂等）外，**所有业务写接口**（POST/PUT/PATCH/DELETE）一律要求，包括：创建工单、上传附件（multipart 哈希含 owner/文件 sha256/MIME/大小）、派单、接单、转单申请、转单审批、提交安全确认、安全许可审批、开始维修、暂停、恢复维修、保存维修记录、提交验收、操作工验收、关单、取消、合并、更正、疑似重复裁决、预占、发料、退库、释放预占、补货入库、触发 AI 建议（可选 query）、AI 复核、后台模拟告警；`GET /api/attachments/{id}` 是读取接口，不需要 `Idempotency-Key`。
+- **要求 `Idempotency-Key` 的接口**：除 `POST /api/auth/login`、`POST /api/integrations/alarms`（来源事件天然幂等）、通知标记已读（天然幂等）外，**所有业务写接口**（POST/PUT/PATCH/DELETE）一律要求，包括：创建工单、上传附件（multipart 哈希含 owner/文件 sha256/MIME/大小）、派单、接单、转单申请、转单审批、提交安全确认、安全许可审批、开始维修、暂停、恢复维修、保存维修记录、提交验收、操作工验收、关单、取消、合并、更正、疑似重复裁决、预占、发料、退库、释放预占、补货入库、触发 AI 建议（可选 query）、AI 复核、AI 复核重开（`reopen`）、后台模拟告警；`GET /api/attachments/{id}` 是读取接口，不需要 `Idempotency-Key`。
 - 作用域：`(操作人, 接口, Idempotency-Key)`；保留 24 小时。
 - 相同 key + 相同请求体 → 回放第一次的响应（状态码与 body 相同，响应头 `Idempotent-Replay: true`），不重复生效。
 - 相同 key + 不同请求体 → `409 IDEMPOTENCY_KEY_CONFLICT`。

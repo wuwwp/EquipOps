@@ -1,6 +1,6 @@
 # EquipOps 设计基线
 
-> 状态：**设计基线 v0.5** — 业务代码尚未开始。本文描述计划业务范围、状态机、领域规则、AI 边界与测试方案；与设计基线 v9（技术）/ v8（业务）语义同步。
+> 状态：**设计基线 v0.6** — 业务代码尚未开始。本文描述计划业务范围、状态机、领域规则、AI 边界与测试方案；与设计基线 v10（技术）/ v9（业务）语义同步。
 >
 > 更新：2026-12-19
 
@@ -113,22 +113,26 @@
 ## 5. AI 助手边界
 
 - 只在“维修中”出现；单次编排（Java 组装只读上下文 + Python 本地检索 + 一次模型调用），Python 不直连业务数据库、无写接口。
-- 数据库归属：`agent_run`、`agent_review` 存 MySQL（与工单、通知、审计同库事务）；`rag_document`、`rag_chunk`、`rag_index_meta` 只在 Python 侧 SQLite 索引文件中，由建库脚本生成。
+- 数据库归属：`agent_run`、`agent_review`、`agent_review_history` 存 MySQL（与工单、通知、审计同库事务）；`rag_document`、`rag_chunk`、`rag_index_meta` 与只读 allowlist 由建库脚本在 Python 侧生成（Java 只读 allowlist，不读 SQLite）。
 - 检索：持久化 SQLite FTS5 / BM25，通过文档表 JOIN 按 `equipment_type = 空压机` 过滤；一期不做向量库、RRF、重排。
 - 输出：可能原因、维修步骤、备件建议、引用（文档 ID、页码、章节、原文片段、文本哈希）和依据标签：`依据充分`、`依据有限`、`需要人工复核`、`未找到相关依据`；没有引用不显示百分比。
 - 失败状态唯一映射：`succeeded`（模型成功且可解析，依据标签四选一）/ `degraded`（模型失败但本地检索有结果，返回手册原文、无 AI 建议、`manual_review_required`）/ `failed`（模型失败且本地检索无结果或失败，无输出、`manual_review_required`）；后两者建复核 `tool_failure`。
-- 输入剔除四组合：部分剔除 + 模型成功 → `succeeded` 但固定 `manual_review_required` 并建复核 `input_redaction`；部分剔除 + 模型失败 → 本地有结果 `degraded` / 无结果 `failed`，复核 `input_redaction`；整体剔除 + 本地有结果 → `degraded`（不调用模型），复核 `input_redaction`；整体剔除 + 本地无结果 → `failed`，复核 `input_redaction`。复核原因优先级 `input_redaction` > `tool_failure` > `evidence_conflict` > `no_evidence`/`low_evidence`；任何 `agent_review` 创建都发 `ai_review_required` 通知维修主管。
-- 低依据/无依据/证据冲突/工具失败/输入剔除进入维修主管复核队列并通知主管；主管可认可/驳回/要求补证据。
+- 输入剔除四组合：部分剔除 + 模型成功 → `succeeded` 但固定 `manual_review_required` 并建复核 `input_redaction`；部分剔除 + 模型失败 → 本地有结果 `degraded` / 无结果 `failed`，复核 `input_redaction`；整体剔除 + 本地有结果 → `degraded`（不调用模型），复核 `input_redaction`；整体剔除 + 本地无结果 → `failed`，复核 `input_redaction`。**复核原因优先级（含许可失败）：`license_violation` > `input_redaction` > `tool_failure` > `evidence_conflict` > `no_evidence`/`low_evidence`**；任何 `agent_review` 创建都发 `ai_review_required` 通知维修主管。
+- 低依据/无依据/证据冲突/工具失败/输入剔除/许可校验失败进入维修主管复核队列并通知主管；主管可认可/驳回/要求补证据（`needs_more_evidence`）。复核单有状态和 `version`：只有 `pending` 且 `expected_version` 匹配才能决策（并发第二人 409 `REVIEW_VERSION_CONFLICT`）；`needs_more_evidence` 时发起维修工本人可调用 `reopen` 补证据重开回 `pending` 并通知主管；`approved`/`rejected` 为终态；每次决策/重开写入 `agent_review_history`；决策结果通知维修工 `ai_review_result`。
 - 页面永久分成两块：**【手册原文（本地检索）】** 与 **【AI 建议（仅基于可外发语料的参考建议）】**。
 - AI 助手不改工单状态、不关单、不动库存、不控制设备、不编造证据；后端再次校验发送片段与引用不含仅本地文档。
 - 输入防泄漏（分层保守策略）：自由文本（工单描述、原始故障文本、提问 ≤500 字，历史摘要每条 ≤200 字最多 5 条）带来源标签（`user_input`/`alarm_feed`/`history`）并视为不可信；Python 规范化后做三层检测——与 `local_only` chunk 最长公共子串 ≥12 字、8 字 shingle 重叠率 ≥0.15、local_only 文档标题指纹——任一命中**整字段剔除**，返回 `input_redacted=true`、`redacted_fields`、`redaction_methods`，建 `agent_review(reason=input_redaction)`；整段无可发送症状文本则不调用模型，按 `degraded`/`failed` 处理。
-- Java 二次许可校验（fail closed）：Python 建库同时生成只读 allowlist（仅 confirmed+external_ok chunk 的 `chunk_id/doc_id/file_hash/text_hash` + `index_version`）；Java 校验响应 `corpus_version`、`sent_chunks`/`sent_chunk_ids`、每条 `citations` 元数据与哈希均命中 allowlist，`local_excerpts` 不在发送列表；任一缺失/不符 → 丢弃输出、`status=failed`、`license_validation=failed`、清空 `citations`、建 `agent_review(reason=license_violation)` + `ai_review_required` 通知；allowlist 不可读同样全部失败。数据库与 API 统一使用 `local_excerpts`。
+- **双重许可校验（fail closed）**：Python 建库同时生成只读 allowlist（仅 confirmed+external_ok chunk 的 `chunk_id/doc_id/file_hash/text_hash` + `index_version`），同时挂给 Python 和 Java。
+  - **Python 前置门禁（调用模型前）**：校验 allowlist 可读、`allowlist.index_version == rag_index_meta.index_version`、每个将进入 prompt 的 chunk 在 allowlist 且 `file_hash`/`text_hash` 匹配；失败**不调用外部模型**，返回 `status=failed`、`error_code=LICENSE_ALLOWLIST_GATE_FAILED`、`citations=[]`、`manual_review_required`；Java 记 `license_validation=failed`、建复核 `license_violation` 并通知主管。
+  - **Java 响应后二次校验**：校验响应 `index_version`、`sent_chunks`/`sent_chunk_ids`、每条 `citations` 元数据与哈希均命中 allowlist 且 `excerpt_hash` 与规范化 excerpt 一致、`local_excerpts` 不在发送列表；任一缺失/不符 → 丢弃输出、`status=failed`、`license_validation=failed`、清空 `citations`、建 `agent_review(reason=license_violation)` + `ai_review_required` 通知；allowlist 不可读同样全部失败。
+  - **摘录完整性**：规范化 = Unicode NFKC + 首尾去空白 + 连续空白折叠为单空格；`excerpt_hash = sha256(规范化 excerpt)`；Python 自检摘录是 chunk 原文规范化文本的子串，否则 `OUTPUT_UNVERIFIED`；Java 重算校验。
+- 命名统一：数据库与 API 均使用 `local_excerpts`；API/Python 响应/allowlist/`agent_run` 的版本字段统一为 `index_version`（`corpus_version` 仅是 `rag_index_meta` 的人工标签，不用于校验）。
 - 许可控制：文档带 `license_status`（`confirmed` / `review_required` / `local_only`）和 `license_tag`（`external_ok` / `local_only`）；只有 `confirmed + external_ok` 的内容才能进模型 prompt。版权手册只本地检索/展示，不发给第三方模型；`review_required` 在核对前默认按 `local_only` 处理。
-- 版本锁：文档有文件哈希、片段有文本哈希、索引有索引版本/语料版本；每次运行记录提示词哈希、实际发送片段 ID、是否剔除输入、模型名/版本、温度 0、响应哈希。
+- 版本锁：文档有文件哈希、片段有文本哈希、索引有 `index_version`；每次运行记录 `index_version`、提示词哈希、实际发送片段元数据、引用摘录哈希、是否剔除输入、模型名/版本、温度 0、响应哈希。
 
 ## 6. 测试与验收计划
 
-- **规则测试（验收门槛，待执行）**：状态迁移（含返工重新开工与许可重置、暂停许可闸门）、维修周期模型与周期 `started_at` 语义、开始/恢复条件与许可版本竞态（C-13 分支断言）、并发接单/预占/发料/创建/审批/关单/入库/退库/释放/停机/合并（C-19）、库存不变量与退库上限、取消/合并自动退库、安全阻断/待审批/逐项审批/状态限制/版本冲突、重复/合并/歧义拒绝/疑似重复裁决、转单、验收返工、停机 primary/停机结束语义/设备状态、可注入时钟的 SLA 与通知幂等（含告警报修人规则、合并/AI 复核通知）、报表口径、权限（401/403/404/409/400/429）、操作工查预占、人工报修事件落库、登录/JWT（iss/aud/轮换）与锁定、全部写操作幂等（含租约接管 fencing、multipart）、数据库唯一约束。
+- **规则测试（验收门槛，待执行）**：状态迁移（含返工重新开工与许可重置、暂停许可闸门）、维修周期模型与周期 `started_at` 语义、开始/恢复条件与许可版本竞态（C-13 固定 `PERMIT_VERSION_CONFLICT`）、安全许可初始 `latest_version=0` 语义、并发接单（C-01 同一被派维修工并发 1 成功 9 个 409；C-01b 其他维修工 404）/预占/发料/创建/审批/关单/入库/退库/释放/停机/合并（C-19）/复核（C-20）、库存不变量与退库上限、取消/合并自动退库与暂停快照保留、安全阻断/待审批/逐项审批/状态限制/版本冲突、重复/合并/歧义拒绝/疑似重复裁决、转单、验收返工、停机 primary/合并关系复用/停机结束语义/设备状态、可注入时钟的 SLA 与通知幂等（含告警报修人规则、合并/AI 复核决策与重开通知）、报表口径、权限（401/403/404/409/400/429）、操作工查预占、人工报修事件落库、登录锁定第 5/6 次边界与 JWT（单数 `role`/iss/aud/轮换）、全部写操作幂等（含租约接管 fencing、multipart）、Agent 复核状态机/重开、Python 前置 + Java 后置 allowlist 校验与 `excerpt_hash`、数据库唯一约束。
 - **端到端场景（5 个，验收门槛，待执行）**：正常维修；已接单缺备件（预占失败 → 暂停 → 补货 → 重新预占 → 发料 → 恢复 → 首次进入维修中）；验收返工（重新安全确认与审批 → 新周期）；重复告警；LOTO 阻断 → 补齐 → 重新评估。另有单独测试覆盖 `待审批` 的批准/拒绝。
 - **金标工单（验收门槛，待执行）**：20 个，带期望的最终状态、安全许可、库存、审计、通知；另有 50 条索引内 AI RAG 问题与留出集泛化评测（夹具在实现前编写）。
 - **AI RAG 评测（两组分开）**：A. 50 条索引内问题（约 80% 中文），只用索引内 `confirmed + external_ok` chunk，标准引用必须来自索引内；引用正确率 = 引用集合匹配的题数 ÷ 50，通过标准 ≥ 90%；低依据/无依据转人工 100%。B. 留出集泛化评测：从一期合成语料中留出 20% **不建索引**；固定 10 道不可答题（答案只在留出文档）+ 10 道可答对照题（答案在索引内）；指标为无依据识别率、有效回答覆盖率、拒答精确率，均需 ≥ 90%，不可答题 0 编造索引外引用；不计入 50 题分母。另有单独的本机手册检索测试测 `local_only` 文档，不计入 AI 引用正确率。

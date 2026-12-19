@@ -1,4 +1,4 @@
-# EquipOps API 契约（v4）
+# EquipOps API 契约（v5）
 
 > 配套：[设计基线](design.md)、[领域数据模型](domain-model.md)、[角色权限矩阵](permissions.md)、[SLA、通知与报表口径](operations-rules.md)、[测试设计](testing.md)。
 > 一期后端：Java（Spring Boot 4.2.1）+ 独立 Python Agent 服务。所有业务接口在 Java；Python 只暴露内部 `/advise`。
@@ -15,13 +15,16 @@
 ```
 - HTTP 状态码：未登录/token 无效 401；无权限 403；不存在/越界 404；参数校验 400；状态/并发/幂等/版本冲突 409；登录失败限流 429；成功 200，创建 201。
 
-### 1.1 错误码清单（仅列实际使用，删除未使用项）
-`AUTH_INVALID_CREDENTIALS`(401)、`AUTH_ACCOUNT_LOCKED`(429)、`FORBIDDEN`(403)、`NOT_FOUND`(404)、`VALIDATION_ERROR`(400)、`FAULT_TYPE_UNKNOWN`(400)、`FAULT_TYPE_AMBIGUOUS`(400)、`ATTACHMENT_OWNER_MISMATCH`(400)、`ATTACHMENT_NOT_AVAILABLE`(409：附件 `storage_status != stored` 或最终文件缺失，下载/同 key 重放时返回)、`IDEMPOTENCY_KEY_REQUIRED`(400)、`IDEMPOTENCY_KEY_CONFLICT`(409)、`IDEMPOTENCY_IN_PROGRESS`(409)、`IDEMPOTENCY_OWNER_LOST`(409)、`INVALID_TRANSITION`(409)、`SAFETY_PERMIT_NOT_RELEASED`(409)、`PERMIT_VERSION_CONFLICT`(409)、`INSUFFICIENT_STOCK`(409)、`RESERVATION_EXCEEDED`(409)、`RETURN_EXCEEDED`(409)、`ACTIVE_RESERVATION_ON_CLOSE`(409)、`CONTINUE_CONDITION_NOT_MET`(409)、`SOURCE_EVENT_CONFLICT`(409)。
+### 1.1 Java HTTP/API 错误码清单（响应体 `code`，仅列实际使用）
+`AUTH_INVALID_CREDENTIALS`(401)、`AUTH_ACCOUNT_LOCKED`(429)、`FORBIDDEN`(403)、`NOT_FOUND`(404)、`VALIDATION_ERROR`(400)、`FAULT_TYPE_UNKNOWN`(400)、`FAULT_TYPE_AMBIGUOUS`(400)、`ATTACHMENT_OWNER_MISMATCH`(400)、`ATTACHMENT_NOT_AVAILABLE`(409：附件 `storage_status != stored` 或最终文件缺失，下载/同 key 重放时返回)、`IDEMPOTENCY_KEY_REQUIRED`(400)、`IDEMPOTENCY_KEY_CONFLICT`(409)、`IDEMPOTENCY_IN_PROGRESS`(409)、`IDEMPOTENCY_OWNER_LOST`(409)、`INVALID_TRANSITION`(409)、`SAFETY_PERMIT_NOT_RELEASED`(409)、`PERMIT_VERSION_CONFLICT`(409)、`REVIEW_VERSION_CONFLICT`(409：Agent 复核/重开的 `expected_version` 与当前不符或并发修改)、`INSUFFICIENT_STOCK`(409)、`RESERVATION_EXCEEDED`(409)、`RETURN_EXCEEDED`(409)、`ACTIVE_RESERVATION_ON_CLOSE`(409)、`CONTINUE_CONDITION_NOT_MET`(409)、`SOURCE_EVENT_CONFLICT`(409)。
+
+### 1.2 Agent 响应体 `error_code` 清单（非 HTTP 错误码，写入 `agent_run.error_code`）
+`MODEL_TIMEOUT`、`MODEL_RATE_LIMITED`、`MODEL_5XX`、`MODEL_BAD_REQUEST`、`MODEL_UNPARSEABLE`、`LICENSE_ALLOWLIST_GATE_FAILED`（Python 调用模型前 allowlist 门禁失败，未调用模型）、`LICENSE_VALIDATION_FAILED`（Java 响应后 allowlist/摘录校验失败）、`OUTPUT_UNVERIFIED`（Python 生成引用时摘录不是 chunk 原文子串或 `excerpt_hash` 自检失败）。
 
 ## 2. 登录与 JWT（本地登录 + 自签 JWT）
 
 - 账号存 `user` 表，密码只存 BCrypt 哈希；演示账号由 `scripts/seed` 读取环境变量 `DEMO_PASSWORD` 初始化。
-- `POST /api/auth/login` 校验用户名/密码：成功清零 `failed_login_count`、生成 JWT；失败累加，连续 5 次失败锁定 15 分钟，锁定期返回 429 `AUTH_ACCOUNT_LOCKED` + `Retry-After`；不区分“用户不存在/密码错”，统一 401 `AUTH_INVALID_CREDENTIALS`。
+- `POST /api/auth/login` 校验用户名/密码：成功清零 `failed_login_count`、生成 JWT；失败累加 `failed_login_count`，不区分“用户不存在/密码错”，统一 401 `AUTH_INVALID_CREDENTIALS`。**锁定边界（冻结）**：第 1–4 次失败返回 401；**第 5 次失败仍返回 401**（本次凭据错误）并在同一事务设置 `locked_until = now + 15 分钟`；从**第 6 次请求起**（含锁定期间任意密码）返回 429 `AUTH_ACCOUNT_LOCKED` + `Retry-After`（剩余秒数）；锁定到期后下一次请求视为新一轮（计数清零），成功登录清零计数。
 - JWT 由 Java 用 Nimbus `JwtEncoder` 签发，HS256；Spring Security OAuth2 Resource Server 用 Nimbus `JwtDecoder` 校验，不手写过滤器。
   - 密钥：环境变量 `JWT_SECRET`（≥ 32 字节，Base64 或原文按配置约定）；轮换时把新密钥放 `JWT_SECRET`、旧密钥放 `JWT_SECRET_PREVIOUS`（仅验签，可选），旧 token 自然过期（30 分钟）后移除旧密钥。
   - claims：`iss=equipops`、`aud=equipops-api`、`sub=user id`、`username`、**`role`（单值、小写角色枚举：`operator`/`technician`/`supervisor`/`storekeeper`）**、`workshop`（可空）、`iat`、`exp`（30 分钟）。**不使用 `roles` 复数 claim。**
@@ -103,8 +106,8 @@
 | POST | `/api/work-orders/{id}/submit-acceptance` | 维修工 own | 是 | `in_progress → pending_acceptance`；要求当前周期 `repair_record` 完整；结束维修周期；写 `first_submitted_at`（首次）、判定解决 SLA；通知报修人 |
 | POST | `/api/work-orders/{id}/acceptance` | 操作工（本车间/自己报的） | 是 | `{result:"passed"|"rejected", comment, rework_reason?}`；passed → `pending_close`（无其他停机活跃工单即结束停机、`ended_at`=本时间、设备 `running`；`pending_close` 不算停机活跃工单）；rejected → `returned`（`rework_reason` 必填）并同事务生成新安全许可版本（检查项重置、`HOLD`）；通知主管/维修工 |
 | POST | `/api/work-orders/{id}/close` | 维修主管 | 是 | `pending_close → completed`；锁工单行；存在 `active/partially_issued` 预占 → 409 `ACTIVE_RESERVATION_ON_CLOSE`；通知维修工+报修人 |
-| POST | `/api/work-orders/{id}/cancel` | 维修主管 | 是 | `{reason}`；仅 `pending_dispatch`/`assigned`/`accepted`/`paused`（且无任何维修周期）；锁顺序（涉及停机时先锁设备）→工单→备件→预占；**同一事务**：①若当前 `paused`，闭合打开的 `work_order_pause`（`ended_at`=操作时间、`duration_seconds`，清空工单暂停快照）；②对该工单**全部**预占（`active`/`partially_issued`/`issued`/`released`）释放剩余预占并对 `issued_quantity - returned_quantity` 自动生成 `return` 流水（最终 `returned` 或 `released`）；③关联停机重算/结束、`active_dedup_key` 释放、写审计、通知 |
-| POST | `/api/work-orders/{id}/merge` | 维修主管 | 是 | `{target_work_order_id, reason}`；源工单须为开放状态且非 `completed`/`cancelled`，目标工单须开放、同一设备、不能是自己；锁设备→两张工单（按 id 升序）→备件→预占；同一事务：①若源工单 `paused`，闭合打开的暂停区间并把时长计入未完成周期 `pause_seconds`；②源工单 `cancelled` + `cancel_reason=重复合并` + `merged_into_work_order_id=target`；③源工单未完成 `repair_cycle` 以 `end_reason=merged` 结束；④来源事件改挂目标工单；⑤源工单全部预占（含 `issued`/`released`）按 `/cancel` 相同规则释放剩余并自动退库；⑥停机关联：源行置 `merged`，目标**已存在**同一停机关联则复用该行（不重复插入），不存在才插入 `linked`，再重算 primary/停机结束；⑦释放 `active_dedup_key`，写审计，通知 `work_order_merged`；返回目标工单摘要 |
+| POST | `/api/work-orders/{id}/cancel` | 维修主管 | 是 | `{reason}`；仅 `pending_dispatch`/`assigned`/`accepted`/`paused`（且无任何维修周期）；锁顺序（涉及停机时先锁设备）→工单→备件→预占；**同一事务**：①若当前 `paused`，闭合打开的 `work_order_pause`（`ended_at`=操作时间、`duration_seconds`），更新工单 `pause_ended_at`=操作时间并**保留最近一次暂停快照**（不清空 `paused_from_status`/`pause_reason`/`pause_note`/`pause_started_at`）；②对该工单**全部**预占（`active`/`partially_issued`/`issued`/`released`）释放剩余预占并对 `issued_quantity - returned_quantity` 自动生成 `return` 流水（最终 `returned` 或 `released`）；③关联停机重算/结束、`active_dedup_key` 释放、写审计、通知 |
+| POST | `/api/work-orders/{id}/merge` | 维修主管 | 是 | `{target_work_order_id, reason}`；源工单须为开放状态且非 `completed`/`cancelled`，目标工单须开放、同一设备、不能是自己；锁设备→两张工单（按 id 升序）→备件→预占；同一事务：①若源工单 `paused`，闭合打开的暂停区间（`ended_at`=操作时间、`duration_seconds`，更新 `pause_ended_at` 并保留快照）并把时长计入未完成周期 `pause_seconds`；②源工单 `cancelled` + `cancel_reason=重复合并` + `merged_into_work_order_id=target`；③源工单未完成 `repair_cycle` 以 `end_reason=merged` 结束；④来源事件改挂目标工单；⑤源工单全部预占（含 `issued`/`released`）按 `/cancel` 相同规则释放剩余并自动退库；⑥停机关联：源行置 `merged`，目标**已存在**同一停机关联则复用该行（不重复插入），不存在才插入 `linked`，再重算 primary/停机结束；⑦释放 `active_dedup_key`，写审计，通知 `work_order_merged`；返回目标工单摘要 |
 | POST | `/api/work-orders/{id}/corrections` | 维修主管 | 是 | 仅 `completed`：`{reason, changes}`；追加 `work_order_correction`，不改原记录 |
 | POST | `/api/source-events/{event_row_id}/dedup-review` | 维修主管 | 是 | `{decision:"resolved_merged"|"resolved_separate", comment}`；仅 `pending` 状态可裁决；记录裁决人/时间/意见 + 审计 |
 
@@ -141,8 +144,9 @@
 }
 ```
 返回新版本（`version=1`, `result="APPROVAL_REQUIRED"`, 每项检查状态/提交人/时间）。主管调用 `safety-permits/review`（`expected_version: 1`，对 `shutdown_window`、`emergency_work_escalation` 分别 approve/reject）→ 新版本 `version=2`，全部批准时 `result="RELEASE"`。
-- `expected_version` 必须是当前最新版本号（首个确认用 0）；不一致 409 `PERMIT_VERSION_CONFLICT`。
-- 维修工重新提交安全确认时审批项重置为 `pending`；主管只改被决策的审批项。
+- **初始版本语义（冻结）**：无许可记录时 `latest_version=0`（不落库 version=0 行，等价于尚无许可/HOLD）；首次确认必须 `expected_version=0`，服务端按设备等级生成检查项（A/B → full 5 阻断 + 2 审批；C → simplified 仅 loto）并生成 `version=1`，不复制上一版本。有记录时最新版本 = `max(version)`。
+- `expected_version` 必须是当前 `latest_version`（无记录为 0）；不一致 409 `PERMIT_VERSION_CONFLICT`；主管审批要求 `latest_version >= 1`。
+- 维修工重新提交安全确认时审批项重置为 `pending`；主管只改被决策的审批项。转单批准、验收不通过时若 `latest=0` 生成 `version=1`，否则 `latest+1`，检查项按设备等级生成后全部 `pending`、`result=HOLD`。
 - C 类设备（`criticality=C`）：提交只接受 `loto` 一项；返回版本 `risk_level="simplified"`，满足即 `RELEASE`，无需主管审批。
 - `start` / `continue-repair` 示例 body：`{"expected_permit_version": 2}`；版本不一致 409 `PERMIT_VERSION_CONFLICT`，版本一致但结果非 `RELEASE` 409 `SAFETY_PERMIT_NOT_RELEASED`。
 - `accepted` 状态下未放行就 `pause` → 409 `SAFETY_PERMIT_NOT_RELEASED`。
@@ -151,13 +155,16 @@
 | 方法 | 路径 | 谁 | 幂等 | 说明 |
 |---|---|---|---|---|
 | POST | `/api/work-orders/{id}/advice` | 维修工 own | 是 | 仅 `in_progress`；请求体 `{query?}`（可选，≤500 字符；省略时用 `work_order.description` 作为检索问题；可选 query 参与幂等 request_hash，JSON body 规范化后计算）；Java 组装只读上下文（设备、工单 `description`、`equipment_event.payload` 白名单字段、历史已完成工单摘要、备件目录可用数量）调用 Python `/advise`，并用只读 allowlist 文件做响应二次许可校验（失败 fail closed → `status=failed`、`license_validation=failed`、复核 `license_violation`）；MySQL 事务写 `agent_run`（+必要时 `agent_review`、通知、审计）；返回：`{agent_run_id, status, evidence_label, input_redacted, redacted_fields, causes, steps, part_suggestions, citations, local_excerpts, review_required}` |
-| GET | `/api/agent-reviews` | 维修主管 | — | 复核队列（默认 `status=pending`） |
-| POST | `/api/agent-reviews/{id}/review` | 维修主管 | 是 | `{decision:"approved"|"rejected"|"needs_more_evidence", comment}`；通知发起维修工 |
+| GET | `/api/agent-reviews` | 维修主管 | — | 复核队列（默认 `status=pending`），返回 `agent_run` 摘要、`status`、`version` 与历史摘要 |
+| POST | `/api/agent-reviews/{id}/review` | 维修主管 | 是 | body `{decision:"approved"|"rejected"|"needs_more_evidence", comment, expected_version}`；仅 `status=pending` 且 `version == expected_version`，条件更新 `where id=? and version=? and status='pending'`（`version+1`，写 `agent_review_history`，通知发起维修工 `ai_review_result`）；版本不符或并发第二人 → 409 `REVIEW_VERSION_CONFLICT`；非 `pending` → 409 `INVALID_TRANSITION` |
+| POST | `/api/agent-reviews/{id}/reopen` | 维修工 own（发起该工单 AI 建议的维修工本人） | 是 | body `{expected_version, note?}`（`note` ≤200 字）；仅 `status=needs_more_evidence` 且 `version == expected_version`；补证据后重开：`needs_more_evidence → pending`、`version+1`、写 `agent_review_history`、通知维修主管 `ai_review_required`；版本不符 409 `REVIEW_VERSION_CONFLICT`；非 `needs_more_evidence` 409 `INVALID_TRANSITION` |
 | GET | `/api/agent-runs/{id}` | 维修工 own、维修主管 | — | 单次 AI 运行详情（状态、引用、依据标签、是否剔除输入、模型/语料版本） |
 
 - `agent_run`、`agent_review` 存 MySQL；`rag_*` 只在 Python 侧 SQLite。
-- **`local_excerpts` 与 DB 同名字段一致**：来自本地 FTS（可含 `local_only`，只在本系统展示，不发给模型）；`citations` 只能来自 `confirmed + external_ok` 且每条带 `doc_id/page/section/chunk_id/text_hash/file_hash/license_status/license_tag`；Python 同时返回 `sent_chunks`（发送给模型的每个 chunk 的同类元数据，与 `sent_chunk_ids` 一致），落库便于核查。
-- **Java 二次许可校验（fail closed）**：Java 加载只读 allowlist 文件（`RAG_ALLOWLIST_FILE`，由 Python 建库脚本生成，只含 confirmed+external_ok chunk 元数据与 `index_version`）；校验 `corpus_version == allowlist.index_version`、`sent_chunks`/`sent_chunk_ids` 全部在 allowlist 且哈希匹配、每条 `citations` 元数据完整且在 allowlist、`local_excerpts` 不在发送列表。任一不满足 → 丢弃输出，`status=failed`、`license_validation=failed`、`error_code=LICENSE_VALIDATION_FAILED`、清空 `citations`、建 `agent_review(reason=license_violation)` 并发 `ai_review_required`；allowlist 缺失/不可读同样全部 fail closed。
+- **`local_excerpts` 与 DB 同名字段一致**：来自本地 FTS（可含 `local_only`，只在本系统展示，不发给模型）；`citations` 只能来自 `confirmed + external_ok` 且每条带 `doc_id/page/section/chunk_id/text_hash/file_hash/license_status/license_tag/excerpt/excerpt_hash`；Python 同时返回 `sent_chunks`（发送给模型的每个 chunk 的同类元数据，与 `sent_chunk_ids` 一致），落库便于核查。
+- **摘录完整性（冻结）**：规范化规则 = Unicode NFKC、首尾去空白、连续空白（含换行/制表）折叠为单个空格；`excerpt_hash = hex(sha256(规范化 excerpt 的 UTF-8))`。Python 只从对应 allowlisted chunk 原文切出摘录并自检规范化摘录是 chunk 规范化文本的子串，否则返回 `status=failed`、`error_code=OUTPUT_UNVERIFIED`；Java 重算规范化 excerpt 的 sha256 并与 `excerpt_hash` 比较，不一致/缺失 → 按下方失败处理。
+- **Python 模型调用前强制 allowlist 门禁**：Python 在调用外部模型前加载同一只读 allowlist，校验 allowlist 版本 == 本地 `rag_index_meta.index_version`，且每个将要进入 prompt 的 chunk 都在 allowlist、`file_hash`/`text_hash` 匹配；allowlist 缺失/不可读、版本不符或任一 chunk 不合规 → **不得调用模型**，返回 `status=failed`、`error_code=LICENSE_ALLOWLIST_GATE_FAILED`、`citations=[]`、`evidence_label=manual_review_required`；Java 记 `license_validation=failed`、建 `agent_review(reason=license_violation)` 并通知主管。
+- **Java 二次许可校验（fail closed）**：Java 加载只读 allowlist 文件（`RAG_ALLOWLIST_FILE`，由 Python 建库脚本生成，只含 confirmed+external_ok chunk 元数据与 `index_version`）；校验 `index_version == allowlist.index_version`、`sent_chunks`/`sent_chunk_ids` 全部在 allowlist 且哈希匹配、每条 `citations` 元数据完整且在 allowlist 且 `excerpt_hash` 与规范化 excerpt 一致、`local_excerpts` 不在发送列表。任一不满足 → 丢弃输出，`status=failed`、`license_validation=failed`、`error_code=LICENSE_VALIDATION_FAILED`（或 `LICENSE_ALLOWLIST_GATE_FAILED`/`OUTPUT_UNVERIFIED` 原样保留）、清空 `citations`、建 `agent_review(reason=license_violation)` 并发 `ai_review_required`；allowlist 缺失/不可读同样全部 fail closed。
 - 输入防泄漏：Java 给每个自由文本字段带来源标签（`source=user_input|alarm_feed|history`）并限长（`description`/`query`/`raw_fault_text` ≤500 字、历史摘要每条 ≤200 字最多 5 条）传给 Python；Python 规范化后做多层检测（与 `local_only` chunk 最长公共子串 ≥12 字、8 字 shingle 重叠率 ≥0.15、local_only 文档标题指纹），**任一命中整字段剔除**，回传 `input_redacted=true`、`redacted_fields`、`redaction_methods`；Java 落库并建 `agent_review(reason=input_redaction)`。
 - 状态唯一映射（输入剔除四种组合全部覆盖）：
   - 部分剔除 + 剩余症状文本可调用模型：模型成功 → `succeeded`、`input_redacted=true`、`evidence_label=manual_review_required`；模型失败 → 本地检索有结果 `degraded` / 无结果 `failed`；两种都建 `agent_review(reason=input_redaction)`。
@@ -207,10 +214,13 @@
   - 处理：
     1. 自由文本长度校验/截断（description/query/raw_fault_text ≤500 字，历史摘要每条 ≤200 字最多 5 条），按来源标签视为不可信；
     2. 输入防泄漏（多层，任一命中整字段剔除）：规范化后与所有 `local_only` chunk 最长公共子串 ≥12 字、8 字 shingle 重叠率 ≥0.15、命中 local_only 文档标题指纹；记入 `redacted_fields`、`redaction_methods`；若剔除后没有可发送的症状文本 → 不调用模型；
-    3. SQLite FTS5 检索两路：本地展示路（可含 `local_only` 的 `local_excerpts`）；模型路（仅 `confirmed + external_ok` 片段进入 prompt）；
-    4. 一次 `ChatOpenAI` 调用（温度 0，超时 30 秒，重试策略见[测试设计](testing.md)）→ 结构化输出。
-  - 响应：`{status, evidence_label, input_redacted, redacted_fields[], redaction_methods[], causes[], steps[], part_suggestions[], citations[{doc_id, title, page, section, chunk_id, text_hash, file_hash, license_status, license_tag, excerpt}], local_excerpts[{doc_id, title, page, section, chunk_id, excerpt, license_status, license_tag, file_hash, text_hash}], model:{name, version}, temperature, corpus_version, prompt_hash, sent_chunk_ids[], sent_chunks[{chunk_id, doc_id, license_status, license_tag, file_hash, text_hash}], error_code}`
+    3. SQLite FTS5 检索两路：本地展示路（可含 `local_only` 的 `local_excerpts`）；模型路（仅 `confirmed + external_ok` 且通过前置 allowlist 门禁的片段）；
+    4. **调用模型前强制 allowlist 门禁**：加载只读 allowlist，校验版本 == 本地索引 `index_version`，校验每个将进入 prompt 的 chunk 在 allowlist 且 `file_hash`/`text_hash` 匹配；失败或 allowlist 不可读 → 不调用模型，返回 `status=failed`、`error_code=LICENSE_ALLOWLIST_GATE_FAILED`；无可用外部片段也不调用模型；
+    5. 一次 `ChatOpenAI` 调用（温度 0，超时 30 秒，重试策略见[测试设计](testing.md)）→ 结构化输出；
+    6. 生成引用时校验规范化 excerpt 是对应 chunk 原文子串并计算 `excerpt_hash`；失败返回 `status=failed`、`error_code=OUTPUT_UNVERIFIED`。
+  - 响应：`{status, evidence_label, input_redacted, redacted_fields[], redaction_methods[], causes[], steps[], part_suggestions[], citations[{doc_id, title, page, section, chunk_id, text_hash, file_hash, license_status, license_tag, excerpt, excerpt_hash}], local_excerpts[{doc_id, title, page, section, chunk_id, excerpt, license_status, license_tag, file_hash, text_hash}], model:{name, version}, temperature, index_version, prompt_hash, sent_chunk_ids[], sent_chunks[{chunk_id, doc_id, license_status, license_tag, file_hash, text_hash}], error_code}`
   - 响应不得缺少 `sent_chunks`/`citations` 元数据；Java 按 allowlist 二次校验（见 §4.5）。
+  - **不保存完整 prompt 原文**；`agent_run` 使用 `index_version`（哈希），`corpus_version` 只是 `rag_index_meta` 的人工标签，不用于校验。
   - 失败映射（Python 与 Java 一致，四种输入剔除组合见 4.5）：
     - 模型调用失败（超时/429/500/参数错误/输出不可解析）且本地检索有结果 → `status="degraded"`, `evidence_label="manual_review_required"`；
     - 模型调用失败且本地检索无结果或失败 → `status="failed"`, `evidence_label="manual_review_required"`；

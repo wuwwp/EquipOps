@@ -1,4 +1,4 @@
-# EquipOps 领域数据模型（v7）
+# EquipOps 领域数据模型（v8）
 
 > 本文是 EquipOps 一期数据模型基线，配套：[设计基线](design.md)、[API 契约](api.md)、[角色权限矩阵](permissions.md)、[SLA、通知与报表口径](operations-rules.md)、[测试设计](testing.md)。
 > 时间统一存 UTC，界面显示本地时间；金额 `decimal(14,2)`；工时 `decimal(6,2)`；数量整数或 `decimal(12,2)`；时间列用 `datetime(3)`；主键 `bigint` 自增；字符集 `utf8mb4`；引擎 `InnoDB`。
@@ -190,9 +190,10 @@
 
 #### work_order_pause（暂停区间）
 `id`、`work_order_id`、`paused_from_status`（accepted/in_progress）、`reason`（`waiting_parts`）、`note`（`varchar(200)`，可空；来自 `/pause` 请求的 `note`）、`started_at`、`ended_at`、`duration_seconds`、`created_at`。
-- 每次进入暂停写一行；正常恢复、**取消、合并**时都要闭合当前打开的暂停区间：补 `ended_at`（=操作时间）、`duration_seconds`，更新工单 `pause_ended_at`，并把本次时长计入当前打开的维修周期 `pause_seconds`（若存在周期）。`/pause` 请求的 `note` 超过 200 字 → 400；保存到本表 `note`、工单 `pause_note` 并写入 `audit_log` after。
+- 每次进入暂停写一行；正常恢复、**取消、合并**时都要闭合当前打开的暂停区间：补 `ended_at`（=操作时间）、`duration_seconds`，更新工单 `pause_ended_at`（=操作时间），并把本次时长计入当前打开的维修周期 `pause_seconds`（若存在周期）。`/pause` 请求的 `note` 超过 200 字 → 400；保存到本表 `note`、工单 `pause_note` 并写入 `audit_log` after。
+- **取消/合并后的快照语义（冻结）**：**不清空**工单暂停快照；`paused_from_status`/`pause_reason`/`pause_note`/`pause_started_at` 保留最近一次值，`pause_ended_at` 更新为操作时间（非空），表示最近一次暂停已闭合。当前是否处于暂停只由 `work_order.status = 'paused'` 判断；不存在“打开的暂停区间”（`work_order_pause.ended_at is null`）与 `status='paused'` 不一致的提交状态。
 - SLA 扣除和 `repair_cycle.pause_seconds` 都从这里计算。
-- 工单表上的 `paused_from_status/pause_note/pause_started_at/pause_ended_at/pause_reason` 只保留“最近一次暂停”快照。
+- 工单表上的 `paused_from_status/pause_note/pause_started_at/pause_ended_at/pause_reason` 只保留“最近一次暂停”快照（取消/合并后仍保留，不清空）。
 
 #### repair_cycle（维修周期，方案 B）
 `id`、`work_order_id`、`cycle_no`、`started_at`（**该周期**进入维修中的时间；返工周期为自己重新开工的时间，不是工单首次开工时间）、`ended_at`（该周期进入待验收的时间；被合并取消时=合并时间）、`end_reason`（`pending_acceptance` / `merged`）、`pause_seconds`（累加）、`is_rework`、`created_at`。唯一约束 `(work_order_id, cycle_no)`。
@@ -241,18 +242,21 @@
 ### 2.3 安全许可
 
 #### safety_permit（安全许可版本快照）
-`id`、`work_order_id`、`version`（每次评估递增，不覆盖历史）、`risk_level`（simplified/full）、`result`（HOLD/APPROVAL_REQUIRED/RELEASE）、`evaluated_at`、`created_by`、`created_at`。唯一 `(work_order_id, version)`；最新版本（version 最大）为当前结果。
+`id`、`work_order_id`、`version`（每次评估递增，不覆盖历史；**数据库只存 >=1 的行，不存 version=0 行**）、`risk_level`（simplified/full）、`result`（HOLD/APPROVAL_REQUIRED/RELEASE）、`evaluated_at`、`created_by`、`created_at`。唯一 `(work_order_id, version)`；最新版本（version 最大）为当前结果。
+- **初始版本语义（冻结）**：无任何 `safety_permit` 记录时，当前版本号 = 0（等价于“尚无许可，结果为 HOLD”，不是一条落库记录）。`latest_version = 有记录 ? max(version) : 0`。首次提交安全确认必须用 `expected_version=0`，生成 `version=1`；此时**按设备等级生成检查项**（`criticality=A/B` → `risk_level=full`，5 阻断项 + 2 审批项；`criticality=C` → `risk_level=simplified`，仅 `loto`），不复制上一版本。
+- **有上一版本时**：提交确认 / 主管审批复制上一版本检查项并生成 `version=latest+1`；转单批准、验收退回时生成 `version=latest+1`（若 `latest=0` 则生成 `version=1`），检查项按设备等级生成后全部置 `pending`、`result=HOLD`。
+- 版本 0 仅作为应用层“尚无许可”的初始期望值；任何 `safety-permit` 查询返回 `latest_version` 与行列表（无行时 `latest_version=0`）。
 
 #### safety_permit_check（检查项，逐项记录提交人与审批人）
 `id`、`permit_id`、`check_code`、`check_type`（blocking/approval）、`required`（0/1）、`status`（pending/satisfied/failed/approved/rejected）、`evidence`（text，可空）、`submitted_by`、`submitted_at`、`reviewed_by`、`reviewed_at`、`review_comment`、`created_at`、`updated_at`。唯一 `(permit_id, check_code)`。
 规则：
 - A/B 类 `risk_level=full`：检查项为 5 个阻断项 + 2 个审批项；C 类 `simplified`：只有 `loto` 一个阻断项。
 - 允许提交安全确认/主管审批的工单状态只有 `accepted` 与 `returned`；其他状态（含 `in_progress`、`paused`、`pending_acceptance` 等）→ 409 `INVALID_TRANSITION`。
-- 维修工提交安全确认（请求带 `expected_version`，并锁定工单行）：与最新版本不一致 → 409 `PERMIT_VERSION_CONFLICT`；一致则创建新版本：复制上一版本检查项，写入各阻断项提交结果（`satisfied`/`failed`）与证据，**审批项重置为 `pending` 并清空审批人/时间**；重新评估：任一阻断项未满足 → `HOLD`；否则存在审批项未批准 → `APPROVAL_REQUIRED`；否则 `RELEASE`。
-- 主管审批（请求带 `expected_version`，可对多个审批项一次决策，并锁定工单行）：版本不一致 → 409；一致则创建新版本：复制后把对应审批项改 `approved`（记录 `reviewed_by`、`reviewed_at`、`review_comment`）或 `rejected`（记录原因）；重新评估全部检查项：任一阻断项未满足 → `HOLD`；存在审批项为 `pending`/`rejected` → `APPROVAL_REQUIRED`；全部 `approved` → `RELEASE`。
+- 维修工提交安全确认（请求带 `expected_version`，并锁定工单行）：与最新版本不一致 → 409 `PERMIT_VERSION_CONFLICT`；一致则创建新版本（`expected_version=0` 时为 `version=1`，检查项**按设备等级生成**，不复制；否则 `version=latest+1`，复制上一版本检查项），写入各阻断项提交结果（`satisfied`/`failed`）与证据，**审批项重置为 `pending` 并清空审批人/时间**；重新评估：任一阻断项未满足 → `HOLD`；否则存在审批项未批准 → `APPROVAL_REQUIRED`；否则 `RELEASE`。
+- 主管审批（请求带 `expected_version`，可对多个审批项一次决策，并锁定工单行）：版本不一致或 `latest_version=0`（无许可记录）→ 409 `PERMIT_VERSION_CONFLICT`；一致则创建新版本：复制后把对应审批项改 `approved`（记录 `reviewed_by`、`reviewed_at`、`review_comment`）或 `rejected`（记录原因）；重新评估全部检查项：任一阻断项未满足 → `HOLD`；存在审批项为 `pending`/`rejected` → `APPROVAL_REQUIRED`；全部 `approved` → `RELEASE`。
 - **开工与恢复的并发一致**：`/start`（已接单/返工）与 `/continue-repair`（暂停恢复）请求体必须带 `expected_permit_version`；服务端在同一事务内锁定 `work_order` 行、读取最新许可版本，版本不一致 → 409 `PERMIT_VERSION_CONFLICT`，结果不是 `RELEASE` → 409 `SAFETY_PERMIT_NOT_RELEASED`。安全确认/审批提交同样先锁 `work_order` 行，因此“许可变为 HOLD”与“开工/恢复”互斥串行，不会出现用旧放行版本开工。
 - 验收不通过（`pending_acceptance → returned`）时，同事务生成新许可版本（version+1，检查项全部重置为 `pending`，`result=HOLD`），维修工必须重新提交安全确认后才能重新开工。
-- 转单批准时生成新版本（检查项全部重置为 `pending`，`result=HOLD`）。
+- 转单批准与验收不通过时生成新版本：`latest=0` 生成 `version=1`，否则 `version=latest+1`；检查项按当前设备等级生成（若已有版本可复制结构）后全部重置为 `pending`，`result=HOLD`。
 
 ### 2.4 备件
 
@@ -339,18 +343,25 @@
 > 数据库归属：`agent_run`、`agent_review` 与工单/用户/通知/审计同在 MySQL（同库事务，不跨库）；`rag_document`、`rag_chunk`、`rag_chunk_fts`、`rag_index_meta` 只在 Python 侧 SQLite 索引文件中，由建库脚本生成，Java 不读写 SQLite。
 
 #### agent_run（AI 输出与请求锁，MySQL）
-`id`、`work_order_id`、`requested_by`、`status`（succeeded/degraded/failed）、`evidence_label`、`output`（json：causes/steps/part_suggestions）、`citations`（json：每条含 `doc_id/page/section/chunk_id/text_hash/file_hash/license_status/license_tag`）、`local_excerpts`（json：本地检索展示的手册片段，可含 local_only，不发给模型；API 响应字段同名 `local_excerpts`）、`prompt_hash`、`sent_chunk_ids`（json：实际发给模型的 chunk_id，只可能来自 confirmed+external_ok）、`sent_chunks`（json：Python 返回的发送片段元数据 `{chunk_id, doc_id, license_status, license_tag, file_hash, text_hash}`，供 Java 与 allowlist 核对）、`input_redacted`（tinyint）、`redacted_fields`（json：被剔除的自由文本字段名）、`redaction_methods`（json：命中的检测方法列表，如 `substring12`/`shingle8_015`/`title_fingerprint`）、`license_validation`（`passed`/`failed`，Java 二次校验结果）、`model_name`、`model_version`、`temperature`（0）、`corpus_version`（= Python 索引的 `index_version`）、`response_hash`、`duration_ms`、`error_code`、`created_at`。
+`id`、`work_order_id`、`requested_by`、`status`（succeeded/degraded/failed）、`evidence_label`、`output`（json：causes/steps/part_suggestions）、`citations`（json：每条含 `doc_id/page/section/chunk_id/text_hash/file_hash/license_status/license_tag/excerpt/excerpt_hash`）、`local_excerpts`（json：本地检索展示的手册片段，可含 local_only，不发给模型；API 响应字段同名 `local_excerpts`）、`prompt_hash`、`sent_chunk_ids`（json：实际发给模型的 chunk_id，只可能来自 confirmed+external_ok）、`sent_chunks`（json：Python 返回的发送片段元数据 `{chunk_id, doc_id, license_status, license_tag, file_hash, text_hash}`，供 Java 与 allowlist 核对）、`input_redacted`（tinyint）、`redacted_fields`（json：被剔除的自由文本字段名）、`redaction_methods`（json：命中的检测方法列表，如 `substring12`/`shingle8_015`/`title_fingerprint`）、`license_validation`（`passed`/`failed`，Java 二次校验结果）、`model_name`、`model_version`、`temperature`（0）、`index_version`（= Python 索引的 `index_version`；**不使用 `corpus_version` 存哈希**）、`response_hash`、`duration_ms`、`error_code`、`created_at`。
 - 不存完整 prompt 原文（避免日志留存手册片段/个人信息），只存哈希、发送的 chunk 元数据列表和输出。
-- **Java 二次许可校验（fail closed）**：Python 建索引时同时生成只读 `allowlist` 文件（`RAG_ALLOWLIST_FILE` 挂载给 Java，只含 `confirmed + external_ok` 的 chunk 元数据：`chunk_id/doc_id/file_hash/text_hash` 与 `index_version`）。Java 启动/刷新时加载 allowlist；收到 `/advise` 响应后逐条校验：`corpus_version == allowlist.index_version`、`sent_chunks` 与 `sent_chunk_ids` 一致且每个 chunk 都在 allowlist、`text_hash`/`file_hash` 匹配、每条 `citations` 都带完整元数据且命中 allowlist、`local_excerpts` 不在 `sent_chunk_ids` 中。任何缺失、版本不符或不在 allowlist → 丢弃 AI 输出，置 `status=failed`、`license_validation=failed`、`error_code=LICENSE_VALIDATION_FAILED`、清空 `citations`、建 `agent_review(reason=license_violation)` 并发 `ai_review_required` 通知主管。allowlist 缺失/不可读同样 fail closed（全部响应失败）。
+- **摘录完整性**：规范化规则 = Unicode NFKC、首尾去空白、连续空白（含换行/制表）折叠为单个空格；`excerpt_hash = hex(sha256(规范化 excerpt 的 UTF-8))`。Python 生成引用时只从对应 allowlisted chunk 原文切出摘录并校验规范化摘录是该 chunk 规范化文本的子串，同时计算 `excerpt_hash`；Java 重算规范化 excerpt 的 sha256 并与 `excerpt_hash` 比较，不一致 → fail closed（视为许可/输出校验失败）。规范化摘录不是 chunk 原文子串或缺少 `excerpt_hash` → 同 fail closed。
+- **Python 模型调用前强制 allowlist 门禁（前置门禁，必须）**：Python 与 Java 读取同一份只读 allowlist（路径由部署配置提供/共享卷，`RAG_ALLOWLIST_FILE`），在**调用外部模型之前**逐条校验将进入 prompt 的每个 chunk：存在 allowlist、`index_version` 与 allowlist 一致、`file_hash`/`text_hash` 匹配；同时校验 allowlist 版本等于本地索引 `rag_index_meta.index_version`。allowlist 缺失/不可读、版本不一致或任一 chunk 不在 allowlist/哈希不符 → **不得调用模型**，直接返回 `status=failed`、`error_code=LICENSE_ALLOWLIST_GATE_FAILED`、`evidence_label=manual_review_required`、`citations=[]`；Java 记 `license_validation=failed`、建 `agent_review(reason=license_violation)` 并通知主管。若本该进入模型路的候选 chunk 为空（无可用外部片段），也不调用模型，按 `degraded`（本地有摘录）/`failed`（无）处理。
+- **Java 二次许可校验（响应后 fail closed，保留）**：Java 启动/刷新时加载 allowlist；收到 `/advise` 响应后逐条校验：`index_version == allowlist.index_version`、`sent_chunks` 与 `sent_chunk_ids` 一致且每个 chunk 都在 allowlist、`text_hash`/`file_hash` 匹配、每条 `citations` 都带完整元数据且命中 allowlist 且 `excerpt_hash` 与规范化 excerpt 一致、`local_excerpts` 不在 `sent_chunk_ids` 中。任何缺失、版本不符或不在 allowlist → 丢弃 AI 输出，置 `status=failed`、`license_validation=failed`、`error_code=LICENSE_VALIDATION_FAILED`、清空 `citations`、建 `agent_review(reason=license_violation)` 并发 `ai_review_required` 通知主管。allowlist 缺失/不可读同样 fail closed（全部响应失败）。
 - Java 写入规则：调用 Python `/advise` 返回并通过上述校验后，在一个 MySQL 事务里写 `agent_run` +（需要时）`agent_review` + `notification` + `audit_log`；失败不改变工单状态/库存。若该事务失败，按幂等记录租约规则重试，不会产生业务副作用（AI 建议本身只读）。
 
 #### agent_review（主管复核队列，MySQL）
-`id`、`work_order_id`、`agent_run_id`、`reason`（low_evidence/no_evidence/evidence_conflict/tool_failure/input_redaction）、`status`（pending/approved/rejected/needs_more_evidence）、`reviewed_by`、`reviewed_at`、`comment`、`created_at`。
+`id`、`work_order_id`、`agent_run_id`、`reason`（枚举与应用校验：`low_evidence`/`no_evidence`/`evidence_conflict`/`tool_failure`/`input_redaction`/`license_violation`）、`status`（`pending`/`approved`/`rejected`/`needs_more_evidence`）、`version`（int，初始 1，每次状态变化 +1，用于并发校验）、`reviewed_by`、`reviewed_at`、`comment`、`created_at`、`updated_at`。
+- 状态机：`pending → approved`（终态）；`pending → rejected`（终态）；`pending → needs_more_evidence`（待补证据）；`needs_more_evidence → pending`（维修工补证据后调用 `POST /api/agent-reviews/{id}/reopen`，`version+1`，通知主管 `ai_review_required`）；其余迁移 409 `INVALID_TRANSITION`；`approved`/`rejected` 为终态不可再操作。
+- 并发：主管复核 `POST /api/agent-reviews/{id}/review` 与维修工重开 `POST /api/agent-reviews/{id}/reopen` 都必须带 `expected_version`，条件更新 `where id=? and version=? and status=预期状态`；影响行数 0 → 409 `REVIEW_VERSION_CONFLICT`（并发第二人）或 `INVALID_TRANSITION`（状态不允许）。两个不同幂等 key 的主管并发复核同一版本只有一个成功（C-20）。
+
+#### agent_review_history（复核历史，MySQL）
+`id`、`review_id`、`from_status`、`to_status`、`actor_id`、`actor_role`、`comment`、`created_at`。每次 `review` 或 `reopen` 在同一事务追加一行；用于完整审计/回看，不修改历史行。
 
 #### rag_document / rag_chunk / rag_index_meta / allowlist（RAG，SQLite 文件 + 只读 allowlist，仅 Python 建库生成）
 - `rag_document`：`doc_id`（主键）、`title`、`doc_type`、`equipment_type`、`version`、`source_url`、`license_tag`（external_ok/local_only）、`license_status`（confirmed/review_required/local_only）、`acquired_at`、`file_hash`（sha256）、`confirmed_by`、`confirmed_at`。check 约束：`not (license_tag = 'external_ok' and license_status <> 'confirmed')`。
 - `rag_chunk`：`chunk_id`（主键）、`doc_id`、`page`、`section`、`ordinal`、`text`、`text_hash`（sha256）。FTS5 虚表 `rag_chunk_fts` 存 `text`，与 `rag_chunk` 通过 `chunk_id` 关联。
-- `rag_index_meta`：`index_version`（主键，= 全部文档 `file_hash` + chunk `text_hash` 排序后的 sha256）、`corpus_version`（人工可读标签，如 `2026-12-v1`）、`built_at`、`doc_count`、`chunk_count`。
+- `rag_index_meta`：`index_version`（主键，= 全部文档 `file_hash` + chunk `text_hash` 排序后的 sha256；API/allowlist/agent_run 版本校验统一用这个字段）、`corpus_version`（仅作人工可读标签，如 `2026-12-v1`，**不用于版本校验**）、`built_at`、`doc_count`、`chunk_count`。
 - **allowlist 文件**（如 `rag_allowlist.json`，由建库脚本与索引同事务/原子生成，只读挂载给 Java）：`{index_version, chunks:[{chunk_id, doc_id, file_hash, text_hash}]}`，只包含 `license_status='confirmed' and license_tag='external_ok'` 的 chunk；不包含全文、不包含 local_only 任何信息。Java 用其做响应二次校验（见 agent_run）。
 - 检索：`select ... from rag_chunk join rag_document on ... where rag_document.equipment_type = ?`（先 FTS5 查 chunk 再 JOIN 过滤）。
 - 本地展示路：所有许可状态中可本地检索的文档（含 local_only）；模型路：仅 `license_status='confirmed' and license_tag='external_ok'`。两路分开返回，模型请求体只能出现第二路的 chunk。

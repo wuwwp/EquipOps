@@ -1,7 +1,7 @@
-# EquipOps 数据与许可（v8）
+# EquipOps 数据与许可（v9）
 
 > 配套：[设计基线](design.md)、[领域数据模型](domain-model.md)、[测试设计](testing.md)。
-> 更新：2026-12-19。本文记录一期语料、索引设计、只读 allowlist、许可三态矩阵、版本锁与防泄漏规则。
+> 更新：2026-12-19。本文记录一期语料、索引设计、只读 allowlist（Python 前置 + Java 后置）、许可三态矩阵、版本锁与防泄漏规则。
 
 ## 一、一期范围与数据规模
 
@@ -42,11 +42,14 @@
 - 索引：**SQLite FTS5**（持久化文件，重启不丢）。
 - 文档表 `rag_document`：`doc_id`、标题、类型、`equipment_type`（空压机/通用）、`version`、来源 URL、`license_tag`（external_ok/local_only）、`license_status`（confirmed/review_required/local_only）、`acquired_at`、`file_hash`（sha256）、`confirmed_by`、`confirmed_at`；check 约束 `external_ok` 必须 `confirmed`。
 - 分块表 `rag_chunk`：`chunk_id`、`doc_id`、页码、章节、`ordinal`、原文片段、`text_hash`（sha256）。
-- 索引元数据 `rag_index_meta`：`index_version`（全部文档 `file_hash` + 块 `text_hash` 排序后 sha256）、`corpus_version`（如 `2026-12-v1`）、`built_at`、`doc_count`、`chunk_count`。
+- 索引元数据 `rag_index_meta`：`index_version`（全部文档 `file_hash` + 块 `text_hash` 排序后 sha256；**API/allowlist/agent_run 版本校验统一用这个字段**）、`corpus_version`（仅人工可读标签，如 `2026-12-v1`，不用于校验）、`built_at`、`doc_count`、`chunk_count`。
 - 建库脚本：可重复执行（按 doc_id 删除旧块再插入，或按文件哈希跳过）；内容未变时 `index_version` 不变，变了则变化；输出建库报告（文档数、块数、索引版本、失败文件）。
 - 检索：FTS5/BM25；**设备类型过滤通过 `rag_chunk JOIN rag_document ON doc_id` 后 `WHERE rag_document.equipment_type = ?`**；返回文档名、页码、章节、原文片段、分数、`text_hash`。
-- 版本锁：`agent_run` 记录 `prompt_hash`、`sent_chunk_ids` 与 `sent_chunks`（每项含 `chunk_id/doc_id/license_status/license_tag/file_hash/text_hash`，只能是 confirmed + external_ok）、`citations`（每条含同样许可元数据与 excerpt）、`local_excerpts`（本地展示用，不发给模型，API 同名字段）、`input_redacted`/`redacted_fields`/`redaction_methods`、`license_validation`、`model_name/model_version`、`temperature=0`、`corpus_version`（= `index_version`）、`response_hash`；不保存完整 prompt 原文。
-- **只读 allowlist**：建库脚本在写 SQLite 索引的同时原子生成 `rag_allowlist.json`（`{index_version, chunks:[{chunk_id, doc_id, file_hash, text_hash}]}`，只含 confirmed+external_ok chunk，不含全文或 local_only 信息），挂载给 Java 只读使用；Java 校验响应版本、`sent_chunks`/`sent_chunk_ids`、`citations` 全部命中 allowlist 且哈希一致，任何缺失/不符 fail closed（`status=failed`、`license_validation=failed`、`agent_review(reason=license_violation)`）；allowlist 不可读也全部失败。
+- 版本锁：`agent_run` 记录 `prompt_hash`、`sent_chunk_ids` 与 `sent_chunks`（每项含 `chunk_id/doc_id/license_status/license_tag/file_hash/text_hash`，只能是 confirmed + external_ok）、`citations`（每条含同样许可元数据、`excerpt`、`excerpt_hash = sha256(规范化 excerpt)`）、`local_excerpts`（本地展示用，不发给模型，API 同名字段）、`input_redacted`/`redacted_fields`/`redaction_methods`、`license_validation`、`model_name/model_version`、`temperature=0`、**`index_version`**（不使用 `corpus_version` 存哈希）、`response_hash`；不保存完整 prompt 原文。
+- **只读 allowlist 与前置/后置双校验**：建库脚本在写 SQLite 索引的同时原子生成 `rag_allowlist.json`（`{index_version, chunks:[{chunk_id, doc_id, file_hash, text_hash}]}`，只含 confirmed+external_ok chunk，不含全文或 local_only 信息），挂载给 Python 与 Java 只读使用。
+  - **前置门禁（Python，调用模型前）**：allowlist 可读、`allowlist.index_version == rag_index_meta.index_version`、每个将进入 prompt 的 chunk 在 allowlist 且 `file_hash`/`text_hash` 匹配；任一不满足 → **不调用外部模型**，返回 `status=failed`、`error_code=LICENSE_ALLOWLIST_GATE_FAILED`、`citations=[]`、`manual_review_required`；Java 记 `license_validation=failed`、建 `agent_review(reason=license_violation)`。
+  - **后置校验（Java，收到响应后）**：校验 `index_version`、`sent_chunks`/`sent_chunk_ids`、`citations` 元数据/哈希命中 allowlist、`excerpt_hash` 与规范化 excerpt 一致；任何缺失/不符丢弃输出（`LICENSE_VALIDATION_FAILED`，或保留 `LICENSE_ALLOWLIST_GATE_FAILED`/`OUTPUT_UNVERIFIED`）、清空 `citations`、建 `license_violation` 复核；allowlist 不可读也全部失败。
+  - **摘录完整性**：规范化 = Unicode NFKC + 首尾去空白 + 连续空白折叠为单空格；Python 校验摘录是 chunk 原文规范化文本的子串并计算 `excerpt_hash`，否则返回 `OUTPUT_UNVERIFIED`；Java 重算校验。
 - 数据库归属：`rag_document`、`rag_chunk`、`rag_chunk_fts`、`rag_index_meta` 与 allowlist 只在 Python 侧构建（Java 只读 allowlist，不读 SQLite）；`agent_run`、`agent_review` 存 MySQL（与工单/通知/审计同库事务）。
 - 输入防泄漏：Java 给自由文本带来源标签（`user_input`/`alarm_feed`/`history`）并限长（description/query/raw_fault_text ≤500 字，历史摘要每条 ≤200 字最多 5 条）；Python 规范化后做三层检测（与 `local_only` chunk 最长公共子串 ≥12 字、8 字 shingle 重叠率 ≥0.15、local_only 文档标题指纹），任一命中整字段剔除，返回 `input_redacted=true`、`redacted_fields`、`redaction_methods`，建 `agent_review(reason=input_redaction)`；整段无可发送症状文本则不调用模型。启发式为纵深防御之一，不宣称绝对识别改写/拼接。
 - 一期不建 `knowledge_article`（关单生成知识草稿放二期）。
