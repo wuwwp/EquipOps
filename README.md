@@ -2,7 +2,7 @@
 
 > 面向中小制造工厂的设备运维与故障应急平台。
 >
-> **状态：设计阶段（基线 v14）。** 设计基线已完成第十三轮修订（基于 [docs/pre-coding-audit.md](docs/pre-coding-audit.md) 外部编码前审计）并完成 v14 定向复核收尾（补齐 P1-04/P1-11/P1-16/P1-17 四项），业务代码尚未开始；工程资产（DDL/OpenAPI/锁文件/golden vectors/夹具/运行手册）统一列入 [docs/design.md](docs/design.md) §9「编码前放行门（v13 建立，v14 沿用）」，通过后方可进入编码。
+> **状态：设计阶段（基线 v14）。** 设计基线已完成第十三轮修订（基于 [docs/archive/pre-coding-audit.md](docs/archive/pre-coding-audit.md) 外部编码前审计）并完成 v14 定向复核收尾（补齐 P1-04/P1-11/P1-16/P1-17 四项），业务代码尚未开始；工程资产（DDL/OpenAPI/锁文件/golden vectors/夹具/运行手册）统一列入 [docs/design.md](docs/design.md) §9「编码前放行门（v13 建立，v14 沿用）」，通过后方可进入编码。
 
 ### v14 变更摘要
 
@@ -67,7 +67,7 @@ equipops/
 ├─ backend/        # Java 后端（Spring Boot）
 ├─ frontend/       # Vue 3 电脑端 + H5
 ├─ agent/          # Python AI 助手
-├─ docs/           # 公开设计/架构/测试文档（含 pre-coding-audit.md）
+├─ docs/           # 公开设计/架构/测试文档（历史审计在 docs/archive/pre-coding-audit.md）
 ├─ scripts/        # 种子数据 / 告警模拟 / 评测脚本
 └─ tests/          # 金标工单 / E2E / RAG 评测夹具
 ```
@@ -81,7 +81,7 @@ equipops/
 - [SLA、通知与报表口径](docs/operations-rules.md)
 - [测试设计](docs/testing.md)
 - [数据与许可](docs/data-license.md)
-- [外部编码前审计（原始副本，v13 修订依据）](docs/pre-coding-audit.md)
+- [外部编码前审计（原始副本，v13 修订依据）](docs/archive/pre-coding-audit.md)
 
 全部文档当前版本：v14（设计基线、领域数据模型、API 契约、角色权限矩阵、SLA/通知/报表口径、测试设计、数据与许可）。许可证据 manifest：`docs/licenses/manifest.jsonl`。
 
