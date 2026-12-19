@@ -1,4 +1,4 @@
-# EquipOps：SLA、通知与报表口径（v3，冻结）
+# EquipOps：SLA、通知与报表口径（v4，冻结）
 
 > 配套：[设计基线](design.md)、[领域数据模型](domain-model.md)、[API 契约](api.md)。
 > 本文冻结一期可验收的 SLA 具体值、通知策略与报表统计口径；测试断言以本文为准。
@@ -59,7 +59,7 @@
 | 主管关单 | 负责维修工 + 报修人 | `work_order_closed` |
 | 主管取消工单 | 报修人（按“报修人接收人规则”）；若已派单/已接单则通知负责维修工 | `work_order_cancelled` |
 | 主管合并重复工单（源工单被合并取消） | 源工单报修人（按“报修人接收人规则”）；源工单负责维修工（若已派单/已接单） | `work_order_merged` |
-| AI 建议进入复核队列：低依据（`low_evidence`）、无依据（`no_evidence`）、证据冲突（`evidence_conflict`）、模型/检索失败（`tool_failure`）、输入含仅本地内容被剔除（`input_redaction`）——任何 `agent_review` 创建时 | 维修主管 | `ai_review_required` |
+| AI 建议进入复核队列：低依据（`low_evidence`）、无依据（`no_evidence`）、证据冲突（`evidence_conflict`）、模型/检索失败（`tool_failure`）、输入含仅本地内容被剔除（`input_redaction`）、Java 二次许可校验失败（`license_violation`）——任何 `agent_review` 创建时 | 维修主管 | `ai_review_required` |
 | 主管完成 AI 复核 | 发起 AI 建议的维修工 | `ai_review_result` |
 
 > 注：主管审批安全许可的结果同时体现在工单详情；`safety_approval_result` 只发给负责维修工。

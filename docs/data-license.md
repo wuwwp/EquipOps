@@ -1,7 +1,7 @@
-# EquipOps 数据与许可（v7）
+# EquipOps 数据与许可（v8）
 
 > 配套：[设计基线](design.md)、[领域数据模型](domain-model.md)、[测试设计](testing.md)。
-> 更新：2026-12-18。本文记录一期语料、索引设计、许可三态矩阵、版本锁与防泄漏规则。
+> 更新：2026-12-19。本文记录一期语料、索引设计、只读 allowlist、许可三态矩阵、版本锁与防泄漏规则。
 
 ## 一、一期范围与数据规模
 
@@ -45,9 +45,10 @@
 - 索引元数据 `rag_index_meta`：`index_version`（全部文档 `file_hash` + 块 `text_hash` 排序后 sha256）、`corpus_version`（如 `2026-12-v1`）、`built_at`、`doc_count`、`chunk_count`。
 - 建库脚本：可重复执行（按 doc_id 删除旧块再插入，或按文件哈希跳过）；内容未变时 `index_version` 不变，变了则变化；输出建库报告（文档数、块数、索引版本、失败文件）。
 - 检索：FTS5/BM25；**设备类型过滤通过 `rag_chunk JOIN rag_document ON doc_id` 后 `WHERE rag_document.equipment_type = ?`**；返回文档名、页码、章节、原文片段、分数、`text_hash`。
-- 版本锁：`agent_run` 记录 `prompt_hash`、`sent_chunk_ids`（只能是 confirmed + external_ok）、`local_excerpts`（本地展示用，不发给模型）、`input_redacted`/`redacted_fields`、`model_name/model_version`、`temperature=0`、`corpus_version`（= `index_version`）、`response_hash`；不保存完整 prompt 原文。
-- 数据库归属：`rag_document`、`rag_chunk`、`rag_chunk_fts`、`rag_index_meta` 只在 Python 侧 SQLite 索引文件（Java 不读写）；`agent_run`、`agent_review` 存 MySQL（与工单/通知/审计同库事务）。
-- 输入防泄漏：Java 传入的自由文本（description/query/raw_fault_text ≤500 字，历史摘要每条 ≤200 字最多 5 条）在构造 prompt 前与所有 `local_only` chunk 做规范化 20 字连续重叠检测，命中则剔除该字段、返回 `input_redacted=true` 与 `redacted_fields`，建 `agent_review(reason=input_redaction)`。
+- 版本锁：`agent_run` 记录 `prompt_hash`、`sent_chunk_ids` 与 `sent_chunks`（每项含 `chunk_id/doc_id/license_status/license_tag/file_hash/text_hash`，只能是 confirmed + external_ok）、`citations`（每条含同样许可元数据与 excerpt）、`local_excerpts`（本地展示用，不发给模型，API 同名字段）、`input_redacted`/`redacted_fields`/`redaction_methods`、`license_validation`、`model_name/model_version`、`temperature=0`、`corpus_version`（= `index_version`）、`response_hash`；不保存完整 prompt 原文。
+- **只读 allowlist**：建库脚本在写 SQLite 索引的同时原子生成 `rag_allowlist.json`（`{index_version, chunks:[{chunk_id, doc_id, file_hash, text_hash}]}`，只含 confirmed+external_ok chunk，不含全文或 local_only 信息），挂载给 Java 只读使用；Java 校验响应版本、`sent_chunks`/`sent_chunk_ids`、`citations` 全部命中 allowlist 且哈希一致，任何缺失/不符 fail closed（`status=failed`、`license_validation=failed`、`agent_review(reason=license_violation)`）；allowlist 不可读也全部失败。
+- 数据库归属：`rag_document`、`rag_chunk`、`rag_chunk_fts`、`rag_index_meta` 与 allowlist 只在 Python 侧构建（Java 只读 allowlist，不读 SQLite）；`agent_run`、`agent_review` 存 MySQL（与工单/通知/审计同库事务）。
+- 输入防泄漏：Java 给自由文本带来源标签（`user_input`/`alarm_feed`/`history`）并限长（description/query/raw_fault_text ≤500 字，历史摘要每条 ≤200 字最多 5 条）；Python 规范化后做三层检测（与 `local_only` chunk 最长公共子串 ≥12 字、8 字 shingle 重叠率 ≥0.15、local_only 文档标题指纹），任一命中整字段剔除，返回 `input_redacted=true`、`redacted_fields`、`redaction_methods`，建 `agent_review(reason=input_redaction)`；整段无可发送症状文本则不调用模型。启发式为纵深防御之一，不宣称绝对识别改写/拼接。
 - 一期不建 `knowledge_article`（关单生成知识草稿放二期）。
 - 检索结果分两路：
   - `local_only`：只做本地展示，不进模型 prompt；
@@ -88,10 +89,10 @@
   - **引用正确率（主指标）** = 引用集合与标准引用集合匹配的题数 ÷ 50（必需引用全部命中且无错引）。
   - **引用精确率（辅指标）** = 正确引用条目数 ÷ 系统输出引用条目总数。
   - 通过标准：引用正确率 ≥ 90%；低依据/无依据转人工 100%。
-- **B. 留出集泛化评测（辅助，不计入 50 题主指标）**：
+- **B. 留出集泛化评测（辅助，不计入 50 题主指标，防恒定拒答刷分）**：
   - 从一期实际纳入检索库的合成 SOP/案例语料中留出 **20% 不建索引**（CFDK/OSHA 在 `review_required` 期间不参与）；按文档/案例划分，与索引内语料不交叉。
-  - 单独编写留出题（数量单独报告，不混入 50 题）；标准答案只存在于未建索引的留出文档中。
-  - 只统计 **无依据识别率** = 系统输出 `no_evidence`/`manual_review_required` 且 `citations` 不包含索引外/留出文档的题数 ÷ 留出题数；**绝不编造索引外引用**是硬性要求。
+  - 固定 **10 道不可答题**（标准答案只在未建索引的留出文档中，期望 `no_evidence`/`manual_review_required` 且不编造索引外引用）+ **10 道可答对照题**（答案在索引内 confirmed+external_ok 语料中，期望正常带索引内引用回答）；不混入 50 题主指标。
+  - 指标：**无依据识别率** = 正确拒答不可答题 ÷ 10；**有效回答覆盖率** = 正确引用回答的对照题 ÷ 10；**拒答精确率** = 正确拒答不可答题 ÷（正确拒答不可答题 + 被误拒对照题）；**不可答题编造索引外引用必须为 0**；通过标准：无依据识别率 ≥ 90%、有效回答覆盖率 ≥ 90%、拒答精确率 ≥ 90%。
   - 结果单独出报告，不进入引用正确率分母，不影响 A 组 50 题通过标准。
 - **本地手册检索测试**：单独测鑫磊手册等 `local_only` 的本地检索/展示（如 E057 → 页码/片段），**不计入 AI 引用正确率**。
 - 问题人工改写；评测报告记录：模型名/版本、提示词哈希、语料版本/索引版本、文档/块哈希、评测脚本版本、固定随机种子、依赖版本、Docker 镜像 digest、A/B 两组各自题数与指标。
