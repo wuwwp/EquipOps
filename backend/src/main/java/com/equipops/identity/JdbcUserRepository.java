@@ -6,6 +6,7 @@ import java.sql.Types;
 import java.time.Instant;
 import java.time.LocalDateTime;
 import java.time.ZoneOffset;
+import java.util.List;
 import java.util.Optional;
 
 import org.springframework.jdbc.core.JdbcTemplate;
@@ -21,6 +22,8 @@ public class JdbcUserRepository implements UserRepository {
     private static final String SELECT_BY_USERNAME_FOR_UPDATE = "select " + SELECT_COLUMNS
             + " from `user` where username = ? for update";
     private static final String SELECT_BY_ID = "select " + SELECT_COLUMNS + " from `user` where id = ?";
+    private static final String SELECT_ENABLED_TECHNICIANS = "select id, display_name, workshop, enabled "
+            + "from `user` where role = 'technician' and enabled = 1 order by id asc";
     private static final String UPDATE_LOGIN_FAILURE = "update `user` set failed_login_count = ?, locked_until = ? "
             + "where id = ?";
     private static final String UPDATE_LOGIN_SUCCESS = "update `user` set failed_login_count = 0, locked_until = null, "
@@ -40,6 +43,16 @@ public class JdbcUserRepository implements UserRepository {
     @Override
     public Optional<UserAccount> findById(long id) {
         return jdbcTemplate.query(SELECT_BY_ID, this::mapRow, id).stream().findFirst();
+    }
+
+    @Override
+    public List<TechnicianSummary> findEnabledTechnicians() {
+        return jdbcTemplate.query(SELECT_ENABLED_TECHNICIANS, (resultSet, rowNumber) ->
+                new TechnicianSummary(
+                        resultSet.getLong("id"),
+                        resultSet.getString("display_name"),
+                        resultSet.getString("workshop"),
+                        resultSet.getBoolean("enabled")));
     }
 
     @Override

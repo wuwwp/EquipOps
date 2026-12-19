@@ -1,13 +1,16 @@
 package com.equipops.testsupport;
 
 import java.time.Instant;
+import java.util.Comparator;
 import java.util.HashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.concurrent.atomic.AtomicLong;
 
 import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
 
+import com.equipops.identity.TechnicianSummary;
 import com.equipops.identity.UserAccount;
 import com.equipops.identity.UserRepository;
 import com.equipops.shared.security.Role;
@@ -30,6 +33,13 @@ public class InMemoryUserRepository implements UserRepository {
         return id;
     }
 
+    public synchronized void clear() {
+        ids.set(1);
+        byId.clear();
+        idByUsername.clear();
+        lastLoginAtById.clear();
+    }
+
     public synchronized Optional<Instant> lastLoginAt(long userId) {
         return Optional.ofNullable(lastLoginAtById.get(userId));
     }
@@ -43,6 +53,16 @@ public class InMemoryUserRepository implements UserRepository {
     @Override
     public synchronized Optional<UserAccount> findById(long id) {
         return Optional.ofNullable(byId.get(id));
+    }
+
+    @Override
+    public synchronized List<TechnicianSummary> findEnabledTechnicians() {
+        return byId.values().stream()
+                .filter(account -> account.role() == Role.TECHNICIAN && account.enabled())
+                .sorted(Comparator.comparingLong(UserAccount::id))
+                .map(account -> new TechnicianSummary(
+                        account.id(), account.displayName(), account.workshop(), true))
+                .toList();
     }
 
     @Override

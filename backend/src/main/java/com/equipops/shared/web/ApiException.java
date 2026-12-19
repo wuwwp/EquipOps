@@ -39,6 +39,10 @@ public class ApiException extends RuntimeException {
         return new ApiException(HttpStatus.FORBIDDEN, "FORBIDDEN", message, Map.of(), null);
     }
 
+    public static ApiException notFound(String message) {
+        return new ApiException(HttpStatus.NOT_FOUND, "NOT_FOUND", message, Map.of(), null);
+    }
+
     public HttpStatus status() {
         return status;
     }
