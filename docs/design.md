@@ -169,6 +169,16 @@
 - **安全**：仅 HTTPS；密钥只经环境变量；附件目录不对外暴露路径；已知接受风险见 [角色权限矩阵](permissions.md) §3。
 - **容量上限**：FTS 索引 ≤ 50MB，超限转二期评估。
 
+### 本地开发环境（v12 补充）
+- **开发拓扑**：宿主机（Windows）负责 IDE 编码与单元测试（`mvn test` / `pytest`）。
+- 一台 2C4G Linux 虚拟机（或 WSL2）提供 Docker 引擎，运行开发态 Docker Compose 栈（MySQL 8.4、Java 后端、Python Agent、前端，Nginx 可选）。
+- **集成测试与 E2E**：Testcontainers 使用该 VM 内 Docker（或云 MySQL）；5 个 E2E 场景 + A-01 打到开发 VM 的 Compose 栈。
+- 该 VM 同时兼作 2C4G 内存/验收基线：整栈内存上限 ≤ 2GB，记录启动后实际内存峰值。
+- **共享卷**：只读 allowlist（`RAG_ALLOWLIST_FILE`）与附件目录以命名卷/只读挂载同时提供给 Java 与 Python，保证两侧读到同一份 allowlist。
+- **配置**：开发用 `.env`（不入库）提供 `JWT_SECRET`、可选 `JWT_SECRET_PREVIOUS`、`DEMO_PASSWORD`、`RAG_ALLOWLIST_FILE`、附件存储路径；演示数据由 `scripts/seed` 初始化。
+- 开发态可用自签证书或本地 HTTP；验收/生产必须 HTTPS。
+- **环境差异**：开发环境与验收环境的差异仅限 HTTPS 证书、镜像 tag（开发可不按 digest，验收按 digest 固定）、日志级别。
+
 ## 11. 第十轮范围裁剪（冻结）
 
 - 金标工单由 20 个减为 10 个（其余 10 个二期待补）。
