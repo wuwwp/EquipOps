@@ -1,6 +1,6 @@
 # EquipOps 设计基线
 
-> 状态：**设计基线 v13** — 业务代码尚未开始。本文描述计划业务范围、状态机、领域规则、AI 边界与测试方案；全部配套文档统一版本号 v13（2026-12-19 第十三轮修订：落实外部编码前审计 `docs/pre-coding-audit.md` 的文档层决策，工程资产统一列为 §9 编码前放行门）。
+> 状态：**设计基线 v14** — 业务代码尚未开始。本文描述计划业务范围、状态机、领域规则、AI 边界与测试方案；全部配套文档统一版本号 v14（2026-12-19 第十三轮修订完成 v13；v14 定向复核收尾：补齐 P1-04/P1-11/P1-16/P1-17 四项部分关闭，工程资产统一列为 §9 编码前放行门）。
 >
 > 更新：2026-12-19
 
@@ -117,7 +117,7 @@
 - 数据库归属：`agent_run`、`agent_review`、`agent_review_history` 存 MySQL（与工单、通知、审计同库事务）；`rag_document`、`rag_chunk`、`rag_index_meta` 与只读 allowlist 由建库脚本在 Python 侧生成（Java 只读 allowlist，不读 SQLite）。
 - 检索：持久化 SQLite FTS5 / BM25，通过文档表 JOIN 按 `equipment_type = 'air_compressor'` 过滤；一期不做向量库、RRF、重排。
 - 输出：可能原因、维修步骤、备件建议、引用（文档 ID、标题、页码、章节、原文片段、文本哈希）和依据标签：`依据充分`、`依据有限`、`需要人工复核`、`未找到相关依据`；没有引用不显示百分比。模型结构化输出 `evidence_conflict=true`（所引片段相互矛盾）时 `依据标签=需要人工复核`、复核原因 `evidence_conflict`；模型自评 `需要人工复核`（非冲突、非剔除）记 `low_evidence`；复核原因唯一映射表见 [API 契约](api.md) §4.5。
-- **AI 输出 schema 与渲染约束（冻结）**：`causes` ≤5 条、每条 ≤200 字；`steps` ≤10 条、每条 ≤300 字；`part_suggestions` ≤5 项且 `part_code` 必须存在于请求 parts 清单、数量必须为正数；超出/类型错误/缺字段视为模型输出解析失败（`MODEL_UNPARSEABLE`），按 `tool_failure` 映射。不在当前目录的 `part_suggestions` 项丢弃并写审计。前端纯文本渲染（禁用 HTML/Markdown），界面固定展示“仅供参考、非操作指令，以手册原文与安全许可为准”。
+- **AI 输出 schema 与渲染约束（冻结，v14）**：`citations[]` 每项增加 `citation_id`；`causes` ≤5 条、每条 `{text, citation_ids[]}`（`text` ≤200 字，每条至少 1 个有效 `citation_id` 且必须指向本次 `citations` 中经 allowlist 校验通过的项）；`steps` ≤10 条、每条 `{text, citation_ids[]}`（`text` ≤300 字，至少 1 个有效 `citation_id`）；`part_suggestions` ≤5 项、每项 `{part_code, quantity, note?, citation_ids[]}`，`part_code` 必须存在于请求 parts 清单、数量为正数、至少 1 个有效 `citation_id`，否则**丢弃该项并写审计**；`causes/steps` 缺引用或悬空 `citation_id`、格式不符、超限、类型错误、缺字段，以及 `part_suggestions` 结构/类型/超限不合规，均视为模型输出解析失败（`MODEL_UNPARSEABLE`），按 `tool_failure` 映射。**危险操作指令审核**：Java 在结构化输出校验阶段对 `causes[].text`、`steps[].text`、`part_suggestions[].note` 做内置危险操作词表匹配（至少覆盖：短接/旁路联锁、屏蔽/解除保护、带电拆装、强制启停、绕过安全许可等；词表可配置）；任一命中 → 丢弃全部 AI 建议（保留本地 `local_excerpts`），`error_code=MODEL_OUTPUT_UNSAFE`，本地有结果 `status=degraded` / 无结果 `status=failed`，`evidence_label=manual_review_required`，建复核 `tool_failure`，并写审计。不在当前目录的 `part_suggestions` 项丢弃并写审计。前端纯文本渲染（禁用 HTML/Markdown），界面固定展示“仅供参考、非操作指令，以手册原文与安全许可为准”。
 - 失败状态唯一映射：`succeeded`（模型成功且可解析，依据标签四选一）/ `degraded`（模型失败但本地检索有结果，返回手册原文、无 AI 建议、`manual_review_required`）/ `failed`（模型失败且本地检索无结果或失败，无输出、`manual_review_required`）；后两者建复核 `tool_failure`（模型路无 external 候选片段而不调用模型的 degraded/failed 分支复核原因见 [API 契约](api.md) §4.5 映射表）。
 - 输入剔除四组合：部分剔除 + 模型成功 → `succeeded` 但固定 `manual_review_required` 并建复核 `input_redaction`；部分剔除 + 模型失败 → 本地有结果 `degraded` / 无结果 `failed`，复核 `input_redaction`；整体剔除 + 本地有结果 → `degraded`（不调用模型），复核 `input_redaction`；整体剔除 + 本地无结果 → `failed`，复核 `input_redaction`。**复核原因优先级（含许可失败）：`license_violation` > `input_redaction` > `tool_failure` > `evidence_conflict` > `no_evidence`/`low_evidence`**；任何 `agent_review` 创建都发 `ai_review_required` 通知维修主管。
 - 低依据/无依据/证据冲突/工具失败/输入剔除/许可校验失败进入维修主管复核队列并通知主管；主管可认可/驳回/要求补证据（`needs_more_evidence`）。复核单有状态和 `version`：只有 `pending` 且 `expected_version` 匹配才能决策（并发第二人 409 `REVIEW_VERSION_CONFLICT`）；`needs_more_evidence` 时发起维修工本人可调用 `reopen` 补证据重开回 `pending` 并通知主管：body 必须带 `new_agent_run_id`（同一工单、创建时间晚于当前 latest、且不等于当前 latest，否则 400），重开时 `latest_agent_run_id=new_agent_run_id`、`version+1`，`agent_review_history` 记录 `agent_run_id`（补证据流程：改维修记录/新 query → 新 `/advice` 生成新 `agent_run` → `reopen` 绑定新 run）；`approved`/`rejected` 为终态；每次决策/重开写入 `agent_review_history`；决策结果通知维修工 `ai_review_result`。
@@ -158,9 +158,9 @@
 - 版权设备手册不重新分发，仅本地参考使用；检索片段中的 `local_only` 内容不进入模型请求；用户粘贴进自由文本的内容在一期未启用输入防泄漏增强时不保证拦截，前端固定提示“请勿粘贴版权手册/敏感内容”。
 - 第三方许可与署名记录在 `NOTICE`（仅为摘要）；另维护“许可证据 manifest（不重新分发原文）”：逐文件记录来源 URL/仓库提交号或下载日期、文件名、`file_hash`、许可证原文/链接、作者归属、核验人、核验日期、确认依据、变更历史；`confirmed` 必须关联 manifest 记录。详见 [数据与许可](data-license.md)。
 
-## 9. 编码前放行门（v13）
+## 9. 编码前放行门（v13 建立，v14 沿用）
 
-> 原则：以下工程资产不在设计文档中凭空生成，也不代表已完成；必须在开始 E2E-01 业务编码前提交并验收。未通过前当前基线是“设计基线 v13”，不是“可编码基线”。每项交付物须注明验收责任人与验收结果。
+> 原则：以下工程资产不在设计文档中凭空生成，也不代表已完成；必须在开始 E2E-01 业务编码前提交并验收。未通过前当前基线是“设计基线 v14”，不是“可编码基线”。每项交付物须注明验收责任人与验收结果。
 
 - **门一 契约与 DDL**：OpenAPI 3.1 作为**唯一机器契约**（路径/查询默认值/枚举/请求响应 schema/DTO/错误 details/幂等头以此为准，文档只补充业务规则并引用它）；可执行 MySQL DDL/迁移，覆盖字段类型、可空、默认值、长度、字符集/排序规则（utf8mb4）、外键与删除策略、唯一/普通/检查约束、生成列、约束失败错误映射、迁移顺序。
 - **门二 规范化与哈希向量**：发布 canonicalization 规范（覆盖 `payload_hash`/`request_hash`/`text_hash`/`file_hash`/`excerpt_hash`/`prompt_hash`/`response_hash` 的输入字节与输出格式：64 位小写十六进制 `[0-9a-f]{64}`、UTF-8 无 BOM、十进制精确数字、数组保序、null 保留）与 **≥20 组跨语言 golden vectors**（Java/Python/脚本共用）。

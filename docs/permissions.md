@@ -1,4 +1,4 @@
-# EquipOps 角色权限矩阵（一期 v13）
+# EquipOps 角色权限矩阵（一期 v14）
 
 > 配套：[设计基线](design.md)、[领域数据模型](domain-model.md)、[API 契约](api.md)、[SLA、通知与报表口径](operations-rules.md)、[测试设计](testing.md)。
 
@@ -72,10 +72,12 @@
 ## 3. 认证与 HTTP 状态码
 
 - 本地登录：`POST /api/auth/login` 用户名+密码（BCrypt）；成功后由 Java 签发 HS256 JWT（30 分钟），客户端带 `Authorization: Bearer`；密钥来自环境变量 `JWT_SECRET`，轮换用 `JWT_SECRET_PREVIOUS` 仅验签过渡。
-- **文档安全基线（v13）**：
+- **文档安全基线（v14）**：
   - 账号：用户名规范化为小写并满足 `^[a-z0-9_]{3,32}$`；密码 ≥8 位且同时含字母和数字；只存 BCrypt 哈希。
   - 登录限流：按用户名+IP（10 次/分，超限 429 + `Retry-After`）；失败计数用行锁/原子自增（`failed_login_count = failed_login_count + 1`）。
   - 传输与浏览器：仅同源 CORS；安全响应头 CSP `default-src 'self'`、`X-Content-Type-Options: nosniff`、`X-Frame-Options: DENY`、`Referrer-Policy`；验收/生产仅 HTTPS。
+  - **CSRF 结论（v14）**：一期所有已认证接口使用 `Authorization: Bearer` JWT，**不使用 Cookie/Session**，浏览器不会自动携带凭据，因此无经典 CSRF 攻击面，不设 CSRF token；**约束**：若未来引入 Cookie/Session 会话，必须启用 CSRF token（同步器令牌或双提交 Cookie）后才可上线。
+  - **反向代理信任策略（v14）**：Java 端口不直接对外暴露，只经同机/Compose 内 Nginx 访问；Nginx 必须**覆盖**而非追加客户端传入的 `X-Forwarded-For`/`X-Forwarded-Host`/`X-Forwarded-Proto`（以 `$remote_addr` 等自身观测值重写）；Spring 仅信任来自内网 Nginx 的转发头（native/内部代理配置，如 `server.forward-headers-strategy` 限定内网代理），拒绝外部直连伪造头；客户端 IP 仅用于审计/限流辅助，令牌签发与登录限流不依赖可伪造的头（令牌校验仅依赖 JWT 签名/claims，登录限流以服务端源地址 + 用户名计数）。
   - 暴露面：`/actuator/**` 不对外暴露（仅内网/本地及 health）。
   - 告警接收：`X-Alarm-Key` 用环境变量 `ALARM_API_KEY` + 可选 `ALARM_API_KEY_PREVIOUS` 轮换、常数时间比较、限流与审计。
   - Agent 内部接口：`/advise` 要求 `X-Internal-Token`（= `AGENT_INTERNAL_TOKEN`，≥32 字节、不入库，常数时间比较，缺失/错误 401）；`/health` 保持内网无鉴权。

@@ -1,4 +1,4 @@
-# EquipOps 数据与许可（v13）
+# EquipOps 数据与许可（v14）
 
 > 配套：[设计基线](design.md)、[领域数据模型](domain-model.md)、[测试设计](testing.md)。
 > 更新：2026-12-19。本文记录一期语料、索引设计、只读 allowlist（Python 前置 + Java 后置）、许可三态矩阵、版本锁与防泄漏规则。
@@ -67,8 +67,8 @@
 |---|---|---|---|---|---|---|---|---|
 | AWS 维护样例 | github.com/aws-samples/sample-agentic-maintenance-assistant | 2026-12-16 | MIT-0 | 是 | 是 | 是 | confirmed | external_ok |
 | PureStrata | github.com/daikiito-dk/PureStrata | 2026-12-16 | MIT | 是 | 是 | 是 | confirmed（二期） | external_ok |
-| 合成 SOP/案例 | 自己生成 | — | 自有 | 是 | 是 | 是 | confirmed | external_ok |
-| 特种设备安全法 | gov.cn | 2026-12-16 | 公开法律 | 引用 | 是 | 是（引用条文） | confirmed | external_ok |
+| 合成 SOP/案例 | 自己生成 | — | 自有 | 是 | 是 | 是 | **review_required（待补 manifest）**；准入条件：生成并登记 manifest 后 confirmed | local_only（确认前） |
+| 特种设备安全法 | gov.cn | 2026-12-16 | 公开法律 | 引用 | 是 | 是（引用条文） | **review_required（待补 manifest）**；准入条件：下载入库并登记 manifest 后 confirmed | local_only（确认前） |
 | CFDK | github.com/chentao1999/CFDK | 2026-12-17 | CC BY-SA 3.0 | 是 | 是 | 待确认服务商留存/训练条款 | **review_required**（默认 local_only） | local_only（确认前） |
 | OSHA | osha.gov | 2026-12-16 | 美国政府公开（页面可能含第三方材料） | 是 | 是 | 待确认页面材料 | **review_required**（默认 local_only） | local_only（确认前） |
 | 鑫磊空压机手册 | xinlei.com（PDF） | 2026-12-17 | 版权 | 否 | 否 | **否** | local_only | local_only |
@@ -77,25 +77,26 @@
 
 **规则**：
 - 只有 `license_status = confirmed` 且 `license_tag = external_ok` 的片段能进模型 prompt；合法组合校验：`external_ok` 必须 `confirmed`；`local_only` 不可 `external_ok`（数据库/应用校验）。
-- `review_required` 默认按 `local_only` 处理；完成核对并记录确认人/日期后才可改 `confirmed`。
-- CFDK/OSHA 在 `review_required` 期间不进入一期正式 AI 评测集；一期 AI 评测只用 confirmed + external_ok（AWS MIT-0、合成 SOP/案例、法律条文）。
+- `review_required` 默认按 `local_only` 处理；完成核对并记录确认人/日期且登记 manifest 行后才可改 `confirmed`。
+- CFDK/OSHA 在 `review_required` 期间不进入一期正式 AI 评测集；一期 AI 评测只用 confirmed + external_ok 且已登记 manifest 的语料（当前已落盘并登记：AWS MIT-0 12 份；合成 SOP/案例、法律条文须生成/下载入库并在 manifest 补行后方可转 confirmed）。
 - 版权手册只本地检索/展示；检索片段中的版权/`local_only` 内容不进入模型请求；不整本提交公开仓库。用户粘贴进自由文本的内容在一期不启用输入防泄漏增强时不保证拦截，前端固定提示“请勿粘贴版权手册/敏感内容”，风险接受。
 - 发送前脱敏（人员/联系方式去掉）。
 - 测试：mock 模型服务记录请求体，断言不包含 `local_only` 文档的 chunk_id/文本（见 [测试设计](testing.md)）。
 
-## 五之二、许可证据 manifest（不重新分发原文，v13）
+## 五之二、许可证据 manifest（不重新分发原文，v14）
 
-- 对每份纳入语料逐文件维护一条 manifest 记录（Machine-readable，如 `docs/licenses/manifest.jsonl` 或等价格式，随编码前放行门提交），字段：
-  `doc_id`、`file_name`、`file_hash`（sha256 小写 64 位）、`source_url`、`repo_commit` 或 `downloaded_at`（二者至少其一）、`license_text` 原文或 `license_url`、`author_attribution`、`verifier`（核验人）、`verified_at`（核验日期）、`basis`（确认依据：许可条款/页面原文摘录/法律依据）、`change_history`（状态/标签/哈希变更记录）。
-- **`confirmed` 必须关联一条 manifest 记录**；无 manifest 记录的文档不得置 `confirmed`。`NOTICE` 文件仅为摘要（文档列表、许可名、作者归属），以 manifest 为准。
-- 状态/标签变更（如 `review_required → confirmed`、`external_ok`）须新增变更历史并触发 `index_version` 与 allowlist 重新发布。
+- **实际路径**：`docs/licenses/manifest.jsonl`（UTF-8 无 BOM，每行一条 JSON 记录）；**AWS 维护样例 12 份 PDF 已落盘并登记**（`file_hash` 为 `Get-FileHash -Algorithm SHA256` 实测值，非编造）。
+- 每份纳入语料的文档维护一条 manifest 记录，字段（与文件实际键名一致）：
+  `doc_id`、`file_name`、`file_hash`（sha256 小写 64 位）、`source_url`、`repo_commit`、`downloaded_at`、`license`、`license_url`、`license_file_sha256`（仓库 LICENSE 原文 sha256）、`author_attribution`、`verifier`（核验人）、`verified_at`（核验日期）、`basis`（确认依据：许可条款/页面原文摘录/法律依据）、`change_history`（状态/标签/哈希变更记录，至少一条初始记录）。
+- **`confirmed` 必须关联一条 manifest 记录**：无 manifest 记录的文档不得置 `confirmed`；由**建库脚本强制校验**——文档/片段在缺少对应 manifest 行（`doc_id` + `file_hash` 匹配）时拒绝置 `confirmed` 并拒绝建索引，不允许绕过。`NOTICE` 文件仅为摘要（文档列表、许可名、作者归属），以 manifest 为准。
+- 状态/标签变更（如 `review_required → confirmed`、`external_ok`）须新增 `change_history` 并触发 `index_version` 与 allowlist 重新发布（并重新过建库脚本 manifest 校验）。
 - manifest 不收录原文全文，不重新分发版权文档。
 
 ## 六、评测集与防泄漏（两组评测分开）
 
 - `golden_work_orders`：10 个金标工单（第十轮由 20 裁剪）；带标准结论、期望状态、期望库存、期望审计、期望通知。
 - **A. 索引内检索评测（50 题主指标）** `rag_eval_questions`：
-  - **50 条，只使用 `confirmed` + `external_ok` 且已进入索引的语料**（一期：AWS MIT-0、合成 SOP/案例已建入索引的部分、法律条文）；80% 中文；每条带标准答案、标准引用（doc_id、page、section、chunk_id，必须全部位于索引内）、可接受片段。
+  - **50 条，只使用 `confirmed` + `external_ok`、已登记 manifest（`docs/licenses/manifest.jsonl`）且已进入索引的语料**（一期当前可用：AWS MIT-0 12 份；合成 SOP/案例须生成并补 manifest、法律条文须下载入库并补 manifest 后方可纳入）；80% 中文；每条带标准答案、标准引用（doc_id、page、section、chunk_id，必须全部位于索引内）、可接受片段。
   - 引用判定：答案必须引用允许的 doc_id + 页码/章节 + 片段；引用不存在/不相关判错。
   - **引用正确率（主指标）** = 引用集合与标准引用集合匹配的题数 ÷ 50（必需引用全部命中且无错引）。
   - **引用精确率（辅指标）** = 正确引用条目数 ÷ 系统输出引用条目总数。

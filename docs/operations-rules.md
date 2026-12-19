@@ -1,4 +1,4 @@
-# EquipOps：SLA、通知与报表口径（v13，冻结）
+# EquipOps：SLA、通知与报表口径（v14，冻结）
 
 > 配套：[设计基线](design.md)、[领域数据模型](domain-model.md)、[API 契约](api.md)。
 > 本文冻结一期可验收的 SLA 具体值、通知策略与报表统计口径；测试断言以本文为准。

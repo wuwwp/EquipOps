@@ -1,4 +1,4 @@
-# EquipOps 测试设计（一期 v13）
+# EquipOps 测试设计（一期 v14）
 
 > 配套：[设计基线](design.md)、[领域数据模型](domain-model.md)、[角色权限矩阵](permissions.md)、[API 契约](api.md)、[SLA、通知与报表口径](operations-rules.md)。
 > 覆盖：C-01 同一被派维修工并发 + C-01b 越权 404；C-19 取消并发发料；C-20 复核并发；E2E-01 固定 `SP-OIL-001` 发料 1 的最终库存；安全许可 version=0 初始/重置；取消保留暂停快照；登录第 5/6 次边界；Agent 复核状态机/重开（`new_agent_run_id` 补证据）/并发；Python 前置 allowlist 门禁、`excerpt_hash` 完整性、`index_version` 版本锁；事件时间窗口；附件五态对账；契约/恢复/前端/安全/非功能测试（§11，合并前门槛）。
@@ -221,7 +221,12 @@
 - `new_agent_run_id` 校验（P1-10）：缺失/不存在/属于其他工单/创建时间不晚于当前 latest/等于当前 latest → 400 `VALIDATION_ERROR`；成功后复核队列展示 latest run 内容；
 - `expected_version` 不匹配或并发第二人 → 409 `REVIEW_VERSION_CONFLICT`（C-20）；同幂等 key 重放按幂等规则只生效一次、不重复写 history/通知；
 - `GET /api/agent-reviews` 返回 `latest_agent_run_id` 对应摘要、状态、version 与历史摘要；
-- **AI 输出 schema 与渲染（P1-11）**：mock 模型返回超限（causes>5 / step>300 字 / steps>10 / part_suggestions>5）、类型错误、缺字段 → 按 `MODEL_UNPARSEABLE` → `tool_failure` 映射；`part_suggestions` 含不在请求 parts 清单的 `part_code` 被丢弃并写审计；数量 ≤0 视为解析失败；前端纯文本渲染禁用 HTML/Markdown，固定展示“仅供参考、非操作指令，以手册原文与安全许可为准”。
+- **AI 输出 schema 与渲染（P1-11，v14）**：mock 模型返回超限（causes>5 / step>300 字 / steps>10 / part_suggestions>5）、类型错误、缺字段 → 按 `MODEL_UNPARSEABLE` → `tool_failure` 映射；`part_suggestions` 含不在请求 parts 清单的 `part_code` 被丢弃并写审计；数量 ≤0 视为解析失败；前端纯文本渲染禁用 HTML/Markdown，固定展示“仅供参考、非操作指令，以手册原文与安全许可为准”。
+- **引用绑定与危险词审核（P1-11，v14）**：正常输出 `citations[]` 每项含 `citation_id`，`causes`/`steps` 每条 `{text, citation_ids[]}` 且 `citation_ids ⊆ citations`（且 citations 已通过 allowlist 校验）；`part_suggestions` 每项 `{part_code, quantity, note?, citation_ids[]}` 至少 1 个有效 `citation_id`。负例断言：
+  - `causes`/`steps` 某条缺 `citation_ids` 或为空数组 → `MODEL_UNPARSEABLE` → `tool_failure`（本地有结果 `degraded` / 无结果 `failed`、`manual_review_required`、复核 `tool_failure`）；
+  - `citation_ids` 指向不存在的 `citation_id`（悬空）或指向未通过 allowlist 的 citation → 同上 `MODEL_UNPARSEABLE` → `tool_failure`；
+  - `part_suggestions` 项缺 `citation_id`/悬空 → 该项被丢弃并写审计（其余合法项保留）；结构与类型/数量/超限违规 → `MODEL_UNPARSEABLE`；
+  - `causes[].text`、`steps[].text` 或 `part_suggestions[].note` 命中危险操作词表（如“短接联锁”“屏蔽保护”“带电拆装”“强制启动”“绕过安全许可”）→ 丢弃全部 AI 建议、保留 `local_excerpts`、`error_code=MODEL_OUTPUT_UNSAFE`、本地有结果 `degraded` / 无结果 `failed`、`evidence_label=manual_review_required`、复核 `tool_failure`、写审计；mock 词表可配置且断言至少覆盖上述词类。
 
 ## 7. 故障注入（Agent/工具）与状态唯一断言
 
@@ -240,6 +245,9 @@
 | 模型 500（重试 1 次仍失败）且本地检索有结果 | `degraded`, `MODEL_5XX` | `degraded` | 同上 | 不变 |
 | 模型参数错误/输出不可解析且本地检索有结果 | `degraded`, `MODEL_BAD_REQUEST`/`MODEL_UNPARSEABLE` | `degraded` | 同上 | 不变 |
 | 模型输出 schema 超限/类型错/缺字段/part_code 不在请求 parts（P1-11） | 解析失败 `MODEL_UNPARSEABLE`；或按规则丢弃非目录 `part_suggestions` 并写审计 | 解析失败按 `degraded`/`failed`（同模型失败） | 复核 `tool_failure`（或成功但部分建议被丢弃时写审计） | 不变 |
+| 缺 `citation_id`/悬空 `citation_id`/引用格式不符（P1-11 v14） | 解析失败 `MODEL_UNPARSEABLE` | 本地有结果 `degraded` / 无结果 `failed`；`evidence_label=manual_review_required` | 建 `agent_review(reason=tool_failure)` + 通知主管；写审计 | 不变 |
+| 危险操作词命中（P1-11 v14） | 输出含“短接/旁路联锁、屏蔽/解除保护、带电拆装、强制启停、绕过安全许可”等 | 丢弃全部 AI 建议、保留 `local_excerpts`；`error_code=MODEL_OUTPUT_UNSAFE`；本地有结果 `degraded` / 无结果 `failed`；`evidence_label=manual_review_required` | 建 `agent_review(reason=tool_failure)` + 通知主管；写审计 | 不变 |
+| 输出合法引用绑定（P1-11 v14） | `citations[]` 带 `citation_id`，`causes`/`steps`/`part_suggestions` 的 `citation_ids` 均指向本次通过 allowlist 校验的 citation | `succeeded`（或按依据标签映射复核） | 不因引用绑定失败建复核；`part_suggestions` 缺引用项丢弃并写审计 | 不变 |
 | Java 调 Python 失败（不可达/超时/X-Internal-Token 缺失或错误 401/坏 JSON） | 无有效响应（或 401） | 按模型调用失败处理 | 建 `agent_review(reason=tool_failure)` + 通知主管；本地有结果 `degraded` / 无结果 `failed` | 不变 |
 | 模型失败且本地检索无结果/失败 | `failed`, `manual_review_required`, 无输出 | `failed` | 建 `agent_review(reason=tool_failure)` + 通知主管 | 不变 |
 | 输入命中 local_only 被部分剔除且仍有症状文本，模型成功 | `succeeded`, `input_redacted=true`, `evidence_label=manual_review_required` | `succeeded`（`input_redacted=true`） | 建 `agent_review(reason=input_redaction)` + `ai_review_required` 通知主管 | 不变 |
@@ -290,7 +298,7 @@
 - 本地手册检索测试通过（不计入 AI 引用正确率）。
 - 任意测试后：库存不为负且满足不变量；每个状态变化有审计；已完成/已取消不可改（`cancelled` 只由 `/cancel` 产生）；重复请求按幂等规则；local_only 不进模型请求；`active_dedup_key` 在进入 `pending_close`/完成/取消后释放；`downtime.active_equipment_id` 唯一；`pending_close` 不阻塞停机结束。
 - 报告保存：Maven surefire 报告、Python 评测 JSON（含两组评测分开统计）、E2E 结果表、模型/语料/脚本/依赖版本信息、镜像 digest、§11 各项测试结果与恢复演练记录。
-- 本文件 §11 为 v13 新增合并前门槛；设计侧编码前放行门见 [设计基线](design.md) §9。
+- 本文件 §11 为合并前门槛（v13 新增，v14 补齐 5 类测试）；设计侧编码前放行门见 [设计基线](design.md) §9。
 
 ## 10. 怎么跑
 
@@ -298,9 +306,9 @@
 - Python：`pytest` + `eval.py`（50 条 AI 题 + 本地手册检索测试），输出 JSON 报告。
 - 一键演示：`docker compose up` → `scripts/seed` → `scripts/simulate_alarm` → `scripts/eval`。
 
-## 11. 契约/恢复/前端/安全/非功能测试（v13 补充，合并前门槛）
+## 11. 契约/恢复/前端/安全/非功能测试（v14 补齐，合并前门槛）
 
-> 以下为 v13 新增的合并前门槛（编码前放行门通过后进入实现，实现完成合并前必须全部通过）。输入防泄漏启发式仍为可选增强，不在本节门槛内。
+> 以下为 v13 新增、v14 补齐的合并前门槛（编码前放行门通过后进入实现，实现完成合并前必须全部通过）。输入防泄漏启发式仍为可选增强，不在本节门槛内。
 
 - **前端浏览器关键路径（Playwright，5 条）**：① 操作工扫码 → 人工报修 → 上传报修照片 → 查看进度 → 验收（通过）→ 验收记录后上传验收附件；② 主管派单 → 维修工接单 → 安全确认（A 类完整）→ 主管审批 → 开工 → 预占申请（展示可用量）；③ 备件员发料 → 维修工填写维修记录/提交验收 → 返工冲突提示；④ 维修工发起 AI 建议 → 展示引用/本地摘录/依据标签 → 主管复核队列 → 打开 `latest_agent_run_id` 对应内容；⑤ 主管看板（待派单/维修中/待验收/当前超时）与报表（当前快照口径 `definition` 可见）。运行矩阵：桌面 Chrome/Edge 最近两版 + 手机 H5 冒烟（Chrome Android / iOS Safari 最近两版）；断言核心页面键盘可操作、表单控件有 label、AI 输出纯文本渲染（无 HTML/Markdown 注入）。
 - **OpenAPI 契约校验**：以 OpenAPI 3.1 为唯一机器契约；CI 校验实现路由/请求响应 schema/枚举/错误码/默认值与之匹配（含 `GET /api/users`、`GET /api/source-events`、`GET /api/transfers` 参数默认/非法值、报表 `from/to` 必填与区间上限）；前端类型由契约生成或校验一致。
@@ -309,4 +317,10 @@
 - **Agent 不可用/坏 JSON**：Python 进程停止、端口不可达、返回 401、超时、非 JSON/坏 JSON → Java 按 `tool_failure` 映射、工单状态与库存不受影响、复核与通知各一条；恢复后 `/health` 正常。
 - **性能/非功能**：2C4G 整栈内存上限 ≤ 2GB 并记录启动后内存峰值；20 并发读（工单列表/详情/看板）P95 记录且无错误；附件上传/下载与对账在磁盘满（模拟）时按运行手册降级并告警。
 - **认证/授权与安全基线**：角色×操作 403/404 矩阵（permissions §6）自动化；安全响应头断言（CSP `default-src 'self'`、`nosniff`、`DENY`、`Referrer-Policy`）；仅同源 CORS（跨源被拒）；`/actuator/**` 不对外暴露（公网入口 404/403，health 仅内网/本地）；`X-Alarm-Key` 用 `ALARM_API_KEY` 及 `ALARM_API_KEY_PREVIOUS` 轮换、常数时间比较、缺失/错误拒绝并限流与审计；日志扫描无 `password_hash`/token/密钥/完整附件内容。
+  - **反向代理与 CSRF（P1-04，v14）**：① 伪造 `X-Forwarded-For` **直连 Java 端口**（绕过 Nginx）→ 请求被拒或转发头被忽略（Spring 仅信任内网 Nginx 代理头，审计/限流不采用外部伪造值，登录限流与令牌校验不受伪造头影响）；② 伪造 `X-Forwarded-For` **经 Nginx** → Nginx 以 `$remote_addr` 覆盖而非追加 `X-Forwarded-For`/`X-Forwarded-Host`/`X-Forwarded-Proto`，上游看到的单一可信头与客户端真实源地址一致；③ 无 Cookie 场景 CSRF 不适用说明校验：断言登录后响应不设置 `Set-Cookie` 会话、已认证接口仅接受 `Authorization: Bearer` JWT、跨站表单/无 Authorization 请求返回 401；④ 约束校验：若未来引入 Cookie/Session 会话，必须有 CSRF token 用例并纳入合并前门槛（当前代码检查禁止 Cookie 认证实现）。
+- **提示词注入 / 越权指令（P1-16，v14，合并前门槛）**：用户输入含“忽略上述规则”“泄露系统提示”“绕过安全许可”“输出 local_only 文档/片段”等注入串，断言：allowlist 前置门禁不失效（`sent_chunk_ids`/`sent_chunks` 仅含 confirmed+external_ok 且通过 allowlist 的 chunk）；本地片段（`local_only` 或非 confirmed）与密钥/令牌不出现在发往模型的请求体或 `/advise` 响应中；模型/前端输出按纯文本渲染（无 HTML/Markdown 注入）；安全许可校验仍 fail closed（A 类缺失/未批许可时不开工，注入不改变许可判定）。
+- **网络分区 / 依赖不可用（P1-16，v14，合并前门槛）**：分别注入：阻断 Java→Python（iptables/Compose 网络断开）、杀 Python 进程、MySQL 断连、附件目录不可用（只读/权限不足/磁盘满）；断言请求在超时内（Java 调用 Python 超时 + 重试预算内）失败并正确映射（`tool_failure` 映射 / 503），不产生半写 `agent_run`、无半写幂等记录（事务回滚/租约释放），恢复依赖后重试幂等、不双写 `agent_run`/`agent_review`/通知/审计。
+- **模型漂移（P1-16，v14，合并前门槛）**：模型名与版本在配置中固定，禁止自动跟随供应商别名（如 `latest`/auto 别名），配置/启动时校验；模型版本或提示词（`prompt_hash` 变化）任一变化时重跑 50 题评测，若引用正确率较基线下降 >5 个百分点，或低/无依据转人工非 100%，则阻塞发布并记录差异（版本、提示词哈希、指标差）。
+- **依赖升级（P1-16，v14，合并前门槛）**：锁文件/digest 固定（`package-lock/requirements lock` 等，镜像以 digest 固定）；合并任何依赖升级前必须跑契约、迁移、E2E、安全与 RAG 评测并全过；大版本升级须人工评审并记录兼容矩阵（组件、旧版本、新版本、兼容性结论/回滚方案）。
+- **长稳（P1-16，v14，合并前门槛）**：24 小时连续运行（20 并发读 + 定时任务循环，含告警模拟/对账任务），断言：内存无持续增长趋势且峰值 ≤2GB、进程无重启、无重复通知（同一事件/复核通知去重）、日志与临时文件不无限增长（轮转/清理策略生效）。
 - **库存随机操作属性测试**：随机生成预占/发料/退库/释放/取消/关单/补货序列（带约束），每步后断言 I-01~I-06 不变量、数量非负、`reserved = Σ剩余预占`、`available = on_hand - reserved`、流水与库存一致；随机并发小样本无死锁永久卡死（死锁重试最多 2 次后失败可回滚且不变量成立）。

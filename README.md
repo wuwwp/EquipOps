@@ -2,7 +2,11 @@
 
 > 面向中小制造工厂的设备运维与故障应急平台。
 >
-> **状态：设计阶段（基线 v13）。** 设计基线已完成第十三轮修订（基于 [docs/pre-coding-audit.md](docs/pre-coding-audit.md) 外部编码前审计），业务代码尚未开始；工程资产（DDL/OpenAPI/锁文件/golden vectors/夹具/运行手册）统一列入 [docs/design.md](docs/design.md) §9「编码前放行门（v13）」，通过后方可进入编码。
+> **状态：设计阶段（基线 v14）。** 设计基线已完成第十三轮修订（基于 [docs/pre-coding-audit.md](docs/pre-coding-audit.md) 外部编码前审计）并完成 v14 定向复核收尾（补齐 P1-04/P1-11/P1-16/P1-17 四项），业务代码尚未开始；工程资产（DDL/OpenAPI/锁文件/golden vectors/夹具/运行手册）统一列入 [docs/design.md](docs/design.md) §9「编码前放行门（v13 建立，v14 沿用）」，通过后方可进入编码。
+
+### v14 变更摘要
+
+- **复核收尾（4 项部分关闭补齐）**：P1-04 补 CSRF 结论（一期 `Authorization: Bearer` JWT、无 Cookie/Session，未来引入 Cookie 必须启用 CSRF token）与反向代理信任策略（Java 仅经 Nginx 访问、Nginx 覆盖而非追加 `X-Forwarded-*`、Spring 仅信任内网代理、限流不依赖可伪造头）；P1-11 AI 输出逐项引用绑定（`citations[].citation_id`、`causes/steps` 每项 `{text, citation_ids[]}`、`part_suggestions` 每项带 `citation_ids[]`，缺引用/悬空 `citation_id` → `MODEL_UNPARSEABLE`）+ 危险操作词表审核（命中 → `MODEL_OUTPUT_UNSAFE`，丢弃全部 AI 建议、保留本地摘录）；P1-16 测试 §11 补齐提示词注入、网络分区/依赖不可用、模型漂移、依赖升级、长稳 5 类合并前门槛；P1-17 新增 `docs/licenses/manifest.jsonl`（12 份 AWS PDF 实测 SHA-256，MIT-0），`data-license.md` 修正合成 SOP/案例与法律条文为 `review_required（待补 manifest）` 且建库脚本强制校验 `confirmed` 绑定 manifest。
 
 ### v13 变更摘要
 
@@ -79,19 +83,19 @@ equipops/
 - [数据与许可](docs/data-license.md)
 - [外部编码前审计（原始副本，v13 修订依据）](docs/pre-coding-audit.md)
 
-全部文档当前版本：v13（设计基线、领域数据模型、API 契约、角色权限矩阵、SLA/通知/报表口径、测试设计、数据与许可）。
+全部文档当前版本：v14（设计基线、领域数据模型、API 契约、角色权限矩阵、SLA/通知/报表口径、测试设计、数据与许可）。许可证据 manifest：`docs/licenses/manifest.jsonl`。
 
 ## 数据与许可
 
 - 演示数据均为合成数据（模拟设备、告警、工单、备件）。
 - 可引入有公开许可的文档并保留署名（如 MIT-0 样例、CC BY-SA 数据集）。
 - 版权设备手册**不会**在本仓库重新分发。
-- 第三方数据许可在适用时记录在 `NOTICE`（摘要）中；逐文件核验记录见许可证据 manifest（不重新分发原文），规则见 [docs/data-license.md](docs/data-license.md)。
+- 第三方数据许可在适用时记录在 `NOTICE`（摘要）中；逐文件核验记录见许可证据 manifest `docs/licenses/manifest.jsonl`（AWS 12 份 PDF 已落盘并登记实测 SHA-256，不重新分发原文），规则见 [docs/data-license.md](docs/data-license.md)。
 
 ## 路线图
 
 1. 设计基线：状态机、数据模型、API 契约、测试夹具、评测集。
-1.5 编码前放行门（v13，[docs/design.md](docs/design.md) §9）：OpenAPI 3.1、可执行 DDL/迁移、canonicalization + golden vectors、锁文件/镜像 digest、夹具与运行手册、真实 2C4G 验证。
+1.5 编码前放行门（v13 建立，v14 沿用，[docs/design.md](docs/design.md) §9）：OpenAPI 3.1、可执行 DDL/迁移、canonicalization + golden vectors、锁文件/镜像 digest、夹具与运行手册、真实 2C4G 验证。
 2. Java 后端：设备台账、工单状态机、派工、安全许可、备件、SLA、审计。
 3. 前端：电脑端工作台与手机 H5。
 4. AI 助手：本地 FTS 检索、带引用的建议、评测脚本。
