@@ -21,12 +21,14 @@ public class InMemoryWorkOrderRepository implements WorkOrderRepository {
 
     private final AtomicLong ids = new AtomicLong(1);
     private final Map<Long, WorkOrderRecord> orders = new LinkedHashMap<>();
+    private final Map<Long, AssignmentState> assignments = new LinkedHashMap<>();
     private final Map<String, Integer> sequences = new HashMap<>();
     private final List<StatusHistoryEntry> histories = new ArrayList<>();
 
     public synchronized void clear() {
         ids.set(1);
         orders.clear();
+        assignments.clear();
         sequences.clear();
         histories.clear();
     }
@@ -43,6 +45,20 @@ public class InMemoryWorkOrderRepository implements WorkOrderRepository {
     @Override
     public synchronized Optional<WorkOrderRecord> findById(long id) {
         return Optional.ofNullable(orders.get(id));
+    }
+
+    @Override
+    public synchronized Optional<WorkOrderActionState> findByIdForUpdate(long id) {
+        WorkOrderRecord order = orders.get(id);
+        if (order == null) {
+            return Optional.empty();
+        }
+        AssignmentState assignment = assignments.getOrDefault(
+                id, new AssignmentState(null, null, null, null, order.createdAt()));
+        return Optional.of(new WorkOrderActionState(
+                order.id(), order.orderNo(), order.status(),
+                assignment.assignedTo(), assignment.assignedBy(), assignment.assignedAt(),
+                assignment.acceptedAt(), assignment.updatedAt()));
     }
 
     @Override
@@ -73,13 +89,65 @@ public class InMemoryWorkOrderRepository implements WorkOrderRepository {
                 workOrder.isDowntime(),
                 workOrder.reporterId(),
                 workOrder.createdAt()));
+        assignments.put(id, new AssignmentState(null, null, null, null, workOrder.updatedAt()));
         return id;
+    }
+
+    @Override
+    public synchronized int updateDispatched(long workOrderId, long technicianId, long assignedBy,
+                                             Instant assignedAt, Instant updatedAt) {
+        WorkOrderRecord order = orders.get(workOrderId);
+        if (order == null || !"pending_dispatch".equals(order.status())) {
+            return 0;
+        }
+        orders.put(workOrderId, withStatus(order, "assigned"));
+        AssignmentState current = assignments.get(workOrderId);
+        assignments.put(workOrderId, new AssignmentState(
+                technicianId, assignedBy, assignedAt,
+                current == null ? null : current.acceptedAt(), updatedAt));
+        return 1;
+    }
+
+    @Override
+    public synchronized int updateAccepted(long workOrderId, long technicianId,
+                                           Instant acceptedAt, Instant updatedAt) {
+        WorkOrderRecord order = orders.get(workOrderId);
+        AssignmentState current = assignments.get(workOrderId);
+        if (order == null || current == null || !"assigned".equals(order.status())
+                || current.assignedTo() == null || current.assignedTo() != technicianId) {
+            return 0;
+        }
+        orders.put(workOrderId, withStatus(order, "accepted"));
+        Instant effectiveAcceptedAt = current.acceptedAt() == null ? acceptedAt : current.acceptedAt();
+        assignments.put(workOrderId, new AssignmentState(
+                current.assignedTo(), current.assignedBy(), current.assignedAt(),
+                effectiveAcceptedAt, updatedAt));
+        return 1;
     }
 
     @Override
     public synchronized void insertInitialStatusHistory(long workOrderId, String toStatus,
                                                         Long operatorId, Instant enteredAt) {
-        histories.add(new StatusHistoryEntry(workOrderId, toStatus, operatorId, enteredAt));
+        histories.add(new StatusHistoryEntry(workOrderId, null, toStatus, operatorId, enteredAt, null));
+    }
+
+    @Override
+    public synchronized void closeCurrentStatusHistory(long workOrderId, Instant leftAt) {
+        for (int i = histories.size() - 1; i >= 0; i--) {
+            StatusHistoryEntry entry = histories.get(i);
+            if (entry.workOrderId() == workOrderId && entry.leftAt() == null) {
+                histories.set(i, new StatusHistoryEntry(
+                        entry.workOrderId(), entry.fromStatus(), entry.toStatus(),
+                        entry.operatorId(), entry.enteredAt(), leftAt));
+                return;
+            }
+        }
+    }
+
+    @Override
+    public synchronized void insertStatusHistory(long workOrderId, String fromStatus, String toStatus,
+                                                 Long operatorId, Instant enteredAt) {
+        histories.add(new StatusHistoryEntry(workOrderId, fromStatus, toStatus, operatorId, enteredAt, null));
     }
 
     @Override
@@ -101,9 +169,33 @@ public class InMemoryWorkOrderRepository implements WorkOrderRepository {
 
     public synchronized void seedExistingOrder(WorkOrderRecord order) {
         orders.put(order.id(), order);
+        assignments.putIfAbsent(order.id(), new AssignmentState(null, null, null, null, order.createdAt()));
         ids.updateAndGet(current -> Math.max(current, order.id() + 1));
     }
 
-    public record StatusHistoryEntry(long workOrderId, String toStatus, Long operatorId, Instant enteredAt) {
+    public synchronized void seedActionState(long workOrderId, Long assignedTo, Long assignedBy,
+                                             Instant assignedAt, Instant acceptedAt, Instant updatedAt) {
+        assignments.put(workOrderId, new AssignmentState(
+                assignedTo, assignedBy, assignedAt, acceptedAt, updatedAt));
+    }
+
+    private static WorkOrderRecord withStatus(WorkOrderRecord order, String status) {
+        return new WorkOrderRecord(
+                order.id(), order.orderNo(), order.equipmentId(), order.equipmentType(), order.slaClass(),
+                order.sourceType(), order.faultTypeCode(), order.sourceFaultCode(), order.priority(),
+                status, order.title(), order.description(), order.isDowntime(), order.reporterId(),
+                order.createdAt());
+    }
+
+    private record AssignmentState(Long assignedTo, Long assignedBy, Instant assignedAt,
+                                   Instant acceptedAt, Instant updatedAt) {
+    }
+
+    public record StatusHistoryEntry(long workOrderId, String fromStatus, String toStatus,
+                                     Long operatorId, Instant enteredAt, Instant leftAt) {
+
+        public StatusHistoryEntry(long workOrderId, String toStatus, Long operatorId, Instant enteredAt) {
+            this(workOrderId, null, toStatus, operatorId, enteredAt, null);
+        }
     }
 }

@@ -27,6 +27,17 @@ public interface WorkOrderRepository {
             Instant createdAt) {
     }
 
+    record WorkOrderActionState(
+            long id,
+            String orderNo,
+            String status,
+            Long assignedTo,
+            Long assignedBy,
+            Instant assignedAt,
+            Instant acceptedAt,
+            Instant updatedAt) {
+    }
+
     record NewWorkOrder(
             String orderNo,
             long equipmentId,
@@ -50,9 +61,19 @@ public interface WorkOrderRepository {
 
     Optional<WorkOrderRecord> findById(long id);
 
+    Optional<WorkOrderActionState> findByIdForUpdate(long id);
+
     long insert(NewWorkOrder workOrder);
 
+    int updateDispatched(long workOrderId, long technicianId, long assignedBy, Instant assignedAt, Instant updatedAt);
+
+    int updateAccepted(long workOrderId, long technicianId, Instant acceptedAt, Instant updatedAt);
+
     void insertInitialStatusHistory(long workOrderId, String toStatus, Long operatorId, Instant enteredAt);
+
+    void closeCurrentStatusHistory(long workOrderId, Instant leftAt);
+
+    void insertStatusHistory(long workOrderId, String fromStatus, String toStatus, Long operatorId, Instant enteredAt);
 
     int nextOrderNoSequence(String bizDate);
 }

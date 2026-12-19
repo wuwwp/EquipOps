@@ -189,14 +189,41 @@ class IntakeServiceTest {
         }
 
         @Override
+        public Optional<WorkOrderActionState> findByIdForUpdate(long id) {
+            return delegate.findByIdForUpdate(id);
+        }
+
+        @Override
         public long insert(NewWorkOrder workOrder) {
             insertAttempts++;
             throw new DuplicateDedupKeyException(new IllegalStateException("simulated race"));
         }
 
         @Override
+        public int updateDispatched(long workOrderId, long technicianId, long assignedBy,
+                                    Instant assignedAt, Instant updatedAt) {
+            return delegate.updateDispatched(workOrderId, technicianId, assignedBy, assignedAt, updatedAt);
+        }
+
+        @Override
+        public int updateAccepted(long workOrderId, long technicianId, Instant acceptedAt, Instant updatedAt) {
+            return delegate.updateAccepted(workOrderId, technicianId, acceptedAt, updatedAt);
+        }
+
+        @Override
         public void insertInitialStatusHistory(long workOrderId, String toStatus, Long operatorId, Instant enteredAt) {
             delegate.insertInitialStatusHistory(workOrderId, toStatus, operatorId, enteredAt);
+        }
+
+        @Override
+        public void closeCurrentStatusHistory(long workOrderId, Instant leftAt) {
+            delegate.closeCurrentStatusHistory(workOrderId, leftAt);
+        }
+
+        @Override
+        public void insertStatusHistory(long workOrderId, String fromStatus, String toStatus,
+                                        Long operatorId, Instant enteredAt) {
+            delegate.insertStatusHistory(workOrderId, fromStatus, toStatus, operatorId, enteredAt);
         }
 
         @Override
@@ -221,12 +248,39 @@ class IntakeServiceTest {
         }
 
         @Override
+        public Optional<WorkOrderActionState> findByIdForUpdate(long id) {
+            return Optional.empty();
+        }
+
+        @Override
         public long insert(NewWorkOrder workOrder) {
             throw new UnsupportedOperationException();
         }
 
         @Override
+        public int updateDispatched(long workOrderId, long technicianId, long assignedBy,
+                                    Instant assignedAt, Instant updatedAt) {
+            throw new UnsupportedOperationException();
+        }
+
+        @Override
+        public int updateAccepted(long workOrderId, long technicianId, Instant acceptedAt, Instant updatedAt) {
+            throw new UnsupportedOperationException();
+        }
+
+        @Override
         public void insertInitialStatusHistory(long workOrderId, String toStatus, Long operatorId, Instant enteredAt) {
+            throw new UnsupportedOperationException();
+        }
+
+        @Override
+        public void closeCurrentStatusHistory(long workOrderId, Instant leftAt) {
+            throw new UnsupportedOperationException();
+        }
+
+        @Override
+        public void insertStatusHistory(long workOrderId, String fromStatus, String toStatus,
+                                        Long operatorId, Instant enteredAt) {
             throw new UnsupportedOperationException();
         }
 

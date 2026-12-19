@@ -32,6 +32,18 @@ public class JdbcWorkOrderRepository implements WorkOrderRepository {
             + "source_fault_code, priority, status, title, description, is_downtime, reporter_id, "
             + "dedup_key, created_at, updated_at) "
             + "values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)";
+    private static final String SELECT_ACTION_STATE_FOR_UPDATE = "select id, order_no, status, assigned_to, "
+            + "assigned_by, assigned_at, accepted_at, updated_at from work_order where id = ? for update";
+    private static final String UPDATE_DISPATCHED = "update work_order set status = 'assigned', assigned_to = ?, "
+            + "assigned_by = ?, assigned_at = ?, updated_at = ? where id = ? and status = 'pending_dispatch'";
+    private static final String UPDATE_ACCEPTED = "update work_order set status = 'accepted', "
+            + "accepted_at = coalesce(accepted_at, ?), updated_at = ? "
+            + "where id = ? and status = 'assigned' and assigned_to = ?";
+    private static final String CLOSE_CURRENT_HISTORY = "update work_order_status_history set left_at = ? "
+            + "where work_order_id = ? and left_at is null";
+    private static final String INSERT_STATUS_HISTORY = "insert into work_order_status_history "
+            + "(work_order_id, from_status, to_status, operator_id, reason, entered_at, left_at) "
+            + "values (?, ?, ?, ?, null, ?, null)";
     private static final String INSERT_INITIAL_HISTORY = "insert into work_order_status_history "
             + "(work_order_id, from_status, to_status, operator_id, reason, entered_at, left_at) "
             + "values (?, null, ?, ?, null, ?, null)";
@@ -56,6 +68,21 @@ public class JdbcWorkOrderRepository implements WorkOrderRepository {
     @Override
     public Optional<WorkOrderRecord> findById(long id) {
         return jdbcTemplate.query(SELECT_BY_ID, this::mapRow, id).stream().findFirst();
+    }
+
+    @Override
+    public Optional<WorkOrderActionState> findByIdForUpdate(long id) {
+        return jdbcTemplate.query(SELECT_ACTION_STATE_FOR_UPDATE, (resultSet, rowNumber) ->
+                new WorkOrderActionState(
+                        resultSet.getLong("id"),
+                        resultSet.getString("order_no"),
+                        resultSet.getString("status"),
+                        resultSet.getObject("assigned_to", Long.class),
+                        resultSet.getObject("assigned_by", Long.class),
+                        toInstant(resultSet.getObject("assigned_at", LocalDateTime.class)),
+                        toInstant(resultSet.getObject("accepted_at", LocalDateTime.class)),
+                        toInstant(resultSet.getObject("updated_at", LocalDateTime.class))), id)
+                .stream().findFirst();
     }
 
     @Override
@@ -119,6 +146,40 @@ public class JdbcWorkOrderRepository implements WorkOrderRepository {
                 statement.setLong(3, operatorId);
             }
             statement.setObject(4, toLocalDateTime(enteredAt));
+        });
+    }
+
+    @Override
+    public int updateDispatched(long workOrderId, long technicianId, long assignedBy,
+                                Instant assignedAt, Instant updatedAt) {
+        return jdbcTemplate.update(UPDATE_DISPATCHED,
+                technicianId, assignedBy, toLocalDateTime(assignedAt), toLocalDateTime(updatedAt), workOrderId);
+    }
+
+    @Override
+    public int updateAccepted(long workOrderId, long technicianId, Instant acceptedAt, Instant updatedAt) {
+        return jdbcTemplate.update(UPDATE_ACCEPTED,
+                toLocalDateTime(acceptedAt), toLocalDateTime(updatedAt), workOrderId, technicianId);
+    }
+
+    @Override
+    public void closeCurrentStatusHistory(long workOrderId, Instant leftAt) {
+        jdbcTemplate.update(CLOSE_CURRENT_HISTORY, toLocalDateTime(leftAt), workOrderId);
+    }
+
+    @Override
+    public void insertStatusHistory(long workOrderId, String fromStatus, String toStatus,
+                                    Long operatorId, Instant enteredAt) {
+        jdbcTemplate.update(INSERT_STATUS_HISTORY, statement -> {
+            statement.setLong(1, workOrderId);
+            statement.setString(2, fromStatus);
+            statement.setString(3, toStatus);
+            if (operatorId == null) {
+                statement.setNull(4, Types.BIGINT);
+            } else {
+                statement.setLong(4, operatorId);
+            }
+            statement.setObject(5, toLocalDateTime(enteredAt));
         });
     }
 
