@@ -1,0 +1,44 @@
+spring:
+  application:
+    name: equipops-backend
+  datasource:
+    url: jdbc:mysql://${MYSQL_HOST:mysql}:${MYSQL_PORT:3306}/${MYSQL_DATABASE:equipops}?useUnicode=true&characterEncoding=utf8&serverTimezone=UTC&useSSL=false&allowPublicKeyRetrieval=true
+    username: ${MYSQL_USER:equipops}
+    password: ${MYSQL_PASSWORD:}
+    driver-class-name: com.mysql.cj.jdbc.Driver
+  flyway:
+    enabled: true
+    locations: classpath:db/migration
+  jackson:
+    time-zone: UTC
+    datatype:
+      datetime:
+        write-dates-as-timestamps: false
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health
+  endpoint:
+    health:
+      show-details: never
+
+logging:
+  pattern:
+    console: "%d{yyyy-MM-dd HH:mm:ss.SSS} %-5level [trace_id=%X{trace_id:-}] %logger{36} - %msg%n"
+
+equipops:
+  auth:
+    jwt-secret: ${JWT_SECRET:}
+    jwt-secret-previous: ${JWT_SECRET_PREVIOUS:}
+  demo:
+    password: ${DEMO_PASSWORD:}
+  agent:
+    internal-token: ${AGENT_INTERNAL_TOKEN:}
+    allowlist-file: ${RAG_ALLOWLIST_FILE:}
+  storage:
+    attachment-path: ${ATTACHMENT_STORAGE_PATH:}
+  alarm:
+    api-key: ${ALARM_API_KEY:}
+    api-key-previous: ${ALARM_API_KEY_PREVIOUS:}
