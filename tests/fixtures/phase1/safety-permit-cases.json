@@ -1,0 +1,23 @@
+{
+  "source": "docs/domain-model.md §2.3 + docs/testing.md §6.2 + docs/contracts/phase1-decisions.md §4",
+  "check_sets": {
+    "full_A_B": {
+      "blocking": ["loto", "energy_isolation", "technician_qualified", "work_instruction_approved", "key_equipment_permit"],
+      "approval": ["shutdown_window", "emergency_work_escalation"]
+    },
+    "simplified_C": {"blocking": ["loto"], "approval": []}
+  },
+  "cases": [
+    {"id": "SP-01", "title": "初始 version=0 语义", "equipment": "CP-01-001", "input": "accepted 后查询 safety-permits，尚无提交", "expected": {"latest_version": 0, "rows": 0, "note": "首次确认 expected_version=0 生成 version=1"}},
+    {"id": "SP-02", "title": "C 类简化检查直接放行", "equipment": "CP-01-002", "input": "提交 checks=[loto satisfied=true]，expected_version=0", "expected": {"risk_level": "simplified", "version": 1, "result": "RELEASE", "approval_required": false}},
+    {"id": "SP-03", "title": "A 类阻断项失败 HOLD", "equipment": "CP-01-001", "input": "loto satisfied=false，其余阻断满足，expected_version=0", "expected": {"risk_level": "full", "version": 1, "result": "HOLD"}},
+    {"id": "SP-04", "title": "A 类阻断全过但审批未完成 APPROVAL_REQUIRED", "equipment": "CP-01-001", "input": "5 个阻断项 satisfied=true，expected_version=0", "expected": {"risk_level": "full", "version": 1, "result": "APPROVAL_REQUIRED"}},
+    {"id": "SP-05", "title": "主管批准两项审批项 RELEASE", "equipment": "CP-01-001", "input": "expected_version=1，decisions 对 shutdown_window 与 emergency_work_escalation 均 approve", "expected": {"version": 2, "result": "RELEASE"}},
+    {"id": "SP-06", "title": "维修工重新提交重置审批项", "equipment": "CP-01-001", "input": "已有 version=2 RELEASE，重新提交阻断项，expected_version=2", "expected": {"version": 3, "result": "APPROVAL_REQUIRED", "approval_items": "全部重置为 pending 且清空审批人/时间"}},
+    {"id": "SP-07", "title": "expected_version 不一致", "equipment": "CP-01-001", "input": "当前 latest_version=1，提交 expected_version=0", "expected": {"status": 409, "code": "PERMIT_VERSION_CONFLICT"}},
+    {"id": "SP-08", "title": "状态限制与 C 类审批拒绝", "equipment": "CP-01-002", "input": "在 in_progress/paused/pending_acceptance 提交；或对 C 类调用审批", "expected": {"status": 409, "code": "INVALID_TRANSITION"}},
+    {"id": "SP-09", "title": "验收不通过重置新版本 HOLD", "equipment": "CP-01-001", "input": "pending_acceptance→returned（rejected）", "expected": {"version": "latest+1", "result": "HOLD", "checks": "按设备等级生成后全部 pending", "note": "返工重新开工前须重新提交并经 A/B 主管批准"}},
+    {"id": "SP-10", "title": "请求校验边界", "equipment": "CP-01-001", "input": "checks 未知/重复/缺失检查项；decisions 空/含阻断项/未知/重复", "expected": {"status": 400, "code": "VALIDATION_ERROR"}},
+    {"id": "SP-11", "title": "开始/恢复的许可版本与放行闸门", "equipment": "CP-01-001", "input": "/start 或 /continue-repair 带 expected_permit_version", "expected": {"version_mismatch": "409 PERMIT_VERSION_CONFLICT", "not_released": "409 SAFETY_PERMIT_NOT_RELEASED", "concurrency": "与许可提交/审批按工单行锁串行（C-13）"}}
+  ]
+}

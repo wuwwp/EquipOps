@@ -1,0 +1,24 @@
+{
+  "source": "docs/api.md §3 + docs/domain-model.md §2.6/§3 + docs/contracts/phase1-decisions.md §2",
+  "constants": {
+    "key_pattern": "^[A-Za-z0-9_-]{8,64}$",
+    "lease_seconds": 300,
+    "retention_seconds": 86400,
+    "scope": "(actor_id, endpoint=METHOD + route template, Idempotency-Key)",
+    "request_hash_algorithm": "sha256(method + '\\n' + actual_path + '\\n' + canonical_query + '\\n' + canonical_json_body)，UTF-8 无 BOM，64 位小写十六进制",
+    "excluded_operations": ["POST /api/auth/login", "POST /api/integrations/alarms"],
+    "idempotent_write_count": 20
+  },
+  "cases": [
+    {"id": "ID-01", "name": "缺少 Idempotency-Key", "input": "任意需幂等写接口无请求头", "expected": {"status": 400, "code": "IDEMPOTENCY_KEY_REQUIRED"}},
+    {"id": "ID-02", "name": "同 key 同 body 回放", "input": "同 actor/endpoint/key，同规范请求哈希", "expected": {"status": "首次状态码", "headers": {"Idempotent-Replay": "true"}, "business_effect": "仅生效一次"}},
+    {"id": "ID-03", "name": "同 key 不同 body 冲突", "input": "同 actor/endpoint/key，request_hash 不同", "expected": {"status": 409, "code": "IDEMPOTENCY_KEY_CONFLICT"}},
+    {"id": "ID-04", "name": "租约内并发同 key", "input": "processing 且 lease_expires_at 未过期时再次请求", "expected": {"status": 409, "code": "IDEMPOTENCY_IN_PROGRESS"}},
+    {"id": "ID-05", "name": "租约过期接管", "input": "TestClock 快进 >300s 后同 key 新请求", "expected": {"takeover": "条件更新 owner_token 与 lease_expires_at；新请求正常完成"}},
+    {"id": "ID-06", "name": "接管后旧请求 fencing", "input": "旧请求晚到提交业务事务", "expected": {"status": 409, "code": "IDEMPOTENCY_OWNER_LOST", "business_effect": "旧事务整体回滚，不双写"}},
+    {"id": "ID-07", "name": "失败清理仅删除自己的 processing 记录", "input": "请求以 4xx/5xx 结束；条件 delete 带 state='processing' and owner_token=:my_token", "expected": {"owner_matches": "删除记录并允许同 key 重试", "owner_changed": "影响 0 行不删除，返回 409 IDEMPOTENCY_OWNER_LOST"}},
+    {"id": "ID-08", "name": "24 小时过期", "input": "TestClock 快进 >86400s 后同 key", "expected": {"behavior": "视为新请求；旧记录按过期处理"}},
+    {"id": "ID-09", "name": "同 key 并发 receive 只加一次库存", "input": "C-11：同 key 10 并发 POST /api/spare-parts/{id}/receive", "expected": {"inventory": "on_hand 仅增加 1 次"}},
+    {"id": "ID-10", "name": "告警来源事件天然幂等", "input": "POST /api/integrations/alarms 同 (source_type, source_event_id) 同 hash / 异 hash", "expected": {"same_hash": "200 原结果", "different_hash": "409 SOURCE_EVENT_CONFLICT"}}
+  ]
+}

@@ -1,0 +1,28 @@
+{
+  "source": "docs/testing.md §4",
+  "excluded": ["C-20（AI 复核后置）"],
+  "cases": [
+    {"id": "C-01", "title": "同一被派维修工并发接单", "concurrency": 10, "unique_expectation": "1 个 200 成功；9 个 409 INVALID_TRANSITION；最终 accepted，assigned_to 唯一"},
+    {"id": "C-01b", "title": "非被派维修工调用 /accept", "concurrency": 1, "unique_expectation": "404（不在数据范围），工单仍 assigned 且 assigned_to 不变"},
+    {"id": "C-02", "title": "并发预占仅剩 1 件的备件", "concurrency": 10, "unique_expectation": "1 个 201；9 个 409；reserved=1、available=0、on_hand=1"},
+    {"id": "C-03", "title": "并发发料同一预占", "concurrency": 2, "unique_expectation": "1 个成功；另 1 个 409；reserved 不为负；stock_movement 仅 1 条 issue"},
+    {"id": "C-04", "title": "同设备同故障 10 个并发告警（300 秒内）", "concurrency": 10, "unique_expectation": "只建 1 张开放工单：首个 201，其余 200 返回原单；来源事件 10 行"},
+    {"id": "C-04b", "title": "同一来源事件 ID 重复到达 10 次（同 hash）", "concurrency": 10, "unique_expectation": "只建 1 张工单、1 行来源事件；重复请求 200 duplicate=true"},
+    {"id": "C-04c", "title": "同一来源事件 ID 不同 payload_hash", "concurrency": 2, "unique_expectation": "1 个成功；另 1 个 409 SOURCE_EVENT_CONFLICT"},
+    {"id": "C-05", "title": "并发发料导致库存为负", "concurrency": 10, "unique_expectation": "不允许负库存；条件更新失败返回 409"},
+    {"id": "C-06", "title": "并发创建同设备同故障工单（不同幂等 key）", "concurrency": 10, "unique_expectation": "只建 1 张开放工单：首个 201，其余 200 返回原单"},
+    {"id": "C-07", "title": "原工单完成后再次创建同设备同故障", "concurrency": 1, "unique_expectation": "201 新建成功（active_dedup_key 已释放）"},
+    {"id": "C-08", "title": "原工单取消后再次创建同设备同故障", "concurrency": 1, "unique_expectation": "201 新建成功（active_dedup_key 已释放）"},
+    {"id": "C-09", "title": "同故障超过 300 秒或早于原单创建时间仍开放", "concurrency": 2, "unique_expectation": "均 200 并入原工单且标记 pending / over_300s"},
+    {"id": "C-10", "title": "并发操作同一安全许可版本", "concurrency": 2, "unique_expectation": "1 个成功生成 version+1；另 1 个 409 PERMIT_VERSION_CONFLICT"},
+    {"id": "C-11", "title": "同一幂等 key 并发 receive 10 次", "concurrency": 10, "unique_expectation": "最多 1 个成功处理；其余 409 IDEMPOTENCY_IN_PROGRESS 或回放同一响应；on_hand 仅加 1 次"},
+    {"id": "C-12", "title": "并发 10 次 close", "concurrency": 10, "unique_expectation": "1 个 200；其余 409 或幂等回放；状态只迁移一次"},
+    {"id": "C-13", "title": "许可更新（RELEASE→HOLD/重置）与 /start 并发", "concurrency": 2, "unique_expectation": "串行；许可先提交则 /start 409 PERMIT_VERSION_CONFLICT；/start 先提交则许可返回 409 INVALID_TRANSITION；不存在 in_progress 且最新许可非 RELEASE"},
+    {"id": "C-14", "title": "不同幂等 key 并发 receive 各 +1", "concurrency": 10, "unique_expectation": "10 个 200；on_hand += 10，流水 10 条，无丢更新"},
+    {"id": "C-15", "title": "同一预占（剩余 1）并发 issue 1 与 release", "concurrency": 2, "unique_expectation": "1 个成功、另 1 个 409；reserved 不为负、剩余预占为 0"},
+    {"id": "C-16", "title": "同一预占 issued=1 并发 2 次 return 1", "concurrency": 2, "unique_expectation": "1 个 200（状态 returned）；另 1 个 409 RETURN_EXCEEDED；on_hand 只加回 1"},
+    {"id": "C-17", "title": "同一设备不同故障并发报修且 is_downtime=true", "concurrency": 2, "unique_expectation": "仅 1 条活跃 downtime；先拿设备锁者为 primary；started_at 取最早 occurred_at"},
+    {"id": "C-18", "title": "并发取消 primary 工单与新建 linked 工单", "concurrency": 2, "unique_expectation": "设备行锁串行；最终恰有 1 条 primary 或停机在取消时间结束，无两条 primary"},
+    {"id": "C-19", "title": "并发取消 accepted 工单与发料同一预占", "concurrency": 2, "unique_expectation": "按条件前缀锁顺序串行；最终工单 cancelled、无活跃/部分发料预占、无未退发料、库存不变量成立"}
+  ]
+}

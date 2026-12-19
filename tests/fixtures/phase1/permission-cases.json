@@ -1,0 +1,104 @@
+{
+  "source": "docs/permissions.md §2/§5/§6 + docs/contracts/phase1-decisions.md §5",
+  "roles": ["operator", "technician", "supervisor", "storekeeper"],
+  "status_code_rules": {
+    "unauthenticated_or_invalid_token": 401,
+    "role_not_allowed": 403,
+    "not_found_or_out_of_scope": 404,
+    "immutable_or_illegal_transition": 409
+  },
+  "endpoint_roles": {
+    "login": {"public": true},
+    "getCurrentUser": {"roles": ["operator", "technician", "supervisor", "storekeeper"]},
+    "scanQrToken": {"roles": ["operator", "technician", "supervisor", "storekeeper"]},
+    "listEquipment": {"roles": ["operator", "technician", "supervisor", "storekeeper"]},
+    "getEquipment": {"roles": ["operator", "technician", "supervisor", "storekeeper"]},
+    "listFaultTypes": {"roles": ["operator", "technician", "supervisor", "storekeeper"]},
+    "listUsers": {"roles": ["supervisor"]},
+    "createManualWorkOrder": {"roles": ["operator", "technician", "supervisor"], "scope": "operator 限本车间设备"},
+    "listWorkOrders": {"roles": ["operator", "technician", "supervisor", "storekeeper"], "scope": "见 data_scope"},
+    "getWorkOrder": {"roles": ["operator", "technician", "supervisor", "storekeeper"], "scope": "见 data_scope 与 projection_fields"},
+    "dispatchWorkOrder": {"roles": ["supervisor"]},
+    "acceptWorkOrder": {"roles": ["technician"], "scope": "own"},
+    "submitSafetyConfirmation": {"roles": ["technician"], "scope": "own"},
+    "reviewSafetyPermit": {"roles": ["supervisor"]},
+    "listSafetyPermits": {"roles": ["operator", "technician", "supervisor"], "scope": "operator 仅当前摘要；technician own；storekeeper 403"},
+    "startRepair": {"roles": ["technician"], "scope": "own"},
+    "pauseWorkOrder": {"roles": ["technician", "supervisor"], "scope": "technician own"},
+    "continueRepair": {"roles": ["technician", "supervisor"], "scope": "technician own"},
+    "saveRepairRecord": {"roles": ["technician"], "scope": "own 且 in_progress 当前周期"},
+    "submitAcceptance": {"roles": ["technician"], "scope": "own"},
+    "recordAcceptance": {"roles": ["operator"], "scope": "本车间设备或自己报的工单"},
+    "closeWorkOrder": {"roles": ["supervisor"]},
+    "cancelWorkOrder": {"roles": ["supervisor"]},
+    "receiveAlarm": {"security": "X-Alarm-Key"},
+    "triggerSimulatedAlarm": {"roles": ["supervisor"]},
+    "listSourceEvents": {"roles": ["supervisor"]},
+    "reviewDedupSourceEvent": {"roles": ["supervisor"]},
+    "listSpareParts": {"roles": ["storekeeper", "supervisor", "technician"], "scope": "technician 仅目录字段"},
+    "listStockMovements": {"roles": ["storekeeper", "supervisor"]},
+    "receiveSparePart": {"roles": ["storekeeper"]},
+    "createReservation": {"roles": ["technician"], "scope": "own"},
+    "listWorkOrderReservations": {"roles": ["operator", "technician", "supervisor", "storekeeper"], "scope": "见 data_scope"},
+    "issueReservation": {"roles": ["storekeeper"]},
+    "returnReservation": {"roles": ["storekeeper"]},
+    "releaseReservation": {"roles": ["supervisor"]},
+    "listAuditLogs": {"roles": ["supervisor"]}
+  },
+  "data_scope": {
+    "operator": "user.workshop 对应车间设备 + 自己报的工单；可验收/查预占本车间或自己报的工单",
+    "technician": "被指派给自己的工单 + 自己报的工单；自己报的他人工单只读且仅可上传/下载报修附件（附件后置）",
+    "supervisor": "全部工单、设备、备件、审计、队列",
+    "storekeeper": "备件库存、预占、发料、退库、补货、流水；工单摘要仅领用关联字段，无维修记录全文/安全许可细节/通知"
+  },
+  "projection_fields": {
+    "basic_block_all_except_storekeeper": [
+      "id", "order_no", "equipment_id", "equipment_asset_code", "equipment_name", "workshop", "equipment_type",
+      "status", "fault_type_code", "fault_type_name", "priority", "title", "description", "is_downtime",
+      "reporter_id", "assigned_to", "assigned_by", "assigned_at", "accepted_at", "start_repair_at",
+      "submit_acceptance_at", "first_submitted_at", "accepted_acceptance_at", "closed_at", "closed_by",
+      "cancel_reason", "sla_class", "created_at", "updated_at"
+    ],
+    "storekeeper_basic_subset": [
+      "id", "order_no", "equipment_id", "equipment_asset_code", "status", "fault_type_code",
+      "assigned_to", "created_at", "updated_at"
+    ],
+    "source_events": {
+      "supervisor": "full",
+      "operator": ["source_type", "event_time"],
+      "technician": "full",
+      "storekeeper": "none"
+    },
+    "safety_permits": {
+      "supervisor": "all versions/checks/evidence/reviewer/time/comment",
+      "operator": ["version", "result", "evaluated_at"],
+      "technician": "all versions/checks/evidence/reviewer/time without review_comment",
+      "storekeeper": "none"
+    },
+    "repair_cycles": {"supervisor": "full", "operator": "none", "technician": "full", "storekeeper": "none"},
+    "acceptance_records": {"supervisor": "full", "operator": "full", "technician": "full", "storekeeper": "none"},
+    "reservations": {
+      "supervisor": "complete with unit_price/currency and movements",
+      "operator": ["id", "part_code", "name", "unit", "quantity", "issued_quantity", "returned_quantity", "released_quantity", "status"],
+      "technician": "complete without unit_price/currency, with movements",
+      "storekeeper": "complete with unit_price/currency and movements"
+    },
+    "never_exposed_phase1": [
+      "active_dedup_key", "dedup_key", "due_response_at", "due_resolve_at", "response_sla_result",
+      "resolve_sla_result", "password_hash", "owner_token", "AI run/review", "notifications",
+      "attachments", "transfers", "audit raw text"
+    ]
+  },
+  "boundary_cases": [
+    {"id": "P-01", "case": "操作工调派工", "expected": "403"},
+    {"id": "P-02", "case": "维修工调安全审批", "expected": "403"},
+    {"id": "P-03", "case": "备件员调关单", "expected": "403"},
+    {"id": "P-04", "case": "维修工查看别人工单", "expected": "404"},
+    {"id": "P-05", "case": "操作工查其他车间/他人报的工单预占", "expected": "404"},
+    {"id": "P-06", "case": "操作工查本车间/自己报的工单预占", "expected": "200"},
+    {"id": "P-07", "case": "备件员访问安全许可详情/维修记录", "expected": "403/404 且字段不下发"},
+    {"id": "P-08", "case": "GET /api/users 缺省或非 technician role", "expected": "400 VALIDATION_ERROR"},
+    {"id": "P-09", "case": "GET /api/source-events 缺省 dedup_review_status", "expected": "默认 pending"},
+    {"id": "P-10", "case": "未登录/无效 token", "expected": "401"}
+  ]
+}

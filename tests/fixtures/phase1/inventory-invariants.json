@@ -1,0 +1,38 @@
+{
+  "source": "docs/domain-model.md §2.4/§3 + docs/testing.md §6.4",
+  "initial_seed": {
+    "SP-OIL-001": {
+      "on_hand_quantity": "3.00", "reserved_quantity": "0.00", "available_quantity": "3.00",
+      "issued_quantity": "0.00", "returned_quantity": "0.00",
+      "movements": [{"type": "receive", "quantity": "3.00", "note": "期初库存"}]
+    },
+    "SP-FILTER-001": {
+      "on_hand_quantity": "0.00", "reserved_quantity": "0.00", "available_quantity": "0.00",
+      "issued_quantity": "0.00", "returned_quantity": "0.00",
+      "movements": []
+    }
+  },
+  "invariants": [
+    {"id": "I-01", "when": "初始入库后", "assert": "on_hand = Σreceive；reserved=0；available=on_hand；SP-OIL-001 由 1 条 receive=3（note=期初库存）建立"},
+    {"id": "I-02", "when": "预占后", "assert": "reserved = Σ剩余预占；available = on_hand - reserved；on_hand 不变"},
+    {"id": "I-03", "when": "发料后", "assert": "on_hand = Σreceive - Σissue + Σreturn；issued_quantity = Σissue；reserved 不为负"},
+    {"id": "I-04", "when": "退库后", "assert": "returned_quantity = Σreturn；on_hand 增加对应数量"},
+    {"id": "I-05", "when": "释放后", "assert": "reserved 回到不包含该预占的值；released_quantity 等于释放数量；状态 released"},
+    {"id": "I-06", "when": "任意混合操作后", "assert": "available = on_hand - reserved；reserved = Σ(quantity - issued_quantity - released_quantity)（status in active/partially_issued）；全部数量 >= 0；returned_quantity <= issued_quantity（备件级与每个预占）"}
+  ],
+  "reservation_constraints": [
+    "所有库存写操作 quantity > 0，否则 400",
+    "预占仅允许工单状态 accepted/in_progress/paused/returned，否则 409 INVALID_TRANSITION",
+    "发料条件：qty <= quantity - issued_quantity - released_quantity 且 qty <= on_hand_quantity",
+    "退库条件：状态 in (issued, partially_issued, released) 且 issued_quantity > 0 且 qty <= issued_quantity - returned_quantity，超额 409 RETURN_EXCEEDED",
+    "释放条件：状态 in (active, partially_issued)，释放剩余预占（quantity - issued_quantity - released_quantity）",
+    "关单仅因存在 active/partially_issued 未发剩余预占返回 409 ACTIVE_RESERVATION_ON_CLOSE；issued/released 已发未退视为已消耗，不自动退库",
+    "取消工单闭包：释放剩余预占 + 对已发未退自动生成 return 流水，最终状态 returned（有发料）或 released（无发料），无活跃预占或未退发料残留"
+  ],
+  "sequences": [
+    {"id": "INV-A", "title": "部分发料后释放再退库", "steps": ["receive 3", "reserve 2", "issue 1", "release", "return 1"], "expected": {"reserve": {"quantity": "2.00", "issued": "1.00", "released": "1.00", "returned": "1.00", "status": "returned"}, "part": {"on_hand": "3.00", "reserved": "0.00", "available": "3.00", "issued_quantity": "1.00", "returned_quantity": "1.00"}}},
+    {"id": "INV-B", "title": "取消工单自动关闭预占（部分发料）", "steps": ["reserve 2", "issue 1", "cancel"], "expected": {"reserve": {"issued": "1.00", "released": "1.00", "returned": "1.00", "status": "returned"}, "part": {"on_hand": "3.00", "reserved": "0.00", "available": "3.00"}, "movements": "含 1 条 return"}},
+    {"id": "INV-C", "title": "取消工单自动关闭预占（已发料未退）", "steps": ["reserve 1", "issue 1", "cancel"], "expected": {"reserve": {"issued": "1.00", "released": "0.00", "returned": "1.00", "status": "returned"}, "part": {"on_hand": "3.00", "reserved": "0.00"}, "movements": "含 1 条 return"}},
+    {"id": "INV-D", "title": "取消工单自动关闭预占（released 仍有未退发料）", "steps": ["reserve 2", "issue 1", "release", "cancel"], "expected": {"reserve": {"issued": "1.00", "released": "1.00", "returned": "1.00", "status": "returned"}, "part": {"on_hand": "3.00", "reserved": "0.00"}, "movements": "含 1 条 return"}}
+  ]
+}

@@ -1,0 +1,16 @@
+{
+  "source": "docs/domain-model.md §2.5 + docs/testing.md §6.7",
+  "fixed_data": {"equipment": ["CP-01-001", "CP-01-002"], "base_utc": "2026-12-17T01:00:00Z"},
+  "cases": [
+    {"id": "DT-01", "title": "首个停机工单建 primary 停机", "input": "设备无活跃停机，工单 is_downtime=true，occurred_at=t0", "expected": {"downtime": {"status": "active", "started_at": "2026-12-17T01:00:00Z"}, "relation_type": "primary", "equipment_status": "down"}},
+    {"id": "DT-02", "title": "已有活跃停机时新工单并入为 linked", "input": "同设备已有 active 停机，新工单 is_downtime=false", "expected": {"downtime_count": 1, "relation_type": "linked", "started_at": "保持更早时间"}},
+    {"id": "DT-03", "title": "started_at 回拨", "input": "已有活跃停机，新事件 occurred_at 早于 started_at 且不早于 now-24h", "expected": {"started_at": "回拨为该更早事件时间", "max_backdate": "24h"}},
+    {"id": "DT-04", "title": "窗口外事件拒绝不落库", "input": "occurred_at < now-24h 或 > now+5min", "expected": {"status": 400, "code": "EVENT_TIME_OUT_OF_RANGE", "side_effects": "无 equipment_event/source_event/work_order/downtime 落库"}},
+    {"id": "DT-05", "title": "验收通过进入 pending_close 结束停机", "input": "唯一关联工单从 pending_acceptance→pending_close", "expected": {"downtime": {"status": "ended", "ended_at": "验收通过时间"}, "equipment_status": "running"}},
+    {"id": "DT-06", "title": "多工单最后一个离开活跃集合才结束", "input": "两个关联工单，一个进入 pending_close，另一个仍为开放状态", "expected": {"downtime": "保持 active", "end_time": "最后一个活跃工单进入 pending_close 或取消的时间"}},
+    {"id": "DT-07", "title": "取消 primary 工单提升最早活跃 linked", "input": "取消 primary，存在多个仍活跃 linked 工单", "expected": {"old_primary": "改为 linked", "new_primary": "最早创建（work_order.created_at,id）的活跃 linked", "unique_primary": true}},
+    {"id": "DT-08", "title": "取消 primary 且无活跃工单结束停机", "input": "取消 primary 后无活跃关联工单", "expected": {"downtime": {"status": "ended", "ended_at": "取消时间"}, "equipment_status": "running", "primary_row": "保持 primary 不变"}},
+    {"id": "DT-09", "title": "设备状态投影", "input": "建停机 / 任一关联工单进 in_progress / 离开 in_progress / 停机结束", "expected": {"events": ["建停机→down", "关联工单进 in_progress→maintenance", "离开 in_progress 且无其他 in_progress→有停机 down，无停机 running", "停机结束→running"]}},
+    {"id": "DT-10", "title": "并发停机唯一", "input": "C-17：同设备两个不同故障并发报修且 is_downtime=true", "expected": {"active_downtime_count": 1, "primary": "先拿设备锁者", "started_at": "两者最早 occurred_at"}}
+  ]
+}

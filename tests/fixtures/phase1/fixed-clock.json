@@ -1,0 +1,8 @@
+{
+  "timezone": "Asia/Shanghai",
+  "start_local": "2026-12-17T09:00:00+08:00",
+  "start_utc": "2026-12-17T01:00:00Z",
+  "fast_forward_supported": true,
+  "clock_injection": "Clock bean（固定时钟可快进）",
+  "notes": "测试中所有相对时间以 t0=2026-12-17T01:00:00Z 为基准；响应时间统一 UTC ISO-8601。"
+}

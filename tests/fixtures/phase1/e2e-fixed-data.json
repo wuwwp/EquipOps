@@ -1,0 +1,84 @@
+{
+  "fixed_clock": "fixed-clock.json",
+  "users": {
+    "operator1": {"display_name": "演示操作工", "role": "operator", "workshop": "workshop_1"},
+    "technician1": {"display_name": "演示维修工", "role": "technician", "workshop": "workshop_1"},
+    "supervisor1": {"display_name": "演示维修主管", "role": "supervisor", "workshop": null},
+    "storekeeper1": {"display_name": "演示备件员", "role": "storekeeper", "workshop": null}
+  },
+  "equipment": {
+    "CP-01-001": {"name": "1号空压机", "equipment_type": "air_compressor", "workshop": "workshop_1", "criticality": "A", "initial_status": "running"},
+    "CP-01-002": {"name": "2号空压机", "equipment_type": "air_compressor", "workshop": "workshop_1", "criticality": "C", "initial_status": "running"}
+  },
+  "spare_parts": {
+    "SP-OIL-001": {
+      "name": "空压机油", "unit": "桶", "initial_on_hand": "3.00",
+      "opening_movements": [{"type": "receive", "quantity": "3.00", "note": "期初库存"}]
+    },
+    "SP-FILTER-001": {
+      "name": "空气滤芯", "unit": "个", "initial_on_hand": "0.00",
+      "opening_movements": []
+    }
+  },
+  "assumptions": [
+    "每个场景在隔离空库 + 基础种子 + 上述期初 receive 流水上执行。",
+    "work_order_no_seq 初始为空，首个工单号为 WO-20261217-0001。",
+    "通知与 SLA 字段为 null 占位（后置）。"
+  ],
+  "scenarios": [
+    {
+      "id": "E2E-01", "golden_id": "GW-01", "title": "正常维修闭环",
+      "equipment": "CP-01-001", "fault_type_code": "overheat", "is_downtime": true,
+      "final_status": "completed",
+      "final_inventory": {"SP-OIL-001": {"on_hand_quantity": "2.00", "reserved_quantity": "0.00", "available_quantity": "2.00", "issued_quantity": "1.00", "returned_quantity": "0.00"}},
+      "downtime": {"status": "ended", "ended_by": "操作工验收通过进入 pending_close"},
+      "equipment_final_status": "running",
+      "key_audit_actions": ["work_order.created", "work_order.dispatched", "work_order.accepted", "work_order.safety_confirmed", "work_order.safety_reviewed", "work_order.started", "spare_part.reserved", "spare_part.issued", "work_order.repair_record_saved", "work_order.submitted_for_acceptance", "work_order.acceptance_passed", "work_order.closed"]
+    },
+    {
+      "id": "E2E-02", "golden_id": "GW-02", "title": "已接单缺备件→暂停→补货→首周期恢复→完成",
+      "equipment": "CP-01-002", "fault_type_code": "noise", "is_downtime": true,
+      "final_status": "completed",
+      "final_inventory": {"SP-FILTER-001": {"on_hand_quantity": "1.00", "reserved_quantity": "0.00", "available_quantity": "1.00", "issued_quantity": "1.00", "returned_quantity": "0.00"}},
+      "downtime": {"status": "ended", "ended_by": "操作工验收通过进入 pending_close"},
+      "equipment_final_status": "running",
+      "key_audit_actions": ["work_order.created", "work_order.dispatched", "work_order.accepted", "work_order.safety_confirmed", "work_order.paused", "spare_part.received", "spare_part.reserved", "spare_part.issued", "work_order.resumed", "work_order.repair_record_saved", "work_order.submitted_for_acceptance", "work_order.acceptance_passed", "work_order.closed"]
+    },
+    {
+      "id": "E2E-03", "golden_id": "GW-03", "title": "验收返工与返工新周期",
+      "equipment": "CP-01-001", "fault_type_code": "overheat", "is_downtime": true,
+      "final_status": "completed",
+      "final_inventory": {"SP-OIL-001": {"on_hand_quantity": "3.00", "reserved_quantity": "0.00", "available_quantity": "3.00", "issued_quantity": "0.00", "returned_quantity": "0.00"}},
+      "downtime": {"status": "ended", "ended_by": "操作工验收通过进入 pending_close"},
+      "equipment_final_status": "running",
+      "key_audit_actions": ["work_order.created", "work_order.dispatched", "work_order.accepted", "work_order.safety_confirmed", "work_order.safety_reviewed", "work_order.started", "work_order.repair_record_saved", "work_order.submitted_for_acceptance", "work_order.acceptance_rejected", "work_order.safety_confirmed", "work_order.safety_reviewed", "work_order.started", "work_order.repair_record_saved", "work_order.submitted_for_acceptance", "work_order.acceptance_passed", "work_order.closed"]
+    },
+    {
+      "id": "E2E-04", "golden_id": "GW-04", "title": "重复告警并入",
+      "equipment": "CP-01-001", "fault_type_code": "overheat", "is_downtime": true,
+      "final_status": "pending_dispatch",
+      "final_inventory": {"SP-OIL-001": {"on_hand_quantity": "3.00", "reserved_quantity": "0.00", "available_quantity": "3.00", "issued_quantity": "0.00", "returned_quantity": "0.00"}},
+      "downtime": {"status": "active", "linked_source_events": 2},
+      "equipment_final_status": "down",
+      "key_audit_actions": ["work_order.created", "work_order.merged"]
+    },
+    {
+      "id": "E2E-05", "golden_id": "GW-05", "title": "LOTO 阻断",
+      "equipment": "CP-01-001", "fault_type_code": "overheat", "is_downtime": true,
+      "final_status": "in_progress",
+      "final_inventory": {"SP-OIL-001": {"on_hand_quantity": "3.00", "reserved_quantity": "0.00", "available_quantity": "3.00", "issued_quantity": "0.00", "returned_quantity": "0.00"}},
+      "downtime": {"status": "active"},
+      "equipment_final_status": "maintenance",
+      "key_audit_actions": ["work_order.created", "work_order.dispatched", "work_order.accepted", "work_order.safety_confirmed", "work_order.safety_confirmed", "work_order.safety_reviewed", "work_order.started"]
+    },
+    {
+      "id": "A-01", "golden_id": "GW-06", "title": "安全许可审批拒绝、重提与最终放行",
+      "equipment": "CP-01-001", "fault_type_code": "overheat", "is_downtime": true,
+      "final_status": "in_progress",
+      "final_inventory": {"SP-OIL-001": {"on_hand_quantity": "3.00", "reserved_quantity": "0.00", "available_quantity": "3.00", "issued_quantity": "0.00", "returned_quantity": "0.00"}},
+      "downtime": {"status": "active"},
+      "equipment_final_status": "maintenance",
+      "key_audit_actions": ["work_order.created", "work_order.dispatched", "work_order.accepted", "work_order.safety_confirmed", "work_order.safety_reviewed", "work_order.safety_confirmed", "work_order.safety_reviewed", "work_order.started"]
+    }
+  ]
+}
