@@ -4,9 +4,13 @@
 
 **Blocked by:** None (can start immediately)
 
-**Status:** ready-for-human
+**Status:** resolved
 
-- [ ] 列出第一阶段全部审计 action 最终名称及触发场景
-- [ ] 每个 action 的 `before`/`after` 字段集合与示例已冻结
-- [ ] 明确审计脱敏/截断约束（不含密码哈希、token、密钥、附件内容）
-- [ ] 结论可供迁移、夹具与后续用例共同引用，无未决命名
+## Decision
+
+冻结 `domain.action` 命名、23 个第一阶段 action 的 before/after 字段与脱敏/截断规则；详见 `docs/contracts/phase1-decisions.md` §3。
+
+- [x] 列出第一阶段全部审计 action 最终名称及触发场景
+- [x] 每个 action 的 `before`/`after` 字段集合与示例已冻结
+- [x] 明确审计脱敏/截断约束（不含密码哈希、token、密钥、附件内容）
+- [x] 结论可供迁移、夹具与后续用例共同引用，无未决命名

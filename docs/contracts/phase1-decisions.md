@@ -1,0 +1,121 @@
+# 第一阶段核心契约冻结决策（#01~#05）
+
+> 状态：已冻结（2026-12-19）。适用于第一阶段核心闭环实现与门一/门二/门四资产。
+> 基线：`docs/domain-model.md` v14、`docs/api.md` v14、`docs/testing.md` v14、`docs/research/core-architecture.md`。
+
+## 1. `equipment_type` 建模方式（#01）
+
+采用**独立引用表**：
+
+- 表 `equipment_type(code varchar(32) primary key, name varchar(64) not null)`。
+- 种子：`air_compressor` / `空压机`。
+- `equipment.equipment_type`、`fault_type.equipment_type`、`work_order.equipment_type` 均设外键引用 `equipment_type.code`，`on update restrict on delete restrict`。
+- 上述三列不再重复使用列级 check 枚举。
+
+理由：`domain-model.md` §3 已引用 `equipment_type.code` 约束；引用表统一校验并避免三处重复枚举，后续增加设备类型无需改三张表。
+
+## 2. 规范化 JSON 边界规则（#02）
+
+| 边界 | 冻结规则 | 示例 |
+|---|---|---|
+| JSON 重复对象键 | 拒绝，按非法输入处理；不得后值覆盖 | `{"a":1,"a":2}` 拒绝；`{"a":1,"b":2}` 接受 |
+| 输入开头 UTF-8 BOM | 拒绝，不自动剥离；要求 UTF-8 无 BOM | 字节 `EF BB BF {"a":1}` 拒绝；字符串内部的 U+FEFF 作为普通字符保留 |
+| query 空值 | 统一规范化为显式 `key=`；裸 `key` 与 `key=` 等价 | `?b=&a=1&flag` → `a=1&b=&flag=` |
+
+补充冻结：
+
+- 规范化 query 的 key 按 Unicode 码点升序；同名 key 保持原出现顺序。
+- key 与 value 均按 RFC 3986 百分号编码（UTF-8，空格为 `%20`，十六进制大写，`A-Za-z0-9-._~` 不编码）。
+- 上述规则必须写入 `docs/contracts/canonicalization.md` 并纳入 golden vectors。
+
+## 3. 审计 action 命名与 before/after 结构（#03）
+
+### 3.1 通用约定
+
+- `action` 统一 `domain.action`，小写 snake_case；JSON 字段 snake_case。
+- 工单生命周期及工单关联的库存动作：`object_type="work_order"`，`object_id=work_order_id`。
+- `spare_part.received`：`object_type="spare_part"`，`object_id=part_id`。
+- `auth.login_failed`：`object_type="user"`，用户存在时 `object_id=user.id`，不存在时为 `null`。
+- 成功动作审计与业务同事务；`work_order.transition_rejected` 在业务事务回滚后用独立短事务写入。
+- `before`/`after` 仅记录结构化业务字段；自由文本字段各截断至 500 字符，发生截断时记录 `truncated_fields`。
+- 禁止记录：密码/密码哈希、JWT、`owner_token`、`X-Alarm-Key`、`X-Internal-Token`、任意密钥、附件内容、完整 prompt。
+
+### 3.2 action 与字段集合
+
+库存前后值字段集合固定为：`{on_hand_quantity, reserved_quantity, available_quantity, issued_quantity, returned_quantity}`。
+
+| action | before | after |
+|---|---|---|
+| `auth.login_failed` | `{}` | `{username, reason, failed_login_count, locked_until}` |
+| `work_order.created` | `null` | `{order_no, status, equipment_id, fault_type_code, source_type, reporter_id, priority, is_downtime, downtime_id, downtime_role}` |
+| `work_order.merged` | `{work_order_id, status}` | `{order_no, source_event_id, source_type, dedup_review_status, dedup_review_reason}` |
+| `work_order.dedup_reviewed` | `{dedup_review_status:"pending"}` | `{dedup_review_status, review_comment}` |
+| `work_order.dispatched` | `{status, assigned_to}` | `{status:"assigned", assigned_to, assigned_by, assigned_at}` |
+| `work_order.accepted` | `{status, accepted_at}` | `{status:"accepted", accepted_at}` |
+| `work_order.safety_confirmed` | `{permit_version, permit_result}` | `{permit_version, permit_result, risk_level, checks:[{check_code, decision}]}` |
+| `work_order.safety_reviewed` | `{permit_version, permit_result}` | `{permit_version, permit_result, decisions:[{check_code, decision}], review_comment}` |
+| `work_order.started` | `{status}` | `{status:"in_progress", repair_cycle_id, cycle_no, is_rework, permit_version, start_repair_at}` |
+| `work_order.paused` | `{status}` | `{status:"paused", paused_from_status, pause_reason, pause_note, pause_started_at, pause_id}` |
+| `work_order.resumed` | `{status:"paused"}` | `{status:"in_progress", pause_ended_at, cycle_no, pause_seconds, start_repair_at}` |
+| `work_order.repair_record_saved` | `null` 或旧记录字段 | `{repair_record_id, repair_cycle_id, cycle_no, cause, measures, test_result, labor_hours}` |
+| `work_order.submitted_for_acceptance` | `{status:"in_progress"}` | `{status:"pending_acceptance", repair_cycle_id, submit_acceptance_at, first_submitted_at}` |
+| `work_order.acceptance_passed` | `{status:"pending_acceptance"}` | `{status:"pending_close", acceptance_record_id, result:"passed", comment, accepted_acceptance_at, downtime_ended, equipment_status}` |
+| `work_order.acceptance_rejected` | `{status:"pending_acceptance"}` | `{status:"returned", acceptance_record_id, result:"rejected", comment, rework_reason, new_permit_version, accepted_acceptance_at, equipment_status}` |
+| `work_order.closed` | `{status:"pending_close"}` | `{status:"completed", closed_at, closed_by}` |
+| `work_order.cancelled` | `{status}` | `{status:"cancelled", cancel_reason, pause_closed, released_reservation_ids, auto_returned:[{reservation_id, quantity}], downtime_result, equipment_status}` |
+| `work_order.transition_rejected` | `{status}` | `{attempted_action, expected_from, to_status:null, error_code:"INVALID_TRANSITION"}` |
+| `spare_part.received` | `null` 或库存前值 | `{part_id, quantity, note, movement_id, on_hand_quantity, reserved_quantity, available_quantity, issued_quantity, returned_quantity}` |
+| `spare_part.reserved` | 库存前值 | 库存后值 + `{part_id, reservation_id, quantity, reservation_status:"active"}` |
+| `spare_part.issued` | 库存前值 + 预占前值 | 库存后值 + `{part_id, reservation_id, quantity, movement_id, reservation_status, issued_quantity, returned_quantity, released_quantity}` |
+| `spare_part.returned` | 库存前值 + 预占前值 | 库存后值 + `{part_id, reservation_id, quantity, movement_id, reservation_status, issued_quantity, returned_quantity, released_quantity}` |
+| `spare_part.released` | 库存前值 + 预占前值 | 库存后值 + `{part_id, reservation_id, quantity, released_quantity, reservation_status:"released"}` |
+
+取消工单时的自动释放/退库：同事务额外写对应的 `spare_part.released` / `spare_part.returned` 审计，并写一条 `work_order.cancelled` 汇总。
+
+## 4. 时间戳更新语义（#04）
+
+| 路径 | `start_repair_at` | `pause_*` / 暂停区间 | `submit_acceptance_at` | `first_submitted_at` | `accepted_acceptance_at` |
+|---|---|---|---|---|---|
+| `accepted → in_progress`（`/start`） | 写 now | 不动 | 不动 | 不动 | 不动；创建周期 1 |
+| `accepted → paused` | 不写 | `pause_started_at=now`，`pause_ended_at=null`，快照覆盖；不建周期 | 不动 | 不动 | 不动 |
+| `accepted → paused → continue-repair` | 写 now | 闭合区间：`pause_ended_at=now`、写 `duration_seconds`；保留快照；创建周期 1，`pause_seconds=0` | 不动 | 不动 | 不动 |
+| `in_progress → paused` | 保留原值 | 新开暂停区间：`pause_started_at=now`、`pause_ended_at=null`、快照覆盖 | 不动 | 不动 | 不动 |
+| `in_progress → paused → continue-repair` | 覆盖写 now | 闭合区间；保留快照；同一周期累加 `pause_seconds += duration_seconds` | 不动 | 不动 | 不动 |
+| `in_progress → pending_acceptance` | 保留 | 不动 | 覆盖写 now | 仅首次为 now，之后保留原值 | 不动；周期 `ended_at=now` |
+| `pending_acceptance → returned`（rejected） | 保留 | 不动 | 保留 | 保留 | 覆盖写 now；生成新许可版本 `HOLD` |
+| `pending_acceptance → pending_close`（passed） | 保留 | 不动 | 保留 | 保留 | 覆盖写 now |
+| `returned → in_progress`（返工 `/start`） | 覆盖写 now | 不动 | 保留 | 保留 | 保留；创建 `cycle_no=max+1, is_rework=true, started_at=now, pause_seconds=0` |
+| `paused → cancelled` | 保留 | 闭合区间：`pause_ended_at=now`、写 `duration_seconds`；保留最近一次暂停快照 | 保留 | 保留 | 保留 |
+| 非暂停状态 → cancelled | 保留 | 不动 | 保留 | 保留 | 保留 |
+
+补充冻结：
+
+- `pause_started_at`、`pause_ended_at`、`paused_from_status`、`pause_reason`、`pause_note` 为“最近一次暂停”快照：恢复/取消后不清空；再次暂停时覆盖并重新将 `pause_ended_at` 置空。
+- `first_submitted_at` 永不覆盖；解决 SLA 只认该字段。
+- `submit_acceptance_at`、`accepted_acceptance_at` 每次对应操作覆盖为最近一次时间。
+
+## 5. 第一阶段工单投影 DTO（#05）
+
+列表 `GET /api/work-orders` 只返回角色裁剪后的基础块；详情 `GET /api/work-orders/{id}` 返回基础块 + 角色可见子块。
+
+| 内容块 | 维修主管 | 操作工（scope） | 维修工（own 或自己报的） | 备件员（领用关联） |
+|---|---|---|---|---|
+| 基础块 | 全部基础字段 | 全部基础字段 | 全部基础字段 | 子集：`id, order_no, equipment_id, equipment_asset_code, status, fault_type_code, assigned_to, created_at, updated_at` |
+| 来源事件 | 全量 | 摘要：`source_type, event_time` | 全量 | 不下发 |
+| 安全许可 | 全部版本、检查项、证据、审批人/时间/意见 | 仅当前版本摘要：`version, result, evaluated_at` | 全部版本、检查项、证据、审批人/时间；不含 `review_comment` | 不下发 |
+| 维修记录 | 全部周期 + 维修记录 | 不下发 | 全部周期 + 维修记录 | 不下发 |
+| 验收记录 | 全部 | 全部 | 全部 | 不下发 |
+| 备件预占 | 完整预占、流水、单价/币种 | 仅预占摘要：`id, part_code, name, unit, quantity, issued_quantity, returned_quantity, released_quantity, status` | 完整预占与流水，不含 `unit_price/currency` | 完整预占与流水，含 `unit_price/currency` |
+
+基础块全员字段（备件员除外）：
+
+`id, order_no, equipment_id, equipment_asset_code, equipment_name, workshop, equipment_type, status, fault_type_code, fault_type_name, priority, title, description, is_downtime, reporter_id, assigned_to, assigned_by, assigned_at, accepted_at, start_repair_at, submit_acceptance_at, first_submitted_at, accepted_acceptance_at, closed_at, closed_by, cancel_reason, sla_class, created_at, updated_at`
+
+第一阶段统一不下发：附件、转单、AI 运行/复核、通知摘要、审计原文、`active_dedup_key`、`dedup_key`、密码哈希、token/密钥、幂等记录、SLA 计算字段（`due_response_at`、`due_resolve_at`、`response_sla_result`、`resolve_sla_result`）及 `overdue` 过滤。
+
+状态码口径：
+
+- 未登录/token 无效：401。
+- 已登录但接口整体不允许该角色：403（如非主管访问 `/api/audit-logs`、备件员访问 `/api/work-orders/{id}/safety-permits`）。
+- 工单不存在、超出数据范围、备件员工单没有预占/流水关联、子资源所属工单不可见：统一 404 `NOT_FOUND`。
+- 详情/子资源中因角色不可见的字段块直接不下发，不返回 403。

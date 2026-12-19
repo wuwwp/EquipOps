@@ -4,8 +4,12 @@
 
 **Blocked by:** None (can start immediately)
 
-**Status:** ready-for-human
+**Status:** resolved
 
-- [ ] 三项规则各有明确结论（重复键、BOM 输入、query 空值编码）
-- [ ] 每项规则有至少一个合法示例与一个边界/拒绝示例
-- [ ] 结论写入规范化契约说明并纳入 golden vectors 覆盖清单
+## Decision
+
+重复对象键拒绝、开头 UTF-8 BOM 拒绝、query 空值统一为显式 `key=`；详见 `docs/contracts/phase1-decisions.md` §2。
+
+- [x] 三项规则各有明确结论（重复键、BOM 输入、query 空值编码）
+- [x] 每项规则有至少一个合法示例与一个边界/拒绝示例
+- [x] 结论写入规范化契约说明并纳入 golden vectors 覆盖清单

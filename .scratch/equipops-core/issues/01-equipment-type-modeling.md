@@ -4,8 +4,12 @@
 
 **Blocked by:** None (can start immediately)
 
-**Status:** ready-for-human
+**Status:** resolved
 
-- [ ] 记录已确认的建模选择（引用表或列级 check）及理由
-- [ ] 明确对表结构、外键/检查约束、种子数据与测试夹具的影响
-- [ ] 决策写入可供后续 DDL 工单引用的契约说明，不再留有未决表述
+## Decision
+
+采用独立引用表 `equipment_type(code pk, name)`，三处外键引用，`air_compressor` 种子；详见 `docs/contracts/phase1-decisions.md` §1。
+
+- [x] 记录已确认的建模选择（引用表或列级 check）及理由
+- [x] 明确对表结构、外键/检查约束、种子数据与测试夹具的影响
+- [x] 决策写入可供后续 DDL 工单引用的契约说明，不再留有未决表述

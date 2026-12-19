@@ -4,8 +4,12 @@
 
 **Blocked by:** None (can start immediately)
 
-**Status:** ready-for-human
+**Status:** resolved
 
-- [ ] 用分支表格冻结每个相关时间戳字段的更新规则（何时写、何时保留原值）
-- [ ] 与 `domain-model.md` 字段语义及测试设计 §6.1 一致
-- [ ] 结论可供开工/暂停恢复/验收/取消工单实现与夹具引用
+## Decision
+
+冻结全部相关路径的时间戳更新/保留规则及暂停快照语义；详见 `docs/contracts/phase1-decisions.md` §4。
+
+- [x] 用分支表格冻结每个相关时间戳字段的更新规则（何时写、何时保留原值）
+- [x] 与 `domain-model.md` 字段语义及测试设计 §6.1 一致
+- [x] 结论可供开工/暂停恢复/验收/取消工单实现与夹具引用
