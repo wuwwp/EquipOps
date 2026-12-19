@@ -12,6 +12,8 @@
 
 未验证项（无 Docker，测试被 `@Testcontainers(disabledWithoutDocker = true)` 跳过）：`CatalogMySqlIntegrationTest` 的 3 个真实 MySQL 测试（分页/详情/启用故障类型、启用维修工列表与权限、扫码活跃停机/开放工单/换码撤销），`AuthMySqlIntegrationTest` 的 4 个真实 MySQL 测试，以及 #07 的 `CoreDatabaseIntegrationTest` 3 个 MySQL 测试。
 
+真实 MySQL 8.4 Testcontainers 已在外部虚拟机验证通过，共 14 个：CoreDatabaseIntegrationTest 3、AuthMySqlIntegrationTest 4、CatalogMySqlIntegrationTest 3、IdempotencyMySqlIntegrationTest 4；本机无 Docker 跳过项不再列为未验证。
+
 - [x] 五个只读接口按 OpenAPI 3.1 契约返回，角色/数据范围过滤生效
 - [x] 无效或已撤销二维码返回 404；换码后旧 token 404
 - [x] `GET /api/fault-types` 仅返回启用标准故障类型字段（不含 aliases）

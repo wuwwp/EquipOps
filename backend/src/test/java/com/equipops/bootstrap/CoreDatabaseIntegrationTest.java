@@ -24,7 +24,9 @@ import org.testcontainers.junit.jupiter.Testcontainers;
 import org.testcontainers.mysql.MySQLContainer;
 
 @Testcontainers(disabledWithoutDocker = true)
-@SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.NONE)
+@SpringBootTest(
+        webEnvironment = SpringBootTest.WebEnvironment.NONE,
+        properties = "JWT_SECRET=test-core-db-jwt-secret-at-least-32-bytes")
 class CoreDatabaseIntegrationTest {
 
     private static final List<String> CORE_TABLES = List.of(

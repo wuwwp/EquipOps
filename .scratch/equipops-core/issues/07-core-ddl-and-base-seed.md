@@ -12,3 +12,7 @@
 - [ ] 不创建附件、转单、更正、通知、Agent 相关表
 - [ ] 基础种子脚本可重复执行且幂等，包含车间、用户、设备、二维码、故障类型、备件目录，不写任何库存流水/期初库存
 - [ ] 不含任何业务 HTTP 接口
+
+## Decision
+
+真实 MySQL 8.4 Testcontainers 已在外部虚拟机验证通过，共 14 个：CoreDatabaseIntegrationTest 3、AuthMySqlIntegrationTest 4、CatalogMySqlIntegrationTest 3、IdempotencyMySqlIntegrationTest 4；本机无 Docker 跳过项不再列为未验证。
