@@ -1,0 +1,13 @@
+{
+  "name": "equipops-contract-check",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "lint": "redocly lint ../../openapi/equipops-v1.yaml --config redocly.yaml",
+    "check": "node check.mjs"
+  },
+  "devDependencies": {
+    "@redocly/cli": "2.97.0",
+    "yaml": "2.9.1"
+  }
+}

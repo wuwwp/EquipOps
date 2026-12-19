@@ -1,0 +1,296 @@
+#!/usr/bin/env node
+// Structural contract checks for the phase 1 OpenAPI 3.1 baseline.
+// Optional: --routes <json> compares an implementation route inventory against the contract.
+// Route inventory JSON shape: ["GET /api/...", ...] or {"routes": ["GET /api/...", ...]}.
+import fs from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { parse } from 'yaml';
+
+const scriptDir = path.dirname(fileURLToPath(import.meta.url));
+const args = process.argv.slice(2);
+function argValue(name) {
+  const index = args.indexOf(name);
+  return index >= 0 ? args[index + 1] : undefined;
+}
+const contractPath = argValue('--contract') || path.resolve(scriptDir, '../../openapi/equipops-v1.yaml');
+const routesPath = argValue('--routes');
+const allowMissing = args.includes('--allow-missing');
+
+const doc = parse(fs.readFileSync(contractPath, 'utf8'));
+const errors = [];
+function check(condition, message) {
+  if (!condition) errors.push(message);
+}
+function refName(node) {
+  return node && typeof node.$ref === 'string' ? node.$ref.split('/').pop() : undefined;
+}
+function resolveSchema(schema) {
+  if (schema && schema.$ref) {
+    const name = refName(schema);
+    return doc.components.schemas[name];
+  }
+  return schema;
+}
+function propertiesOf(schemaName) {
+  const schema = doc.components.schemas[schemaName];
+  const props = {};
+  if (!schema) return props;
+  if (schema.properties) Object.assign(props, schema.properties);
+  for (const part of schema.allOf || []) {
+    const resolved = resolveSchema(part);
+    if (resolved && resolved.properties) Object.assign(props, resolved.properties);
+  }
+  return props;
+}
+
+const METHODS = ['get', 'post', 'put', 'patch', 'delete'];
+const expectedOperations = [
+  ['POST', '/api/auth/login', 'login'],
+  ['GET', '/api/auth/me', 'getCurrentUser'],
+  ['GET', '/api/scan/{token}', 'scanQrToken'],
+  ['GET', '/api/equipment', 'listEquipment'],
+  ['GET', '/api/equipment/{id}', 'getEquipment'],
+  ['GET', '/api/fault-types', 'listFaultTypes'],
+  ['GET', '/api/users', 'listUsers'],
+  ['POST', '/api/work-orders', 'createManualWorkOrder'],
+  ['GET', '/api/work-orders', 'listWorkOrders'],
+  ['GET', '/api/work-orders/{id}', 'getWorkOrder'],
+  ['POST', '/api/work-orders/{id}/dispatch', 'dispatchWorkOrder'],
+  ['POST', '/api/work-orders/{id}/accept', 'acceptWorkOrder'],
+  ['POST', '/api/work-orders/{id}/safety-confirmations', 'submitSafetyConfirmation'],
+  ['POST', '/api/work-orders/{id}/safety-permits/review', 'reviewSafetyPermit'],
+  ['GET', '/api/work-orders/{id}/safety-permits', 'listSafetyPermits'],
+  ['POST', '/api/work-orders/{id}/start', 'startRepair'],
+  ['POST', '/api/work-orders/{id}/pause', 'pauseWorkOrder'],
+  ['POST', '/api/work-orders/{id}/continue-repair', 'continueRepair'],
+  ['PUT', '/api/work-orders/{id}/repair-record', 'saveRepairRecord'],
+  ['POST', '/api/work-orders/{id}/submit-acceptance', 'submitAcceptance'],
+  ['POST', '/api/work-orders/{id}/acceptance', 'recordAcceptance'],
+  ['POST', '/api/work-orders/{id}/close', 'closeWorkOrder'],
+  ['POST', '/api/work-orders/{id}/cancel', 'cancelWorkOrder'],
+  ['POST', '/api/integrations/alarms', 'receiveAlarm'],
+  ['POST', '/api/equipment/{id}/simulated-alarms', 'triggerSimulatedAlarm'],
+  ['GET', '/api/source-events', 'listSourceEvents'],
+  ['POST', '/api/source-events/{event_row_id}/dedup-review', 'reviewDedupSourceEvent'],
+  ['GET', '/api/spare-parts', 'listSpareParts'],
+  ['GET', '/api/spare-parts/{id}/movements', 'listStockMovements'],
+  ['POST', '/api/spare-parts/{id}/receive', 'receiveSparePart'],
+  ['POST', '/api/work-orders/{id}/reservations', 'createReservation'],
+  ['GET', '/api/work-orders/{id}/reservations', 'listWorkOrderReservations'],
+  ['POST', '/api/reservations/{id}/issue', 'issueReservation'],
+  ['POST', '/api/reservations/{id}/return', 'returnReservation'],
+  ['POST', '/api/reservations/{id}/release', 'releaseReservation'],
+  ['GET', '/api/audit-logs', 'listAuditLogs']
+];
+
+check(String(doc.openapi || '').startsWith('3.1.'), 'openapi version must be 3.1.x');
+
+const contractOps = [];
+const opByKey = new Map();
+for (const [p, item] of Object.entries(doc.paths || {})) {
+  for (const method of METHODS) {
+    if (item[method]) {
+      const key = `${method.toUpperCase()} ${p}`;
+      contractOps.push(key);
+      opByKey.set(key, item[method]);
+    }
+  }
+}
+check(contractOps.length === 36, `expected 36 operations, got ${contractOps.length}`);
+const expectedKeys = expectedOperations.map(([m, p]) => `${m} ${p}`);
+for (const key of expectedKeys) {
+  check(contractOps.includes(key), `missing expected operation ${key}`);
+  const [, p] = key.split(' ');
+  const method = key.split(' ')[0].toLowerCase();
+  const expectedId = expectedOperations.find(([m, pp]) => m === key.split(' ')[0] && pp === p)[2];
+  check(opByKey.get(key)?.operationId === expectedId, `operationId mismatch for ${key}`);
+}
+for (const key of contractOps) {
+  check(expectedKeys.includes(key), `unexpected contract operation ${key}`);
+}
+
+const deferredPatterns = ['/attachments', '/transfers', '/notifications', '/advice', '/agent-', '/reports', '/corrections', '/history'];
+for (const p of Object.keys(doc.paths || {})) {
+  for (const pattern of deferredPatterns) {
+    check(!p.includes(pattern), `deferred path must not be present: ${p}`);
+  }
+}
+for (const forbiddenSchema of ['Attachment', 'WorkOrderTransfer', 'Notification', 'AgentRun', 'AgentReview', 'Report']) {
+  check(!doc.components.schemas[forbiddenSchema], `deferred schema must not be present: ${forbiddenSchema}`);
+}
+
+// Security
+const topSecurity = doc.security || [];
+check(Array.isArray(topSecurity) && topSecurity.some((s) => Object.prototype.hasOwnProperty.call(s, 'bearerAuth')),
+  'top-level security must declare bearerAuth');
+check(Array.isArray(opByKey.get('POST /api/auth/login').security) && opByKey.get('POST /api/auth/login').security.length === 0,
+  'login must override security to []');
+check((opByKey.get('POST /api/integrations/alarms').security || []).some((s) => Object.prototype.hasOwnProperty.call(s, 'alarmKey')),
+  'alarm endpoint must use alarmKey security');
+for (const key of contractOps) {
+  if (key === 'POST /api/auth/login' || key === 'POST /api/integrations/alarms') continue;
+  const effective = opByKey.get(key).security || topSecurity;
+  check(effective.some((s) => Object.prototype.hasOwnProperty.call(s, 'bearerAuth')),
+    `${key} must be protected by bearerAuth`);
+}
+
+// Idempotency-Key required on every write except login and alarm receive.
+const idempotentWrites = expectedOperations
+  .filter(([m, p]) => ['POST', 'PUT', 'PATCH', 'DELETE'].includes(m))
+  .filter(([, p]) => p !== '/api/auth/login' && p !== '/api/integrations/alarms')
+  .map(([m, p]) => `${m} ${p}`);
+check(idempotentWrites.length === 20, `expected 20 idempotent write operations, got ${idempotentWrites.length}`);
+for (const key of idempotentWrites) {
+  const params = opByKey.get(key).parameters || [];
+  const hasRef = params.some((param) => refName(param) === 'IdempotencyKey');
+  check(hasRef, `${key} must require Idempotency-Key`);
+}
+for (const key of contractOps) {
+  if (idempotentWrites.includes(key)) continue;
+  const params = opByKey.get(key).parameters || [];
+  check(!params.some((param) => refName(param) === 'IdempotencyKey'),
+    `${key} must not require Idempotency-Key`);
+}
+const idemHeader = doc.components.parameters.IdempotencyKey;
+check(idemHeader && idemHeader.in === 'header' && idemHeader.required === true
+  && idemHeader.schema?.pattern === '^[A-Za-z0-9_-]{8,64}$', 'Idempotency-Key header schema/pattern mismatch');
+
+// Pagination and query defaults.
+const page = doc.components.parameters.Page?.schema;
+const size = doc.components.parameters.Size?.schema;
+check(page?.default === 1 && page?.minimum === 1, 'page parameter default/minimum mismatch');
+check(size?.default === 20 && size?.minimum === 1 && size?.maximum === 100, 'size parameter default/limits mismatch');
+const usersRole = (opByKey.get('GET /api/users').parameters || []).find((p) => p.name === 'role');
+check(usersRole && usersRole.required === true && JSON.stringify(usersRole.schema?.enum) === JSON.stringify(['technician']),
+  'GET /api/users role query must be required enum [technician]');
+const sourceStatus = (opByKey.get('GET /api/source-events').parameters || []).find((p) => p.name === 'dedup_review_status');
+check(sourceStatus?.schema?.default === 'pending' && refName(sourceStatus?.schema) === 'DedupReviewStatus',
+  'GET /api/source-events dedup_review_status must default to pending');
+
+// Enums and error model.
+function enumValues(name) {
+  return doc.components.schemas[name]?.enum || [];
+}
+check(JSON.stringify(enumValues('Role')) === JSON.stringify(['operator', 'technician', 'supervisor', 'storekeeper']), 'Role enum mismatch');
+check(enumValues('WorkOrderStatus').length === 10, 'WorkOrderStatus enum should have 10 values');
+check(JSON.stringify(enumValues('SlaClass')) === JSON.stringify(['A', 'B', 'C']), 'SlaClass enum mismatch');
+check(JSON.stringify(enumValues('PermitResult')) === JSON.stringify(['HOLD', 'APPROVAL_REQUIRED', 'RELEASE']), 'PermitResult enum mismatch');
+check(enumValues('PermitCheckCode').length === 7, 'PermitCheckCode enum should have 7 values');
+check(JSON.stringify(enumValues('ReservationStatus')) === JSON.stringify(['active', 'partially_issued', 'issued', 'released', 'returned']), 'ReservationStatus enum mismatch');
+check(JSON.stringify(enumValues('StockMovementType')) === JSON.stringify(['receive', 'issue', 'return']), 'StockMovementType enum mismatch');
+check(JSON.stringify(enumValues('DedupReviewStatus')) === JSON.stringify(['none', 'pending', 'resolved_merged', 'resolved_separate']), 'DedupReviewStatus enum mismatch');
+const errorCodes = enumValues('ErrorCode');
+for (const code of [
+  'AUTH_INVALID_CREDENTIALS', 'AUTH_ACCOUNT_LOCKED', 'AUTH_RATE_LIMITED', 'FORBIDDEN', 'NOT_FOUND',
+  'VALIDATION_ERROR', 'EVENT_TIME_OUT_OF_RANGE', 'FAULT_TYPE_UNKNOWN', 'FAULT_TYPE_AMBIGUOUS',
+  'IDEMPOTENCY_KEY_REQUIRED', 'IDEMPOTENCY_KEY_CONFLICT', 'IDEMPOTENCY_IN_PROGRESS', 'IDEMPOTENCY_OWNER_LOST',
+  'INVALID_TRANSITION', 'SAFETY_PERMIT_NOT_RELEASED', 'PERMIT_VERSION_CONFLICT', 'INSUFFICIENT_STOCK',
+  'RESERVATION_EXCEEDED', 'RETURN_EXCEEDED', 'ACTIVE_RESERVATION_ON_CLOSE', 'CONTINUE_CONDITION_NOT_MET',
+  'SOURCE_EVENT_CONFLICT'
+]) {
+  check(errorCodes.includes(code), `missing phase 1 error code ${code}`);
+}
+for (const deferredCode of ['ATTACHMENT_OWNER_MISMATCH', 'ATTACHMENT_NOT_AVAILABLE', 'REVIEW_VERSION_CONFLICT']) {
+  check(!errorCodes.includes(deferredCode), `deferred error code must not be present: ${deferredCode}`);
+}
+for (const field of ['code', 'message', 'details', 'trace_id']) {
+  check((doc.components.schemas.ErrorResponse.required || []).includes(field), `ErrorResponse must require ${field}`);
+}
+check(doc.components.schemas.DecimalString?.type === 'string' && doc.components.schemas.DecimalString?.pattern,
+  'DecimalString must be a string schema with pattern');
+check(doc.components.schemas.DateTime?.format === 'date-time', 'DateTime must use format date-time');
+
+// Role projections (decision #5).
+const basicFields = [
+  'id', 'order_no', 'equipment_id', 'equipment_asset_code', 'equipment_name', 'workshop', 'equipment_type',
+  'status', 'fault_type_code', 'fault_type_name', 'priority', 'title', 'description', 'is_downtime',
+  'reporter_id', 'assigned_to', 'assigned_by', 'assigned_at', 'accepted_at', 'start_repair_at',
+  'submit_acceptance_at', 'first_submitted_at', 'accepted_acceptance_at', 'closed_at', 'closed_by',
+  'cancel_reason', 'sla_class', 'created_at', 'updated_at'
+];
+const basicFullProps = propertiesOf('WorkOrderBasicFull');
+for (const field of basicFields) check(field in basicFullProps, `WorkOrderBasicFull missing ${field}`);
+const storekeeperBasicProps = Object.keys(propertiesOf('WorkOrderBasicStorekeeper')).sort();
+const expectedStorekeeperFields = ['id', 'order_no', 'equipment_id', 'equipment_asset_code', 'status',
+  'fault_type_code', 'assigned_to', 'created_at', 'updated_at'].sort();
+check(JSON.stringify(storekeeperBasicProps) === JSON.stringify(expectedStorekeeperFields),
+  'WorkOrderBasicStorekeeper fields mismatch decision #5');
+
+check(!('review_comment' in propertiesOf('SafetyPermitCheckTechnician')),
+  'SafetyPermitCheckTechnician must not expose review_comment');
+check(!('unit_price' in propertiesOf('ReservationTechnician')) && !('currency' in propertiesOf('ReservationTechnician')),
+  'ReservationTechnician must not expose unit_price/currency');
+const supervisorProps = propertiesOf('WorkOrderDetailSupervisor');
+for (const block of ['source_events', 'safety_permits', 'repair_cycles', 'acceptance_records', 'reservations']) {
+  check(block in supervisorProps, `supervisor projection missing ${block}`);
+}
+const operatorProps = propertiesOf('WorkOrderDetailOperator');
+check(!('repair_cycles' in operatorProps), 'operator projection must not expose repair_cycles');
+check(refName(operatorProps.source_events?.items) === 'SourceEventBrief', 'operator source_events must use SourceEventBrief');
+check(refName(operatorProps.safety_permits?.items) === 'SafetyPermitSummary', 'operator safety_permits must use SafetyPermitSummary');
+check(refName(operatorProps.reservations?.items) === 'ReservationSummary', 'operator reservations must use ReservationSummary');
+const technicianProps = propertiesOf('WorkOrderDetailTechnician');
+check(refName(technicianProps.safety_permits?.items) === 'SafetyPermitVersionTechnician',
+  'technician safety_permits must use SafetyPermitVersionTechnician');
+check(refName(technicianProps.reservations?.items) === 'ReservationTechnician',
+  'technician reservations must use ReservationTechnician');
+const storekeeperProps = propertiesOf('WorkOrderDetailStorekeeper');
+check('reservations' in storekeeperProps, 'storekeeper projection missing reservations');
+for (const forbiddenBlock of ['source_events', 'safety_permits', 'repair_cycles', 'acceptance_records']) {
+  check(!(forbiddenBlock in storekeeperProps), `storekeeper projection must not expose ${forbiddenBlock}`);
+}
+const detailVariants = (doc.components.schemas.WorkOrderDetailResponse.anyOf || []).map(refName);
+check(JSON.stringify(detailVariants) === JSON.stringify([
+  'WorkOrderDetailSupervisor', 'WorkOrderDetailOperator', 'WorkOrderDetailTechnician', 'WorkOrderDetailStorekeeper'
+]), 'WorkOrderDetailResponse anyOf projection variants mismatch');
+for (const wrapperName of ['WorkOrderListResponse', 'WorkOrderDetailResponse', 'ReservationListResponse']) {
+  const wrapper = doc.components.schemas[wrapperName];
+  check(!Object.prototype.hasOwnProperty.call(wrapper, 'oneOf'),
+    `${wrapperName} must not use oneOf (role variants are not mutually exclusive); use anyOf`);
+  check(Array.isArray(wrapper.anyOf) && wrapper.anyOf.length > 1,
+    `${wrapperName} must declare anyOf role projection variants`);
+}
+
+const forbiddenProperties = [
+  'active_dedup_key', 'dedup_key', 'due_response_at', 'due_resolve_at',
+  'response_sla_result', 'resolve_sla_result', 'password_hash', 'owner_token'
+];
+for (const [schemaName, schema] of Object.entries(doc.components.schemas)) {
+  for (const forbidden of forbiddenProperties) {
+    check(!(forbidden in propertiesOf(schemaName)),
+      `schema ${schemaName} must not define forbidden field ${forbidden}`);
+  }
+  // Also catch properties defined directly in nested allOf objects.
+  for (const part of schema.allOf || []) {
+    if (part && part.properties) {
+      for (const forbidden of forbiddenProperties) {
+        check(!(forbidden in part.properties), `schema ${schemaName} must not define forbidden field ${forbidden}`);
+      }
+    }
+  }
+}
+
+// Optional implementation route inventory comparison.
+const contractRouteKeys = new Set(contractOps);
+if (routesPath) {
+  const parsed = JSON.parse(fs.readFileSync(path.resolve(routesPath), 'utf8'));
+  const raw = Array.isArray(parsed) ? parsed : parsed.routes;
+  if (!Array.isArray(raw)) throw new Error('routes JSON must be an array or {routes:[...]}');
+  const implemented = new Set(raw.map((entry) => String(entry).trim()));
+  const extra = [...implemented].filter((entry) => !contractRouteKeys.has(entry));
+  const missing = [...contractRouteKeys].filter((entry) => !implemented.has(entry));
+  for (const entry of extra) errors.push(`implemented route not declared in contract: ${entry}`);
+  if (allowMissing) {
+    console.log(`Route inventory: ${implemented.size} implemented, ${missing.length} contract operations pending.`);
+  } else {
+    for (const entry of missing) errors.push(`contract operation missing from implementation: ${entry}`);
+  }
+}
+
+if (errors.length > 0) {
+  for (const error of errors) console.error(`ERROR: ${error}`);
+  console.error(`Contract check failed with ${errors.length} error(s).`);
+  process.exit(1);
+}
+console.log(`Contract check passed: ${contractOps.length} operations, 20 idempotent writes, 4 role projections, ${errorCodes.length} error codes.`);

@@ -1,0 +1,24 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+STRICT=0
+if [ "${1:-}" = "--strict" ]; then
+  STRICT=1
+fi
+
+cd "$ROOT_DIR/tooling/contract-check"
+if [ ! -d node_modules ]; then
+  npm ci --no-audit --no-fund
+fi
+npm run --silent lint
+node check.mjs --contract "$ROOT_DIR/openapi/equipops-v1.yaml"
+
+cd "$ROOT_DIR/backend"
+if [ "$STRICT" = "1" ]; then
+  ./mvnw -B -ntp -q -Dtest=OpenApiContractConsistencyTest -Dcontract.strict=true test
+  echo "OpenAPI contract checks passed (route consistency strict)."
+else
+  ./mvnw -B -ntp -q -Dtest=OpenApiContractConsistencyTest test
+  echo "OpenAPI contract checks passed (route consistency non-strict; contract operations pending implementation are allowed)."
+fi

@@ -4,11 +4,15 @@
 
 **Blocked by:** #5 决定第一阶段工单投影 DTO 字段集合; #6 后端最小工程骨架
 
-**Status:** ready-for-agent
+**Status:** resolved
 
-- [ ] OpenAPI 3.1 文件通过 schema 校验与 lint，版本声明为 3.1
-- [ ] 第一阶段 36 个路径操作齐全，路径、方法、状态码、请求/响应 schema、枚举与默认值与 `api.md` 一致
-- [ ] 后置接口（附件、转单、通知、AI 助手/复核、报表、更正、设备履历）不出现在契约中
-- [ ] 工单列表/详情与子资源的角色投影 schema 按 #5 决策表达，未定义字段不下发
-- [ ] 提供可运行的实现路由/契约一致性校验入口，检测到实现与契约漂移时失败
-- [ ] 不实现业务接口
+## Decision
+
+已发布 `openapi/equipops-v1.yaml`（36 路径操作、四角色投影 anyOf 变体、20 个幂等写接口、22 个第一阶段错误码）、Redocly lint 配置与 `scripts/check-openapi` 入口、`ContractRouteChecker` 与 `OpenApiContractConsistencyTest`；Redocly lint、结构检查与路由一致性测试通过（32 个后端测试，失败 0、跳过 3 个 Docker 相关测试），未实现任何业务接口。
+
+- [x] OpenAPI 3.1 文件通过 schema 校验与 lint，版本声明为 3.1
+- [x] 第一阶段 36 个路径操作齐全，路径、方法、状态码、请求/响应 schema、枚举与默认值与 `api.md` 一致
+- [x] 后置接口（附件、转单、通知、AI 助手/复核、报表、更正、设备履历）不出现在契约中
+- [x] 工单列表/详情与子资源的角色投影 schema 按 #5 决策表达，未定义字段不下发
+- [x] 提供可运行的实现路由/契约一致性校验入口，检测到实现与契约漂移时失败
+- [x] 不实现业务接口

@@ -1,0 +1,3105 @@
+openapi: 3.1.0
+info:
+  title: EquipOps API
+  version: 1.0.0
+  description: |
+    EquipOps 第一阶段核心闭环唯一机器契约（门一冻结，v14 基线）。
+    涵盖登录与权限、设备目录、建单与重复并入、派单/接单、安全许可、维修过程、验收/关单/取消、备件、停机联动与审计查询。
+    后置能力（附件、转单、通知、AI 助手/复核、报表、更正、设备履历）不在本契约中。
+  license:
+    name: MIT
+    identifier: MIT
+servers:
+  - url: /
+tags:
+  - name: Auth
+    description: 登录与当前用户
+  - name: Catalog
+    description: 设备目录、扫码与选人只读接口
+  - name: Intake
+    description: 人工报修、告警接收与疑似重复裁决
+  - name: WorkOrders
+    description: 工单生命周期、安全许可与维修验收
+  - name: SpareParts
+    description: 备件库存、预占、发料、退库与释放
+  - name: Audit
+    description: 审计日志查询
+paths:
+  /api/auth/login:
+    post:
+      tags:
+        - Auth
+      summary: 用户登录
+      operationId: login
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/LoginRequest"
+      responses:
+        "200":
+          description: 登录成功
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/LoginResponse"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+  /api/auth/me:
+    get:
+      tags:
+        - Auth
+      summary: 当前用户信息
+      operationId: getCurrentUser
+      responses:
+        "200":
+          description: 当前登录用户
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/UserProfile"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+  /api/scan/{token}:
+    get:
+      tags:
+        - Catalog
+      summary: 扫码解析设备
+      operationId: scanQrToken
+      parameters:
+        - name: token
+          in: path
+          required: true
+          schema:
+            type: string
+            minLength: 1
+      responses:
+        "200":
+          description: 扫码解析结果
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ScanResponse"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/NotFound"
+  /api/equipment:
+    get:
+      tags:
+        - Catalog
+      summary: 设备列表
+      operationId: listEquipment
+      parameters:
+        - $ref: "#/components/parameters/Page"
+        - $ref: "#/components/parameters/Size"
+      responses:
+        "200":
+          description: 设备列表
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/EquipmentListResponse"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+  /api/equipment/{id}:
+    get:
+      tags:
+        - Catalog
+      summary: 设备档案
+      operationId: getEquipment
+      parameters:
+        - $ref: "#/components/parameters/PathId"
+      responses:
+        "200":
+          description: 设备档案
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Equipment"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/NotFound"
+  /api/fault-types:
+    get:
+      tags:
+        - Catalog
+      summary: 标准故障类型列表
+      operationId: listFaultTypes
+      responses:
+        "200":
+          description: 启用的标准故障类型列表
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/FaultTypeListResponse"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+  /api/users:
+    get:
+      tags:
+        - Catalog
+      summary: 可选维修工列表
+      operationId: listUsers
+      parameters:
+        - name: role
+          in: query
+          required: true
+          description: 仅支持 technician；缺省或非法值返回 400 VALIDATION_ERROR。
+          schema:
+            type: string
+            enum:
+              - technician
+      responses:
+        "200":
+          description: 启用的维修工列表
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/UserListResponse"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+  /api/work-orders:
+    post:
+      tags:
+        - Intake
+      summary: 人工报修建单
+      operationId: createManualWorkOrder
+      parameters:
+        - $ref: "#/components/parameters/IdempotencyKey"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CreateWorkOrderRequest"
+      responses:
+        "200":
+          description: 并入已有开放工单或重复来源事件
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/IntakeResult"
+        "201":
+          description: 新建工单
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/IntakeResult"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+      security:
+        - bearerAuth: []
+    get:
+      tags:
+        - WorkOrders
+      summary: 工单列表
+      operationId: listWorkOrders
+      parameters:
+        - name: status
+          in: query
+          schema:
+            $ref: "#/components/schemas/WorkOrderStatus"
+        - name: equipment_id
+          in: query
+          schema:
+            type: integer
+            format: int64
+            minimum: 1
+        - name: assigned_to
+          in: query
+          schema:
+            type: integer
+            format: int64
+            minimum: 1
+        - name: fault_type_code
+          in: query
+          schema:
+            type: string
+        - name: sla_class
+          in: query
+          schema:
+            $ref: "#/components/schemas/SlaClass"
+        - $ref: "#/components/parameters/Page"
+        - $ref: "#/components/parameters/Size"
+      responses:
+        "200":
+          description: 按角色裁剪的工单列表
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/WorkOrderListResponse"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+  /api/work-orders/{id}:
+    get:
+      tags:
+        - WorkOrders
+      summary: 工单详情
+      operationId: getWorkOrder
+      parameters:
+        - $ref: "#/components/parameters/PathId"
+      responses:
+        "200":
+          description: 按角色投影的工单详情
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/WorkOrderDetailResponse"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/NotFound"
+  /api/work-orders/{id}/dispatch:
+    post:
+      tags:
+        - WorkOrders
+      summary: 派单
+      operationId: dispatchWorkOrder
+      parameters:
+        - $ref: "#/components/parameters/PathId"
+        - $ref: "#/components/parameters/IdempotencyKey"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/DispatchRequest"
+      responses:
+        "200":
+          description: 派单成功
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/WorkOrderActionResult"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+  /api/work-orders/{id}/accept:
+    post:
+      tags:
+        - WorkOrders
+      summary: 接单
+      operationId: acceptWorkOrder
+      parameters:
+        - $ref: "#/components/parameters/PathId"
+        - $ref: "#/components/parameters/IdempotencyKey"
+      responses:
+        "200":
+          description: 接单成功
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/WorkOrderActionResult"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+  /api/work-orders/{id}/safety-confirmations:
+    post:
+      tags:
+        - WorkOrders
+      summary: 提交安全确认
+      operationId: submitSafetyConfirmation
+      parameters:
+        - $ref: "#/components/parameters/PathId"
+        - $ref: "#/components/parameters/IdempotencyKey"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/SafetyConfirmationRequest"
+      responses:
+        "200":
+          description: 生成新安全许可版本
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/WorkOrderActionResult"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+  /api/work-orders/{id}/safety-permits/review:
+    post:
+      tags:
+        - WorkOrders
+      summary: 安全许可审批
+      operationId: reviewSafetyPermit
+      parameters:
+        - $ref: "#/components/parameters/PathId"
+        - $ref: "#/components/parameters/IdempotencyKey"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/SafetyReviewRequest"
+      responses:
+        "200":
+          description: 生成新安全许可版本
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/WorkOrderActionResult"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+  /api/work-orders/{id}/safety-permits:
+    get:
+      tags:
+        - WorkOrders
+      summary: 安全许可版本
+      operationId: listSafetyPermits
+      parameters:
+        - $ref: "#/components/parameters/PathId"
+      responses:
+        "200":
+          description: 按角色投影的安全许可版本或当前摘要
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SafetyPermitResponse"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/NotFound"
+  /api/work-orders/{id}/start:
+    post:
+      tags:
+        - WorkOrders
+      summary: 开工/返工重新开工
+      operationId: startRepair
+      parameters:
+        - $ref: "#/components/parameters/PathId"
+        - $ref: "#/components/parameters/IdempotencyKey"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/StartRequest"
+      responses:
+        "200":
+          description: 开工或返工重新开工成功
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/WorkOrderActionResult"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+  /api/work-orders/{id}/pause:
+    post:
+      tags:
+        - WorkOrders
+      summary: 暂停维修
+      operationId: pauseWorkOrder
+      parameters:
+        - $ref: "#/components/parameters/PathId"
+        - $ref: "#/components/parameters/IdempotencyKey"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/PauseRequest"
+      responses:
+        "200":
+          description: 暂停成功
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/WorkOrderActionResult"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+  /api/work-orders/{id}/continue-repair:
+    post:
+      tags:
+        - WorkOrders
+      summary: 恢复维修
+      operationId: continueRepair
+      parameters:
+        - $ref: "#/components/parameters/PathId"
+        - $ref: "#/components/parameters/IdempotencyKey"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ContinueRepairRequest"
+      responses:
+        "200":
+          description: 恢复维修成功
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/WorkOrderActionResult"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+  /api/work-orders/{id}/repair-record:
+    put:
+      tags:
+        - WorkOrders
+      summary: 保存维修记录
+      operationId: saveRepairRecord
+      parameters:
+        - $ref: "#/components/parameters/PathId"
+        - $ref: "#/components/parameters/IdempotencyKey"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/RepairRecordRequest"
+      responses:
+        "200":
+          description: 维修记录保存成功
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/WorkOrderActionResult"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+  /api/work-orders/{id}/submit-acceptance:
+    post:
+      tags:
+        - WorkOrders
+      summary: 提交验收
+      operationId: submitAcceptance
+      parameters:
+        - $ref: "#/components/parameters/PathId"
+        - $ref: "#/components/parameters/IdempotencyKey"
+      responses:
+        "200":
+          description: 提交验收成功
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/WorkOrderActionResult"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+  /api/work-orders/{id}/acceptance:
+    post:
+      tags:
+        - WorkOrders
+      summary: 操作工验收
+      operationId: recordAcceptance
+      parameters:
+        - $ref: "#/components/parameters/PathId"
+        - $ref: "#/components/parameters/IdempotencyKey"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/AcceptanceRequest"
+      responses:
+        "200":
+          description: 验收完成
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/WorkOrderActionResult"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+  /api/work-orders/{id}/close:
+    post:
+      tags:
+        - WorkOrders
+      summary: 关单
+      operationId: closeWorkOrder
+      parameters:
+        - $ref: "#/components/parameters/PathId"
+        - $ref: "#/components/parameters/IdempotencyKey"
+      responses:
+        "200":
+          description: 关单成功
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/WorkOrderActionResult"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+  /api/work-orders/{id}/cancel:
+    post:
+      tags:
+        - WorkOrders
+      summary: 取消工单
+      operationId: cancelWorkOrder
+      parameters:
+        - $ref: "#/components/parameters/PathId"
+        - $ref: "#/components/parameters/IdempotencyKey"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CancelRequest"
+      responses:
+        "200":
+          description: 取消成功
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/WorkOrderActionResult"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+  /api/integrations/alarms:
+    post:
+      tags:
+        - Intake
+      summary: 接收模拟告警
+      operationId: receiveAlarm
+      security:
+        - alarmKey: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/AlarmEventRequest"
+      responses:
+        "200":
+          description: 并入已有开放工单或重复来源事件
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/IntakeResult"
+        "201":
+          description: 新建工单
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/IntakeResult"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+  /api/equipment/{id}/simulated-alarms:
+    post:
+      tags:
+        - Intake
+      summary: 后台触发模拟告警
+      operationId: triggerSimulatedAlarm
+      parameters:
+        - $ref: "#/components/parameters/PathId"
+        - $ref: "#/components/parameters/IdempotencyKey"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/SimulatedAlarmRequest"
+      responses:
+        "201":
+          description: 模拟告警已处理
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/IntakeResult"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+  /api/source-events:
+    get:
+      tags:
+        - Intake
+      summary: 疑似重复裁决队列
+      operationId: listSourceEvents
+      parameters:
+        - name: dedup_review_status
+          in: query
+          schema:
+            $ref: "#/components/schemas/DedupReviewStatus"
+            default: pending
+        - $ref: "#/components/parameters/Page"
+        - $ref: "#/components/parameters/Size"
+      responses:
+        "200":
+          description: 疑似重复裁决队列
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SourceEventListResponse"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+  /api/source-events/{event_row_id}/dedup-review:
+    post:
+      tags:
+        - Intake
+      summary: 疑似重复裁决
+      operationId: reviewDedupSourceEvent
+      parameters:
+        - name: event_row_id
+          in: path
+          required: true
+          schema:
+            type: integer
+            format: int64
+            minimum: 1
+        - $ref: "#/components/parameters/IdempotencyKey"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/DedupReviewRequest"
+      responses:
+        "200":
+          description: 裁决成功
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SourceEventReviewResponse"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+  /api/spare-parts:
+    get:
+      tags:
+        - SpareParts
+      summary: 备件列表
+      operationId: listSpareParts
+      parameters:
+        - $ref: "#/components/parameters/Page"
+        - $ref: "#/components/parameters/Size"
+      responses:
+        "200":
+          description: 按角色裁剪字段的备件列表
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SparePartListResponse"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+  /api/spare-parts/{id}/movements:
+    get:
+      tags:
+        - SpareParts
+      summary: 库存流水
+      operationId: listStockMovements
+      parameters:
+        - $ref: "#/components/parameters/PathId"
+        - $ref: "#/components/parameters/Page"
+        - $ref: "#/components/parameters/Size"
+      responses:
+        "200":
+          description: 备件库存流水
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/StockMovementListResponse"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+  /api/spare-parts/{id}/receive:
+    post:
+      tags:
+        - SpareParts
+      summary: 补货入库
+      operationId: receiveSparePart
+      parameters:
+        - $ref: "#/components/parameters/PathId"
+        - $ref: "#/components/parameters/IdempotencyKey"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ReceiveRequest"
+      responses:
+        "200":
+          description: 补货入库成功
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/StockMutationResponse"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+  /api/work-orders/{id}/reservations:
+    post:
+      tags:
+        - SpareParts
+      summary: 申请备件预占
+      operationId: createReservation
+      parameters:
+        - $ref: "#/components/parameters/PathId"
+        - $ref: "#/components/parameters/IdempotencyKey"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ReservationCreateRequest"
+      responses:
+        "201":
+          description: 预占成功
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ReservationFull"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+    get:
+      tags:
+        - SpareParts
+      summary: 工单预占
+      operationId: listWorkOrderReservations
+      parameters:
+        - $ref: "#/components/parameters/PathId"
+      responses:
+        "200":
+          description: 按角色投影的工单预占与流水
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ReservationListResponse"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/NotFound"
+  /api/reservations/{id}/issue:
+    post:
+      tags:
+        - SpareParts
+      summary: 确认发料
+      operationId: issueReservation
+      parameters:
+        - $ref: "#/components/parameters/PathId"
+        - $ref: "#/components/parameters/IdempotencyKey"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/IssueRequest"
+      responses:
+        "200":
+          description: 发料成功
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ReservationMutationResponse"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+  /api/reservations/{id}/return:
+    post:
+      tags:
+        - SpareParts
+      summary: 确认退库
+      operationId: returnReservation
+      parameters:
+        - $ref: "#/components/parameters/PathId"
+        - $ref: "#/components/parameters/IdempotencyKey"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ReturnRequest"
+      responses:
+        "200":
+          description: 退库成功
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ReservationMutationResponse"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+  /api/reservations/{id}/release:
+    post:
+      tags:
+        - SpareParts
+      summary: 释放剩余预占
+      operationId: releaseReservation
+      parameters:
+        - $ref: "#/components/parameters/PathId"
+        - $ref: "#/components/parameters/IdempotencyKey"
+      responses:
+        "200":
+          description: 释放剩余预占成功
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ReservationMutationResponse"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+  /api/audit-logs:
+    get:
+      tags:
+        - Audit
+      summary: 审计日志查询
+      operationId: listAuditLogs
+      parameters:
+        - name: object_type
+          in: query
+          schema:
+            type: string
+        - name: object_id
+          in: query
+          schema:
+            type: integer
+            format: int64
+        - name: actor_id
+          in: query
+          schema:
+            type: integer
+            format: int64
+        - name: action
+          in: query
+          schema:
+            type: string
+        - name: from
+          in: query
+          schema:
+            $ref: "#/components/schemas/DateTime"
+        - name: to
+          in: query
+          schema:
+            $ref: "#/components/schemas/DateTime"
+        - $ref: "#/components/parameters/Page"
+        - $ref: "#/components/parameters/Size"
+      responses:
+        "200":
+          description: 审计日志（维修主管）
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AuditLogListResponse"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+    alarmKey:
+      type: apiKey
+      in: header
+      name: X-Alarm-Key
+  parameters:
+    PathId:
+      name: id
+      in: path
+      required: true
+      schema:
+        type: integer
+        format: int64
+        minimum: 1
+    IdempotencyKey:
+      name: Idempotency-Key
+      in: header
+      required: true
+      description: 幂等键，格式 `[A-Za-z0-9_-]{8,64}`；缺失/格式错返回 400 `IDEMPOTENCY_KEY_REQUIRED`。
+      schema:
+        type: string
+        pattern: ^[A-Za-z0-9_-]{8,64}$
+    Page:
+      name: page
+      in: query
+      required: false
+      schema:
+        type: integer
+        minimum: 1
+        default: 1
+    Size:
+      name: size
+      in: query
+      required: false
+      schema:
+        type: integer
+        minimum: 1
+        maximum: 100
+        default: 20
+  responses:
+    BadRequest:
+      description: 参数校验失败或非法请求
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ErrorResponse"
+    Unauthorized:
+      description: 未登录或 token 无效
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ErrorResponse"
+    Forbidden:
+      description: 角色不允许该操作
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ErrorResponse"
+    NotFound:
+      description: 资源不存在或超出数据范围
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ErrorResponse"
+    Conflict:
+      description: 状态/并发/幂等/版本冲突
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ErrorResponse"
+    TooManyRequests:
+      description: 登录锁定或限流
+      headers:
+        Retry-After:
+          description: 剩余等待秒数
+          schema:
+            type: integer
+            minimum: 0
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ErrorResponse"
+  schemas:
+    DecimalString:
+      type: string
+      pattern: ^-?\d+(\.\d+)?$
+      description: 十进制字符串，拒绝科学计数法
+    DateTime:
+      type: string
+      format: date-time
+      description: 入参带偏移 ISO-8601，服务端转 UTC 存储；响应返回 UTC ISO-8601
+    Role:
+      type: string
+      enum:
+        - operator
+        - technician
+        - supervisor
+        - storekeeper
+    WorkOrderStatus:
+      type: string
+      enum:
+        - pending_dispatch
+        - assigned
+        - accepted
+        - in_progress
+        - paused
+        - pending_acceptance
+        - returned
+        - pending_close
+        - completed
+        - cancelled
+    WorkOrderPriority:
+      type: string
+      enum:
+        - urgent
+        - high
+        - medium
+        - low
+    WorkOrderSourceType:
+      type: string
+      enum:
+        - alarm
+        - manual_report
+    SlaClass:
+      type: string
+      enum:
+        - A
+        - B
+        - C
+    PauseReason:
+      type: string
+      enum:
+        - waiting_parts
+    PermitResult:
+      type: string
+      enum:
+        - HOLD
+        - APPROVAL_REQUIRED
+        - RELEASE
+    PermitRiskLevel:
+      type: string
+      enum:
+        - simplified
+        - full
+    PermitCheckCode:
+      type: string
+      enum:
+        - loto
+        - energy_isolation
+        - technician_qualified
+        - work_instruction_approved
+        - key_equipment_permit
+        - shutdown_window
+        - emergency_work_escalation
+    PermitCheckType:
+      type: string
+      enum:
+        - blocking
+        - approval
+    PermitCheckStatus:
+      type: string
+      enum:
+        - pending
+        - satisfied
+        - failed
+        - approved
+        - rejected
+    SafetyCheckDecision:
+      type: string
+      enum:
+        - approve
+        - reject
+    ReservationStatus:
+      type: string
+      enum:
+        - active
+        - partially_issued
+        - issued
+        - released
+        - returned
+    StockMovementType:
+      type: string
+      enum:
+        - receive
+        - issue
+        - return
+    EquipmentCriticality:
+      type: string
+      enum:
+        - A
+        - B
+        - C
+    EquipmentStatus:
+      type: string
+      enum:
+        - running
+        - down
+        - maintenance
+        - retired
+    AcceptanceResult:
+      type: string
+      enum:
+        - passed
+        - rejected
+    DedupReviewStatus:
+      type: string
+      enum:
+        - none
+        - pending
+        - resolved_merged
+        - resolved_separate
+    DedupReviewReason:
+      type: string
+      enum:
+        - over_300s
+        - content_conflict
+    DedupReviewDecision:
+      type: string
+      enum:
+        - resolved_merged
+        - resolved_separate
+    ErrorCode:
+      type: string
+      enum:
+        - AUTH_INVALID_CREDENTIALS
+        - AUTH_ACCOUNT_LOCKED
+        - AUTH_RATE_LIMITED
+        - FORBIDDEN
+        - NOT_FOUND
+        - VALIDATION_ERROR
+        - EVENT_TIME_OUT_OF_RANGE
+        - FAULT_TYPE_UNKNOWN
+        - FAULT_TYPE_AMBIGUOUS
+        - IDEMPOTENCY_KEY_REQUIRED
+        - IDEMPOTENCY_KEY_CONFLICT
+        - IDEMPOTENCY_IN_PROGRESS
+        - IDEMPOTENCY_OWNER_LOST
+        - INVALID_TRANSITION
+        - SAFETY_PERMIT_NOT_RELEASED
+        - PERMIT_VERSION_CONFLICT
+        - INSUFFICIENT_STOCK
+        - RESERVATION_EXCEEDED
+        - RETURN_EXCEEDED
+        - ACTIVE_RESERVATION_ON_CLOSE
+        - CONTINUE_CONDITION_NOT_MET
+        - SOURCE_EVENT_CONFLICT
+    ErrorResponse:
+      type: object
+      additionalProperties: false
+      required:
+        - code
+        - message
+        - details
+        - trace_id
+      properties:
+        code:
+          $ref: "#/components/schemas/ErrorCode"
+        message:
+          type: string
+        details:
+          type: object
+          additionalProperties: true
+        trace_id:
+          type: string
+    LoginRequest:
+      type: object
+      additionalProperties: false
+      required:
+        - username
+        - password
+      properties:
+        username:
+          type: string
+          pattern: ^[a-z0-9_]{3,32}$
+        password:
+          type: string
+          minLength: 8
+    UserProfile:
+      type: object
+      additionalProperties: false
+      required:
+        - id
+        - username
+        - display_name
+        - role
+      properties:
+        id:
+          type: integer
+          format: int64
+        username:
+          type: string
+        display_name:
+          type: string
+        role:
+          $ref: "#/components/schemas/Role"
+        workshop:
+          type:
+            - string
+            - "null"
+    LoginResponse:
+      type: object
+      additionalProperties: false
+      required:
+        - access_token
+        - token_type
+        - expires_in
+        - user
+      properties:
+        access_token:
+          type: string
+        token_type:
+          type: string
+          const: Bearer
+        expires_in:
+          type: integer
+          const: 1800
+        user:
+          $ref: "#/components/schemas/UserProfile"
+    FaultType:
+      type: object
+      additionalProperties: false
+      required:
+        - code
+        - name
+        - default_priority
+        - equipment_type
+      properties:
+        code:
+          type: string
+        name:
+          type: string
+        default_priority:
+          $ref: "#/components/schemas/WorkOrderPriority"
+        equipment_type:
+          type: string
+    FaultTypeListResponse:
+      type: object
+      additionalProperties: false
+      required:
+        - items
+      properties:
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/FaultType"
+    UserSummary:
+      type: object
+      additionalProperties: false
+      required:
+        - id
+        - display_name
+        - workshop
+        - enabled
+      properties:
+        id:
+          type: integer
+          format: int64
+        display_name:
+          type: string
+        workshop:
+          type:
+            - string
+            - "null"
+        enabled:
+          type: boolean
+    UserListResponse:
+      type: object
+      additionalProperties: false
+      required:
+        - items
+      properties:
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/UserSummary"
+    Equipment:
+      type: object
+      additionalProperties: false
+      required:
+        - id
+        - asset_code
+        - name
+        - equipment_type
+        - workshop
+        - criticality
+        - status
+      properties:
+        id:
+          type: integer
+          format: int64
+        asset_code:
+          type: string
+        name:
+          type: string
+        equipment_type:
+          type: string
+        workshop:
+          type: string
+        location:
+          type: string
+        criticality:
+          $ref: "#/components/schemas/EquipmentCriticality"
+        status:
+          $ref: "#/components/schemas/EquipmentStatus"
+        commissioned_on:
+          type:
+            - string
+            - "null"
+          format: date
+        created_at:
+          $ref: "#/components/schemas/DateTime"
+        updated_at:
+          $ref: "#/components/schemas/DateTime"
+    PageMeta:
+      type: object
+      required:
+        - page
+        - size
+        - total
+      properties:
+        page:
+          type: integer
+          minimum: 1
+        size:
+          type: integer
+          minimum: 1
+          maximum: 100
+        total:
+          type: integer
+          minimum: 0
+    EquipmentListResponse:
+      allOf:
+        - $ref: "#/components/schemas/PageMeta"
+        - type: object
+          required:
+            - items
+          properties:
+            items:
+              type: array
+              items:
+                $ref: "#/components/schemas/Equipment"
+    ActiveDowntimeSummary:
+      type: object
+      additionalProperties: false
+      required:
+        - id
+        - started_at
+        - status
+      properties:
+        id:
+          type: integer
+          format: int64
+        started_at:
+          $ref: "#/components/schemas/DateTime"
+        reason:
+          type:
+            - string
+            - "null"
+        status:
+          type: string
+          enum:
+            - active
+            - ended
+    OpenWorkOrderSummary:
+      type: object
+      additionalProperties: false
+      required:
+        - id
+        - order_no
+        - status
+        - fault_type_code
+      properties:
+        id:
+          type: integer
+          format: int64
+        order_no:
+          type: string
+        status:
+          $ref: "#/components/schemas/WorkOrderStatus"
+        fault_type_code:
+          type: string
+    ScanResponse:
+      type: object
+      additionalProperties: false
+      required:
+        - equipment
+        - open_work_orders
+      properties:
+        equipment:
+          $ref: "#/components/schemas/Equipment"
+        active_downtime:
+          oneOf:
+            - $ref: "#/components/schemas/ActiveDowntimeSummary"
+            - type: "null"
+        open_work_orders:
+          type: array
+          items:
+            $ref: "#/components/schemas/OpenWorkOrderSummary"
+    CreateWorkOrderRequest:
+      type: object
+      additionalProperties: false
+      required:
+        - equipment_id
+        - fault_type_code
+        - description
+      properties:
+        equipment_id:
+          type: integer
+          format: int64
+          minimum: 1
+        fault_type_code:
+          type: string
+        description:
+          type: string
+          maxLength: 500
+        is_downtime:
+          type: boolean
+          default: false
+        occurred_at:
+          $ref: "#/components/schemas/DateTime"
+        priority:
+          $ref: "#/components/schemas/WorkOrderPriority"
+        title:
+          type: string
+          maxLength: 255
+    AlarmEventRequest:
+      type: object
+      additionalProperties: false
+      required:
+        - equipment_code
+        - source_event_id
+        - occurred_at
+      properties:
+        equipment_code:
+          type: string
+        source_event_id:
+          type: string
+          format: uuid
+        occurred_at:
+          $ref: "#/components/schemas/DateTime"
+        alarm_code:
+          type: string
+        fault_type_code:
+          type: string
+        raw_fault_text:
+          type: string
+          maxLength: 500
+        temperature_c:
+          $ref: "#/components/schemas/DecimalString"
+        vibration_mm_s:
+          $ref: "#/components/schemas/DecimalString"
+        current_a:
+          $ref: "#/components/schemas/DecimalString"
+        is_downtime:
+          type: boolean
+          default: false
+        priority:
+          $ref: "#/components/schemas/WorkOrderPriority"
+        title:
+          type: string
+          maxLength: 255
+    SimulatedAlarmRequest:
+      type: object
+      additionalProperties: false
+      required:
+        - occurred_at
+      properties:
+        occurred_at:
+          $ref: "#/components/schemas/DateTime"
+        alarm_code:
+          type: string
+        fault_type_code:
+          type: string
+        raw_fault_text:
+          type: string
+          maxLength: 500
+        temperature_c:
+          $ref: "#/components/schemas/DecimalString"
+        vibration_mm_s:
+          $ref: "#/components/schemas/DecimalString"
+        current_a:
+          $ref: "#/components/schemas/DecimalString"
+        is_downtime:
+          type: boolean
+          default: false
+        priority:
+          $ref: "#/components/schemas/WorkOrderPriority"
+        title:
+          type: string
+          maxLength: 255
+    IntakeResult:
+      type: object
+      additionalProperties: false
+      required:
+        - work_order_id
+        - order_no
+        - status
+      properties:
+        work_order_id:
+          type: integer
+          format: int64
+        order_no:
+          type: string
+        status:
+          $ref: "#/components/schemas/WorkOrderStatus"
+        source_event_id:
+          type:
+            - string
+            - "null"
+          format: uuid
+        merged:
+          type: boolean
+          default: false
+        duplicate:
+          type: boolean
+          default: false
+        dedup_review_status:
+          $ref: "#/components/schemas/DedupReviewStatus"
+        dedup_review_reason:
+          oneOf:
+            - $ref: "#/components/schemas/DedupReviewReason"
+            - type: "null"
+    SourceEventFull:
+      type: object
+      additionalProperties: false
+      required:
+        - event_row_id
+        - work_order_id
+        - source_type
+        - event_type
+        - event_time
+        - dedup_review_status
+      properties:
+        event_row_id:
+          type: integer
+          format: int64
+        work_order_id:
+          type: integer
+          format: int64
+        source_type:
+          $ref: "#/components/schemas/WorkOrderSourceType"
+        source_event_id:
+          type: string
+          format: uuid
+        event_type:
+          type: string
+          enum:
+            - alarm
+            - report
+        event_time:
+          $ref: "#/components/schemas/DateTime"
+        source_fault_code:
+          type:
+            - string
+            - "null"
+        raw_fault_text:
+          type:
+            - string
+            - "null"
+        dedup_review_status:
+          $ref: "#/components/schemas/DedupReviewStatus"
+        dedup_review_reason:
+          oneOf:
+            - $ref: "#/components/schemas/DedupReviewReason"
+            - type: "null"
+        reviewed_by:
+          type:
+            - integer
+            - "null"
+          format: int64
+        reviewed_at:
+          oneOf:
+            - $ref: "#/components/schemas/DateTime"
+            - type: "null"
+        review_comment:
+          type:
+            - string
+            - "null"
+    SourceEventBrief:
+      type: object
+      additionalProperties: false
+      required:
+        - source_type
+        - event_time
+      properties:
+        source_type:
+          $ref: "#/components/schemas/WorkOrderSourceType"
+        event_time:
+          $ref: "#/components/schemas/DateTime"
+    SourceEventListResponse:
+      allOf:
+        - $ref: "#/components/schemas/PageMeta"
+        - type: object
+          required:
+            - items
+          properties:
+            items:
+              type: array
+              items:
+                $ref: "#/components/schemas/SourceEventFull"
+    DedupReviewRequest:
+      type: object
+      additionalProperties: false
+      required:
+        - decision
+        - comment
+      properties:
+        decision:
+          $ref: "#/components/schemas/DedupReviewDecision"
+        comment:
+          type: string
+          minLength: 1
+          maxLength: 500
+    SourceEventReviewResponse:
+      type: object
+      additionalProperties: false
+      required:
+        - event_row_id
+        - work_order_id
+        - dedup_review_status
+        - reviewed_by
+        - reviewed_at
+        - review_comment
+      properties:
+        event_row_id:
+          type: integer
+          format: int64
+        work_order_id:
+          type: integer
+          format: int64
+        dedup_review_status:
+          $ref: "#/components/schemas/DedupReviewStatus"
+        reviewed_by:
+          type: integer
+          format: int64
+        reviewed_at:
+          $ref: "#/components/schemas/DateTime"
+        review_comment:
+          type: string
+    WorkOrderBasicFull:
+      type: object
+      required:
+        - id
+        - order_no
+        - equipment_id
+        - equipment_asset_code
+        - status
+        - fault_type_code
+        - created_at
+        - updated_at
+      properties:
+        id:
+          type: integer
+          format: int64
+        order_no:
+          type: string
+        equipment_id:
+          type: integer
+          format: int64
+        equipment_asset_code:
+          type: string
+        equipment_name:
+          type: string
+        workshop:
+          type: string
+        equipment_type:
+          type: string
+        status:
+          $ref: "#/components/schemas/WorkOrderStatus"
+        fault_type_code:
+          type: string
+        fault_type_name:
+          type: string
+        priority:
+          $ref: "#/components/schemas/WorkOrderPriority"
+        title:
+          type: string
+        description:
+          type:
+            - string
+            - "null"
+        is_downtime:
+          type: boolean
+        reporter_id:
+          type:
+            - integer
+            - "null"
+          format: int64
+        assigned_to:
+          type:
+            - integer
+            - "null"
+          format: int64
+        assigned_by:
+          type:
+            - integer
+            - "null"
+          format: int64
+        assigned_at:
+          oneOf:
+            - $ref: "#/components/schemas/DateTime"
+            - type: "null"
+        accepted_at:
+          oneOf:
+            - $ref: "#/components/schemas/DateTime"
+            - type: "null"
+        start_repair_at:
+          oneOf:
+            - $ref: "#/components/schemas/DateTime"
+            - type: "null"
+        submit_acceptance_at:
+          oneOf:
+            - $ref: "#/components/schemas/DateTime"
+            - type: "null"
+        first_submitted_at:
+          oneOf:
+            - $ref: "#/components/schemas/DateTime"
+            - type: "null"
+        accepted_acceptance_at:
+          oneOf:
+            - $ref: "#/components/schemas/DateTime"
+            - type: "null"
+        closed_at:
+          oneOf:
+            - $ref: "#/components/schemas/DateTime"
+            - type: "null"
+        closed_by:
+          type:
+            - integer
+            - "null"
+          format: int64
+        cancel_reason:
+          type:
+            - string
+            - "null"
+        sla_class:
+          $ref: "#/components/schemas/SlaClass"
+        created_at:
+          $ref: "#/components/schemas/DateTime"
+        updated_at:
+          $ref: "#/components/schemas/DateTime"
+    WorkOrderBasicStorekeeper:
+      type: object
+      required:
+        - id
+        - order_no
+        - equipment_id
+        - equipment_asset_code
+        - status
+        - fault_type_code
+        - created_at
+        - updated_at
+      properties:
+        id:
+          type: integer
+          format: int64
+        order_no:
+          type: string
+        equipment_id:
+          type: integer
+          format: int64
+        equipment_asset_code:
+          type: string
+        status:
+          $ref: "#/components/schemas/WorkOrderStatus"
+        fault_type_code:
+          type: string
+        assigned_to:
+          type:
+            - integer
+            - "null"
+          format: int64
+        created_at:
+          $ref: "#/components/schemas/DateTime"
+        updated_at:
+          $ref: "#/components/schemas/DateTime"
+    SafetyPermitCheckFull:
+      type: object
+      additionalProperties: false
+      required:
+        - id
+        - permit_id
+        - check_code
+        - check_type
+        - required
+        - status
+      properties:
+        id:
+          type: integer
+          format: int64
+        permit_id:
+          type: integer
+          format: int64
+        check_code:
+          $ref: "#/components/schemas/PermitCheckCode"
+        check_type:
+          $ref: "#/components/schemas/PermitCheckType"
+        required:
+          type: boolean
+        status:
+          $ref: "#/components/schemas/PermitCheckStatus"
+        evidence:
+          type:
+            - string
+            - "null"
+        submitted_by:
+          type:
+            - integer
+            - "null"
+          format: int64
+        submitted_at:
+          oneOf:
+            - $ref: "#/components/schemas/DateTime"
+            - type: "null"
+        reviewed_by:
+          type:
+            - integer
+            - "null"
+          format: int64
+        reviewed_at:
+          oneOf:
+            - $ref: "#/components/schemas/DateTime"
+            - type: "null"
+        review_comment:
+          type:
+            - string
+            - "null"
+        created_at:
+          $ref: "#/components/schemas/DateTime"
+        updated_at:
+          $ref: "#/components/schemas/DateTime"
+    SafetyPermitCheckTechnician:
+      type: object
+      additionalProperties: false
+      description: 维修工投影的检查项，不含 review_comment。
+      required:
+        - id
+        - permit_id
+        - check_code
+        - check_type
+        - required
+        - status
+      properties:
+        id:
+          type: integer
+          format: int64
+        permit_id:
+          type: integer
+          format: int64
+        check_code:
+          $ref: "#/components/schemas/PermitCheckCode"
+        check_type:
+          $ref: "#/components/schemas/PermitCheckType"
+        required:
+          type: boolean
+        status:
+          $ref: "#/components/schemas/PermitCheckStatus"
+        evidence:
+          type:
+            - string
+            - "null"
+        submitted_by:
+          type:
+            - integer
+            - "null"
+          format: int64
+        submitted_at:
+          oneOf:
+            - $ref: "#/components/schemas/DateTime"
+            - type: "null"
+        reviewed_by:
+          type:
+            - integer
+            - "null"
+          format: int64
+        reviewed_at:
+          oneOf:
+            - $ref: "#/components/schemas/DateTime"
+            - type: "null"
+        created_at:
+          $ref: "#/components/schemas/DateTime"
+        updated_at:
+          $ref: "#/components/schemas/DateTime"
+    SafetyPermitVersionFull:
+      type: object
+      additionalProperties: false
+      required:
+        - id
+        - work_order_id
+        - version
+        - risk_level
+        - result
+        - evaluated_at
+        - checks
+      properties:
+        id:
+          type: integer
+          format: int64
+        work_order_id:
+          type: integer
+          format: int64
+        version:
+          type: integer
+          minimum: 1
+        risk_level:
+          $ref: "#/components/schemas/PermitRiskLevel"
+        result:
+          $ref: "#/components/schemas/PermitResult"
+        evaluated_at:
+          $ref: "#/components/schemas/DateTime"
+        created_by:
+          type:
+            - integer
+            - "null"
+          format: int64
+        created_at:
+          $ref: "#/components/schemas/DateTime"
+        checks:
+          type: array
+          items:
+            $ref: "#/components/schemas/SafetyPermitCheckFull"
+    SafetyPermitVersionTechnician:
+      type: object
+      additionalProperties: false
+      required:
+        - id
+        - work_order_id
+        - version
+        - risk_level
+        - result
+        - evaluated_at
+        - checks
+      properties:
+        id:
+          type: integer
+          format: int64
+        work_order_id:
+          type: integer
+          format: int64
+        version:
+          type: integer
+          minimum: 1
+        risk_level:
+          $ref: "#/components/schemas/PermitRiskLevel"
+        result:
+          $ref: "#/components/schemas/PermitResult"
+        evaluated_at:
+          $ref: "#/components/schemas/DateTime"
+        created_by:
+          type:
+            - integer
+            - "null"
+          format: int64
+        created_at:
+          $ref: "#/components/schemas/DateTime"
+        checks:
+          type: array
+          items:
+            $ref: "#/components/schemas/SafetyPermitCheckTechnician"
+    SafetyPermitSummary:
+      type: object
+      additionalProperties: false
+      required:
+        - version
+        - result
+        - evaluated_at
+      properties:
+        version:
+          type: integer
+          minimum: 0
+        result:
+          $ref: "#/components/schemas/PermitResult"
+        evaluated_at:
+          $ref: "#/components/schemas/DateTime"
+    SafetyPermitHistoryFullResponse:
+      type: object
+      additionalProperties: false
+      required:
+        - latest_version
+        - permits
+      properties:
+        latest_version:
+          type: integer
+          minimum: 0
+        permits:
+          type: array
+          items:
+            $ref: "#/components/schemas/SafetyPermitVersionFull"
+    SafetyPermitHistoryTechnicianResponse:
+      type: object
+      additionalProperties: false
+      required:
+        - latest_version
+        - permits
+      properties:
+        latest_version:
+          type: integer
+          minimum: 0
+        permits:
+          type: array
+          items:
+            $ref: "#/components/schemas/SafetyPermitVersionTechnician"
+    SafetyPermitSummaryResponse:
+      type: object
+      additionalProperties: false
+      required:
+        - latest_version
+      properties:
+        latest_version:
+          type: integer
+          minimum: 0
+        current:
+          oneOf:
+            - $ref: "#/components/schemas/SafetyPermitSummary"
+            - type: "null"
+    SafetyPermitResponse:
+      oneOf:
+        - $ref: "#/components/schemas/SafetyPermitHistoryFullResponse"
+        - $ref: "#/components/schemas/SafetyPermitHistoryTechnicianResponse"
+        - $ref: "#/components/schemas/SafetyPermitSummaryResponse"
+    RepairRecord:
+      type: object
+      additionalProperties: false
+      required:
+        - id
+        - work_order_id
+        - repair_cycle_id
+        - cause
+        - measures
+        - test_result
+        - labor_hours
+        - submitted_by
+        - submitted_at
+        - created_at
+        - updated_at
+      properties:
+        id:
+          type: integer
+          format: int64
+        work_order_id:
+          type: integer
+          format: int64
+        repair_cycle_id:
+          type: integer
+          format: int64
+        cause:
+          type: string
+        measures:
+          type: string
+        test_result:
+          type: string
+        labor_hours:
+          $ref: "#/components/schemas/DecimalString"
+        submitted_by:
+          type: integer
+          format: int64
+        submitted_at:
+          $ref: "#/components/schemas/DateTime"
+        created_at:
+          $ref: "#/components/schemas/DateTime"
+        updated_at:
+          $ref: "#/components/schemas/DateTime"
+    RepairCycle:
+      type: object
+      additionalProperties: false
+      required:
+        - id
+        - work_order_id
+        - cycle_no
+        - started_at
+        - pause_seconds
+        - is_rework
+      properties:
+        id:
+          type: integer
+          format: int64
+        work_order_id:
+          type: integer
+          format: int64
+        cycle_no:
+          type: integer
+          minimum: 1
+        started_at:
+          $ref: "#/components/schemas/DateTime"
+        ended_at:
+          oneOf:
+            - $ref: "#/components/schemas/DateTime"
+            - type: "null"
+        pause_seconds:
+          type: integer
+          format: int64
+          minimum: 0
+        is_rework:
+          type: boolean
+        created_at:
+          $ref: "#/components/schemas/DateTime"
+        repair_record:
+          oneOf:
+            - $ref: "#/components/schemas/RepairRecord"
+            - type: "null"
+    AcceptanceRecord:
+      type: object
+      additionalProperties: false
+      required:
+        - id
+        - work_order_id
+        - repair_cycle_id
+        - result
+        - accepted_by
+        - accepted_at
+        - created_at
+      properties:
+        id:
+          type: integer
+          format: int64
+        work_order_id:
+          type: integer
+          format: int64
+        repair_cycle_id:
+          type: integer
+          format: int64
+        result:
+          $ref: "#/components/schemas/AcceptanceResult"
+        comment:
+          type:
+            - string
+            - "null"
+        rework_reason:
+          type:
+            - string
+            - "null"
+        accepted_by:
+          type: integer
+          format: int64
+        accepted_at:
+          $ref: "#/components/schemas/DateTime"
+        created_at:
+          $ref: "#/components/schemas/DateTime"
+    ReservationFull:
+      type: object
+      additionalProperties: false
+      required:
+        - id
+        - work_order_id
+        - part_id
+        - part_code
+        - name
+        - unit
+        - quantity
+        - issued_quantity
+        - released_quantity
+        - returned_quantity
+        - status
+        - created_by
+        - created_at
+        - updated_at
+      properties:
+        id:
+          type: integer
+          format: int64
+        work_order_id:
+          type: integer
+          format: int64
+        part_id:
+          type: integer
+          format: int64
+        part_code:
+          type: string
+        name:
+          type: string
+        unit:
+          type: string
+        quantity:
+          $ref: "#/components/schemas/DecimalString"
+        issued_quantity:
+          $ref: "#/components/schemas/DecimalString"
+        released_quantity:
+          $ref: "#/components/schemas/DecimalString"
+        returned_quantity:
+          $ref: "#/components/schemas/DecimalString"
+        status:
+          $ref: "#/components/schemas/ReservationStatus"
+        created_by:
+          type: integer
+          format: int64
+        created_at:
+          $ref: "#/components/schemas/DateTime"
+        updated_at:
+          $ref: "#/components/schemas/DateTime"
+        unit_price:
+          oneOf:
+            - $ref: "#/components/schemas/DecimalString"
+            - type: "null"
+        currency:
+          type:
+            - string
+            - "null"
+    ReservationTechnician:
+      type: object
+      additionalProperties: false
+      required:
+        - id
+        - work_order_id
+        - part_id
+        - part_code
+        - name
+        - unit
+        - quantity
+        - issued_quantity
+        - released_quantity
+        - returned_quantity
+        - status
+        - created_by
+        - created_at
+        - updated_at
+      properties:
+        id:
+          type: integer
+          format: int64
+        work_order_id:
+          type: integer
+          format: int64
+        part_id:
+          type: integer
+          format: int64
+        part_code:
+          type: string
+        name:
+          type: string
+        unit:
+          type: string
+        quantity:
+          $ref: "#/components/schemas/DecimalString"
+        issued_quantity:
+          $ref: "#/components/schemas/DecimalString"
+        released_quantity:
+          $ref: "#/components/schemas/DecimalString"
+        returned_quantity:
+          $ref: "#/components/schemas/DecimalString"
+        status:
+          $ref: "#/components/schemas/ReservationStatus"
+        created_by:
+          type: integer
+          format: int64
+        created_at:
+          $ref: "#/components/schemas/DateTime"
+        updated_at:
+          $ref: "#/components/schemas/DateTime"
+    ReservationSummary:
+      type: object
+      additionalProperties: false
+      required:
+        - id
+        - part_code
+        - name
+        - unit
+        - quantity
+        - issued_quantity
+        - returned_quantity
+        - released_quantity
+        - status
+      properties:
+        id:
+          type: integer
+          format: int64
+        part_code:
+          type: string
+        name:
+          type: string
+        unit:
+          type: string
+        quantity:
+          $ref: "#/components/schemas/DecimalString"
+        issued_quantity:
+          $ref: "#/components/schemas/DecimalString"
+        returned_quantity:
+          $ref: "#/components/schemas/DecimalString"
+        released_quantity:
+          $ref: "#/components/schemas/DecimalString"
+        status:
+          $ref: "#/components/schemas/ReservationStatus"
+    StockMovement:
+      type: object
+      additionalProperties: false
+      required:
+        - id
+        - part_id
+        - type
+        - quantity
+        - operator_id
+        - created_at
+      properties:
+        id:
+          type: integer
+          format: int64
+        part_id:
+          type: integer
+          format: int64
+        work_order_id:
+          type:
+            - integer
+            - "null"
+          format: int64
+        reservation_id:
+          type:
+            - integer
+            - "null"
+          format: int64
+        type:
+          $ref: "#/components/schemas/StockMovementType"
+        quantity:
+          $ref: "#/components/schemas/DecimalString"
+        operator_id:
+          type: integer
+          format: int64
+        note:
+          type:
+            - string
+            - "null"
+        created_at:
+          $ref: "#/components/schemas/DateTime"
+    WorkOrderDetailSupervisor:
+      allOf:
+        - $ref: "#/components/schemas/WorkOrderBasicFull"
+        - type: object
+          properties:
+            source_events:
+              type: array
+              items:
+                $ref: "#/components/schemas/SourceEventFull"
+            safety_permits:
+              type: array
+              items:
+                $ref: "#/components/schemas/SafetyPermitVersionFull"
+            repair_cycles:
+              type: array
+              items:
+                $ref: "#/components/schemas/RepairCycle"
+            acceptance_records:
+              type: array
+              items:
+                $ref: "#/components/schemas/AcceptanceRecord"
+            reservations:
+              type: array
+              items:
+                $ref: "#/components/schemas/ReservationFull"
+    WorkOrderDetailOperator:
+      allOf:
+        - $ref: "#/components/schemas/WorkOrderBasicFull"
+        - type: object
+          properties:
+            source_events:
+              type: array
+              items:
+                $ref: "#/components/schemas/SourceEventBrief"
+            safety_permits:
+              type: array
+              maxItems: 1
+              items:
+                $ref: "#/components/schemas/SafetyPermitSummary"
+            acceptance_records:
+              type: array
+              items:
+                $ref: "#/components/schemas/AcceptanceRecord"
+            reservations:
+              type: array
+              items:
+                $ref: "#/components/schemas/ReservationSummary"
+    WorkOrderDetailTechnician:
+      allOf:
+        - $ref: "#/components/schemas/WorkOrderBasicFull"
+        - type: object
+          properties:
+            source_events:
+              type: array
+              items:
+                $ref: "#/components/schemas/SourceEventFull"
+            safety_permits:
+              type: array
+              items:
+                $ref: "#/components/schemas/SafetyPermitVersionTechnician"
+            repair_cycles:
+              type: array
+              items:
+                $ref: "#/components/schemas/RepairCycle"
+            acceptance_records:
+              type: array
+              items:
+                $ref: "#/components/schemas/AcceptanceRecord"
+            reservations:
+              type: array
+              items:
+                $ref: "#/components/schemas/ReservationTechnician"
+    WorkOrderDetailStorekeeper:
+      allOf:
+        - $ref: "#/components/schemas/WorkOrderBasicStorekeeper"
+        - type: object
+          properties:
+            reservations:
+              type: array
+              items:
+                $ref: "#/components/schemas/ReservationFull"
+    WorkOrderDetailResponse:
+      description: 按请求者角色与数据范围返回的工单详情投影（未定义字段不下发）；使用 anyOf 表达角色变体（变体字段并非两两互斥）。
+      anyOf:
+        - $ref: "#/components/schemas/WorkOrderDetailSupervisor"
+        - $ref: "#/components/schemas/WorkOrderDetailOperator"
+        - $ref: "#/components/schemas/WorkOrderDetailTechnician"
+        - $ref: "#/components/schemas/WorkOrderDetailStorekeeper"
+    WorkOrderListFullResponse:
+      allOf:
+        - $ref: "#/components/schemas/PageMeta"
+        - type: object
+          required:
+            - items
+          properties:
+            items:
+              type: array
+              items:
+                $ref: "#/components/schemas/WorkOrderBasicFull"
+    WorkOrderListStorekeeperResponse:
+      allOf:
+        - $ref: "#/components/schemas/PageMeta"
+        - type: object
+          required:
+            - items
+          properties:
+            items:
+              type: array
+              items:
+                $ref: "#/components/schemas/WorkOrderBasicStorekeeper"
+    WorkOrderListResponse:
+      anyOf:
+        - $ref: "#/components/schemas/WorkOrderListFullResponse"
+        - $ref: "#/components/schemas/WorkOrderListStorekeeperResponse"
+    DispatchRequest:
+      type: object
+      additionalProperties: false
+      required:
+        - technician_id
+      properties:
+        technician_id:
+          type: integer
+          format: int64
+          minimum: 1
+    SafetyCheckInput:
+      type: object
+      additionalProperties: false
+      required:
+        - check_code
+        - satisfied
+      properties:
+        check_code:
+          $ref: "#/components/schemas/PermitCheckCode"
+        satisfied:
+          type: boolean
+        evidence:
+          type:
+            - string
+            - "null"
+    SafetyConfirmationRequest:
+      type: object
+      additionalProperties: false
+      required:
+        - expected_version
+        - checks
+      properties:
+        expected_version:
+          type: integer
+          minimum: 0
+        checks:
+          type: array
+          minItems: 1
+          items:
+            $ref: "#/components/schemas/SafetyCheckInput"
+    SafetyDecisionInput:
+      type: object
+      additionalProperties: false
+      required:
+        - check_code
+        - decision
+      properties:
+        check_code:
+          $ref: "#/components/schemas/PermitCheckCode"
+        decision:
+          $ref: "#/components/schemas/SafetyCheckDecision"
+        comment:
+          type:
+            - string
+            - "null"
+    SafetyReviewRequest:
+      type: object
+      additionalProperties: false
+      required:
+        - expected_version
+        - decisions
+      properties:
+        expected_version:
+          type: integer
+          minimum: 0
+        decisions:
+          type: array
+          minItems: 1
+          items:
+            $ref: "#/components/schemas/SafetyDecisionInput"
+    StartRequest:
+      type: object
+      additionalProperties: false
+      required:
+        - expected_permit_version
+      properties:
+        expected_permit_version:
+          type: integer
+          minimum: 0
+    ContinueRepairRequest:
+      type: object
+      additionalProperties: false
+      required:
+        - expected_permit_version
+      properties:
+        expected_permit_version:
+          type: integer
+          minimum: 0
+    PauseRequest:
+      type: object
+      additionalProperties: false
+      required:
+        - reason
+      properties:
+        reason:
+          $ref: "#/components/schemas/PauseReason"
+        note:
+          type:
+            - string
+            - "null"
+          maxLength: 200
+    RepairRecordRequest:
+      type: object
+      additionalProperties: false
+      required:
+        - cause
+        - measures
+        - test_result
+        - labor_hours
+      properties:
+        cause:
+          type: string
+          minLength: 1
+        measures:
+          type: string
+          minLength: 1
+        test_result:
+          type: string
+          minLength: 1
+        labor_hours:
+          $ref: "#/components/schemas/DecimalString"
+    AcceptanceRequest:
+      type: object
+      additionalProperties: false
+      required:
+        - result
+      properties:
+        result:
+          $ref: "#/components/schemas/AcceptanceResult"
+        comment:
+          type:
+            - string
+            - "null"
+        rework_reason:
+          type:
+            - string
+            - "null"
+      if:
+        properties:
+          result:
+            const: rejected
+      then:
+        required:
+          - rework_reason
+        properties:
+          rework_reason:
+            type: string
+            minLength: 1
+    CancelRequest:
+      type: object
+      additionalProperties: false
+      required:
+        - reason
+      properties:
+        reason:
+          type: string
+          minLength: 1
+          maxLength: 500
+    WorkOrderActionResult:
+      type: object
+      additionalProperties: false
+      required:
+        - work_order_id
+        - order_no
+        - status
+      properties:
+        work_order_id:
+          type: integer
+          format: int64
+        order_no:
+          type: string
+        status:
+          $ref: "#/components/schemas/WorkOrderStatus"
+        assigned_to:
+          type:
+            - integer
+            - "null"
+          format: int64
+        assigned_at:
+          oneOf:
+            - $ref: "#/components/schemas/DateTime"
+            - type: "null"
+        accepted_at:
+          oneOf:
+            - $ref: "#/components/schemas/DateTime"
+            - type: "null"
+        repair_cycle:
+          oneOf:
+            - $ref: "#/components/schemas/RepairCycle"
+            - type: "null"
+        pause_id:
+          type:
+            - integer
+            - "null"
+          format: int64
+        acceptance_record_id:
+          type:
+            - integer
+            - "null"
+          format: int64
+        closed_at:
+          oneOf:
+            - $ref: "#/components/schemas/DateTime"
+            - type: "null"
+        closed_by:
+          type:
+            - integer
+            - "null"
+          format: int64
+        cancel_reason:
+          type:
+            - string
+            - "null"
+        permit:
+          oneOf:
+            - $ref: "#/components/schemas/SafetyPermitVersionFull"
+            - type: "null"
+        repair_record:
+          oneOf:
+            - $ref: "#/components/schemas/RepairRecord"
+            - type: "null"
+        updated_at:
+          $ref: "#/components/schemas/DateTime"
+    SparePartFull:
+      type: object
+      additionalProperties: false
+      required:
+        - id
+        - part_code
+        - name
+        - unit
+        - on_hand_quantity
+        - reserved_quantity
+        - available_quantity
+        - issued_quantity
+        - returned_quantity
+        - safety_stock
+      properties:
+        id:
+          type: integer
+          format: int64
+        part_code:
+          type: string
+        name:
+          type: string
+        specification:
+          type:
+            - string
+            - "null"
+        unit:
+          type: string
+        warehouse:
+          type:
+            - string
+            - "null"
+        on_hand_quantity:
+          $ref: "#/components/schemas/DecimalString"
+        reserved_quantity:
+          $ref: "#/components/schemas/DecimalString"
+        available_quantity:
+          $ref: "#/components/schemas/DecimalString"
+        issued_quantity:
+          $ref: "#/components/schemas/DecimalString"
+        returned_quantity:
+          $ref: "#/components/schemas/DecimalString"
+        safety_stock:
+          $ref: "#/components/schemas/DecimalString"
+        currency:
+          type:
+            - string
+            - "null"
+        unit_price:
+          oneOf:
+            - $ref: "#/components/schemas/DecimalString"
+            - type: "null"
+        created_at:
+          $ref: "#/components/schemas/DateTime"
+        updated_at:
+          $ref: "#/components/schemas/DateTime"
+    SparePartCatalog:
+      type: object
+      additionalProperties: false
+      required:
+        - id
+        - part_code
+        - name
+        - unit
+        - available_quantity
+      properties:
+        id:
+          type: integer
+          format: int64
+        part_code:
+          type: string
+        name:
+          type: string
+        unit:
+          type: string
+        available_quantity:
+          $ref: "#/components/schemas/DecimalString"
+    SparePartListFullResponse:
+      allOf:
+        - $ref: "#/components/schemas/PageMeta"
+        - type: object
+          required:
+            - items
+          properties:
+            items:
+              type: array
+              items:
+                $ref: "#/components/schemas/SparePartFull"
+    SparePartListCatalogResponse:
+      allOf:
+        - $ref: "#/components/schemas/PageMeta"
+        - type: object
+          required:
+            - items
+          properties:
+            items:
+              type: array
+              items:
+                $ref: "#/components/schemas/SparePartCatalog"
+    SparePartListResponse:
+      oneOf:
+        - $ref: "#/components/schemas/SparePartListFullResponse"
+        - $ref: "#/components/schemas/SparePartListCatalogResponse"
+    StockMovementListResponse:
+      allOf:
+        - $ref: "#/components/schemas/PageMeta"
+        - type: object
+          required:
+            - items
+          properties:
+            items:
+              type: array
+              items:
+                $ref: "#/components/schemas/StockMovement"
+    ReceiveRequest:
+      type: object
+      additionalProperties: false
+      required:
+        - quantity
+      properties:
+        quantity:
+          $ref: "#/components/schemas/DecimalString"
+        note:
+          type:
+            - string
+            - "null"
+          maxLength: 255
+    StockMutationResponse:
+      type: object
+      additionalProperties: false
+      required:
+        - spare_part
+        - movement
+      properties:
+        spare_part:
+          $ref: "#/components/schemas/SparePartFull"
+        movement:
+          $ref: "#/components/schemas/StockMovement"
+    ReservationCreateRequest:
+      type: object
+      additionalProperties: false
+      required:
+        - part_id
+        - quantity
+      properties:
+        part_id:
+          type: integer
+          format: int64
+          minimum: 1
+        quantity:
+          $ref: "#/components/schemas/DecimalString"
+    IssueRequest:
+      type: object
+      additionalProperties: false
+      required:
+        - quantity
+      properties:
+        quantity:
+          $ref: "#/components/schemas/DecimalString"
+    ReturnRequest:
+      type: object
+      additionalProperties: false
+      required:
+        - quantity
+      properties:
+        quantity:
+          $ref: "#/components/schemas/DecimalString"
+    ReservationListFullResponse:
+      type: object
+      additionalProperties: false
+      required:
+        - reservations
+        - movements
+      properties:
+        reservations:
+          type: array
+          items:
+            $ref: "#/components/schemas/ReservationFull"
+        movements:
+          type: array
+          items:
+            $ref: "#/components/schemas/StockMovement"
+    ReservationListTechnicianResponse:
+      type: object
+      additionalProperties: false
+      required:
+        - reservations
+        - movements
+      properties:
+        reservations:
+          type: array
+          items:
+            $ref: "#/components/schemas/ReservationTechnician"
+        movements:
+          type: array
+          items:
+            $ref: "#/components/schemas/StockMovement"
+    ReservationListSummaryResponse:
+      type: object
+      additionalProperties: false
+      required:
+        - reservations
+      properties:
+        reservations:
+          type: array
+          items:
+            $ref: "#/components/schemas/ReservationSummary"
+    ReservationListResponse:
+      anyOf:
+        - $ref: "#/components/schemas/ReservationListFullResponse"
+        - $ref: "#/components/schemas/ReservationListTechnicianResponse"
+        - $ref: "#/components/schemas/ReservationListSummaryResponse"
+    ReservationMutationResponse:
+      type: object
+      additionalProperties: false
+      required:
+        - reservation
+      properties:
+        reservation:
+          $ref: "#/components/schemas/ReservationFull"
+        movement:
+          oneOf:
+            - $ref: "#/components/schemas/StockMovement"
+            - type: "null"
+        spare_part:
+          oneOf:
+            - $ref: "#/components/schemas/SparePartFull"
+            - type: "null"
+    AuditLog:
+      type: object
+      additionalProperties: false
+      required:
+        - id
+        - action
+        - object_type
+        - created_at
+      properties:
+        id:
+          type: integer
+          format: int64
+        actor_id:
+          type:
+            - integer
+            - "null"
+          format: int64
+        actor_role:
+          type:
+            - string
+            - "null"
+        action:
+          type: string
+        object_type:
+          type: string
+        object_id:
+          type:
+            - integer
+            - "null"
+          format: int64
+        before:
+          type:
+            - object
+            - "null"
+          additionalProperties: true
+        after:
+          type:
+            - object
+            - "null"
+          additionalProperties: true
+        trace_id:
+          type:
+            - string
+            - "null"
+        ip:
+          type:
+            - string
+            - "null"
+        created_at:
+          $ref: "#/components/schemas/DateTime"
+    AuditLogListResponse:
+      allOf:
+        - $ref: "#/components/schemas/PageMeta"
+        - type: object
+          required:
+            - items
+          properties:
+            items:
+              type: array
+              items:
+                $ref: "#/components/schemas/AuditLog"
+security:
+  - bearerAuth: []
