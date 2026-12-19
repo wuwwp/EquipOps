@@ -1,0 +1,21 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+cd "$ROOT_DIR/backend"
+
+if [ -z "${DEMO_PASSWORD:-}" ]; then
+  echo "DEMO_PASSWORD is required for the base seed." >&2
+  exit 2
+fi
+
+./mvnw -q -B -ntp -DskipTests compile dependency:build-classpath \
+  -DincludeScope=runtime -Dmdep.outputFile=target/seed-classpath.txt
+
+SEP=":"
+case "$(uname -s)" in
+  MINGW*|MSYS*|CYGWIN*) SEP=";" ;;
+esac
+
+CP="$(cat target/seed-classpath.txt)"
+exec java -cp "target/classes${SEP}${CP}" com.equipops.bootstrap.SeedApplication "$@"
