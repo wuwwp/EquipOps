@@ -1,4 +1,4 @@
-# EquipOps：SLA、通知与报表口径（v12，冻结）
+# EquipOps：SLA、通知与报表口径（v13，冻结）
 
 > 配套：[设计基线](design.md)、[领域数据模型](domain-model.md)、[API 契约](api.md)。
 > 本文冻结一期可验收的 SLA 具体值、通知策略与报表统计口径；测试断言以本文为准。
@@ -77,12 +77,15 @@
 
 ## 3. 报表口径（一期）
 
-统计区间 `[from, to)`，默认最近 7 天；时区按工厂本地时区（Asia/Shanghai）解释后转 UTC 查询；`from`、`to` 必填或使用默认值。
+统计区间 `[from, to)`，**`from`、`to` 必填**，区间 ≤ 366 天；缺失/格式错/倒置/超长 → 400 `VALIDATION_ERROR`；时区按工厂本地时区（Asia/Shanghai）解释后转 UTC 查询。
+
+### 3.0 统一口径名称（v13，冻结）
+**当前主数据快照口径（非历史时点复原）**：历史区间报表按查询时当前 `work_order.status` / 设备在册状态过滤（例如区间后取消的工单不再计入历史区间的有效工单，区间后报废的设备不再计入在册台数）；区间后取消/报废会改变历史结果，属于**已声明限制**。所有报表响应 `definition` 字段与界面均明示该口径。
 
 ### 3.1 工单统计范围（通用）
-- **有效工单**：指定统计范围内，`status` 不为 `cancelled` 的工单。
+- **有效工单**：指定统计范围内，查询时 `status` 不为 `cancelled` 的工单。
 - 被取消工单不计入 MTTR、故障排行、SLA 达成率。
-- 所有报表返回所用 `from`/`to`、时区与口径说明字段，便于核对。
+- 所有报表返回所用 `from`/`to`、时区与 `definition` 口径说明字段（含“当前主数据快照口径（非历史时点复原）”及变动限制），便于核对。
 
 ### 3.2 MTTR（平均维修时间）
 - 数据源：`repair_cycle`。
@@ -106,6 +109,7 @@
 - 数据源：`stock_movement`。
 - 范围：`created_at` 落在 `[from, to)` 的 `issue` / `return` 流水。
 - 净消耗 = Σ`issue`.quantity − Σ`return`.quantity，按备件分组；同时返回 issue、return 原始数量；无消耗不展示。
+- **关单与退回口径**：关单只阻止 `active`/`partially_issued`（还有未发剩余预占）；`issued`/`released` 中已发未退部分**视为已消耗**，关单不强制退库、**不自动退库**（仍允许自愿退库）；报表/界面注明“关单不自动退库，已发料视为已消耗”。
 
 ### 3.6 SLA 达成率
 - 数据源：`work_order.response_sla_result` / `resolve_sla_result`。
@@ -116,3 +120,4 @@
 
 ### 3.7 工作台（实时快照，非区间报表）
 - 今日待派单数、维修中数、待验收数、待关单数、当前超时工单数（`status` 不为 `completed`/`cancelled`，且 `response_sla_result='breached'` 或 `resolve_sla_result='breached'`）、当前未结束停机数、当日 MTTR（按 3.2 以今天 `[00:00, now]` 计算）。
+- 工作台与所有区间报表均采用**当前主数据快照口径（非历史时点复原）**。

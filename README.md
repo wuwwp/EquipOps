@@ -2,7 +2,14 @@
 
 > 面向中小制造工厂的设备运维与故障应急平台。
 >
-> **状态：设计阶段（基线 v12）。** 设计基线已完成第十二轮修订，业务代码尚未开始。
+> **状态：设计阶段（基线 v13）。** 设计基线已完成第十三轮修订（基于 [docs/pre-coding-audit.md](docs/pre-coding-audit.md) 外部编码前审计），业务代码尚未开始；工程资产（DDL/OpenAPI/锁文件/golden vectors/夹具/运行手册）统一列入 [docs/design.md](docs/design.md) §9「编码前放行门（v13）」，通过后方可进入编码。
+
+### v13 变更摘要
+
+- **接受并落地**：`resolved_separate` 仅表示“非原工单故障/非重复”，不自动建单、不迁移来源事件（需重新报修）；验收附件改为“验收后上传”（验收接口不收附件）；统一接口模板/默认值（`{event_row_id}`、`/api/reservations/{id}/issue`、`GET /api/source-events`/`GET /api/transfers` 缺省 `pending`、`GET /api/users` 仅 `?role=technician`）；哈希/规范化冻结（64 位小写十六进制、十进制精确数字、UTF-8 无 BOM）；事件时间窗口 `[now-24h, now+5min]` 与 300 秒自动并入语义；`/advise` 增加 `X-Internal-Token` 服务认证；allowlist 发布协议（含 `title/page/section`、许可状态入 `index_version`、临时文件+fsync+原子 rename、Java 整份重载快照）；安全基线（密码/用户名规则、登录限流、CORS/安全头、Actuator 不对外、`ALARM_API_KEY` 轮换）；附件随机临时路径与五态对账；`workshop`/`air_compressor`/`fault_type` 外键与 `qr_token` 活跃唯一；请求严格校验；已发料视为已消耗（关单不自动退库）；当前主数据快照口径（非历史时点复原）；AI 复核 `latest_agent_run_id` 与 `reopen` 补证据；AI 输出 schema 与纯文本渲染；`work_order_no_seq` 与 JSON 数值约定；许可证据 manifest。
+- **未做绝对化承诺**：输入防泄漏启发式仍为可选增强；检索片段中的 `local_only` 永不进模型路，但用户粘贴进自由文本的内容一期不保证拦截（前端提示 + 已声明接受风险）。
+- **放行门（§9）**：OpenAPI 3.1 唯一机器契约、可执行 MySQL DDL/迁移、canonicalization + ≥20 组跨语言 golden vectors、BOM/锁文件/兼容性矩阵/镜像 digest、种子/金标/RAG 题/local_only 夹具/allowlist/hash vectors 交付格式与责任、部署与运行手册（探针/迁移回滚/备份恢复/日志保留/故障处置）、真实 2C4G 验证。
+- **版本表述**：下述技术栈版本为**目标版本**（尚未经放行门验证），不再称“冻结栈”。
 
 ## 项目简介
 
@@ -33,18 +40,18 @@ flowchart LR
     Agent --> FTS[(SQLite FTS5<br/>本地知识索引)]
 ```
 
-## 计划技术栈
+## 计划技术栈（目标版本）
 
-| 层 | 技术栈 |
+| 层 | 技术栈（目标版本，待放行门验证） |
 |---|---|
 | Java 后端 | Java 21 LTS、Spring Boot 4.2.1、MyBatis-Plus 3.5.19、Spring Security 7.2.1（OAuth2 Resource Server / JWT）、MySQL 8.4 LTS、Flyway 12.11.0、springdoc-openapi 3.3.0 |
 | 前端 | Vue 3.5.47、Vite 7.3.8、TypeScript、Element Plus 2.14.10（电脑端）、Vant 4.10.2（H5）、ECharts 6.1.0、Axios 1.22.0 |
 | AI 助手 | Python 3.12、FastAPI 0.168.3、LangChain 1.7.0（单次编排）、Uvicorn 0.58.0、Pydantic 2.14.4、SQLite FTS5 / BM25 |
 | 部署 | Docker Compose v5.8.1、Nginx、HTTPS；Actuator + Micrometer；基础镜像以 digest 固定 |
 
-> 精确版本（含 Tika 3.4.0、ZXing 3.5.4、Testcontainers 2.0.5 等）以 [docs/design.md](docs/design.md) 与各专项文档为准。
+> 以上版本号均为**目标版本**：依赖可解析性、BOM/锁文件、兼容性矩阵与镜像 digest 尚未验证，须在 [docs/design.md](docs/design.md) §9 放行门完成后才可称冻结。精确版本（含 Tika 3.4.0、ZXing 3.5.4、Testcontainers 2.0.5 等）以 docs/design.md 与各专项文档为准。
 
-## 计划目录结构
+## 目标目录结构（实现后）
 
 ```text
 equipops/
@@ -52,10 +59,11 @@ equipops/
 ├─ LICENSE
 ├─ NOTICE
 ├─ .gitignore
+├─ .env.example    # 环境变量占位模板（生产禁止项见文件注释）
 ├─ backend/        # Java 后端（Spring Boot）
 ├─ frontend/       # Vue 3 电脑端 + H5
 ├─ agent/          # Python AI 助手
-├─ docs/           # 公开设计/架构/测试文档
+├─ docs/           # 公开设计/架构/测试文档（含 pre-coding-audit.md）
 ├─ scripts/        # 种子数据 / 告警模拟 / 评测脚本
 └─ tests/          # 金标工单 / E2E / RAG 评测夹具
 ```
@@ -69,17 +77,21 @@ equipops/
 - [SLA、通知与报表口径](docs/operations-rules.md)
 - [测试设计](docs/testing.md)
 - [数据与许可](docs/data-license.md)
+- [外部编码前审计（原始副本，v13 修订依据）](docs/pre-coding-audit.md)
+
+全部文档当前版本：v13（设计基线、领域数据模型、API 契约、角色权限矩阵、SLA/通知/报表口径、测试设计、数据与许可）。
 
 ## 数据与许可
 
 - 演示数据均为合成数据（模拟设备、告警、工单、备件）。
 - 可引入有公开许可的文档并保留署名（如 MIT-0 样例、CC BY-SA 数据集）。
 - 版权设备手册**不会**在本仓库重新分发。
-- 第三方数据许可在适用时记录在 `NOTICE` 中。
+- 第三方数据许可在适用时记录在 `NOTICE`（摘要）中；逐文件核验记录见许可证据 manifest（不重新分发原文），规则见 [docs/data-license.md](docs/data-license.md)。
 
 ## 路线图
 
 1. 设计基线：状态机、数据模型、API 契约、测试夹具、评测集。
+1.5 编码前放行门（v13，[docs/design.md](docs/design.md) §9）：OpenAPI 3.1、可执行 DDL/迁移、canonicalization + golden vectors、锁文件/镜像 digest、夹具与运行手册、真实 2C4G 验证。
 2. Java 后端：设备台账、工单状态机、派工、安全许可、备件、SLA、审计。
 3. 前端：电脑端工作台与手机 H5。
 4. AI 助手：本地 FTS 检索、带引用的建议、评测脚本。

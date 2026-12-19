@@ -1,12 +1,12 @@
 # EquipOps 设计基线
 
-> 状态：**设计基线 v12** — 业务代码尚未开始。本文描述计划业务范围、状态机、领域规则、AI 边界与测试方案；全部配套文档统一版本号 v12（2026-12-19 第十二轮评审修订，撤销 `/merge` 工单间合并能力）。
+> 状态：**设计基线 v13** — 业务代码尚未开始。本文描述计划业务范围、状态机、领域规则、AI 边界与测试方案；全部配套文档统一版本号 v13（2026-12-19 第十三轮修订：落实外部编码前审计 `docs/pre-coding-audit.md` 的文档层决策，工程资产统一列为 §9 编码前放行门）。
 >
 > 更新：2026-12-19
 
 ## 1. 范围
 
-- 一个制造工厂、3 个车间；一期只做 **空压机** 一种设备（10~20 台）。
+- 一个制造工厂、3 个车间（`workshop(code, name)` 受控词表，种子 3 个车间；`user.workshop`/`equipment.workshop` 为规范 code 外键）；一期只做 **空压机** 一种设备（10~20 台），`equipment_type` 规范值固定为 `air_compressor`（显示“空压机”）。
 - 4 个角色：**操作工、维修工、维修主管、备件员**；一个账号一个角色；一期不做管理员角色。
 - 工单来源：人工报修（操作工/维修工在手机 H5 扫码或手工填写，维修主管可在电脑端代报修）和模拟传感器告警。不接真实 PLC/SCADA；告警模拟器发出与真实网关相同格式的 JSON 消息。
 - 一期不做：电机、齿轮泵、保养计划、点检、多租户 SaaS、订阅计费、采购、ERP/MES 对接、原生 App、多 Agent 编排、关单生成知识草稿。
@@ -56,7 +56,9 @@
 - 只有原工单进入 `pending_close`（验收通过即释放去重键 `active_dedup_key`）、完成或取消后，才允许为同设备同故障创建新工单；不同故障类型代码可直接新建。
 - 故障类型解析：人工报修必须选择标准故障类型；告警可显式给 `fault_type_code` 或由 `alarm_code`/原始文本唯一映射；映射未知 → 400 `FAULT_TYPE_UNKNOWN`，映射不唯一 → 400 `FAULT_TYPE_AMBIGUOUS`（带候选 code），两种情况不落库、不建单、不写来源事件。
 - 建单默认值（冻结）：告警 `reporter_id=null`、`title="{asset_code} {fault_type.name}告警"`（请求可覆盖）、`priority=请求 priority ?? fault_type.default_priority`、`source_fault_code=alarm_code`；人工报修 `reporter_id=当前用户`、`title="{asset_code} {fault_type.name}"`、`priority=请求 priority ?? fault_type.default_priority`。通知里的“报修人”在 `reporter_id` 为空时发给设备所属车间的启用操作工账号（无则回退维修主管）。人工报修每次由服务端生成 UUID `source_event_id`，同一事务写 `equipment_event(manual_report)` + `work_order_source_event` + 工单。
-- 300 秒内自动并入；超过 300 秒（`over_300s`）或内容冲突（已给标准 code 并入同 code 原单，但原文/原始码又命中其他故障别名，`content_conflict`）时仍并入原工单，但标记“疑似重复待裁决”，由维修主管裁决“确认并入”或“判定为不同问题”并留下裁决人与意见；无论哪种裁决，原单进入 `pending_close`/完成/取消前不能新建同故障工单。
+- **事件时间（冻结）**：`occurred_at` 用带偏移 ISO-8601（如 `2026-12-17T17:00:00+08:00`），服务端转 UTC 存储；告警必填，人工报修缺省 `now`；合法窗口 `[now-24h, now+5min]`，越界返回 400 `EVENT_TIME_OUT_OF_RANGE` 且不落库（不写 `equipment_event`/来源事件/工单/停机）。
+- 自动并入仅当 `work_order.created_at <= occurred_at <= work_order.created_at + 300s`；超过 300 秒或早于原工单创建时间（`over_300s`）或内容冲突（`content_conflict`）时仍并入原工单，但标记 `dedup_review_status=pending` 待主管裁决。
+- 主管裁决（`POST /api/source-events/{event_row_id}/dedup-review`）：`resolved_merged`（确认并入）或 `resolved_separate`（经核实不属于原工单故障/非重复；`review_comment` 必填）。**`resolved_separate` 不自动建单也不迁移来源事件**（来源事件仍挂原工单作追溯）。界面/契约/审计文案统一为：“判定为不同问题 ≠ 自动建单，需按正确 `fault_type_code` 由报修人重新报修；不同 code 可立即新建，同 code 仍须等原单进入 `pending_close`/完成/取消后新建。”
 - MySQL 用 `active_dedup_key` 生成列（开放状态为 dedup_key，其他为 `NULL`）+ 唯一索引保证唯一；并发创建首个请求 201，其余 200 返回原工单。
 - 来源事件一对多，唯一约束 `(source_type, source_event_id)`；`source_event_id` 一期统一 UUID；同一事件重复到达 → 200 `duplicate=true` + 原工单；同事件 ID 但内容哈希不同 → 409。事件原始 payload 存在 `equipment_event` 表供 Agent 只读白名单字段。
 
@@ -81,23 +83,23 @@
 - 退库：备件员操作；只能退已发料且未退过的数量（`qty <= issued_quantity - returned_quantity` 且备件累计 `returned_quantity + qty <= issued_quantity`，超额 409 `RETURN_EXCEEDED`）；全部已发料退回后预占状态 `returned`，部分退回保持原状态；支持 `released → returned`（部分发料后释放剩余，再退回已发料部分）。
 - 释放：主管释放剩余预占；取消工单在**同一事务**自动处理、覆盖全部预占状态（`active`/`partially_issued`/`issued`/`released`）：先释放剩余预占，再对已发料未退数量自动生成退库流水并更新备件与预占（最终 `returned` 或 `released`，不留活跃预占或未退发料）。
 - **并发与加锁（条件前缀，所有路径一致）**：凡会写 `equipment.status` 或停机关联的迁移（建单/告警处理、`/start`、`/continue-repair`、`/pause`、`/submit-acceptance`、`/acceptance` 的 passed 分支、`/cancel`）一律 `设备 → 工单（多张 id 升序） → 备件（id 升序） → 预占（id 升序）`；其中 `/cancel` 无条件先锁设备（无锁读工单取 `equipment_id` 后先锁，再锁工单并复核状态与停机关联）；不涉及设备的库存路径 `工单 → 备件（id 升序） → 预占（id 升序）`；`receive` 只锁备件行；释放/取消也必须先锁备件再锁预占（先无锁读候选预占的 part_id 集合，锁备件后再锁预占并复核）；再加数据库条件原子更新；并发入库、发料、退库、释放、取消、关单时不会丢数量、超发、重复释放或死锁。
-- 库存不能为负；不能直接改库存；期初库存由种子脚本通过正常 `receive` 流水建立，因此任何事务提交后满足库存不变量（可用 = 现有 − 预占；预占 = 所有未结束预占剩余之和；现有 = Σreceive − Σissue + Σreturn；退回累计 ≤ 发料累计）。关单时若还有 `active/partially_issued` 预占，返回 409。
-- 附件：`owner_type`（`report`/`repair_record`/`acceptance_record`）有明确的上传/下载权限矩阵（见 [角色权限矩阵](permissions.md)），备件员不可上传/下载任何附件；上传/下载/缺失写审计；multipart 幂等哈希 = `sha256(method + path + owner_type + owner_id + file_sha256 + mime_type + size_bytes)`。附件行带 `storage_status`（`pending`/`stored`/`missing`）、`temp_key`/`storage_key`/`stored_at`：文件先写临时路径，事务内写元数据（`pending`）+ 幂等 fencing，提交后移动到最终路径并置 `stored`；对账任务（每分钟及启动时）把 `pending` 补移或置 `missing` 并告警；下载/同 key 重放遇 `missing` 返回 409 `ATTACHMENT_NOT_AVAILABLE`，不把成功响应当作可用文件回放；每小时清理未被引用且超过 24 小时的文件。
+- 库存不能为负；不能直接改库存；期初库存由种子脚本通过正常 `receive` 流水建立，因此任何事务提交后满足库存不变量（可用 = 现有 − 预占；预占 = 所有未结束预占剩余之和；现有 = Σreceive − Σissue + Σreturn；退回累计 ≤ 发料累计）。**关单与已发料：**关单只阻止仍有 `active`/`partially_issued` 预占（还有未发剩余预占）的工单，返回 409；`issued`/`released` 中已发未退部分视为已消耗，关单不要求退库也不自动退库，仍允许备件员自愿退库；报表与界面注明“已发料未退视为已消耗，不自动退库”。
+- 附件：`owner_type`（`report`/`repair_record`/`acceptance_record`）有明确的上传/下载权限矩阵（见 [角色权限矩阵](permissions.md)），备件员不可上传/下载任何附件；上传/下载/缺失写审计；multipart 幂等哈希 = `sha256(method + path + owner_type + owner_id + file_sha256 + mime_type + size_bytes)`。附件行带 `storage_status`（`pending`/`stored`/`missing`）、`temp_key`/`storage_key`/`stored_at`：文件先写入随机临时文件（随机上传实例名）并流式算哈希，幂等记录占位后重命名/落定为含幂等记录 id 与随机上传实例的临时路径（如 `tmp/{idempotency_record_id}-{upload_instance}.part`，不再直接用 `request_hash` 命名）；事务内写元数据（`pending`）+ 幂等 fencing，提交后移动到最终路径并置 `stored`；对账任务（每分钟及启动时）覆盖 `pending` 扫描入口与 `temp-only`/`final-only`/`both`/`neither` 四类文件组合：`temp-only` 补移置 `stored`；`final-only` 校验大小与 `sha256` 一致后补记 `stored`，不一致置 `missing`；`both` 校验最终文件后保留 final、删 temp、置 `stored`，失败置 `missing`；`neither` 置 `missing`、写 `audit_log(action='attachment.missing')` 并告警；下载/同 key 重放遇 `missing` 返回 409 `ATTACHMENT_NOT_AVAILABLE`，不把成功响应当作可用文件回放；每小时清理未被引用且超过 24 小时的文件。
 
 ### 4.4 停机与验收
 
-- 报修勾选“是否停机=是”或停机类告警时创建停机记录，开始时间取最早故障/告警时间。
+- 报修勾选“是否停机=是”或停机类告警时创建停机记录，开始时间取合法事件窗口内最早的故障/告警时间；`downtime.started_at` 只允许被合法窗口 `[now-24h, now+5min]` 内更早的事件回拨（最大回拨 24 小时），窗口外事件直接 400 不落库。
 - 同一设备只有一条活跃停机记录（`downtime.active_equipment_id` 生成列唯一索引 + 设备行锁）；创建停机的工单为 `primary`（`downtime_work_order.active_primary_downtime_id` 唯一索引保证每停机唯一 primary），同设备其他工单为 `linked`；只要设备已有活跃停机，新工单无论自身是否勾选停机都关联为 `linked`，开始时间取最早；`primary` 被取消时，在设备行锁内先把已取消的原 `primary` 行改为 `linked`，再把最早创建的仍活跃 `linked` 工单提升为 `primary`；没有活跃工单时停机结束（原 `primary` 行保持 `primary`）。
 - **停机结束条件（冻结）**：停机活跃工单 = 关联工单中状态不在 `pending_close`/`completed`/`cancelled` 的工单；活跃集合为空时停机结束（`ended_at` = 最后一个活跃工单进入 `pending_close` 的时间或取消时间），设备置 `running`。操作工验收通过进入 `pending_close` 即结束停机并释放 `active_dedup_key`（不再属开放工单），不等主管关单；之后同设备同故障的新报修/告警新建工单。`pending_close` 不阻塞停机结束。
 - 设备状态：创建活跃停机 → `down`；有停机且任一关联工单进入维修中 → `maintenance`；工单离开维修中且无其他维修中工单 → 有停机回到 `down`、无停机回到 `running`；停机结束 → `running`。
-- 维修工在“维修中”填写维修记录（故障原因、维修措施、测试结果、工时），可上传照片/完成证据（jpg/png/webp，≤5MB，每个归属对象最多 5 张）；提交验收前必填完整。报修照片归属工单本身（`owner_type=report` 时 `owner_id` 等于工单 id），维修/验收附件挂对应记录并校验归属；验收附件由操作工（本车间/自己报的）上传。
+- 维修工在“维修中”填写维修记录（故障原因、维修措施、测试结果、工时），可上传照片/完成证据（jpg/png/webp，≤5MB，每个归属对象最多 5 张）；提交验收前必填完整。报修照片归属工单本身（`owner_type=report` 时 `owner_id` 等于工单 id），维修/验收附件挂对应记录并校验归属。**验收附件（v13 冻结）**：`POST /api/work-orders/{id}/acceptance` 不接收附件；`acceptance_record` 附件只在验收记录生成后（passed→`pending_close` 后或 rejected→`returned` 后）由操作工（本车间/自己报的）上传，归属本次 `acceptance_record.id`；附件幂等、失败补偿、重复提交与缺失语义沿用现有附件规则。
 - 工单详情按角色投影字段：主管全量；维修工看自己工单的安全许可/维修记录/验收/附件/AI；操作工看范围内工单的进度/验收/附件/许可结果摘要（无 AI、无维修记录全文）；备件员只看工单摘要与备件领用关联（无维修记录全文、安全许可细节、AI、附件、通知）。
 - 操作工验收通过 → 待关单；不通过 → 退回返工（必须填返工原因），并同事务重置安全许可为新版本（未确认、`HOLD`）。
 - 维修主管审核完成证据后关单。已完成工单不可修改；修正通过只追加的更正记录完成。
 
 ### 4.5 幂等、并发与认证
 
-- **幂等**：除登录、模拟告警接收（来源事件天然幂等）、通知已读外，所有业务写接口都要求 `Idempotency-Key`，作用域 `(操作人, 接口, key)`，保留 24 小时。幂等记录带 5 分钟租约与请求所有者令牌：同 key 同请求体 → 回放第一次响应（`Idempotent-Replay: true`），不重复生效；同 key 不同请求体 → 409；租约内同 key 并发 → 409 `IDEMPOTENCY_IN_PROGRESS`；租约到期可接管，旧请求晚到提交时因令牌不匹配整体回滚并返回 409 `IDEMPOTENCY_OWNER_LOST`（不会双写）；只缓存成功响应，失败删除记录。
+- **幂等**：除登录、模拟告警接收（来源事件天然幂等）、通知已读外，所有业务写接口都要求 `Idempotency-Key`，作用域 `(操作人, 接口, key)`，保留 24 小时。幂等记录带 5 分钟租约与请求所有者令牌：同 key 同请求体 → 回放第一次响应（`Idempotent-Replay: true`），不重复生效；同 key 不同请求体 → 409；租约内同 key 并发 → 409 `IDEMPOTENCY_IN_PROGRESS`；租约到期可接管，旧请求晚到提交时因令牌不匹配整体回滚并返回 409 `IDEMPOTENCY_OWNER_LOST`（不会双写）；只缓存成功响应；失败清理删除必须带 `state='processing' and owner_token=:my_token`，影响 0 行不删除并返回 409 `IDEMPOTENCY_OWNER_LOST`。
 - 安全许可提交/审批额外带 `expected_version`；开始/重新开工/恢复维修带 `expected_permit_version`；版本冲突或未放行返回 409。
 - 状态/并发冲突（已被别人接单、库存不足、超额退库、关单仍有预占、恢复条件不满足）返回 409。
 - 登录：本地账号 + BCrypt 密码哈希；连续 5 次失败锁 15 分钟；登录成功后由 Java 使用 Nimbus 签发 HS256 JWT（30 分钟，`iss=equipops`、`aud=equipops-api`、**单数 `role` claim 值为小写角色枚举**，不使用 `roles` 复数），Spring Security OAuth2 Resource Server 校验签名、过期时间、iss、aud，并将 `role` 映射为 `ROLE_<大写>`；密钥只来自环境变量（≥32 字节，支持双密钥轮换验签）；不做 refresh token 与服务端登出；演示账号由种子脚本读取环境变量初始化。
@@ -107,26 +109,27 @@
 - SLA 时限：A 类 30 分钟响应 / 240 分钟解决；B 类 60 / 480 分钟；C 类 240 / 1440 分钟。暂停期间停表。
 - 定时任务每分钟检查（不含 `pending_close`/`completed`/`cancelled`；`pending_acceptance`/`returned` 的响应与解决 SLA 均已判定、不再发定时 SLA 通知）：用到 80% 发一次提醒；超时置为超时、通知维修主管并写升级审计；通知以唯一去重键保证只发一次。
 - 通知一期只有站内通知（数据库表 + 页面轮询），不做 SSE/邮件/短信；接收人按事件固定（如安全待审批 → 维修主管，暂停等备件 → 备件员 + 维修主管，验收通过 → 维修主管，关单 → 维修工 + 报修人）。
-- 报表口径：MTTR 按维修周期（排除已取消工单，返工周期分别计入）；停机率按日历口径（停机总时长 ÷（在册台数 × 区间小时数））；故障排行按有效工单的 `fault_type_code` 计数；备件消耗 = 发料 − 退库；SLA 达成率只统计已有结果（达成/超时）的有效工单。详见 [SLA、通知与报表口径](operations-rules.md)。
+- 报表口径：MTTR 按维修周期（排除已取消工单，返工周期分别计入）；停机率按日历口径（停机总时长 ÷（在册台数 × 区间小时数））；故障排行按有效工单的 `fault_type_code` 计数；备件消耗 = 发料 − 退库；SLA 达成率只统计已有结果（达成/超时）的有效工单。所有区间报表统一采用**当前主数据快照口径（非历史时点复原）**：历史区间报表按查询时当前 `work_order.status` / 设备在册状态过滤，区间后取消/报废会改变历史结果（已声明限制，响应 `definition` 与界面明示）。详见 [SLA、通知与报表口径](operations-rules.md)。
 
 ## 5. AI 助手边界
 
-- 只在“维修中”出现；单次编排（Java 组装只读上下文 + Python 本地检索 + 一次模型调用），Python 不直连业务数据库、无写接口。
+- 只在“维修中”出现；单次编排（Java 组装只读上下文 + Python 本地检索 + 一次模型调用），Python 不直连业务数据库、无写接口。**服务认证**：Python `/advise` 要求请求头 `X-Internal-Token`，值为环境变量 `AGENT_INTERNAL_TOKEN`（≥32 字节、不入库）共享密钥；Python 常数时间比较，缺失/错误返回 401；`/health` 保持内网无鉴权；Java 调用失败（含 401/不可达/超时）按 `tool_failure` 映射。
 - 数据库归属：`agent_run`、`agent_review`、`agent_review_history` 存 MySQL（与工单、通知、审计同库事务）；`rag_document`、`rag_chunk`、`rag_index_meta` 与只读 allowlist 由建库脚本在 Python 侧生成（Java 只读 allowlist，不读 SQLite）。
-- 检索：持久化 SQLite FTS5 / BM25，通过文档表 JOIN 按 `equipment_type = 空压机` 过滤；一期不做向量库、RRF、重排。
-- 输出：可能原因、维修步骤、备件建议、引用（文档 ID、页码、章节、原文片段、文本哈希）和依据标签：`依据充分`、`依据有限`、`需要人工复核`、`未找到相关依据`；没有引用不显示百分比。模型结构化输出 `evidence_conflict=true`（所引片段相互矛盾）时 `依据标签=需要人工复核`、复核原因 `evidence_conflict`；模型自评 `需要人工复核`（非冲突、非剔除）记 `low_evidence`；复核原因唯一映射表见 [API 契约](api.md) §4.5。
+- 检索：持久化 SQLite FTS5 / BM25，通过文档表 JOIN 按 `equipment_type = 'air_compressor'` 过滤；一期不做向量库、RRF、重排。
+- 输出：可能原因、维修步骤、备件建议、引用（文档 ID、标题、页码、章节、原文片段、文本哈希）和依据标签：`依据充分`、`依据有限`、`需要人工复核`、`未找到相关依据`；没有引用不显示百分比。模型结构化输出 `evidence_conflict=true`（所引片段相互矛盾）时 `依据标签=需要人工复核`、复核原因 `evidence_conflict`；模型自评 `需要人工复核`（非冲突、非剔除）记 `low_evidence`；复核原因唯一映射表见 [API 契约](api.md) §4.5。
+- **AI 输出 schema 与渲染约束（冻结）**：`causes` ≤5 条、每条 ≤200 字；`steps` ≤10 条、每条 ≤300 字；`part_suggestions` ≤5 项且 `part_code` 必须存在于请求 parts 清单、数量必须为正数；超出/类型错误/缺字段视为模型输出解析失败（`MODEL_UNPARSEABLE`），按 `tool_failure` 映射。不在当前目录的 `part_suggestions` 项丢弃并写审计。前端纯文本渲染（禁用 HTML/Markdown），界面固定展示“仅供参考、非操作指令，以手册原文与安全许可为准”。
 - 失败状态唯一映射：`succeeded`（模型成功且可解析，依据标签四选一）/ `degraded`（模型失败但本地检索有结果，返回手册原文、无 AI 建议、`manual_review_required`）/ `failed`（模型失败且本地检索无结果或失败，无输出、`manual_review_required`）；后两者建复核 `tool_failure`（模型路无 external 候选片段而不调用模型的 degraded/failed 分支复核原因见 [API 契约](api.md) §4.5 映射表）。
 - 输入剔除四组合：部分剔除 + 模型成功 → `succeeded` 但固定 `manual_review_required` 并建复核 `input_redaction`；部分剔除 + 模型失败 → 本地有结果 `degraded` / 无结果 `failed`，复核 `input_redaction`；整体剔除 + 本地有结果 → `degraded`（不调用模型），复核 `input_redaction`；整体剔除 + 本地无结果 → `failed`，复核 `input_redaction`。**复核原因优先级（含许可失败）：`license_violation` > `input_redaction` > `tool_failure` > `evidence_conflict` > `no_evidence`/`low_evidence`**；任何 `agent_review` 创建都发 `ai_review_required` 通知维修主管。
-- 低依据/无依据/证据冲突/工具失败/输入剔除/许可校验失败进入维修主管复核队列并通知主管；主管可认可/驳回/要求补证据（`needs_more_evidence`）。复核单有状态和 `version`：只有 `pending` 且 `expected_version` 匹配才能决策（并发第二人 409 `REVIEW_VERSION_CONFLICT`）；`needs_more_evidence` 时发起维修工本人可调用 `reopen` 补证据重开回 `pending` 并通知主管；`approved`/`rejected` 为终态；每次决策/重开写入 `agent_review_history`；决策结果通知维修工 `ai_review_result`。
+- 低依据/无依据/证据冲突/工具失败/输入剔除/许可校验失败进入维修主管复核队列并通知主管；主管可认可/驳回/要求补证据（`needs_more_evidence`）。复核单有状态和 `version`：只有 `pending` 且 `expected_version` 匹配才能决策（并发第二人 409 `REVIEW_VERSION_CONFLICT`）；`needs_more_evidence` 时发起维修工本人可调用 `reopen` 补证据重开回 `pending` 并通知主管：body 必须带 `new_agent_run_id`（同一工单、创建时间晚于当前 latest、且不等于当前 latest，否则 400），重开时 `latest_agent_run_id=new_agent_run_id`、`version+1`，`agent_review_history` 记录 `agent_run_id`（补证据流程：改维修记录/新 query → 新 `/advice` 生成新 `agent_run` → `reopen` 绑定新 run）；`approved`/`rejected` 为终态；每次决策/重开写入 `agent_review_history`；决策结果通知维修工 `ai_review_result`。
 - 页面永久分成两块：**【手册原文（本地检索）】** 与 **【AI 建议（仅基于可外发语料的参考建议）】**。
 - AI 助手不改工单状态、不关单、不动库存、不控制设备、不编造证据；后端再次校验发送片段与引用不含仅本地文档。
-- 输入防泄漏（分层保守策略；**第十轮降级为可选增强，不计入一期验收门槛**）：自由文本（工单描述、原始故障文本、提问 ≤500 字，历史摘要每条 ≤200 字最多 5 条）带来源标签（`user_input`/`alarm_feed`/`history`）并视为不可信；Python 规范化后做三层检测——与 `local_only` chunk 最长公共子串 ≥12 字、8 字 shingle 重叠率 ≥0.15、local_only 文档标题指纹——任一命中**整字段剔除**，返回 `input_redacted=true`、`redacted_fields`、`redaction_methods`，建 `agent_review(reason=input_redaction)`；整段无可发送症状文本则不调用模型，按 `degraded`/`failed` 处理。
-- **双重许可校验（fail closed）**：Python 建库同时生成只读 allowlist（仅 confirmed+external_ok chunk 的 `chunk_id/doc_id/file_hash/text_hash/normalized_text` + `index_version`；`normalized_text` 为按摘录规范化规则处理的 chunk 原文，external_ok 内容本可外发，不增加暴露），同时挂给 Python 和 Java。
-  - **Python 前置门禁（调用模型前）**：校验 allowlist 可读、`allowlist.index_version == rag_index_meta.index_version`、每个将进入 prompt 的 chunk 在 allowlist 且 `file_hash`/`text_hash` 匹配；失败**不调用外部模型**，返回 `status=failed`、`error_code=LICENSE_ALLOWLIST_GATE_FAILED`、`citations=[]`、`manual_review_required`；Java 记 `license_validation=failed`、建复核 `license_violation` 并通知主管。
-  - **Java 响应后二次校验**：校验响应 `index_version`、`sent_chunks`/`sent_chunk_ids`、每条 `citations` 元数据与哈希均命中 allowlist、`excerpt_hash` 与规范化 excerpt 一致且规范化 excerpt 是 allowlist 对应 chunk `normalized_text` 的子串；`local_excerpts` 中 `license_tag=local_only` 或 `license_status<>'confirmed'` 的 chunk 不得出现在 `sent_chunk_ids`/`sent_chunks`（confirmed+external_ok 的 chunk 允许同时出现在本地展示与发送列表）；任一缺失/不符 → 丢弃输出、`status=failed`、`license_validation=failed`、清空 `citations`、建 `agent_review(reason=license_violation)` + `ai_review_required` 通知；allowlist 不可读同样全部失败。
-  - **摘录完整性**：规范化 = Unicode NFKC + 首尾去空白 + 连续空白折叠为单空格；`excerpt_hash = sha256(规范化 excerpt)`；Python 自检摘录是 chunk 原文规范化文本的子串，否则 `OUTPUT_UNVERIFIED`；Java 用 allowlist 的 `normalized_text` 复验子串并重算 `excerpt_hash`。
+- 输入防泄漏（分层保守策略；**第十轮降级为可选增强，不计入一期验收门槛**）：自由文本（工单描述、原始故障文本、提问 ≤500 字，历史摘要每条 ≤200 字最多 5 条）带来源标签（`user_input`/`alarm_feed`/`history`）并视为不可信；Python 规范化后做三层检测——与 `local_only` chunk 最长公共子串 ≥12 字、8 字 shingle 重叠率 ≥0.15、local_only 文档标题指纹——任一命中**整字段剔除**，返回 `input_redacted=true`、`redacted_fields`、`redaction_methods`，建 `agent_review(reason=input_redaction)`；整段无可发送症状文本则不调用模型，按 `degraded`/`failed` 处理。**边界声明（v13）**：检索片段中的 `local_only` 永不进入模型路；用户粘贴进自由文本的内容在一期不启用该增强时不保证拦截（未实现时 `input_redacted` 恒为 false），前端固定提示“请勿粘贴版权手册/敏感内容”。
+- **双重许可校验（fail closed）**：Python 建库同时生成只读 allowlist（仅 confirmed+external_ok chunk 的 `chunk_id/doc_id/title/page/section/file_hash/text_hash/normalized_text` + `index_version`；`normalized_text` 为按摘录规范化规则处理的 chunk 原文，external_ok 内容本可外发，不增加暴露），同时挂给 Python 和 Java。`index_version` 计算纳入文档 `version/file_hash/license_status/license_tag` 与 chunk `chunk_id/text_hash/page/section/title`（按 `doc_id`/`chunk_id` 升序规范化拼接后 SHA-256 小写十六进制，详见 [领域数据模型](domain-model.md) 2.7），许可状态变化必导致版本变化。allowlist 生成采用临时文件 + fsync + 原子 rename，并保留上一版文件。
+  - **Python 前置门禁（调用模型前）**：每次请求加载/校验 allowlist 快照，校验 allowlist 可读、`allowlist.index_version == rag_index_meta.index_version`、每个将进入 prompt 的 chunk 在 allowlist 且 `file_hash`/`text_hash` 匹配；失败**不调用外部模型**，返回 `status=failed`、`error_code=LICENSE_ALLOWLIST_GATE_FAILED`、`citations=[]`、`manual_review_required`；Java 记 `license_validation=failed`、建复核 `license_violation` 并通知主管。
+  - **Java 响应后二次校验**：Java 启动加载 allowlist，并在文件变更时整份重新加载（不在请求中半读），单请求使用同一不可变快照；校验响应 `index_version`、`sent_chunks`/`sent_chunk_ids`、每条 `citations` 元数据（`doc_id/title/page/section/chunk_id/file_hash/text_hash/license_status/license_tag`）与哈希均命中 allowlist、`citations[].chunk_id ∈ sent_chunks`、`excerpt_hash` 与规范化 excerpt 一致且规范化 excerpt 是 allowlist 对应 chunk `normalized_text` 的子串；`local_excerpts` 中 `license_tag=local_only` 或 `license_status<>'confirmed'` 的 chunk 不得出现在 `sent_chunk_ids`/`sent_chunks`（confirmed+external_ok 的 chunk 允许同时出现在本地展示与发送列表）；任一缺失/不符 → 丢弃输出、`status=failed`、`license_validation=failed`、清空 `citations`、建 `agent_review(reason=license_violation)` + `ai_review_required` 通知；allowlist 不可读同样全部失败。
+  - **摘录完整性**：规范化 = Unicode NFKC + 首尾去空白 + 连续空白折叠为单空格；`excerpt_hash = sha256(规范化 excerpt 的 UTF-8 字节)`（64 位小写十六进制）；Python 自检摘录是 chunk 原文规范化文本的子串，否则 `OUTPUT_UNVERIFIED`；Java 用 allowlist 的 `normalized_text` 复验子串并重算 `excerpt_hash`。
 - 命名统一：数据库与 API 均使用 `local_excerpts`；API/Python 响应/allowlist/`agent_run` 的版本字段统一为 `index_version`（`corpus_version` 仅是 `rag_index_meta` 的人工标签，不用于校验）。
-- 许可控制：文档带 `license_status`（`confirmed` / `review_required` / `local_only`）和 `license_tag`（`external_ok` / `local_only`）；只有 `confirmed + external_ok` 的内容才能进模型 prompt。版权手册只本地检索/展示，不发给第三方模型；`review_required` 在核对前默认按 `local_only` 处理。
+- 许可控制：文档带 `license_status`（`confirmed` / `review_required` / `local_only`）和 `license_tag`（`external_ok` / `local_only`）；只有 `confirmed + external_ok` 的检索片段才能进模型 prompt。版权手册/local_only 检索片段只本地检索/展示，不进入模型请求；用户自行粘贴进自由文本的内容在一期未启用输入防泄漏增强时不保证拦截，由前端提示与操作规范兜底。`review_required` 在核对前默认按 `local_only` 处理。
 - 版本锁：文档有文件哈希、片段有文本哈希、索引有 `index_version`；每次运行记录 `index_version`、提示词哈希、实际发送片段元数据、引用摘录哈希、是否剔除输入、模型名/版本、温度 0、响应哈希。
 
 ## 6. 测试与验收计划
@@ -145,37 +148,49 @@
 - 前端：Vue 3.5.47 + Vite 7.3.8 + TypeScript + Element Plus 2.14.10（电脑端）+ Vant 4.10.2（H5）+ ECharts 6.1.0 + Axios 1.22.0。
 - Python：Python 3.12 + FastAPI 0.168.3 + LangChain 1.7.0（单次编排）+ Uvicorn 0.58.0 + Pydantic 2.14.4 + SQLite FTS5；测试 pytest 9.2.0、httpx 0.29.0。
 - 部署：Docker Compose v5.8.1 + Nginx（HTTPS）；基础镜像以 digest 固定；目标 2C4G 部署并设置内存上限；正式项目提交精确版本与锁文件。
+- 以上版本号均为**目标版本**：依赖可解析性、BOM/锁文件、兼容性矩阵与镜像 digest 尚未验证，须在 §9 放行门完成后才可称为冻结；验证前 README/design 统称“目标版本”。
 - 一期明确不做：Redis、MQ、MQTT、SSE、向量数据库、RRF/重排、工作流引擎、Spring AI、原生 App、多租户 SaaS。
 
 ## 8. 许可与数据
 
 - 演示数据全部为合成数据，不使用真实客户/员工数据。
 - 可引入有公开许可的样例文档（如 MIT-0 维护样例）和 CC BY-SA 数据集，保留署名并遵守同协议。
-- 版权设备手册不重新分发，仅本地参考使用；不发送给外部模型服务。
-- 第三方许可与署名记录在 `NOTICE`。详见 [数据与许可](data-license.md)。
+- 版权设备手册不重新分发，仅本地参考使用；检索片段中的 `local_only` 内容不进入模型请求；用户粘贴进自由文本的内容在一期未启用输入防泄漏增强时不保证拦截，前端固定提示“请勿粘贴版权手册/敏感内容”。
+- 第三方许可与署名记录在 `NOTICE`（仅为摘要）；另维护“许可证据 manifest（不重新分发原文）”：逐文件记录来源 URL/仓库提交号或下载日期、文件名、`file_hash`、许可证原文/链接、作者归属、核验人、核验日期、确认依据、变更历史；`confirmed` 必须关联 manifest 记录。详见 [数据与许可](data-license.md)。
 
-## 9. 实现前剩余工作
+## 9. 编码前放行门（v13）
 
-- 编写 10 个金标工单、50 条 AI 评测问题、本机手册检索测试夹具。
-- 在 2C4G 环境验证 MySQL 8.4 迁移、Testcontainers、Docker Compose 和内存占用。
-- 在纳入正式 AI 评测集前确认相关数据集的许可状态。
-- 完成上述后进入后端、前端、AI 助手与部署实现。
+> 原则：以下工程资产不在设计文档中凭空生成，也不代表已完成；必须在开始 E2E-01 业务编码前提交并验收。未通过前当前基线是“设计基线 v13”，不是“可编码基线”。每项交付物须注明验收责任人与验收结果。
+
+- **门一 契约与 DDL**：OpenAPI 3.1 作为**唯一机器契约**（路径/查询默认值/枚举/请求响应 schema/DTO/错误 details/幂等头以此为准，文档只补充业务规则并引用它）；可执行 MySQL DDL/迁移，覆盖字段类型、可空、默认值、长度、字符集/排序规则（utf8mb4）、外键与删除策略、唯一/普通/检查约束、生成列、约束失败错误映射、迁移顺序。
+- **门二 规范化与哈希向量**：发布 canonicalization 规范（覆盖 `payload_hash`/`request_hash`/`text_hash`/`file_hash`/`excerpt_hash`/`prompt_hash`/`response_hash` 的输入字节与输出格式：64 位小写十六进制 `[0-9a-f]{64}`、UTF-8 无 BOM、十进制精确数字、数组保序、null 保留）与 **≥20 组跨语言 golden vectors**（Java/Python/脚本共用）。
+- **门三 依赖与镜像**：提交 Maven BOM/wrapper、前端与 Python 锁文件、依赖兼容性矩阵、基础镜像 digest；未验证前版本一律表述为“目标版本”，移除“冻结栈”暗示。
+- **门四 夹具与交付格式**：
+  - 种子数据（`scripts/seed`）：3 个车间、设备 10~20 台、四角色演示账号（`DEMO_PASSWORD`）、故障类型、备件目录与期初库存（经 `receive` 流水）；
+  - 10 个金标工单（JSONL/DB fixture，含期望状态/安全许可/库存/审计/通知）；
+  - 50 条索引内 RAG 题 + 10 不可答 + 10 可答对照留出题（JSONL，含标准答案/标准引用/可接受片段）；
+  - `local_only` 夹具、allowlist（含 `title/page/section` 与发布协议）、跨语言 hash vectors；
+  - 验收责任：后端负责 DDL/OpenAPI/seed/hash vectors，前端负责契约类型与 Playwright，AI 负责人负责 RAG 题/local_only 夹具/allowlist，测试负责人负责金标与恢复演练；全部随实现前提交评审。
+- **门五 部署与运行手册**：部署拓扑与配置矩阵、健康/就绪探针、迁移与回滚流程、备份加密与恢复演练（MySQL/附件/SQLite/allowlist 一致性快照）、日志与审计保留、磁盘满/数据库不可用/Agent 不可用/allowlist 损坏/附件目录故障处置。
+- **门六 真实 2C4G 验证**：用真实 2C4G 环境完成启动、迁移、内存峰值、备份恢复、附件补偿与 Agent 不可用演练；同时确认拟纳入正式评测的数据集许可状态。
+- 全部门通过后，才可在 README 标为可编码基线并进入 E2E-01 垂直切片。
 
 ## 10. 非功能需求与约束（一期，第十轮补充）
 
 - **数据规模假设**：空压机 10~20 台、3 个车间；日工单 ≤ 50、日告警事件 ≤ 200、备件 SKU ≤ 200、单工单附件 ≤ 3 类 × 5 张；审计、库存流水、状态历史保留 ≥ 2 年。
 - **性能预算**：普通列表/详情 P95 ≤ 500ms；`/api/work-orders/{id}/advice` P95 ≤ 20s、最坏预算 ≤ 90s（模型 30s × 重试 + 429 退避），Java→Python HTTP 外层超时 120s；在线并发 ≤ 20。
 - **可用性与备份**：单实例部署（Docker Compose，2C4G，整栈内存上限 ≤ 2GB）；每日备份 MySQL、附件目录、SQLite 索引与 allowlist，RPO ≤ 24h、RTO ≤ 4h；维护窗口停机可接受；定时任务单实例执行。
-- **安全**：仅 HTTPS；密钥只经环境变量；附件目录不对外暴露路径；已知接受风险见 [角色权限矩阵](permissions.md) §3。
+- **安全**：验收/生产仅 HTTPS；密钥只经环境变量；附件目录不对外暴露路径；密码 ≥8 位含字母和数字、用户名 `^[a-z0-9_]{3,32}$` 小写规范化、登录限流按用户名+IP（10 次/分，超限 429 + `Retry-After`）、失败计数行锁/原子自增、仅同源 CORS、安全响应头（CSP `default-src 'self'`、`X-Content-Type-Options: nosniff`、`X-Frame-Options: DENY`、`Referrer-Policy`）、`/actuator/**` 不对外暴露（仅内网/本地及 health）、`X-Alarm-Key` 用 `ALARM_API_KEY`/`ALARM_API_KEY_PREVIOUS` 轮换 + 常数时间比较 + 限流审计、Python `/advise` 用 `AGENT_INTERNAL_TOKEN`；已知接受风险见 [角色权限矩阵](permissions.md) §3。
 - **容量上限**：FTS 索引 ≤ 50MB，超限转二期评估。
+- **浏览器支持与基础无障碍（一期）**：桌面端 Chrome/Edge 最近两个版本；H5 Chrome（Android）与 iOS Safari 最近两个版本；页面键盘可操作、表单控件有 label；前端纯文本渲染 AI 输出。
 
-### 本地开发环境（v12 补充）
+### 本地开发环境
 - **开发拓扑**：宿主机（Windows）负责 IDE 编码与单元测试（`mvn test` / `pytest`）。
 - 一台 2C4G Linux 虚拟机（或 WSL2）提供 Docker 引擎，运行开发态 Docker Compose 栈（MySQL 8.4、Java 后端、Python Agent、前端，Nginx 可选）。
 - **集成测试与 E2E**：Testcontainers 使用该 VM 内 Docker（或云 MySQL）；5 个 E2E 场景 + A-01 打到开发 VM 的 Compose 栈。
 - 该 VM 同时兼作 2C4G 内存/验收基线：整栈内存上限 ≤ 2GB，记录启动后实际内存峰值。
 - **共享卷**：只读 allowlist（`RAG_ALLOWLIST_FILE`）与附件目录以命名卷/只读挂载同时提供给 Java 与 Python，保证两侧读到同一份 allowlist。
-- **配置**：开发用 `.env`（不入库）提供 `JWT_SECRET`、可选 `JWT_SECRET_PREVIOUS`、`DEMO_PASSWORD`、`RAG_ALLOWLIST_FILE`、附件存储路径；演示数据由 `scripts/seed` 初始化。
+- **配置**：开发用 `.env`（不入库，模板见 `.env.example`）提供 `JWT_SECRET`、可选 `JWT_SECRET_PREVIOUS`、`DEMO_PASSWORD`、`RAG_ALLOWLIST_FILE`、`ATTACHMENT_STORAGE_PATH`、`AGENT_INTERNAL_TOKEN`、`ALARM_API_KEY`、可选 `ALARM_API_KEY_PREVIOUS` 与 MySQL 连接项；演示数据由 `scripts/seed` 初始化。
 - 开发态可用自签证书或本地 HTTP；验收/生产必须 HTTPS。
 - **环境差异**：开发环境与验收环境的差异仅限 HTTPS 证书、镜像 tag（开发可不按 digest，验收按 digest 固定）、日志级别。
 
@@ -183,6 +198,6 @@
 
 - 金标工单由 20 个减为 10 个（其余 10 个二期待补）。
 - 留出集泛化评测（10 不可答题 + 10 可答对照）保留为观察报告，不作为一期验收门槛、不阻塞交付。
-- 输入防泄漏启发式（最长公共子串 / shingle / 标题指纹）降级为可选增强，不计入一期验收门槛；一期硬闭环 = `local_only` 永不进入模型路 + 双层 allowlist 校验 + 任何剔除/失败转人工复核。未实现该增强时 `input_redacted` 恒为 false、不产生 `input_redaction` 复核。
+- 输入防泄漏启发式（最长公共子串 / shingle / 标题指纹）降级为可选增强，不计入一期验收门槛；一期硬闭环 = 检索片段中的 `local_only` 永不进入模型路 + 双层 allowlist 校验 + 任何剔除/失败转人工复核。未实现该增强时 `input_redacted` 恒为 false、不产生 `input_redaction` 复核，且**用户粘贴进自由文本的内容不保证拦截**（权限文档 §3 已列为接受风险，前端固定提示勿粘贴版权手册/敏感内容）。
 - 幂等租约接管 fencing 保留（实现仅一处条件更新；删除会重新引入旧请求晚到双写窗口）。
-- 其余设计不变；下一笔提交进入 E2E-01 垂直切片编码。
+- 其余设计不变；§9 编码前放行门全部通过后，下一笔提交才进入 E2E-01 垂直切片编码。

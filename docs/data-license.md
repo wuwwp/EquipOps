@@ -1,4 +1,4 @@
-# EquipOps 数据与许可（v12）
+# EquipOps 数据与许可（v13）
 
 > 配套：[设计基线](design.md)、[领域数据模型](domain-model.md)、[测试设计](testing.md)。
 > 更新：2026-12-19。本文记录一期语料、索引设计、只读 allowlist（Python 前置 + Java 后置）、许可三态矩阵、版本锁与防泄漏规则。
@@ -6,7 +6,7 @@
 ## 一、一期范围与数据规模
 
 - 设备：**空压机 × 3 个车间 × 10~20 台**。
-- 语料：空压机相关文档 + 通用维修安全 SOP + 合成故障案例；检索按 `equipment_type=空压机` 过滤。
+- 语料：空压机相关文档 + 通用维修安全 SOP + 合成故障案例；检索按 `equipment_type=air_compressor`（规范值，显示“空压机”）过滤。
 - 评测：10 个金标工单 + 50 条 AI RAG 问题（约 80% 中文）+ 单独的本机手册检索展示测试；100 合成工单/100 RAG 问题放二期。
 
 ## 二、RAG 语料（一期基线）
@@ -17,7 +17,7 @@
 | 合成空压机 SOP / 故障案例 | 自己编写 | 若干 | **confirmed / external_ok**（自有） | AI 生成建议的主要语料；覆盖 E057 排气温度高、压力不足、异响、漏油等 |
 | 特种设备安全法 | https://www.gov.cn/zhengce/2013-06/30/content_2602288.htm | 全文 | **confirmed / external_ok**（公开法律，引用条文） | 安全规则/合规问答 |
 | CFDK 中文空压机维修工单 | https://github.com/chentao1999/CFDK | 约 1.1 万条、45 字段、6 千多条文本对 | **review_required**（README 写 CC BY-SA 3.0；需确认服务商条款；确认前默认 local_only） | 确认前**不进入一期正式检索库/正式 AI 评测集**，仅作本地候选资料；确认并记录确认人/日期后才可按 external_ok 纳入（署名+同协议） |
-| 鑫磊空压机中文说明书 | 厂商官网公开 PDF：https://www.xinlei.com/public/uploads/files/20240311/5c45b1de595a4ef604a84e6c6ec9659f.pdf | 36 页 / 14,357 字 | **local_only**（版权） | 只本地检索/展示；不发外部模型；做本地手册检索测试；可据此写合成 SOP |
+| 鑫磊空压机中文说明书 | 厂商官网公开 PDF：https://www.xinlei.com/public/uploads/files/20240311/5c45b1de595a4ef604a84e6c6ec9659f.pdf | 36 页 / 14,357 字 | **local_only**（版权） | 只本地检索/展示；检索片段不进入外部模型请求；做本地手册检索测试；可据此写合成 SOP |
 | 汇川 ACC-F 控制器手册 | 公开 PDF（搜索“汇川 ACC-F 空压机控制器用户手册”） | 待核验 | 候选，**不进一期基线** | 二期候选；核验页数/字数后再入清单 |
 | 国标（GB/T 33172/33173/33174 等） | https://openstd.samr.gov.cn/ | 在线查阅 | **local_only** | 只做参照；不整本复制入库/不外发 |
 | 其他版权手册（Siemens/TECO/Quincy/齿轮泵/电机） | 厂商官网 | 见下表 | **local_only**（版权） | 二期候选；本地用 |
@@ -40,18 +40,18 @@
 ## 四、持久化索引设计（一期）
 
 - 索引：**SQLite FTS5**（持久化文件，重启不丢）。
-- 文档表 `rag_document`：`doc_id`、标题、类型、`equipment_type`（空压机/通用）、`version`、来源 URL、`license_tag`（external_ok/local_only）、`license_status`（confirmed/review_required/local_only）、`acquired_at`、`file_hash`（sha256）、`confirmed_by`、`confirmed_at`；check 约束 `external_ok` 必须 `confirmed`。
-- 分块表 `rag_chunk`：`chunk_id`、`doc_id`、页码、章节、`ordinal`、原文片段、`text_hash`（sha256）。
-- 索引元数据 `rag_index_meta`：`index_version`（全部文档 `file_hash` + 块 `text_hash` 排序后 sha256；**API/allowlist/agent_run 版本校验统一用这个字段**）、`corpus_version`（仅人工可读标签，如 `2026-12-v1`，不用于校验）、`built_at`、`doc_count`、`chunk_count`。
-- 建库脚本：可重复执行（按 doc_id 删除旧块再插入，或按文件哈希跳过）；内容未变时 `index_version` 不变，变了则变化；输出建库报告（文档数、块数、索引版本、失败文件）。
-- 检索：FTS5/BM25；**设备类型过滤通过 `rag_chunk JOIN rag_document ON doc_id` 后 `WHERE rag_document.equipment_type = ?`**；返回文档名、页码、章节、原文片段、分数、`text_hash`。
-- 版本锁：`agent_run` 记录 `prompt_hash`、`sent_chunk_ids` 与 `sent_chunks`（每项含 `chunk_id/doc_id/license_status/license_tag/file_hash/text_hash`，只能是 confirmed + external_ok）、`citations`（每条含同样许可元数据、`excerpt`、`excerpt_hash = sha256(规范化 excerpt)`）、`local_excerpts`（本地展示用，不发给模型，API 同名字段）、`input_redacted`/`redacted_fields`/`redaction_methods`、`license_validation`、`model_name/model_version`、`temperature=0`、**`index_version`**（不使用 `corpus_version` 存哈希）、`response_hash`；不保存完整 prompt 原文。
-- **只读 allowlist 与前置/后置双校验**：建库脚本在写 SQLite 索引的同时原子生成 `rag_allowlist.json`（`{index_version, chunks:[{chunk_id, doc_id, file_hash, text_hash, normalized_text}]}`，只含 confirmed+external_ok chunk；`normalized_text` 为按摘录规范化规则处理的 chunk 原文，external_ok 内容本可外发，不增加暴露；不含 local_only 任何信息），挂载给 Python 与 Java 只读使用。
+- 文档表 `rag_document`：`doc_id`、标题、类型、`equipment_type`（规范值，一期固定 `air_compressor`）、`version`、来源 URL、`license_tag`（external_ok/local_only）、`license_status`（confirmed/review_required/local_only）、`acquired_at`、`file_hash`（sha256 小写 64 位）、`confirmed_by`、`confirmed_at`；check 约束 `external_ok` 必须 `confirmed`。
+- 分块表 `rag_chunk`：`chunk_id`、`doc_id`、页码、章节、`ordinal`、原文片段、`text_hash`（sha256 小写 64 位）。
+- 索引元数据 `rag_index_meta`：`index_version`（计算纳入文档 `version/file_hash/license_status/license_tag` 与 chunk `chunk_id/text_hash/page/section/title`，规范化拼接后 sha256，64 位小写十六进制；**许可状态/标签变化必导致版本变化**；API/allowlist/agent_run 版本校验统一用这个字段）、`corpus_version`（仅人工可读标签，如 `2026-12-v1`，不用于校验）、`built_at`、`doc_count`、`chunk_count`。
+- 建库脚本：可重复执行（按 doc_id 删除旧块再插入，或按文件哈希跳过）；内容/许可状态未变时 `index_version` 不变，变了则变化；输出建库报告（文档数、块数、索引版本、失败文件）。
+- 检索：FTS5/BM25；**设备类型过滤通过 `rag_chunk JOIN rag_document ON doc_id` 后 `WHERE rag_document.equipment_type = 'air_compressor'`**；返回文档名、页码、章节、原文片段、分数、`text_hash`。
+- 版本锁：`agent_run` 记录 `prompt_hash`、`sent_chunk_ids` 与 `sent_chunks`（每项含 `chunk_id/doc_id/title/page/section/license_status/license_tag/file_hash/text_hash`，只能是 confirmed + external_ok）、`citations`（每条含同样许可元数据、`title/page/section`、`excerpt`、`excerpt_hash = sha256(规范化 excerpt 的 UTF-8 字节)` 均 64 位小写十六进制）、`local_excerpts`（本地展示用，不发给模型，API 同名字段）、`input_redacted`/`redacted_fields`/`redaction_methods`、`license_validation`、`model_name/model_version`、`temperature=0`、**`index_version`**（不使用 `corpus_version` 存哈希）、`response_hash`；不保存完整 prompt 原文。哈希输入字节与规范化见 [API 契约](api.md) §3 与 [领域数据模型](domain-model.md) §3。
+- **只读 allowlist 与前置/后置双校验**：建库脚本生成 allowlist（`{index_version, chunks:[{chunk_id, doc_id, title, page, section, file_hash, text_hash, normalized_text}]}`，只含 confirmed+external_ok chunk；`normalized_text` 为按摘录规范化规则处理的 chunk 原文，external_ok 内容本可外发，不增加暴露；不含 local_only 任何信息）；发布采用**临时文件 + fsync + 原子 rename**，并保留上一版文件；以命名卷/只读挂载同时提供给 Python 与 Java 只读使用，保证两侧读到同一份 allowlist。
   - **前置门禁（Python，调用模型前）**：allowlist 可读、`allowlist.index_version == rag_index_meta.index_version`、每个将进入 prompt 的 chunk 在 allowlist 且 `file_hash`/`text_hash` 匹配；任一不满足 → **不调用外部模型**，返回 `status=failed`、`error_code=LICENSE_ALLOWLIST_GATE_FAILED`、`citations=[]`、`manual_review_required`；Java 记 `license_validation=failed`、建 `agent_review(reason=license_violation)`。
-  - **后置校验（Java，收到响应后）**：校验 `index_version`、`sent_chunks`/`sent_chunk_ids`、`citations` 元数据/哈希命中 allowlist、`citations[].chunk_id` 属于本次 `sent_chunks`（allowlist 不含 `title/page/section`，这三个字段仅作展示、不参与白名单校验）、`excerpt_hash` 与规范化 excerpt 一致且规范化 excerpt 是 allowlist 对应 chunk `normalized_text` 的子串；`local_excerpts` 中 `license_tag=local_only` 或 `license_status<>'confirmed'` 的 chunk 不得出现在 `sent_chunk_ids`/`sent_chunks`（confirmed+external_ok 的 chunk 允许同时出现在本地展示与发送列表）；任何缺失/不符丢弃输出（`LICENSE_VALIDATION_FAILED`，或保留 `LICENSE_ALLOWLIST_GATE_FAILED`/`OUTPUT_UNVERIFIED`）、清空 `citations`、建 `license_violation` 复核；allowlist 不可读也全部失败。
+  - **后置校验（Java，收到响应后）**：Java 启动加载 allowlist 并在文件变更时**整份重新加载**（不在请求中半读），单请求使用同一不可变快照；校验 `index_version`、`sent_chunks`/`sent_chunk_ids`、`citations` 元数据（含 `title/page/section`）/哈希命中 allowlist、`citations[].chunk_id` 属于本次 `sent_chunks`、`excerpt_hash` 与规范化 excerpt 一致且规范化 excerpt 是 allowlist 对应 chunk `normalized_text` 的子串；`local_excerpts` 中 `license_tag=local_only` 或 `license_status<>'confirmed'` 的 chunk 不得出现在 `sent_chunk_ids`/`sent_chunks`（confirmed+external_ok 的 chunk 允许同时出现在本地展示与发送列表）；任何缺失/不符丢弃输出（`LICENSE_VALIDATION_FAILED`，或保留 `LICENSE_ALLOWLIST_GATE_FAILED`/`OUTPUT_UNVERIFIED`）、清空 `citations`、建 `license_violation` 复核；allowlist 不可读或版本不匹配继续 fail closed（全部失败）。
   - **摘录完整性**：规范化 = Unicode NFKC + 首尾去空白 + 连续空白折叠为单空格；Python 校验摘录是 chunk 原文规范化文本的子串并计算 `excerpt_hash`，否则返回 `OUTPUT_UNVERIFIED`；Java 重算校验。
 - 数据库归属：`rag_document`、`rag_chunk`、`rag_chunk_fts`、`rag_index_meta` 与 allowlist 只在 Python 侧构建（Java 只读 allowlist，不读 SQLite）；`agent_run`、`agent_review` 存 MySQL（与工单/通知/审计同库事务）。
-- 输入防泄漏（**可选增强，不计入一期验收门槛，见设计基线 §11**；未实现时 `input_redacted` 恒为 false、不产生 `input_redaction` 复核）：Java 给自由文本带来源标签（`user_input`/`alarm_feed`/`history`）并限长（description/query/raw_fault_text ≤500 字，历史摘要每条 ≤200 字最多 5 条）；Python 规范化后做三层检测（与 `local_only` chunk 最长公共子串 ≥12 字、8 字 shingle 重叠率 ≥0.15、local_only 文档标题指纹），任一命中整字段剔除，返回 `input_redacted=true`、`redacted_fields`、`redaction_methods`，建 `agent_review(reason=input_redaction)`；整段无可发送症状文本则不调用模型。启发式为纵深防御之一，不宣称绝对识别改写/拼接。
+- 输入防泄漏（**可选增强，不计入一期验收门槛，见设计基线 §11**；未实现时 `input_redacted` 恒为 false、不产生 `input_redaction` 复核）：Java 给自由文本带来源标签（`user_input`/`alarm_feed`/`history`）并限长（description/query/raw_fault_text ≤500 字，历史摘要每条 ≤200 字最多 5 条）；Python 规范化后做三层检测（与 `local_only` chunk 最长公共子串 ≥12 字、8 字 shingle 重叠率 ≥0.15、local_only 文档标题指纹），任一命中整字段剔除，返回 `input_redacted=true`、`redacted_fields`、`redaction_methods`，建 `agent_review(reason=input_redaction)`；整段无可发送症状文本则不调用模型。启发式为纵深防御之一，不宣称绝对识别改写/拼接；**边界声明**：检索片段中的 `local_only` 永不进入模型路；用户粘贴进自由文本的内容在一期不启用该增强时不保证拦截，前端固定提示“请勿粘贴版权手册/敏感内容”，风险接受记录见 [角色权限矩阵](permissions.md) §3。
 - 一期不建 `knowledge_article`（关单生成知识草稿放二期）。
 - 检索结果分两路：
   - `local_only`：只做本地展示，不进模型 prompt；
@@ -79,9 +79,17 @@
 - 只有 `license_status = confirmed` 且 `license_tag = external_ok` 的片段能进模型 prompt；合法组合校验：`external_ok` 必须 `confirmed`；`local_only` 不可 `external_ok`（数据库/应用校验）。
 - `review_required` 默认按 `local_only` 处理；完成核对并记录确认人/日期后才可改 `confirmed`。
 - CFDK/OSHA 在 `review_required` 期间不进入一期正式 AI 评测集；一期 AI 评测只用 confirmed + external_ok（AWS MIT-0、合成 SOP/案例、法律条文）。
-- 版权手册只本地检索/展示；不发外部模型；不整本提交公开仓库。
+- 版权手册只本地检索/展示；检索片段中的版权/`local_only` 内容不进入模型请求；不整本提交公开仓库。用户粘贴进自由文本的内容在一期不启用输入防泄漏增强时不保证拦截，前端固定提示“请勿粘贴版权手册/敏感内容”，风险接受。
 - 发送前脱敏（人员/联系方式去掉）。
 - 测试：mock 模型服务记录请求体，断言不包含 `local_only` 文档的 chunk_id/文本（见 [测试设计](testing.md)）。
+
+## 五之二、许可证据 manifest（不重新分发原文，v13）
+
+- 对每份纳入语料逐文件维护一条 manifest 记录（Machine-readable，如 `docs/licenses/manifest.jsonl` 或等价格式，随编码前放行门提交），字段：
+  `doc_id`、`file_name`、`file_hash`（sha256 小写 64 位）、`source_url`、`repo_commit` 或 `downloaded_at`（二者至少其一）、`license_text` 原文或 `license_url`、`author_attribution`、`verifier`（核验人）、`verified_at`（核验日期）、`basis`（确认依据：许可条款/页面原文摘录/法律依据）、`change_history`（状态/标签/哈希变更记录）。
+- **`confirmed` 必须关联一条 manifest 记录**；无 manifest 记录的文档不得置 `confirmed`。`NOTICE` 文件仅为摘要（文档列表、许可名、作者归属），以 manifest 为准。
+- 状态/标签变更（如 `review_required → confirmed`、`external_ok`）须新增变更历史并触发 `index_version` 与 allowlist 重新发布。
+- manifest 不收录原文全文，不重新分发版权文档。
 
 ## 六、评测集与防泄漏（两组评测分开）
 
@@ -103,7 +111,7 @@
 
 ## 七、禁止事项
 
-- 不把版权手册提交到公开仓库；不把版权手册整本/片段发给外部模型。
+- 不把版权手册提交到公开仓库；不把版权手册整本/片段发给外部模型（检索片段中的 `local_only` 永不进入模型路；用户粘贴进自由文本的内容在一期可能进入，属已声明接受风险，由前端提示与操作规范兜底）。
 - 不使用真实客户/员工隐私数据。
 - 不把厂商宣传数字当作自己的实测结果。
 - 不让模型生成“证据”；证据必须来自记录或文档。
