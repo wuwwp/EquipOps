@@ -1,0 +1,471 @@
+package com.equipops.permit;
+
+import java.time.Clock;
+import java.time.Instant;
+import java.time.temporal.ChronoUnit;
+import java.util.ArrayList;
+import java.util.HashSet;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Objects;
+import java.util.Set;
+
+import org.springframework.dao.DuplicateKeyException;
+import org.springframework.http.HttpStatus;
+import org.springframework.stereotype.Service;
+
+import com.equipops.permit.PermitRepository.NewPermitCheck;
+import com.equipops.permit.PermitRepository.PermitCheckRecord;
+import com.equipops.permit.PermitRepository.PermitRecord;
+import com.equipops.permit.PermitRepository.WorkOrderLockRecord;
+import com.equipops.permit.PermitRepository.WorkOrderScopeRecord;
+import com.equipops.shared.audit.AuditEntry;
+import com.equipops.shared.audit.AuditRecorder;
+import com.equipops.shared.web.ApiException;
+import com.equipops.shared.web.TraceIdFilter;
+import com.equipops.workorder.InvalidTransitionException;
+
+import tools.jackson.core.JacksonException;
+import tools.jackson.databind.json.JsonMapper;
+
+/**
+ * Safety permit lifecycle: versioned snapshots, blocking/approval check
+ * evaluation and role-scoped history. Write paths lock the work-order row
+ * before reading the latest version so concurrent submissions serialize.
+ */
+@Service
+public class SafetyPermitService {
+
+    public static final String STATUS_ACCEPTED = "accepted";
+    public static final String STATUS_RETURNED = "returned";
+    public static final String RISK_FULL = "full";
+    public static final String RISK_SIMPLIFIED = "simplified";
+    public static final String RESULT_HOLD = "HOLD";
+    public static final String RESULT_APPROVAL_REQUIRED = "APPROVAL_REQUIRED";
+    public static final String RESULT_RELEASE = "RELEASE";
+    public static final String CHECK_TYPE_BLOCKING = "blocking";
+    public static final String CHECK_TYPE_APPROVAL = "approval";
+    public static final String CHECK_PENDING = "pending";
+    public static final String CHECK_SATISFIED = "satisfied";
+    public static final String CHECK_FAILED = "failed";
+    public static final String CHECK_APPROVED = "approved";
+    public static final String CHECK_REJECTED = "rejected";
+    public static final String ACTION_CONFIRM = "safety_confirm";
+    public static final String ACTION_REVIEW = "safety_review";
+    public static final String EXPECTED_STATES = "accepted/returned";
+
+    private static final List<String> FULL_BLOCKING = List.of(
+            "loto", "energy_isolation", "technician_qualified",
+            "work_instruction_approved", "key_equipment_permit");
+    private static final List<String> FULL_APPROVAL = List.of(
+            "shutdown_window", "emergency_work_escalation");
+    private static final List<String> SIMPLIFIED_BLOCKING = List.of("loto");
+    private static final int MAX_COMMENT_LENGTH = 500;
+    private static final int MAX_AUDIT_REVIEW_COMMENT_LENGTH = 500;
+    private static final Set<String> HISTORY_ROLES = Set.of("operator", "technician", "supervisor");
+
+    private final PermitRepository permitRepository;
+    private final AuditRecorder auditRecorder;
+    private final JsonMapper jsonMapper;
+    private final Clock clock;
+
+    public SafetyPermitService(PermitRepository permitRepository,
+                               AuditRecorder auditRecorder,
+                               JsonMapper jsonMapper,
+                               Clock clock) {
+        this.permitRepository = permitRepository;
+        this.auditRecorder = auditRecorder;
+        this.jsonMapper = jsonMapper;
+        this.clock = clock;
+    }
+
+    public SafetyPermitActionResult submitConfirmation(long workOrderId, String rawBody,
+                                                       PermitActor actor, String ip) {
+        if (actor == null || !"technician".equals(actor.role())) {
+            throw ApiException.forbidden("无权限执行该操作");
+        }
+        if (workOrderId < 1) {
+            throw ApiException.badRequest("工单 ID 不合法");
+        }
+        SafetyConfirmationRequest request = parseRaw(rawBody, SafetyConfirmationRequest.class);
+        ValidatedConfirmation confirmation = validateConfirmationStructure(request);
+        Instant now = clock.instant().truncatedTo(ChronoUnit.MILLIS);
+
+        WorkOrderLockRecord workOrder = permitRepository.lockWorkOrder(workOrderId)
+                .orElseThrow(() -> ApiException.notFound("工单不存在"));
+        if (workOrder.assignedTo() == null || !workOrder.assignedTo().equals(actor.userId())) {
+            throw ApiException.notFound("工单不存在");
+        }
+        if (!isPermitEditableStatus(workOrder.status())) {
+            throw new InvalidTransitionException(
+                    workOrderId, workOrder.status(), ACTION_CONFIRM, EXPECTED_STATES,
+                    "工单当前状态不允许提交安全确认");
+        }
+        String riskLevel = riskLevelFor(workOrder.slaClass());
+        List<String> requiredBlocking = RISK_FULL.equals(riskLevel) ? FULL_BLOCKING : SIMPLIFIED_BLOCKING;
+        Set<String> submittedCodes = new HashSet<>();
+        confirmation.checks().forEach(check -> submittedCodes.add(check.code()));
+        if (!submittedCodes.equals(new HashSet<>(requiredBlocking))) {
+            throw ApiException.badRequest("checks 必须严格等于设备等级要求的检查项集合");
+        }
+
+        PermitRecord latest = permitRepository.findLatestPermit(workOrderId).orElse(null);
+        int latestVersion = latest == null ? 0 : latest.version();
+        if (confirmation.expectedVersion() != latestVersion) {
+            throw versionConflict();
+        }
+        int newVersion = latestVersion + 1;
+        Map<String, ValidatedCheck> inputByCode = new LinkedHashMap<>();
+        confirmation.checks().forEach(check -> inputByCode.put(check.code(), check));
+        List<NewPermitCheck> newChecks = new ArrayList<>();
+        if (latest == null) {
+            for (String code : requiredBlocking) {
+                ValidatedCheck input = inputByCode.get(code);
+                newChecks.add(new NewPermitCheck(
+                        code, CHECK_TYPE_BLOCKING, true,
+                        input.satisfied() ? CHECK_SATISFIED : CHECK_FAILED,
+                        input.evidence(), actor.userId(), now,
+                        null, null, null, now, now));
+            }
+            if (RISK_FULL.equals(riskLevel)) {
+                for (String code : FULL_APPROVAL) {
+                    newChecks.add(new NewPermitCheck(
+                            code, CHECK_TYPE_APPROVAL, true, CHECK_PENDING,
+                            null, null, null, null, null, null, now, now));
+                }
+            }
+        } else {
+            for (PermitCheckRecord oldCheck : latest.checks()) {
+                if (CHECK_TYPE_BLOCKING.equals(oldCheck.checkType())) {
+                    ValidatedCheck input = inputByCode.get(oldCheck.checkCode());
+                    if (input == null) {
+                        throw ApiException.badRequest("checks 必须严格等于设备等级要求的检查项集合");
+                    }
+                    newChecks.add(new NewPermitCheck(
+                            oldCheck.checkCode(), CHECK_TYPE_BLOCKING, oldCheck.required(),
+                            input.satisfied() ? CHECK_SATISFIED : CHECK_FAILED,
+                            input.evidence(), actor.userId(), now,
+                            null, null, null, now, now));
+                } else {
+                    newChecks.add(new NewPermitCheck(
+                            oldCheck.checkCode(), CHECK_TYPE_APPROVAL, oldCheck.required(), CHECK_PENDING,
+                            null, null, null, null, null, null, now, now));
+                }
+            }
+        }
+        String result = evaluate(newChecks);
+        PermitRecord permit = persist(
+                workOrderId, newVersion, riskLevel, result, now, actor.userId(), newChecks);
+
+        Map<String, Object> before = new LinkedHashMap<>();
+        before.put("permit_version", latestVersion);
+        before.put("permit_result", latest == null ? RESULT_HOLD : latest.result());
+        Map<String, Object> after = new LinkedHashMap<>();
+        after.put("permit_version", newVersion);
+        after.put("permit_result", result);
+        after.put("risk_level", riskLevel);
+        after.put("checks", confirmation.checks().stream().map(check -> {
+            Map<String, Object> item = new LinkedHashMap<>();
+            item.put("check_code", check.code());
+            item.put("decision", check.satisfied() ? CHECK_SATISFIED : CHECK_FAILED);
+            return item;
+        }).toList());
+        auditRecorder.record(new AuditEntry(
+                actor.userId(), actor.role(),
+                "work_order.safety_confirmed", "work_order", workOrderId,
+                before, after, TraceIdFilter.currentTraceId(), ip, now));
+
+        return new SafetyPermitActionResult(
+                workOrderId, workOrder.orderNo(), workOrder.status(), permit);
+    }
+
+    public SafetyPermitActionResult review(long workOrderId, String rawBody, PermitActor actor, String ip) {
+        if (actor == null || !"supervisor".equals(actor.role())) {
+            throw ApiException.forbidden("无权限执行该操作");
+        }
+        if (workOrderId < 1) {
+            throw ApiException.badRequest("工单 ID 不合法");
+        }
+        SafetyReviewRequest request = parseRaw(rawBody, SafetyReviewRequest.class);
+        ValidatedReview review = validateReviewStructure(request);
+        Instant now = clock.instant().truncatedTo(ChronoUnit.MILLIS);
+
+        WorkOrderLockRecord workOrder = permitRepository.lockWorkOrder(workOrderId)
+                .orElseThrow(() -> ApiException.notFound("工单不存在"));
+        if (!isPermitEditableStatus(workOrder.status())) {
+            throw new InvalidTransitionException(
+                    workOrderId, workOrder.status(), ACTION_REVIEW, EXPECTED_STATES,
+                    "工单当前状态不允许安全许可审批");
+        }
+        if (RISK_SIMPLIFIED.equals(riskLevelFor(workOrder.slaClass()))) {
+            throw new ApiException(HttpStatus.CONFLICT, "INVALID_TRANSITION",
+                    "C 类设备无需主管审批", Map.of(), null);
+        }
+        PermitRecord latest = permitRepository.findLatestPermit(workOrderId).orElse(null);
+        if (latest == null || latest.version() != review.expectedVersion()) {
+            throw versionConflict();
+        }
+        if (RISK_SIMPLIFIED.equals(latest.riskLevel())) {
+            throw new ApiException(HttpStatus.CONFLICT, "INVALID_TRANSITION",
+                    "C 类设备无需主管审批", Map.of(), null);
+        }
+        Map<String, PermitCheckRecord> latestByCode = new LinkedHashMap<>();
+        latest.checks().forEach(check -> latestByCode.put(check.checkCode(), check));
+        Map<String, ValidatedDecision> decisionByCode = new LinkedHashMap<>();
+        for (ValidatedDecision decision : review.decisions()) {
+            PermitCheckRecord target = latestByCode.get(decision.code());
+            if (target == null
+                    || !CHECK_TYPE_APPROVAL.equals(target.checkType())
+                    || !CHECK_PENDING.equals(target.status())) {
+                throw ApiException.badRequest("decisions 必须仅针对最新版本待审批项");
+            }
+            decisionByCode.put(decision.code(), decision);
+        }
+        List<NewPermitCheck> newChecks = new ArrayList<>();
+        for (PermitCheckRecord oldCheck : latest.checks()) {
+            ValidatedDecision decision = decisionByCode.get(oldCheck.checkCode());
+            if (decision != null) {
+                newChecks.add(new NewPermitCheck(
+                        oldCheck.checkCode(), oldCheck.checkType(), oldCheck.required(),
+                        decision.approve() ? CHECK_APPROVED : CHECK_REJECTED,
+                        oldCheck.evidence(), oldCheck.submittedBy(), oldCheck.submittedAt(),
+                        actor.userId(), now, decision.comment(), now, now));
+            } else {
+                newChecks.add(new NewPermitCheck(
+                        oldCheck.checkCode(), oldCheck.checkType(), oldCheck.required(),
+                        oldCheck.status(), oldCheck.evidence(),
+                        oldCheck.submittedBy(), oldCheck.submittedAt(),
+                        oldCheck.reviewedBy(), oldCheck.reviewedAt(), oldCheck.reviewComment(),
+                        now, now));
+            }
+        }
+        int newVersion = latest.version() + 1;
+        String result = evaluate(newChecks);
+        PermitRecord permit = persist(
+                workOrderId, newVersion, latest.riskLevel(), result, now, actor.userId(), newChecks);
+
+        Map<String, Object> before = new LinkedHashMap<>();
+        before.put("permit_version", latest.version());
+        before.put("permit_result", latest.result());
+        Map<String, Object> after = new LinkedHashMap<>();
+        after.put("permit_version", newVersion);
+        after.put("permit_result", result);
+        after.put("decisions", review.decisions().stream().map(decision -> {
+            Map<String, Object> item = new LinkedHashMap<>();
+            item.put("check_code", decision.code());
+            item.put("decision", decision.approve() ? CHECK_APPROVED : CHECK_REJECTED);
+            return item;
+        }).toList());
+        List<String> comments = review.decisions().stream()
+                .map(ValidatedDecision::comment)
+                .filter(Objects::nonNull)
+                .toList();
+        String joinedReviewComment = comments.isEmpty() ? null : String.join("; ", comments);
+        TruncatedText reviewComment = truncateCodePoints(joinedReviewComment, MAX_AUDIT_REVIEW_COMMENT_LENGTH);
+        after.put("review_comment", reviewComment.value());
+        if (reviewComment.truncated()) {
+            after.put("truncated_fields", List.of("review_comment"));
+        }
+        auditRecorder.record(new AuditEntry(
+                actor.userId(), actor.role(),
+                "work_order.safety_reviewed", "work_order", workOrderId,
+                before, after, TraceIdFilter.currentTraceId(), ip, now));
+
+        return new SafetyPermitActionResult(
+                workOrderId, workOrder.orderNo(), workOrder.status(), permit);
+    }
+
+    public PermitHistory history(long workOrderId, PermitActor actor) {
+        if (actor == null || !HISTORY_ROLES.contains(actor.role())) {
+            throw ApiException.forbidden("无权限执行该操作");
+        }
+        if (workOrderId < 1) {
+            throw ApiException.badRequest("工单 ID 不合法");
+        }
+        WorkOrderScopeRecord scope = permitRepository.findWorkOrderScope(workOrderId)
+                .orElseThrow(() -> ApiException.notFound("工单不存在"));
+        if ("operator".equals(actor.role())) {
+            boolean sameWorkshop = actor.workshop() != null && actor.workshop().equals(scope.workshop());
+            boolean reporter = scope.reporterId() != null && scope.reporterId().equals(actor.userId());
+            if (!sameWorkshop && !reporter) {
+                throw ApiException.notFound("工单不存在");
+            }
+        } else if ("technician".equals(actor.role())) {
+            boolean assigned = scope.assignedTo() != null && scope.assignedTo().equals(actor.userId());
+            boolean reporter = scope.reporterId() != null && scope.reporterId().equals(actor.userId());
+            if (!assigned && !reporter) {
+                throw ApiException.notFound("工单不存在");
+            }
+        }
+        List<PermitRecord> permits = permitRepository.findAllPermits(workOrderId);
+        int latestVersion = permits.isEmpty() ? 0 : permits.getLast().version();
+        return new PermitHistory(latestVersion, permits);
+    }
+
+    private PermitRecord persist(long workOrderId, int version, String riskLevel, String result,
+                                 Instant now, long actorId, List<NewPermitCheck> newChecks) {
+        long permitId;
+        try {
+            permitId = permitRepository.insertPermit(
+                    workOrderId, version, riskLevel, result, now, actorId, now);
+        } catch (DuplicateKeyException exception) {
+            throw versionConflict();
+        }
+        List<PermitCheckRecord> savedChecks = new ArrayList<>(newChecks.size());
+        for (NewPermitCheck check : newChecks) {
+            long checkId = permitRepository.insertPermitCheck(permitId, check);
+            savedChecks.add(new PermitCheckRecord(
+                    checkId, permitId, check.checkCode(), check.checkType(), check.required(),
+                    check.status(), check.evidence(),
+                    check.submittedBy(), check.submittedAt(),
+                    check.reviewedBy(), check.reviewedAt(), check.reviewComment(),
+                    check.createdAt(), check.updatedAt()));
+        }
+        return new PermitRecord(
+                permitId, workOrderId, version, riskLevel, result, now, actorId, now, savedChecks);
+    }
+
+    private ValidatedConfirmation validateConfirmationStructure(SafetyConfirmationRequest request) {
+        if (request == null || request.expected_version() == null || request.expected_version() < 0) {
+            throw ApiException.badRequest("expected_version 不合法");
+        }
+        if (request.checks() == null || request.checks().isEmpty()) {
+            throw ApiException.badRequest("checks 必填");
+        }
+        Set<String> seen = new HashSet<>();
+        List<ValidatedCheck> checks = new ArrayList<>();
+        for (SafetyCheckInput input : request.checks()) {
+            if (input == null || input.check_code() == null || input.check_code().isBlank()) {
+                throw ApiException.badRequest("check_code 必填");
+            }
+            if (input.satisfied() == null) {
+                throw ApiException.badRequest("satisfied 必填");
+            }
+            if (!seen.add(input.check_code())) {
+                throw ApiException.badRequest("checks 存在重复检查项");
+            }
+            checks.add(new ValidatedCheck(input.check_code(), input.satisfied(), input.evidence()));
+        }
+        return new ValidatedConfirmation(request.expected_version(), checks);
+    }
+
+    private ValidatedReview validateReviewStructure(SafetyReviewRequest request) {
+        if (request == null || request.expected_version() == null || request.expected_version() < 0) {
+            throw ApiException.badRequest("expected_version 不合法");
+        }
+        if (request.decisions() == null || request.decisions().isEmpty()) {
+            throw ApiException.badRequest("decisions 必填");
+        }
+        Set<String> seen = new HashSet<>();
+        List<ValidatedDecision> decisions = new ArrayList<>();
+        for (SafetyDecisionInput input : request.decisions()) {
+            if (input == null || input.check_code() == null || input.check_code().isBlank()) {
+                throw ApiException.badRequest("check_code 必填");
+            }
+            boolean approve;
+            if ("approve".equals(input.decision())) {
+                approve = true;
+            } else if ("reject".equals(input.decision())) {
+                approve = false;
+            } else {
+                throw ApiException.badRequest("decision 不合法");
+            }
+            if (input.comment() != null && codePointLength(input.comment()) > MAX_COMMENT_LENGTH) {
+                throw ApiException.badRequest("comment 超过最大长度");
+            }
+            if (!seen.add(input.check_code())) {
+                throw ApiException.badRequest("decisions 存在重复检查项");
+            }
+            decisions.add(new ValidatedDecision(input.check_code(), approve, input.comment()));
+        }
+        return new ValidatedReview(request.expected_version(), decisions);
+    }
+
+    private <T> T parseRaw(String rawBody, Class<T> type) {
+        if (rawBody == null || rawBody.isBlank()) {
+            throw ApiException.badRequest("请求参数不合法");
+        }
+        try {
+            T parsed = jsonMapper.readValue(rawBody, type);
+            if (parsed == null) {
+                throw ApiException.badRequest("请求参数不合法");
+            }
+            return parsed;
+        } catch (JacksonException exception) {
+            throw ApiException.badRequest("请求参数不合法");
+        }
+    }
+
+    private static String evaluate(List<NewPermitCheck> checks) {
+        boolean blockingSatisfied = checks.stream()
+                .filter(check -> CHECK_TYPE_BLOCKING.equals(check.checkType()))
+                .allMatch(check -> CHECK_SATISFIED.equals(check.status()));
+        if (!blockingSatisfied) {
+            return RESULT_HOLD;
+        }
+        boolean approvalsApproved = checks.stream()
+                .filter(check -> CHECK_TYPE_APPROVAL.equals(check.checkType()))
+                .allMatch(check -> CHECK_APPROVED.equals(check.status()));
+        return approvalsApproved ? RESULT_RELEASE : RESULT_APPROVAL_REQUIRED;
+    }
+
+    private static boolean isPermitEditableStatus(String status) {
+        return STATUS_ACCEPTED.equals(status) || STATUS_RETURNED.equals(status);
+    }
+
+    private static String riskLevelFor(String slaClass) {
+        return "C".equals(slaClass) ? RISK_SIMPLIFIED : RISK_FULL;
+    }
+
+    private static ApiException versionConflict() {
+        return new ApiException(
+                HttpStatus.CONFLICT,
+                "PERMIT_VERSION_CONFLICT",
+                "安全许可版本已变化，请刷新后重试",
+                Map.of(),
+                null);
+    }
+
+    private static int codePointLength(String value) {
+        return value.codePointCount(0, value.length());
+    }
+
+    private static TruncatedText truncateCodePoints(String value, int maxCodePoints) {
+        if (value == null) {
+            return new TruncatedText(null, false);
+        }
+        if (value.codePointCount(0, value.length()) <= maxCodePoints) {
+            return new TruncatedText(value, false);
+        }
+        int endIndex = value.offsetByCodePoints(0, maxCodePoints);
+        return new TruncatedText(value.substring(0, endIndex), true);
+    }
+
+    private record TruncatedText(String value, boolean truncated) {
+    }
+
+    public record SafetyPermitActionResult(
+            long workOrderId,
+            String orderNo,
+            String status,
+            PermitRecord permit) {
+    }
+
+    public record PermitHistory(
+            int latestVersion,
+            List<PermitRecord> permits) {
+    }
+
+    private record ValidatedCheck(String code, boolean satisfied, String evidence) {
+    }
+
+    private record ValidatedDecision(String code, boolean approve, String comment) {
+    }
+
+    private record ValidatedConfirmation(int expectedVersion, List<ValidatedCheck> checks) {
+    }
+
+    private record ValidatedReview(int expectedVersion, List<ValidatedDecision> decisions) {
+    }
+}
