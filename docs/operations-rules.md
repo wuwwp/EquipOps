@@ -1,4 +1,4 @@
-# EquipOps：SLA、通知与报表口径（v5，冻结）
+# EquipOps：SLA、通知与报表口径（v11，冻结）
 
 > 配套：[设计基线](design.md)、[领域数据模型](domain-model.md)、[API 契约](api.md)。
 > 本文冻结一期可验收的 SLA 具体值、通知策略与报表统计口径；测试断言以本文为准。
@@ -14,7 +14,7 @@
 
 - 配置项：`equipops.sla.response-minutes.A/B/C`、`equipops.sla.resolve-minutes.A/B/C`；默认值同上，测试使用默认值。
 - `sla_class` 在创建工单时从 `equipment.criticality` 复制快照；修改优先级或设备关键等级不重算 `due_response_at` / `due_resolve_at`。
-- `due_response_at = created_at + 响应时限`；`due_resolve_at = created_at + 解决时限`。
+- `due_response_at = created_at + 响应时限`；`due_resolve_at = created_at + 解决时限`。两者是创建时冻结的**未计停表基线**，仅作展示参考；80% 提醒、超时判定与结果一律按 1.2 的 `elapsed(now)` 动态计算（等价于动态截止时间 = 基线 + 已发生的暂停时长）。
 
 ### 1.2 计时与停表
 - 响应 SLA 结束点：首次 `accepted_at`（转单后新维修工再次接单不覆盖首次时间）。
@@ -28,7 +28,7 @@
 
 ### 1.3 定时任务
 - 每分钟执行一次（Spring Scheduling，单实例；可注入 `Clock` 供测试快进）。
-- 对每个开放状态（不含 `pending_close`、`completed`、`cancelled`；其中 `pending_close` 的响应/解决 SLA 都已结束，不再检查）工单检查未结束的 SLA（响应：尚未 `accepted`；解决：尚未首次 `pending_acceptance`）：
+- 对每个开放工单（`pending_dispatch`…`returned`；`pending_close`/`completed`/`cancelled` 不再检查，其中 `pending_close` 的响应/解决 SLA 都已结束）检查未结束的 SLA（响应：尚未 `accepted`；解决：尚未首次 `pending_acceptance`）：
   - 已用时间 ≥ 时限 × 80% 且 < 时限 → 发一次 80% 提醒；
   - 已用时间 > 时限 → 发一次超时通知 + 置 `breached` + 写审计 `sla.escalated`。
 - 定时通知用 `notification.dedup_key` 唯一约束保证幂等：
@@ -68,7 +68,7 @@
 ### 2.2 定时/升级通知
 | 触发 | 接收人 | 类型 |
 |---|---|---|
-| 响应/解决 SLA 到 80% | 当前责任人：`pending_dispatch` → 维修主管；`assigned` → 被派维修工 + 维修主管；`accepted`/`in_progress`/`paused`/`returned` → 负责维修工；`pending_acceptance` → 报修人（响应 SLA 已结束，只可能提醒解决 SLA；`pending_close` 不发送定时 SLA 通知） | `sla_80pct` |
+| 响应/解决 SLA 到 80% | 当前责任人：`pending_dispatch` → 维修主管；`assigned` → 被派维修工 + 维修主管；`accepted`/`in_progress`/`paused` → 负责维修工（`accepted` 起响应 SLA 已结束，只剩解决 SLA；`paused` 停表）。`pending_acceptance`/`returned`/`pending_close` 时响应与解决 SLA 均已判定，不再发送定时 SLA 通知 | `sla_80pct` |
 | 响应/解决 SLA 超时 | 维修主管 | `sla_overdue`（同时写审计 `sla.escalated`） |
 
 ### 2.3 幂等

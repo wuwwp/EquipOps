@@ -1,4 +1,4 @@
-# EquipOps 数据与许可（v9）
+# EquipOps 数据与许可（v11）
 
 > 配套：[设计基线](design.md)、[领域数据模型](domain-model.md)、[测试设计](testing.md)。
 > 更新：2026-12-19。本文记录一期语料、索引设计、只读 allowlist（Python 前置 + Java 后置）、许可三态矩阵、版本锁与防泄漏规则。
@@ -7,7 +7,7 @@
 
 - 设备：**空压机 × 3 个车间 × 10~20 台**。
 - 语料：空压机相关文档 + 通用维修安全 SOP + 合成故障案例；检索按 `equipment_type=空压机` 过滤。
-- 评测：20 个金标工单 + 50 条 AI RAG 问题（约 80% 中文）+ 单独的本机手册检索展示测试；100 合成工单/100 RAG 问题放二期。
+- 评测：10 个金标工单 + 50 条 AI RAG 问题（约 80% 中文）+ 单独的本机手册检索展示测试；100 合成工单/100 RAG 问题放二期。
 
 ## 二、RAG 语料（一期基线）
 
@@ -46,12 +46,12 @@
 - 建库脚本：可重复执行（按 doc_id 删除旧块再插入，或按文件哈希跳过）；内容未变时 `index_version` 不变，变了则变化；输出建库报告（文档数、块数、索引版本、失败文件）。
 - 检索：FTS5/BM25；**设备类型过滤通过 `rag_chunk JOIN rag_document ON doc_id` 后 `WHERE rag_document.equipment_type = ?`**；返回文档名、页码、章节、原文片段、分数、`text_hash`。
 - 版本锁：`agent_run` 记录 `prompt_hash`、`sent_chunk_ids` 与 `sent_chunks`（每项含 `chunk_id/doc_id/license_status/license_tag/file_hash/text_hash`，只能是 confirmed + external_ok）、`citations`（每条含同样许可元数据、`excerpt`、`excerpt_hash = sha256(规范化 excerpt)`）、`local_excerpts`（本地展示用，不发给模型，API 同名字段）、`input_redacted`/`redacted_fields`/`redaction_methods`、`license_validation`、`model_name/model_version`、`temperature=0`、**`index_version`**（不使用 `corpus_version` 存哈希）、`response_hash`；不保存完整 prompt 原文。
-- **只读 allowlist 与前置/后置双校验**：建库脚本在写 SQLite 索引的同时原子生成 `rag_allowlist.json`（`{index_version, chunks:[{chunk_id, doc_id, file_hash, text_hash}]}`，只含 confirmed+external_ok chunk，不含全文或 local_only 信息），挂载给 Python 与 Java 只读使用。
+- **只读 allowlist 与前置/后置双校验**：建库脚本在写 SQLite 索引的同时原子生成 `rag_allowlist.json`（`{index_version, chunks:[{chunk_id, doc_id, file_hash, text_hash, normalized_text}]}`，只含 confirmed+external_ok chunk；`normalized_text` 为按摘录规范化规则处理的 chunk 原文，external_ok 内容本可外发，不增加暴露；不含 local_only 任何信息），挂载给 Python 与 Java 只读使用。
   - **前置门禁（Python，调用模型前）**：allowlist 可读、`allowlist.index_version == rag_index_meta.index_version`、每个将进入 prompt 的 chunk 在 allowlist 且 `file_hash`/`text_hash` 匹配；任一不满足 → **不调用外部模型**，返回 `status=failed`、`error_code=LICENSE_ALLOWLIST_GATE_FAILED`、`citations=[]`、`manual_review_required`；Java 记 `license_validation=failed`、建 `agent_review(reason=license_violation)`。
-  - **后置校验（Java，收到响应后）**：校验 `index_version`、`sent_chunks`/`sent_chunk_ids`、`citations` 元数据/哈希命中 allowlist、`excerpt_hash` 与规范化 excerpt 一致；任何缺失/不符丢弃输出（`LICENSE_VALIDATION_FAILED`，或保留 `LICENSE_ALLOWLIST_GATE_FAILED`/`OUTPUT_UNVERIFIED`）、清空 `citations`、建 `license_violation` 复核；allowlist 不可读也全部失败。
+  - **后置校验（Java，收到响应后）**：校验 `index_version`、`sent_chunks`/`sent_chunk_ids`、`citations` 元数据/哈希命中 allowlist、`excerpt_hash` 与规范化 excerpt 一致且规范化 excerpt 是 allowlist 对应 chunk `normalized_text` 的子串；`local_excerpts` 中 `license_tag=local_only` 或 `license_status<>'confirmed'` 的 chunk 不得出现在 `sent_chunk_ids`/`sent_chunks`（confirmed+external_ok 的 chunk 允许同时出现在本地展示与发送列表）；任何缺失/不符丢弃输出（`LICENSE_VALIDATION_FAILED`，或保留 `LICENSE_ALLOWLIST_GATE_FAILED`/`OUTPUT_UNVERIFIED`）、清空 `citations`、建 `license_violation` 复核；allowlist 不可读也全部失败。
   - **摘录完整性**：规范化 = Unicode NFKC + 首尾去空白 + 连续空白折叠为单空格；Python 校验摘录是 chunk 原文规范化文本的子串并计算 `excerpt_hash`，否则返回 `OUTPUT_UNVERIFIED`；Java 重算校验。
 - 数据库归属：`rag_document`、`rag_chunk`、`rag_chunk_fts`、`rag_index_meta` 与 allowlist 只在 Python 侧构建（Java 只读 allowlist，不读 SQLite）；`agent_run`、`agent_review` 存 MySQL（与工单/通知/审计同库事务）。
-- 输入防泄漏：Java 给自由文本带来源标签（`user_input`/`alarm_feed`/`history`）并限长（description/query/raw_fault_text ≤500 字，历史摘要每条 ≤200 字最多 5 条）；Python 规范化后做三层检测（与 `local_only` chunk 最长公共子串 ≥12 字、8 字 shingle 重叠率 ≥0.15、local_only 文档标题指纹），任一命中整字段剔除，返回 `input_redacted=true`、`redacted_fields`、`redaction_methods`，建 `agent_review(reason=input_redaction)`；整段无可发送症状文本则不调用模型。启发式为纵深防御之一，不宣称绝对识别改写/拼接。
+- 输入防泄漏（**可选增强，不计入一期验收门槛，见设计基线 §11**；未实现时 `input_redacted` 恒为 false、不产生 `input_redaction` 复核）：Java 给自由文本带来源标签（`user_input`/`alarm_feed`/`history`）并限长（description/query/raw_fault_text ≤500 字，历史摘要每条 ≤200 字最多 5 条）；Python 规范化后做三层检测（与 `local_only` chunk 最长公共子串 ≥12 字、8 字 shingle 重叠率 ≥0.15、local_only 文档标题指纹），任一命中整字段剔除，返回 `input_redacted=true`、`redacted_fields`、`redaction_methods`，建 `agent_review(reason=input_redaction)`；整段无可发送症状文本则不调用模型。启发式为纵深防御之一，不宣称绝对识别改写/拼接。
 - 一期不建 `knowledge_article`（关单生成知识草稿放二期）。
 - 检索结果分两路：
   - `local_only`：只做本地展示，不进模型 prompt；
@@ -85,18 +85,18 @@
 
 ## 六、评测集与防泄漏（两组评测分开）
 
-- `golden_work_orders`：20 个金标工单；带标准结论、期望状态、期望库存、期望审计、期望通知。
+- `golden_work_orders`：10 个金标工单（第十轮由 20 裁剪）；带标准结论、期望状态、期望库存、期望审计、期望通知。
 - **A. 索引内检索评测（50 题主指标）** `rag_eval_questions`：
   - **50 条，只使用 `confirmed` + `external_ok` 且已进入索引的语料**（一期：AWS MIT-0、合成 SOP/案例已建入索引的部分、法律条文）；80% 中文；每条带标准答案、标准引用（doc_id、page、section、chunk_id，必须全部位于索引内）、可接受片段。
   - 引用判定：答案必须引用允许的 doc_id + 页码/章节 + 片段；引用不存在/不相关判错。
   - **引用正确率（主指标）** = 引用集合与标准引用集合匹配的题数 ÷ 50（必需引用全部命中且无错引）。
   - **引用精确率（辅指标）** = 正确引用条目数 ÷ 系统输出引用条目总数。
   - 通过标准：引用正确率 ≥ 90%；低依据/无依据转人工 100%。
-- **B. 留出集泛化评测（辅助，不计入 50 题主指标，防恒定拒答刷分）**：
+- **B. 留出集泛化评测（观察项，第十轮降级：单独报告，不作为一期验收门槛、不作为交付阻塞项，防恒定拒答刷分）**：
   - 从一期实际纳入检索库的合成 SOP/案例语料中留出 **20% 不建索引**（CFDK/OSHA 在 `review_required` 期间不参与）；按文档/案例划分，与索引内语料不交叉。
   - 固定 **10 道不可答题**（标准答案只在未建索引的留出文档中，期望 `no_evidence`/`manual_review_required` 且不编造索引外引用）+ **10 道可答对照题**（答案在索引内 confirmed+external_ok 语料中，期望正常带索引内引用回答）；不混入 50 题主指标。
-  - 指标：**无依据识别率** = 正确拒答不可答题 ÷ 10；**有效回答覆盖率** = 正确引用回答的对照题 ÷ 10；**拒答精确率** = 正确拒答不可答题 ÷（正确拒答不可答题 + 被误拒对照题）；**不可答题编造索引外引用必须为 0**；通过标准：无依据识别率 ≥ 90%、有效回答覆盖率 ≥ 90%、拒答精确率 ≥ 90%。
-  - 结果单独出报告，不进入引用正确率分母，不影响 A 组 50 题通过标准。
+  - 观察指标：**无依据识别率** = 正确拒答不可答题 ÷ 10；**有效回答覆盖率** = 正确引用回答的对照题 ÷ 10；**拒答精确率** = 正确拒答不可答题 ÷（正确拒答不可答题 + 被误拒对照题）；**不可答题编造索引外引用必须为 0**（此项为硬约束）；三项比例目标 ≥ 90% 仅作报告参考。
+  - 结果单独出报告，不进入引用正确率分母，不影响 A 组 50 题通过标准，也不作为一期验收门槛。
 - **本地手册检索测试**：单独测鑫磊手册等 `local_only` 的本地检索/展示（如 E057 → 页码/片段），**不计入 AI 引用正确率**。
 - 问题人工改写；评测报告记录：模型名/版本、提示词哈希、语料版本/索引版本、文档/块哈希、评测脚本版本、固定随机种子、依赖版本、Docker 镜像 digest、A/B 两组各自题数与指标。
 - 合成数据：固定随机种子，保存生成脚本版本（如 `generator v1.0 + seed 20261217`）。
