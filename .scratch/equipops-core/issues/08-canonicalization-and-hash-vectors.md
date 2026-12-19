@@ -4,10 +4,14 @@
 
 **Blocked by:** #2 决定规范化 JSON 边界规则; #6 后端最小工程骨架
 
-**Status:** ready-for-agent
+**Status:** resolved
 
-- [ ] 规范化规范文档写明全部算法、字段顺序、编码规则与非法输入处理，并纳入 #2 的三项决策
-- [ ] golden vectors 文件不少于 20 组，覆盖全部哈希类型及非法输入/边界，字段包含 id/类型/输入/期望哈希/说明
-- [ ] Java 实现与测试逐位匹配全部向量
-- [ ] 独立参考校验脚本从同一向量文件算出相同结果，避免同一实现自证
-- [ ] 向量与脚本可被后续幂等执行器和 Python 阶段直接复用
+## Decision
+
+已发布 `docs/contracts/canonicalization.md`（含 #02 重复键/BOM/query 规则、response_hash 原始字节语义）、25 组 golden vectors（`tests/fixtures/hash/vectors.jsonl`）、Java 规范化与哈希实现/测试、独立 Node 参考校验脚本；Java 与参考脚本逐位一致（28 个测试，失败 0、跳过 3 个 Docker 相关测试）。
+
+- [x] 规范化规范文档写明全部算法、字段顺序、编码规则与非法输入处理，并纳入 #2 的三项决策
+- [x] golden vectors 文件不少于 20 组，覆盖全部哈希类型及非法输入/边界，字段包含 id/类型/输入/期望哈希/说明
+- [x] Java 实现与测试逐位匹配全部向量
+- [x] 独立参考校验脚本从同一向量文件算出相同结果，避免同一实现自证
+- [x] 向量与脚本可被后续幂等执行器和 Python 阶段直接复用
