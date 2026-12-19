@@ -16,7 +16,10 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.web.server.LocalServerPort;
 import org.springframework.core.env.Environment;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.test.context.bean.override.mockito.MockitoBean;
 
+import com.equipops.shared.security.JwtTokenService;
 import com.equipops.shared.web.TraceIdFilter;
 
 import tools.jackson.databind.json.JsonMapper;
@@ -33,7 +36,7 @@ import tools.jackson.databind.json.JsonMapper;
                 "MYSQL_USER=tester",
                 "MYSQL_PASSWORD=db-secret",
                 "JWT_SECRET=test-jwt-secret-at-least-32-bytes-long",
-                "JWT_SECRET_PREVIOUS=previous-secret",
+                "JWT_SECRET_PREVIOUS=previous-test-jwt-secret-at-least-32-bytes",
                 "DEMO_PASSWORD=demo-password",
                 "RAG_ALLOWLIST_FILE=/tmp/allowlist.json",
                 "AGENT_INTERNAL_TOKEN=test-internal-token",
@@ -61,11 +64,17 @@ class ApplicationContextSmokeTest {
     @Autowired
     private JsonMapper jsonMapper;
 
+    @Autowired
+    private JwtTokenService jwtTokenService;
+
+    @MockitoBean
+    private JdbcTemplate jdbcTemplate;
+
     @Test
     void contextStartsWithLocalWebConfiguration() {
         assertThat(clock.getZone()).isEqualTo(ZoneOffset.UTC);
         assertThat(properties.auth().jwtSecret()).isEqualTo("test-jwt-secret-at-least-32-bytes-long");
-        assertThat(properties.auth().jwtSecretPrevious()).isEqualTo("previous-secret");
+        assertThat(properties.auth().jwtSecretPrevious()).isEqualTo("previous-test-jwt-secret-at-least-32-bytes");
         assertThat(properties.demo().password()).isEqualTo("demo-password");
         assertThat(properties.agent().internalToken()).isEqualTo("test-internal-token");
         assertThat(properties.agent().allowlistFile()).isEqualTo("/tmp/allowlist.json");
@@ -101,8 +110,9 @@ class ApplicationContextSmokeTest {
     }
 
     @Test
-    void unknownPathReturnsErrorSkeletonWithTraceId() throws Exception {
-        HttpResponse<String> response = get("/api/does-not-exist");
+    void unknownPathWithAuthenticationReturns404ErrorSkeletonWithTraceId() throws Exception {
+        String token = jwtTokenService.issue(1L, "operator1", "operator", "workshop_1").value();
+        HttpResponse<String> response = get("/api/does-not-exist", "Bearer " + token);
 
         assertThat(response.statusCode()).isEqualTo(404);
         assertThat(response.headers().firstValue(TraceIdFilter.TRACE_ID_HEADER)).isPresent();
@@ -111,9 +121,27 @@ class ApplicationContextSmokeTest {
         assertThat(response.body()).contains("\"code\":\"NOT_FOUND\"");
     }
 
+    @Test
+    void unknownPathWithoutAuthenticationReturns401ErrorSkeletonWithTraceId() throws Exception {
+        HttpResponse<String> response = get("/api/does-not-exist");
+
+        assertThat(response.statusCode()).isEqualTo(401);
+        assertThat(response.headers().firstValue(TraceIdFilter.TRACE_ID_HEADER)).isPresent();
+        String traceId = response.headers().firstValue(TraceIdFilter.TRACE_ID_HEADER).orElseThrow();
+        assertThat(response.body()).contains("\"trace_id\":\"" + traceId + "\"");
+        assertThat(response.body()).contains("\"code\":\"AUTH_INVALID_CREDENTIALS\"");
+    }
+
     private HttpResponse<String> get(String path) throws Exception {
+        return get(path, null);
+    }
+
+    private HttpResponse<String> get(String path, String authorization) throws Exception {
         HttpClient client = HttpClient.newHttpClient();
-        HttpRequest request = HttpRequest.newBuilder(URI.create("http://localhost:" + port + path)).GET().build();
-        return client.send(request, HttpResponse.BodyHandlers.ofString());
+        HttpRequest.Builder builder = HttpRequest.newBuilder(URI.create("http://localhost:" + port + path)).GET();
+        if (authorization != null) {
+            builder.header("Authorization", authorization);
+        }
+        return client.send(builder.build(), HttpResponse.BodyHandlers.ofString());
     }
 }

@@ -15,6 +15,8 @@ import java.util.TreeSet;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.web.bind.annotation.RequestMethod;
 import org.springframework.web.servlet.mvc.method.RequestMappingInfo;
 import org.springframework.web.servlet.mvc.method.annotation.RequestMappingHandlerMapping;
@@ -28,7 +30,8 @@ import org.yaml.snakeyaml.Yaml;
         properties = {
                 "spring.autoconfigure.exclude=org.springframework.boot.jdbc.autoconfigure.DataSourceAutoConfiguration,"
                         + "org.springframework.boot.flyway.autoconfigure.FlywayAutoConfiguration,"
-                        + "com.baomidou.mybatisplus.autoconfigure.MybatisPlusAutoConfiguration"
+                        + "com.baomidou.mybatisplus.autoconfigure.MybatisPlusAutoConfiguration",
+                "JWT_SECRET=test-jwt-secret-at-least-32-bytes-long"
         })
 class OpenApiContractConsistencyTest {
 
@@ -36,6 +39,9 @@ class OpenApiContractConsistencyTest {
 
     @Autowired
     private RequestMappingHandlerMapping requestMappingHandlerMapping;
+
+    @MockitoBean
+    private JdbcTemplate jdbcTemplate;
 
     @Test
     void implementedApiRoutesMustBeDeclaredInContract() {

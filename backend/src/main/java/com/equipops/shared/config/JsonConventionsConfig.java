@@ -13,6 +13,7 @@ import tools.jackson.core.JsonGenerator;
 import tools.jackson.core.JsonParser;
 import tools.jackson.core.JsonToken;
 import tools.jackson.databind.DeserializationContext;
+import tools.jackson.databind.DeserializationFeature;
 import tools.jackson.databind.SerializationContext;
 import tools.jackson.databind.ValueDeserializer;
 import tools.jackson.databind.ValueSerializer;
@@ -33,6 +34,7 @@ public class JsonConventionsConfig {
         return builder -> {
             builder.defaultTimeZone(TimeZone.getTimeZone("UTC"));
             builder.configure(DateTimeFeature.WRITE_DATES_AS_TIMESTAMPS, false);
+            builder.configure(DeserializationFeature.FAIL_ON_UNKNOWN_PROPERTIES, true);
             builder.addModule(decimalAsStringModule());
         };
     }
