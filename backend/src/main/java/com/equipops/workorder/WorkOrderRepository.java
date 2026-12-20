@@ -36,7 +36,12 @@ public interface WorkOrderRepository {
             Instant assignedAt,
             Instant acceptedAt,
             Instant startRepairAt,
-            Instant updatedAt) {
+            Instant updatedAt,
+            String pausedFromStatus,
+            String pauseReason,
+            String pauseNote,
+            Instant pauseStartedAt,
+            Instant pauseEndedAt) {
     }
 
     record NewWorkOrder(
@@ -71,6 +76,13 @@ public interface WorkOrderRepository {
     int updateAccepted(long workOrderId, long technicianId, Instant acceptedAt, Instant updatedAt);
 
     int updateStarted(long workOrderId, String fromStatus, Instant startRepairAt, Instant updatedAt);
+
+    int updatePaused(long workOrderId, String fromStatus, String reason, String note,
+                     Instant pauseStartedAt, Instant updatedAt);
+
+    int updateResumed(long workOrderId, Instant pauseEndedAt, Instant startRepairAt, Instant updatedAt);
+
+    boolean existsOtherInProgressForEquipment(long equipmentId, long excludedWorkOrderId);
 
     void insertInitialStatusHistory(long workOrderId, String toStatus, Long operatorId, Instant enteredAt);
 

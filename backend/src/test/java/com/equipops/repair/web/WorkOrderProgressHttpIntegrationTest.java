@@ -7,11 +7,13 @@ import java.net.URI;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
+import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.time.ZoneOffset;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -32,6 +34,10 @@ import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import com.equipops.catalog.CatalogRepository.ActiveDowntimeRecord;
 import com.equipops.catalog.CatalogRepository.EquipmentRecord;
 import com.equipops.catalog.CatalogRepository.FaultTypeDetailRecord;
+import com.equipops.inventory.InventoryRepository.ReservationRecord;
+import com.equipops.inventory.InventoryRepository.SparePartRecord;
+import com.equipops.inventory.InventoryRepository.StockMovementRecord;
+import com.equipops.repair.RepairRepository.PauseRecord;
 import com.equipops.repair.RepairRepository.RepairCycleRecord;
 import com.equipops.shared.audit.AuditEntry;
 import com.equipops.shared.canonical.HashService;
@@ -42,6 +48,7 @@ import com.equipops.testsupport.InMemoryCatalogRepository;
 import com.equipops.testsupport.InMemoryDowntimeRepository;
 import com.equipops.testsupport.InMemoryIdempotencyStore;
 import com.equipops.testsupport.InMemoryIntakeRepository;
+import com.equipops.testsupport.InMemoryInventoryRepository;
 import com.equipops.testsupport.InMemoryPermitRepository;
 import com.equipops.testsupport.InMemoryRepairRepository;
 import com.equipops.testsupport.InMemoryUserRepository;
@@ -106,6 +113,9 @@ class WorkOrderProgressHttpIntegrationTest {
     private InMemoryRepairRepository repairRepository;
 
     @Autowired
+    private InMemoryInventoryRepository inventoryRepository;
+
+    @Autowired
     private RecordingAuditRecorder auditRecorder;
 
     @Autowired
@@ -145,6 +155,7 @@ class WorkOrderProgressHttpIntegrationTest {
         downtimeRepository.clear();
         permitRepository.clear();
         repairRepository.clear();
+        inventoryRepository.clear();
         auditRecorder.clear();
         idempotencyStore.clear();
         transactionRunner.clear();
@@ -338,6 +349,12 @@ class WorkOrderProgressHttpIntegrationTest {
         assertThat(replay.statusCode()).isEqualTo(200);
         assertThat(replay.headers().firstValue("Idempotent-Replay")).contains("true");
         assertThat(json(replay)).isEqualTo(startedBody);
+        assertThat(repairRepository.allCycles()).hasSize(1);
+        assertThat(auditsWithAction("work_order.started")).hasSize(1);
+        HttpResponse<String> floatReplay = postJson(startPath,
+                "{\"expected_permit_version\":2.0}", technicianToken, "start-key-0001", Map.of());
+        assertThat(floatReplay.statusCode()).isEqualTo(400);
+        assertThat(json(floatReplay).get("code")).isEqualTo("VALIDATION_ERROR");
         assertThat(repairRepository.allCycles()).hasSize(1);
         assertThat(auditsWithAction("work_order.started")).hasSize(1);
 
@@ -597,6 +614,17 @@ class WorkOrderProgressHttpIntegrationTest {
                     .isEqualTo("VALIDATION_ERROR");
             invalidIndex++;
         }
+        byte[] invalidRecordUtf8 = jsonWithInvalidUtf8Byte(
+                "{\"cause\":\"电机", "\",\"measures\":\"更换轴承并润滑\","
+                        + "\"test_result\":\"运行30分钟温度正常\",\"labor_hours\":\"1.50\"}");
+        HttpResponse<String> invalidUtf8Record = putBytes(recordPath, invalidRecordUtf8,
+                technicianToken, "record-utf8-0001", Map.of());
+        assertThat(invalidUtf8Record.statusCode()).isEqualTo(400);
+        assertThat(json(invalidUtf8Record).get("code")).isEqualTo("VALIDATION_ERROR");
+        assertThat(repairRepository.allRepairRecords()).isEmpty();
+        assertThat(auditsWithAction("work_order.repair_record_saved")).isEmpty();
+        assertThat(idempotencyStore.allRecords())
+                .noneMatch(record -> record.endpoint().equals("PUT /api/work-orders/{id}/repair-record"));
         HttpResponse<String> missingBody = putJson(recordPath, null, technicianToken,
                 "record-valid-0002", Map.of());
         assertThat(missingBody.statusCode()).isEqualTo(400);
@@ -798,6 +826,781 @@ class WorkOrderProgressHttpIntegrationTest {
                 .isEqualTo("maintenance");
     }
 
+    @Test
+    void pauseValidatesRequestRolePermitAndWritesPauseRowSnapshotHistoryAudit() throws Exception {
+        long workOrderId = prepareAcceptedOrder(EQUIPMENT_A, "overheat", "设备高温", false, true, 0);
+        String pausePath = "/api/work-orders/" + workOrderId + "/pause";
+        String pauseBody = "{\"reason\":\"waiting_parts\",\"note\":\"等待滤芯\"}";
+
+        HttpResponse<String> unauthorized = postJson(pausePath, pauseBody, null, "pause-unauth-0001", Map.of());
+        assertThat(unauthorized.statusCode()).isEqualTo(401);
+        for (String nonAllowed : List.of(operatorToken, storekeeperToken)) {
+            HttpResponse<String> forbidden = postJson(pausePath, pauseBody, nonAllowed,
+                    "pause-forbid-0001", Map.of());
+            assertThat(forbidden.statusCode()).isEqualTo(403);
+            assertThat(json(forbidden).get("code")).isEqualTo("FORBIDDEN");
+        }
+        HttpResponse<String> otherTechnician = postJson(pausePath, pauseBody, otherTechnicianToken,
+                "pause-other-0001", Map.of());
+        assertThat(otherTechnician.statusCode()).isEqualTo(404);
+        assertThat(json(otherTechnician).get("code")).isEqualTo("NOT_FOUND");
+        HttpResponse<String> missingOrder = postJson("/api/work-orders/99999/pause", pauseBody,
+                technicianToken, "pause-missing-0001", Map.of());
+        assertThat(missingOrder.statusCode()).isEqualTo(404);
+        HttpResponse<String> zeroId = postJson("/api/work-orders/0/pause", pauseBody,
+                technicianToken, "pause-zero-0001", Map.of());
+        assertThat(zeroId.statusCode()).isEqualTo(400);
+        HttpResponse<String> badPath = postJson("/api/work-orders/abc/pause", pauseBody,
+                technicianToken, "pause-abc-0001", Map.of());
+        assertThat(badPath.statusCode()).isEqualTo(400);
+
+        List<String> invalidBodies = List.of(
+                "{}",
+                "{\"reason\":\"other\"}",
+                "{\"reason\":123}",
+                "{\"reason\":null}",
+                "{\"note\":\"x\"}",
+                "{\"reason\":\"waiting_parts\",\"note\":123}",
+                "{\"reason\":\"waiting_parts\",\"note\":true}",
+                "{\"reason\":\"waiting_parts\",\"note\":\"" + "中".repeat(201) + "\"}",
+                "{\"reason\":\"waiting_parts\",\"note\":\"" + "😀".repeat(201) + "\"}",
+                "{\"reason\":\"waiting_parts\",\"extra\":true}",
+                "{\"reason\":\"waiting_parts\",\"note\":null,\"extra\":1}",
+                "[",
+                "null");
+        for (String invalidBody : invalidBodies) {
+            HttpResponse<String> invalid = postJson(pausePath, invalidBody, technicianToken,
+                    "pause-valid-0001", Map.of());
+            assertThat(invalid.statusCode()).as(invalidBody).isEqualTo(400);
+            assertThat(json(invalid).get("code")).as(invalidBody).isEqualTo("VALIDATION_ERROR");
+        }
+        HttpResponse<String> missingBody = postJson(pausePath, null, technicianToken,
+                "pause-valid-0002", Map.of());
+        assertThat(missingBody.statusCode()).isEqualTo(400);
+        assertThat(json(missingBody).get("code")).isEqualTo("VALIDATION_ERROR");
+        HttpResponse<String> missingKey = postJson(pausePath, pauseBody, technicianToken, null, Map.of());
+        assertThat(missingKey.statusCode()).isEqualTo(400);
+        assertThat(json(missingKey).get("code")).isEqualTo("IDEMPOTENCY_KEY_REQUIRED");
+        assertThat(workOrderRepository.findByIdForUpdate(workOrderId).orElseThrow().status())
+                .isEqualTo("accepted");
+        assertThat(pausesFor(workOrderId)).isEmpty();
+        assertThat(historyFor(workOrderId)).hasSize(3);
+        assertThat(auditsWithAction("work_order.paused")).isEmpty();
+        assertThat(idempotencyStore.allRecords())
+                .noneMatch(record -> record.endpoint().equals("POST /api/work-orders/{id}/pause"));
+        byte[] invalidPauseUtf8 = jsonWithInvalidUtf8Byte(
+                "{\"reason\":\"waiting_parts\",\"note\":\"", "\"}");
+        HttpResponse<String> invalidUtf8NoKey = postBytes(pausePath, invalidPauseUtf8,
+                technicianToken, null, Map.of());
+        assertThat(invalidUtf8NoKey.statusCode()).isEqualTo(400);
+        assertThat(json(invalidUtf8NoKey).get("code")).isEqualTo("IDEMPOTENCY_KEY_REQUIRED");
+        HttpResponse<String> invalidUtf8Pause = postBytes(pausePath, invalidPauseUtf8,
+                technicianToken, "pause-utf8-0001", Map.of());
+        assertThat(invalidUtf8Pause.statusCode()).isEqualTo(400);
+        assertThat(json(invalidUtf8Pause).get("code")).isEqualTo("VALIDATION_ERROR");
+        assertThat(workOrderRepository.findByIdForUpdate(workOrderId).orElseThrow().status())
+                .isEqualTo("accepted");
+        assertThat(pausesFor(workOrderId)).isEmpty();
+        assertThat(auditsWithAction("work_order.paused")).isEmpty();
+        assertThat(idempotencyStore.allRecords())
+                .noneMatch(record -> record.endpoint().equals("POST /api/work-orders/{id}/pause"));
+
+        long noPermitOrderId = prepareAcceptedOrder(EQUIPMENT_B, "noise", "无许可", false, false, 0);
+        HttpResponse<String> noPermitPause = postJson("/api/work-orders/" + noPermitOrderId + "/pause",
+                pauseBody, technicianToken, "pause-nopermit-0001", Map.of());
+        assertThat(noPermitPause.statusCode()).isEqualTo(409);
+        assertThat(json(noPermitPause).get("code")).isEqualTo("SAFETY_PERMIT_NOT_RELEASED");
+        assertThat(workOrderRepository.findByIdForUpdate(noPermitOrderId).orElseThrow().status())
+                .isEqualTo("accepted");
+        assertThat(pausesFor(noPermitOrderId)).isEmpty();
+        assertThat(historyFor(noPermitOrderId)).hasSize(3);
+        assertThat(idempotencyStore.allRecords())
+                .noneMatch(record -> record.idempotencyKey().equals("pause-nopermit-0001"));
+
+        long holdOrderId = prepareAcceptedOrder(EQUIPMENT_C, "noise", "C 类阻断", false, false, 0);
+        assertThat(postJson("/api/work-orders/" + holdOrderId + "/safety-confirmations",
+                cConfirmBody(0, false, "未挂牌"), technicianToken,
+                "pause-hold-confirm-0001", Map.of()).statusCode()).isEqualTo(200);
+        HttpResponse<String> holdPause = postJson("/api/work-orders/" + holdOrderId + "/pause",
+                pauseBody, technicianToken, "pause-hold-0001", Map.of());
+        assertThat(holdPause.statusCode()).isEqualTo(409);
+        assertThat(json(holdPause).get("code")).isEqualTo("SAFETY_PERMIT_NOT_RELEASED");
+        assertThat(workOrderRepository.findByIdForUpdate(holdOrderId).orElseThrow().status())
+                .isEqualTo("accepted");
+        assertThat(pausesFor(holdOrderId)).isEmpty();
+
+        HttpResponse<String> paused = postJson(pausePath, pauseBody, technicianToken,
+                "pause-key-0001", Map.of("X-Trace-Id", "trace-pause-0001"));
+        assertThat(paused.statusCode()).isEqualTo(200);
+        assertThat(paused.headers().firstValue("Idempotent-Replay")).isEmpty();
+        Map<String, Object> pausedBody = json(paused);
+        assertThat(pausedBody.keySet()).containsExactlyInAnyOrder(
+                "work_order_id", "order_no", "status", "updated_at", "pause_id");
+        assertThat(((Number) pausedBody.get("work_order_id")).longValue()).isEqualTo(workOrderId);
+        assertThat(pausedBody.get("order_no")).isEqualTo("WO-20261217-0001");
+        assertThat(pausedBody.get("status")).isEqualTo("paused");
+        assertThat(pausedBody.get("updated_at")).isEqualTo("2026-12-17T01:00:00Z");
+        long pauseId = ((Number) pausedBody.get("pause_id")).longValue();
+        PauseRecord pauseRow = pausesFor(workOrderId).getFirst();
+        assertThat(pauseRow.id()).isEqualTo(pauseId);
+        assertThat(pauseRow.workOrderId()).isEqualTo(workOrderId);
+        assertThat(pauseRow.pausedFromStatus()).isEqualTo("accepted");
+        assertThat(pauseRow.reason()).isEqualTo("waiting_parts");
+        assertThat(pauseRow.note()).isEqualTo("等待滤芯");
+        assertThat(pauseRow.startedAt()).isEqualTo(T0);
+        assertThat(pauseRow.endedAt()).isNull();
+        assertThat(pauseRow.durationSeconds()).isNull();
+        assertThat(pauseRow.createdAt()).isEqualTo(T0);
+
+        WorkOrderActionState state = workOrderRepository.findByIdForUpdate(workOrderId).orElseThrow();
+        assertThat(state.status()).isEqualTo("paused");
+        assertThat(state.pausedFromStatus()).isEqualTo("accepted");
+        assertThat(state.pauseReason()).isEqualTo("waiting_parts");
+        assertThat(state.pauseNote()).isEqualTo("等待滤芯");
+        assertThat(state.pauseStartedAt()).isEqualTo(T0);
+        assertThat(state.pauseEndedAt()).isNull();
+        assertThat(state.startRepairAt()).isNull();
+        assertThat(state.acceptedAt()).isEqualTo(T0);
+        assertThat(state.updatedAt()).isEqualTo(T0);
+        List<StatusHistoryEntry> history = historyFor(workOrderId);
+        assertThat(history).hasSize(4);
+        assertThat(history.stream().map(StatusHistoryEntry::toStatus).toList())
+                .containsExactly("pending_dispatch", "assigned", "accepted", "paused");
+        assertThat(history.get(2).leftAt()).isEqualTo(T0);
+        assertThat(history.get(3)).isEqualTo(new StatusHistoryEntry(
+                workOrderId, "accepted", "paused", technicianId, T0, null));
+
+        List<AuditEntry> pauseAudits = auditsWithAction("work_order.paused");
+        assertThat(pauseAudits).hasSize(1);
+        AuditEntry pauseAudit = pauseAudits.getFirst();
+        assertThat(pauseAudit.actorId()).isEqualTo(technicianId);
+        assertThat(pauseAudit.actorRole()).isEqualTo("technician");
+        assertThat(pauseAudit.objectType()).isEqualTo("work_order");
+        assertThat(pauseAudit.objectId()).isEqualTo(workOrderId);
+        assertThat(pauseAudit.before()).containsExactlyInAnyOrderEntriesOf(Map.of("status", "accepted"));
+        assertThat(pauseAudit.after().keySet()).containsExactlyInAnyOrder(
+                "status", "paused_from_status", "pause_reason", "pause_note",
+                "pause_started_at", "pause_id");
+        assertThat(pauseAudit.after())
+                .containsEntry("status", "paused")
+                .containsEntry("paused_from_status", "accepted")
+                .containsEntry("pause_reason", "waiting_parts")
+                .containsEntry("pause_note", "等待滤芯")
+                .containsEntry("pause_started_at", T0)
+                .containsEntry("pause_id", pauseId);
+        assertThat(pauseAudit.traceId()).isEqualTo("trace-pause-0001");
+        assertThat(pauseAudit.ip()).isNotBlank();
+        assertThat(pauseAudit.createdAt()).isEqualTo(T0);
+
+        IdempotencyRecord pauseRecord = idempotencyStore.allRecords().stream()
+                .filter(record -> record.endpoint().equals("POST /api/work-orders/{id}/pause"))
+                .findFirst().orElseThrow();
+        assertThat(pauseRecord.actorId()).isEqualTo(technicianId);
+        assertThat(pauseRecord.idempotencyKey()).isEqualTo("pause-key-0001");
+        assertThat(pauseRecord.responseStatus()).isEqualTo(200);
+        assertThat(pauseRecord.requestHash()).isEqualTo(
+                HashService.requestHash("POST", pausePath, null, pauseBody));
+
+        String reorderedBody = "{\"note\":\"等待滤芯\",\"reason\":\"waiting_parts\"}";
+        HttpResponse<String> replay = postJson(pausePath, reorderedBody, technicianToken,
+                "pause-key-0001", Map.of());
+        assertThat(replay.statusCode()).isEqualTo(200);
+        assertThat(replay.headers().firstValue("Idempotent-Replay")).contains("true");
+        assertThat(json(replay)).isEqualTo(pausedBody);
+        assertThat(pausesFor(workOrderId)).hasSize(1);
+        assertThat(auditsWithAction("work_order.paused")).hasSize(1);
+
+        HttpResponse<String> conflict = postJson(pausePath,
+                "{\"reason\":\"waiting_parts\",\"note\":\"不同\"}", technicianToken,
+                "pause-key-0001", Map.of());
+        assertThat(conflict.statusCode()).isEqualTo(409);
+        assertThat(json(conflict).get("code")).isEqualTo("IDEMPOTENCY_KEY_CONFLICT");
+
+        HttpResponse<String> secondPause = postJson(pausePath, pauseBody, technicianToken,
+                "pause-key-0002", Map.of());
+        assertThat(secondPause.statusCode()).isEqualTo(409);
+        assertThat(json(secondPause).get("code")).isEqualTo("INVALID_TRANSITION");
+        assertThat(pausesFor(workOrderId)).hasSize(1);
+        assertThat(auditsWithAction("work_order.paused")).hasSize(1);
+        List<AuditEntry> rejectedAudits = auditsWithAction("work_order.transition_rejected");
+        assertThat(rejectedAudits).hasSize(1);
+        assertThat(rejectedAudits.getFirst().before()).containsEntry("status", "paused");
+        assertThat(rejectedAudits.getFirst().after())
+                .containsEntry("attempted_action", "pause")
+                .containsEntry("expected_from", "accepted/in_progress")
+                .containsEntry("to_status", null)
+                .containsEntry("error_code", "INVALID_TRANSITION");
+
+        long supervisorOrderId = prepareAcceptedOrder(EQUIPMENT_C, "vibration", "主管暂停", false, true, 0);
+        HttpResponse<String> supervisorPaused = postJson(
+                "/api/work-orders/" + supervisorOrderId + "/pause",
+                "{\"reason\":\"waiting_parts\"}", supervisorToken,
+                "pause-supervisor-0001", Map.of());
+        assertThat(supervisorPaused.statusCode()).isEqualTo(200);
+        assertThat(json(supervisorPaused).get("status")).isEqualTo("paused");
+        AuditEntry supervisorAudit = auditsWithAction("work_order.paused").getLast();
+        assertThat(supervisorAudit.actorId()).isEqualTo(supervisorId);
+        assertThat(supervisorAudit.actorRole()).isEqualTo("supervisor");
+        assertThat(supervisorAudit.after().keySet()).contains("pause_note");
+        assertThat(supervisorAudit.after()).containsEntry("pause_note", null);
+        PauseRecord supervisorPause = pausesFor(supervisorOrderId).getFirst();
+        assertThat(supervisorPause.note()).isNull();
+        assertThat(workOrderRepository.findByIdForUpdate(supervisorOrderId).orElseThrow().status())
+                .isEqualTo("paused");
+
+        long longNoteOrderId = prepareAcceptedOrder(EQUIPMENT_C, "overheat", "长备注", false, true, 0);
+        Map<String, Object> longNoteBody = new LinkedHashMap<>();
+        longNoteBody.put("reason", "waiting_parts");
+        longNoteBody.put("note", "😀".repeat(200));
+        HttpResponse<String> longNotePause = postJson(
+                "/api/work-orders/" + longNoteOrderId + "/pause",
+                jsonMapper.writeValueAsString(longNoteBody), technicianToken,
+                "pause-longnote-0001", Map.of());
+        assertThat(longNotePause.statusCode()).isEqualTo(200);
+        assertThat(pausesFor(longNoteOrderId).getFirst().note()).isEqualTo("😀".repeat(200));
+    }
+
+    @Test
+    void continueRepairFromAcceptedPausedCreatesFirstCycleWithGateChecks() throws Exception {
+        long workOrderId = prepareAcceptedOrder(EQUIPMENT_A, "overheat", "等备件", false, true, 0);
+        catalogRepository.addActiveDowntime(EQUIPMENT_A,
+                new ActiveDowntimeRecord(1L, T0, "排气温度高", "active"));
+        catalogRepository.linkActiveDowntimeWorkOrder(EQUIPMENT_A, workOrderId);
+        long partId = inventoryRepository.addSparePart("SP-FILTER-001", "空气滤芯", "个",
+                new BigDecimal("0.00"), new BigDecimal("2.00"), "CNY", new BigDecimal("15.00"), T0, T0);
+        assertThat(postJson("/api/work-orders/" + workOrderId + "/pause",
+                "{\"reason\":\"waiting_parts\",\"note\":\"等滤芯\"}", technicianToken,
+                "continue-setup-pause-0001", Map.of()).statusCode()).isEqualTo(200);
+        String continuePath = "/api/work-orders/" + workOrderId + "/continue-repair";
+        String continueBody = startBody(2);
+
+        HttpResponse<String> unauthorized = postJson(continuePath, continueBody, null,
+                "continue-unauth-0001", Map.of());
+        assertThat(unauthorized.statusCode()).isEqualTo(401);
+        for (String nonAllowed : List.of(operatorToken, storekeeperToken)) {
+            HttpResponse<String> forbidden = postJson(continuePath, continueBody, nonAllowed,
+                    "continue-forbid-0001", Map.of());
+            assertThat(forbidden.statusCode()).isEqualTo(403);
+            assertThat(json(forbidden).get("code")).isEqualTo("FORBIDDEN");
+        }
+        HttpResponse<String> otherTechnician = postJson(continuePath, continueBody, otherTechnicianToken,
+                "continue-other-0001", Map.of());
+        assertThat(otherTechnician.statusCode()).isEqualTo(404);
+        assertThat(json(otherTechnician).get("code")).isEqualTo("NOT_FOUND");
+        HttpResponse<String> missingOrder = postJson("/api/work-orders/99999/continue-repair",
+                continueBody, technicianToken, "continue-missing-0001", Map.of());
+        assertThat(missingOrder.statusCode()).isEqualTo(404);
+        HttpResponse<String> zeroId = postJson("/api/work-orders/0/continue-repair",
+                continueBody, technicianToken, "continue-zero-0001", Map.of());
+        assertThat(zeroId.statusCode()).isEqualTo(400);
+        HttpResponse<String> badPath = postJson("/api/work-orders/abc/continue-repair",
+                continueBody, technicianToken, "continue-abc-0001", Map.of());
+        assertThat(badPath.statusCode()).isEqualTo(400);
+
+        List<String> invalidBodies = List.of(
+                "{}",
+                "{\"expected_permit_version\":-1}",
+                "{\"expected_permit_version\":\"2\"}",
+                "{\"expected_permit_version\":2.75}",
+                "{\"expected_permit_version\":2.0}",
+                "{\"expected_permit_version\":true}",
+                "{\"expected_permit_version\":null}",
+                "{\"expected_permit_version\":2147483648}",
+                "{\"expected_permit_version\":2,\"extra\":true}",
+                "{");
+        for (String invalidBody : invalidBodies) {
+            HttpResponse<String> invalid = postJson(continuePath, invalidBody, technicianToken,
+                    "continue-valid-0001", Map.of());
+            assertThat(invalid.statusCode()).as(invalidBody).isEqualTo(400);
+            assertThat(json(invalid).get("code")).as(invalidBody).isEqualTo("VALIDATION_ERROR");
+        }
+        HttpResponse<String> missingBody = postJson(continuePath, null, technicianToken,
+                "continue-valid-0002", Map.of());
+        assertThat(missingBody.statusCode()).isEqualTo(400);
+        HttpResponse<String> missingKey = postJson(continuePath, continueBody, technicianToken, null, Map.of());
+        assertThat(missingKey.statusCode()).isEqualTo(400);
+        assertThat(json(missingKey).get("code")).isEqualTo("IDEMPOTENCY_KEY_REQUIRED");
+        assertThat(workOrderRepository.findByIdForUpdate(workOrderId).orElseThrow().status())
+                .isEqualTo("paused");
+        assertThat(cyclesFor(workOrderId)).isEmpty();
+        assertThat(auditsWithAction("work_order.resumed")).isEmpty();
+        assertThat(idempotencyStore.allRecords()).noneMatch(
+                record -> record.endpoint().equals("POST /api/work-orders/{id}/continue-repair"));
+
+        inventoryRepository.insertStockMovement(partId, workOrderId, null, "issue",
+                new BigDecimal("1.00"), storekeeperId, null, T0.minusSeconds(60));
+        HttpResponse<String> wrongVersion = postJson(continuePath, startBody(1), technicianToken,
+                "continue-version-0001", Map.of());
+        assertThat(wrongVersion.statusCode()).isEqualTo(409);
+        assertThat(json(wrongVersion).get("code")).isEqualTo("PERMIT_VERSION_CONFLICT");
+        assertThat(workOrderRepository.findByIdForUpdate(workOrderId).orElseThrow().status())
+                .isEqualTo("paused");
+        assertThat(cyclesFor(workOrderId)).isEmpty();
+
+        permitRepository.insertPermit(workOrderId, 3, "full", "HOLD", T0, supervisorId, T0);
+        HttpResponse<String> holdContinue = postJson(continuePath, startBody(3), technicianToken,
+                "continue-hold-0001", Map.of());
+        assertThat(holdContinue.statusCode()).isEqualTo(409);
+        assertThat(json(holdContinue).get("code")).isEqualTo("SAFETY_PERMIT_NOT_RELEASED");
+        assertThat(workOrderRepository.findByIdForUpdate(workOrderId).orElseThrow().status())
+                .isEqualTo("paused");
+        assertThat(cyclesFor(workOrderId)).isEmpty();
+
+        permitRepository.insertPermit(workOrderId, 4, "full", "RELEASE", T0, supervisorId, T0);
+        inventoryRepository.insertStockMovement(partId, null, null, "receive",
+                new BigDecimal("2.00"), storekeeperId, "补货", T0);
+        HttpResponse<String> noIssue = postJson(continuePath, startBody(4), technicianToken,
+                "continue-noissue-0001", Map.of());
+        assertThat(noIssue.statusCode()).isEqualTo(409);
+        assertThat(json(noIssue).get("code")).isEqualTo("CONTINUE_CONDITION_NOT_MET");
+        assertThat(workOrderRepository.findByIdForUpdate(workOrderId).orElseThrow().status())
+                .isEqualTo("paused");
+        assertThat(cyclesFor(workOrderId)).isEmpty();
+        assertThat(auditsWithAction("work_order.resumed")).isEmpty();
+        assertThat(idempotencyStore.allRecords())
+                .noneMatch(record -> record.idempotencyKey().equals("continue-noissue-0001"));
+
+        inventoryRepository.insertStockMovement(partId, workOrderId, null, "issue",
+                new BigDecimal("1.00"), storekeeperId, null, T0);
+        Instant continueAt = T0.plusSeconds(120);
+        clock.setInstant(continueAt);
+        String finalContinueBody = startBody(4);
+        HttpResponse<String> continued = postJson(continuePath, finalContinueBody, technicianToken,
+                "continue-key-0001", Map.of("X-Trace-Id", "trace-continue-0001"));
+        assertThat(continued.statusCode()).isEqualTo(200);
+        assertThat(continued.headers().firstValue("Idempotent-Replay")).isEmpty();
+        Map<String, Object> continuedBody = json(continued);
+        assertThat(continuedBody.keySet()).containsExactlyInAnyOrder(
+                "work_order_id", "order_no", "status", "updated_at", "repair_cycle");
+        assertThat(((Number) continuedBody.get("work_order_id")).longValue()).isEqualTo(workOrderId);
+        assertThat(continuedBody.get("order_no")).isEqualTo("WO-20261217-0001");
+        assertThat(continuedBody.get("status")).isEqualTo("in_progress");
+        assertThat(continuedBody.get("updated_at")).isEqualTo("2026-12-17T01:02:00Z");
+        Map<String, Object> cycleBody = map(continuedBody.get("repair_cycle"));
+        assertThat(cycleBody.keySet()).containsExactlyInAnyOrder(
+                "id", "work_order_id", "cycle_no", "started_at", "ended_at",
+                "pause_seconds", "is_rework", "created_at", "repair_record");
+        assertThat(((Number) cycleBody.get("cycle_no")).intValue()).isEqualTo(1);
+        assertThat(cycleBody.get("started_at")).isEqualTo("2026-12-17T01:02:00Z");
+        assertThat(cycleBody.get("ended_at")).isNull();
+        assertThat(((Number) cycleBody.get("pause_seconds")).longValue()).isZero();
+        assertThat(cycleBody.get("is_rework")).isEqualTo(false);
+        assertThat(cycleBody.get("created_at")).isEqualTo("2026-12-17T01:02:00Z");
+        assertThat(cycleBody.get("repair_record")).isNull();
+
+        WorkOrderActionState state = workOrderRepository.findByIdForUpdate(workOrderId).orElseThrow();
+        assertThat(state.status()).isEqualTo("in_progress");
+        assertThat(state.startRepairAt()).isEqualTo(continueAt);
+        assertThat(state.pauseEndedAt()).isEqualTo(continueAt);
+        assertThat(state.pausedFromStatus()).isEqualTo("accepted");
+        assertThat(state.pauseReason()).isEqualTo("waiting_parts");
+        assertThat(state.pauseNote()).isEqualTo("等滤芯");
+        assertThat(state.pauseStartedAt()).isEqualTo(T0);
+        assertThat(state.acceptedAt()).isEqualTo(T0);
+        assertThat(state.updatedAt()).isEqualTo(continueAt);
+        PauseRecord pauseRow = pausesFor(workOrderId).getFirst();
+        assertThat(pauseRow.endedAt()).isEqualTo(continueAt);
+        assertThat(pauseRow.durationSeconds()).isEqualTo(120L);
+        assertThat(repairRepository.allCycles()).hasSize(1);
+        assertThat(cyclesFor(workOrderId).getFirst().pauseSeconds()).isZero();
+        assertThat(cyclesFor(workOrderId).getFirst().cycleNo()).isEqualTo(1);
+        assertThat(catalogRepository.findEquipmentById(EQUIPMENT_A).orElseThrow().status())
+                .isEqualTo("maintenance");
+        assertThat(catalogRepository.findEquipmentById(EQUIPMENT_A).orElseThrow().updatedAt())
+                .isEqualTo(continueAt);
+
+        List<StatusHistoryEntry> history = historyFor(workOrderId);
+        assertThat(history).hasSize(5);
+        assertThat(history).containsExactly(
+                new StatusHistoryEntry(workOrderId, null, "pending_dispatch", operatorId, T0, T0),
+                new StatusHistoryEntry(workOrderId, "pending_dispatch", "assigned", supervisorId, T0, T0),
+                new StatusHistoryEntry(workOrderId, "assigned", "accepted", technicianId, T0, T0),
+                new StatusHistoryEntry(workOrderId, "accepted", "paused", technicianId, T0, continueAt),
+                new StatusHistoryEntry(workOrderId, "paused", "in_progress", technicianId, continueAt, null));
+
+        List<AuditEntry> resumedAudits = auditsWithAction("work_order.resumed");
+        assertThat(resumedAudits).hasSize(1);
+        AuditEntry resumedAudit = resumedAudits.getFirst();
+        assertThat(resumedAudit.actorId()).isEqualTo(technicianId);
+        assertThat(resumedAudit.actorRole()).isEqualTo("technician");
+        assertThat(resumedAudit.objectType()).isEqualTo("work_order");
+        assertThat(resumedAudit.objectId()).isEqualTo(workOrderId);
+        assertThat(resumedAudit.before()).containsExactlyInAnyOrderEntriesOf(Map.of("status", "paused"));
+        assertThat(resumedAudit.after().keySet()).containsExactlyInAnyOrder(
+                "status", "pause_ended_at", "cycle_no", "pause_seconds", "start_repair_at");
+        assertThat(resumedAudit.after())
+                .containsEntry("status", "in_progress")
+                .containsEntry("pause_ended_at", continueAt)
+                .containsEntry("cycle_no", 1)
+                .containsEntry("pause_seconds", 0L)
+                .containsEntry("start_repair_at", continueAt);
+        assertThat(resumedAudit.traceId()).isEqualTo("trace-continue-0001");
+        assertThat(resumedAudit.ip()).isNotBlank();
+        assertThat(resumedAudit.createdAt()).isEqualTo(continueAt);
+
+        IdempotencyRecord continueRecord = idempotencyStore.allRecords().stream()
+                .filter(record -> record.endpoint().equals("POST /api/work-orders/{id}/continue-repair"))
+                .findFirst().orElseThrow();
+        assertThat(continueRecord.actorId()).isEqualTo(technicianId);
+        assertThat(continueRecord.idempotencyKey()).isEqualTo("continue-key-0001");
+        assertThat(continueRecord.responseStatus()).isEqualTo(200);
+        assertThat(continueRecord.requestHash()).isEqualTo(
+                HashService.requestHash("POST", continuePath, null, finalContinueBody));
+
+        HttpResponse<String> replay = postJson(continuePath, "{\"expected_permit_version\" : 4}",
+                technicianToken, "continue-key-0001", Map.of());
+        assertThat(replay.statusCode()).isEqualTo(200);
+        assertThat(replay.headers().firstValue("Idempotent-Replay")).contains("true");
+        assertThat(json(replay)).isEqualTo(continuedBody);
+        assertThat(repairRepository.allCycles()).hasSize(1);
+        assertThat(auditsWithAction("work_order.resumed")).hasSize(1);
+        HttpResponse<String> floatReplay = postJson(continuePath,
+                "{\"expected_permit_version\":4.0}", technicianToken, "continue-key-0001", Map.of());
+        assertThat(floatReplay.statusCode()).isEqualTo(400);
+        assertThat(json(floatReplay).get("code")).isEqualTo("VALIDATION_ERROR");
+        assertThat(repairRepository.allCycles()).hasSize(1);
+        assertThat(auditsWithAction("work_order.resumed")).hasSize(1);
+        HttpResponse<String> conflict = postJson(continuePath, continueBody, technicianToken,
+                "continue-key-0001", Map.of());
+        assertThat(conflict.statusCode()).isEqualTo(409);
+        assertThat(json(conflict).get("code")).isEqualTo("IDEMPOTENCY_KEY_CONFLICT");
+
+        HttpResponse<String> secondContinue = postJson(continuePath, finalContinueBody, technicianToken,
+                "continue-key-0002", Map.of());
+        assertThat(secondContinue.statusCode()).isEqualTo(409);
+        assertThat(json(secondContinue).get("code")).isEqualTo("INVALID_TRANSITION");
+        AuditEntry rejected = auditsWithAction("work_order.transition_rejected").getLast();
+        assertThat(rejected.before()).containsEntry("status", "in_progress");
+        assertThat(rejected.after())
+                .containsEntry("attempted_action", "continue_repair")
+                .containsEntry("expected_from", "paused")
+                .containsEntry("to_status", null)
+                .containsEntry("error_code", "INVALID_TRANSITION");
+
+        long supervisorOrderId = prepareAcceptedOrder(EQUIPMENT_C, "overheat", "主管恢复", false, true, 0);
+        assertThat(postJson("/api/work-orders/" + supervisorOrderId + "/pause",
+                "{\"reason\":\"waiting_parts\"}", technicianToken,
+                "continue-sup-pause-0001", Map.of()).statusCode()).isEqualTo(200);
+        inventoryRepository.insertStockMovement(partId, supervisorOrderId, null, "issue",
+                new BigDecimal("1.00"), storekeeperId, null, continueAt);
+        HttpResponse<String> supervisorContinue = postJson(
+                "/api/work-orders/" + supervisorOrderId + "/continue-repair", startBody(1),
+                supervisorToken, "continue-supervisor-0001", Map.of());
+        assertThat(supervisorContinue.statusCode()).isEqualTo(200);
+        assertThat(json(supervisorContinue).get("status")).isEqualTo("in_progress");
+        AuditEntry supervisorAudit = auditsWithAction("work_order.resumed").getLast();
+        assertThat(supervisorAudit.actorId()).isEqualTo(supervisorId);
+        assertThat(supervisorAudit.actorRole()).isEqualTo("supervisor");
+        assertThat(supervisorAudit.objectId()).isEqualTo(supervisorOrderId);
+    }
+
+    @Test
+    void inProgressPauseAndContinueAccumulatesPauseSecondsOnSameCycleWithEquipmentTransitions()
+            throws Exception {
+        long workOrderId = prepareAcceptedOrder(EQUIPMENT_A, "overheat", "维修中暂停", false, true, 0);
+        catalogRepository.addActiveDowntime(EQUIPMENT_A,
+                new ActiveDowntimeRecord(1L, T0, "排气温度高", "active"));
+        catalogRepository.linkActiveDowntimeWorkOrder(EQUIPMENT_A, workOrderId);
+        long partId = inventoryRepository.addSparePart("SP-OIL-001", "润滑油", "桶",
+                new BigDecimal("0.00"), new BigDecimal("1.00"), "CNY", new BigDecimal("30.00"), T0, T0);
+
+        HttpResponse<String> started = postJson("/api/work-orders/" + workOrderId + "/start",
+                startBody(2), technicianToken, "inprog-start-0001", Map.of());
+        assertThat(started.statusCode()).isEqualTo(200);
+        long cycleId = ((Number) map(json(started).get("repair_cycle")).get("id")).longValue();
+        assertThat(catalogRepository.findEquipmentById(EQUIPMENT_A).orElseThrow().status())
+                .isEqualTo("maintenance");
+
+        Instant firstPauseAt = T0.plusSeconds(300);
+        clock.setInstant(firstPauseAt);
+        permitRepository.insertPermit(workOrderId, 3, "full", "HOLD", firstPauseAt, supervisorId, firstPauseAt);
+        HttpResponse<String> firstPause = postJson("/api/work-orders/" + workOrderId + "/pause",
+                "{\"reason\":\"waiting_parts\",\"note\":\"等零件\"}", technicianToken,
+                "inprog-pause-0001", Map.of("X-Trace-Id", "trace-inprog-pause-0001"));
+        assertThat(firstPause.statusCode()).isEqualTo(200);
+        assertThat(json(firstPause).get("status")).isEqualTo("paused");
+        WorkOrderActionState pausedState = workOrderRepository.findByIdForUpdate(workOrderId).orElseThrow();
+        assertThat(pausedState.status()).isEqualTo("paused");
+        assertThat(pausedState.pausedFromStatus()).isEqualTo("in_progress");
+        assertThat(pausedState.pauseReason()).isEqualTo("waiting_parts");
+        assertThat(pausedState.pauseNote()).isEqualTo("等零件");
+        assertThat(pausedState.pauseStartedAt()).isEqualTo(firstPauseAt);
+        assertThat(pausedState.pauseEndedAt()).isNull();
+        assertThat(pausedState.startRepairAt()).isEqualTo(T0);
+        assertThat(pausedState.updatedAt()).isEqualTo(firstPauseAt);
+        assertThat(cyclesFor(workOrderId)).hasSize(1);
+        assertThat(cyclesFor(workOrderId).getFirst().pauseSeconds()).isZero();
+        assertThat(catalogRepository.findEquipmentById(EQUIPMENT_A).orElseThrow().status())
+                .isEqualTo("down");
+        assertThat(catalogRepository.findEquipmentById(EQUIPMENT_A).orElseThrow().updatedAt())
+                .isEqualTo(firstPauseAt);
+        PauseRecord firstPauseRow = pausesFor(workOrderId).getFirst();
+        assertThat(firstPauseRow.pausedFromStatus()).isEqualTo("in_progress");
+        assertThat(firstPauseRow.reason()).isEqualTo("waiting_parts");
+        assertThat(firstPauseRow.note()).isEqualTo("等零件");
+        assertThat(firstPauseRow.startedAt()).isEqualTo(firstPauseAt);
+        assertThat(firstPauseRow.endedAt()).isNull();
+        AuditEntry firstPauseAudit = auditsWithAction("work_order.paused").getFirst();
+        assertThat(firstPauseAudit.before()).containsExactlyInAnyOrderEntriesOf(Map.of("status", "in_progress"));
+        assertThat(firstPauseAudit.after())
+                .containsEntry("paused_from_status", "in_progress")
+                .containsEntry("pause_note", "等零件");
+        assertThat(firstPauseAudit.traceId()).isEqualTo("trace-inprog-pause-0001");
+
+        Instant firstContinueAt = T0.plusSeconds(480);
+        clock.setInstant(firstContinueAt);
+        inventoryRepository.insertStockMovement(partId, workOrderId, null, "issue",
+                new BigDecimal("1.00"), storekeeperId, null, firstContinueAt);
+        HttpResponse<String> wrongPermit = postJson(
+                "/api/work-orders/" + workOrderId + "/continue-repair", startBody(3),
+                technicianToken, "inprog-continue-hold-0001", Map.of());
+        assertThat(wrongPermit.statusCode()).isEqualTo(409);
+        assertThat(json(wrongPermit).get("code")).isEqualTo("SAFETY_PERMIT_NOT_RELEASED");
+        assertThat(workOrderRepository.findByIdForUpdate(workOrderId).orElseThrow().status())
+                .isEqualTo("paused");
+        assertThat(pausesFor(workOrderId).getFirst().endedAt()).isNull();
+
+        permitRepository.insertPermit(workOrderId, 4, "full", "RELEASE", firstContinueAt, supervisorId,
+                firstContinueAt);
+        HttpResponse<String> firstContinue = postJson(
+                "/api/work-orders/" + workOrderId + "/continue-repair", startBody(4),
+                technicianToken, "inprog-continue-0001", Map.of("X-Trace-Id", "trace-inprog-continue-0001"));
+        assertThat(firstContinue.statusCode()).isEqualTo(200);
+        Map<String, Object> firstContinueBody = json(firstContinue);
+        assertThat(firstContinueBody.get("status")).isEqualTo("in_progress");
+        assertThat(firstContinueBody.get("updated_at")).isEqualTo("2026-12-17T01:08:00Z");
+        Map<String, Object> cycleBody = map(firstContinueBody.get("repair_cycle"));
+        assertThat(((Number) cycleBody.get("id")).longValue()).isEqualTo(cycleId);
+        assertThat(((Number) cycleBody.get("cycle_no")).intValue()).isEqualTo(1);
+        assertThat(cycleBody.get("started_at")).isEqualTo("2026-12-17T01:00:00Z");
+        assertThat(cycleBody.get("ended_at")).isNull();
+        assertThat(((Number) cycleBody.get("pause_seconds")).longValue()).isEqualTo(180L);
+        assertThat(cycleBody.get("is_rework")).isEqualTo(false);
+        assertThat(cycleBody.get("created_at")).isEqualTo("2026-12-17T01:00:00Z");
+        assertThat(cyclesFor(workOrderId)).hasSize(1);
+        PauseRecord closedFirstPause = pausesFor(workOrderId).getFirst();
+        assertThat(closedFirstPause.endedAt()).isEqualTo(firstContinueAt);
+        assertThat(closedFirstPause.durationSeconds()).isEqualTo(180L);
+        WorkOrderActionState resumedState = workOrderRepository.findByIdForUpdate(workOrderId).orElseThrow();
+        assertThat(resumedState.status()).isEqualTo("in_progress");
+        assertThat(resumedState.startRepairAt()).isEqualTo(firstContinueAt);
+        assertThat(resumedState.pauseEndedAt()).isEqualTo(firstContinueAt);
+        assertThat(resumedState.pausedFromStatus()).isEqualTo("in_progress");
+        assertThat(resumedState.pauseReason()).isEqualTo("waiting_parts");
+        assertThat(resumedState.pauseNote()).isEqualTo("等零件");
+        assertThat(resumedState.pauseStartedAt()).isEqualTo(firstPauseAt);
+        assertThat(resumedState.updatedAt()).isEqualTo(firstContinueAt);
+        assertThat(catalogRepository.findEquipmentById(EQUIPMENT_A).orElseThrow().status())
+                .isEqualTo("maintenance");
+        assertThat(catalogRepository.findEquipmentById(EQUIPMENT_A).orElseThrow().updatedAt())
+                .isEqualTo(firstContinueAt);
+        assertThat(auditsWithAction("work_order.resumed")).hasSize(1);
+        AuditEntry firstResumeAudit = auditsWithAction("work_order.resumed").getFirst();
+        assertThat(firstResumeAudit.before()).containsExactlyInAnyOrderEntriesOf(Map.of("status", "paused"));
+        assertThat(firstResumeAudit.after().keySet()).containsExactlyInAnyOrder(
+                "status", "pause_ended_at", "cycle_no", "pause_seconds", "start_repair_at");
+        assertThat(firstResumeAudit.after())
+                .containsEntry("status", "in_progress")
+                .containsEntry("pause_ended_at", firstContinueAt)
+                .containsEntry("cycle_no", 1)
+                .containsEntry("pause_seconds", 180L)
+                .containsEntry("start_repair_at", firstContinueAt);
+        assertThat(firstResumeAudit.traceId()).isEqualTo("trace-inprog-continue-0001");
+        List<StatusHistoryEntry> historyAfterFirst = historyFor(workOrderId);
+        assertThat(historyAfterFirst).hasSize(6);
+        assertThat(historyAfterFirst.stream().map(StatusHistoryEntry::toStatus).toList())
+                .containsExactly("pending_dispatch", "assigned", "accepted", "in_progress", "paused", "in_progress");
+        assertThat(historyAfterFirst.get(3).leftAt()).isEqualTo(firstPauseAt);
+        assertThat(historyAfterFirst.get(4).leftAt()).isEqualTo(firstContinueAt);
+        assertThat(historyAfterFirst.get(5)).isEqualTo(new StatusHistoryEntry(
+                workOrderId, "paused", "in_progress", technicianId, firstContinueAt, null));
+
+        Instant secondPauseAt = T0.plusSeconds(600);
+        clock.setInstant(secondPauseAt);
+        HttpResponse<String> secondPause = postJson("/api/work-orders/" + workOrderId + "/pause",
+                "{\"reason\":\"waiting_parts\",\"note\":\"第二次等件\"}", technicianToken,
+                "inprog-pause-0002", Map.of());
+        assertThat(secondPause.statusCode()).isEqualTo(200);
+        assertThat(pausesFor(workOrderId)).hasSize(2);
+        PauseRecord secondOpenPause = pausesFor(workOrderId).get(1);
+        assertThat(secondOpenPause.pausedFromStatus()).isEqualTo("in_progress");
+        assertThat(secondOpenPause.note()).isEqualTo("第二次等件");
+        assertThat(secondOpenPause.startedAt()).isEqualTo(secondPauseAt);
+        assertThat(secondOpenPause.endedAt()).isNull();
+        WorkOrderActionState secondPausedState = workOrderRepository.findByIdForUpdate(workOrderId).orElseThrow();
+        assertThat(secondPausedState.pauseStartedAt()).isEqualTo(secondPauseAt);
+        assertThat(secondPausedState.pauseNote()).isEqualTo("第二次等件");
+        assertThat(secondPausedState.startRepairAt()).isEqualTo(firstContinueAt);
+        assertThat(secondPausedState.pausedFromStatus()).isEqualTo("in_progress");
+        assertThat(catalogRepository.findEquipmentById(EQUIPMENT_A).orElseThrow().status()).isEqualTo("down");
+
+        Instant secondContinueAt = T0.plusSeconds(660);
+        clock.setInstant(secondContinueAt);
+        inventoryRepository.insertStockMovement(partId, workOrderId, null, "issue",
+                new BigDecimal("1.00"), storekeeperId, null, secondContinueAt);
+        HttpResponse<String> secondContinue = postJson(
+                "/api/work-orders/" + workOrderId + "/continue-repair", startBody(4),
+                technicianToken, "inprog-continue-0002", Map.of());
+        assertThat(secondContinue.statusCode()).isEqualTo(200);
+        Map<String, Object> secondContinueBody = json(secondContinue);
+        Map<String, Object> secondCycleBody = map(secondContinueBody.get("repair_cycle"));
+        assertThat(((Number) secondCycleBody.get("id")).longValue()).isEqualTo(cycleId);
+        assertThat(((Number) secondCycleBody.get("cycle_no")).intValue()).isEqualTo(1);
+        assertThat(((Number) secondCycleBody.get("pause_seconds")).longValue()).isEqualTo(240L);
+        assertThat(cyclesFor(workOrderId)).hasSize(1);
+        assertThat(cyclesFor(workOrderId).getFirst().cycleNo()).isEqualTo(1);
+        assertThat(cyclesFor(workOrderId).getFirst().pauseSeconds()).isEqualTo(240L);
+        PauseRecord closedSecondPause = pausesFor(workOrderId).get(1);
+        assertThat(closedSecondPause.endedAt()).isEqualTo(secondContinueAt);
+        assertThat(closedSecondPause.durationSeconds()).isEqualTo(60L);
+        assertThat(pausesFor(workOrderId).get(0).durationSeconds()).isEqualTo(180L);
+        WorkOrderActionState secondResumedState = workOrderRepository.findByIdForUpdate(workOrderId).orElseThrow();
+        assertThat(secondResumedState.status()).isEqualTo("in_progress");
+        assertThat(secondResumedState.startRepairAt()).isEqualTo(secondContinueAt);
+        assertThat(secondResumedState.pauseEndedAt()).isEqualTo(secondContinueAt);
+        assertThat(secondResumedState.pauseStartedAt()).isEqualTo(secondPauseAt);
+        assertThat(secondResumedState.pauseNote()).isEqualTo("第二次等件");
+        assertThat(catalogRepository.findEquipmentById(EQUIPMENT_A).orElseThrow().status())
+                .isEqualTo("maintenance");
+        AuditEntry secondResumeAudit = auditsWithAction("work_order.resumed").getLast();
+        assertThat(secondResumeAudit.after())
+                .containsEntry("cycle_no", 1)
+                .containsEntry("pause_seconds", 240L)
+                .containsEntry("pause_ended_at", secondContinueAt)
+                .containsEntry("start_repair_at", secondContinueAt);
+        assertThat(historyFor(workOrderId)).hasSize(8);
+        assertThat(repairRepository.allCycles()).hasSize(1);
+    }
+
+    @Test
+    void e2e02PauseReplenishReserveIssueContinuePath() throws Exception {
+        long workOrderId = createManualOrder(EQUIPMENT_C, "noise", "已接单缺备件", true);
+        catalogRepository.addActiveDowntime(EQUIPMENT_C,
+                new ActiveDowntimeRecord(1L, T0, "异常噪声", "active"));
+        catalogRepository.linkActiveDowntimeWorkOrder(EQUIPMENT_C, workOrderId);
+        long partId = inventoryRepository.addSparePart("SP-FILTER-001", "空气滤芯", "个",
+                new BigDecimal("0.00"), new BigDecimal("2.00"), "CNY", new BigDecimal("15.00"), T0, T0);
+        assertThat(catalogRepository.findEquipmentById(EQUIPMENT_C).orElseThrow().status()).isEqualTo("down");
+
+        assertThat(postJson("/api/work-orders/" + workOrderId + "/dispatch",
+                "{\"technician_id\":" + technicianId + "}", supervisorToken,
+                "e2e-dispatch-0001", Map.of()).statusCode()).isEqualTo(200);
+        assertThat(postJson("/api/work-orders/" + workOrderId + "/accept", null, technicianToken,
+                "e2e-accept-0001", Map.of()).statusCode()).isEqualTo(200);
+        assertThat(postJson("/api/work-orders/" + workOrderId + "/safety-confirmations",
+                cConfirmBody(0, true, "已挂牌"), technicianToken,
+                "e2e-confirm-0001", Map.of()).statusCode()).isEqualTo(200);
+
+        HttpResponse<String> insufficient = postJson("/api/work-orders/" + workOrderId + "/reservations",
+                reserveBody(partId, "1.00"), technicianToken, "e2e-reserve-0001", Map.of());
+        assertThat(insufficient.statusCode()).isEqualTo(409);
+        assertThat(json(insufficient).get("code")).isEqualTo("INSUFFICIENT_STOCK");
+        assertThat(inventoryRepository.allReservations()).isEmpty();
+
+        HttpResponse<String> paused = postJson("/api/work-orders/" + workOrderId + "/pause",
+                "{\"reason\":\"waiting_parts\",\"note\":\"缺滤芯\"}", technicianToken,
+                "e2e-pause-0001", Map.of());
+        assertThat(paused.statusCode()).isEqualTo(200);
+        assertThat(workOrderRepository.findByIdForUpdate(workOrderId).orElseThrow().status())
+                .isEqualTo("paused");
+        assertThat(catalogRepository.findEquipmentById(EQUIPMENT_C).orElseThrow().status())
+                .isEqualTo("down");
+        assertThat(catalogRepository.findActiveDowntime(EQUIPMENT_C)).isPresent();
+        assertThat(downtimeRepository.downtimes()).hasSize(1);
+        assertThat(downtimeRepository.downtimes().getFirst().status()).isEqualTo("active");
+
+        Instant replenishAt = T0.plusSeconds(600);
+        clock.setInstant(replenishAt);
+        HttpResponse<String> received = postJson("/api/spare-parts/" + partId + "/receive",
+                "{\"quantity\":\"2.00\",\"note\":\"补货\"}", storekeeperToken,
+                "e2e-receive-0001", Map.of());
+        assertThat(received.statusCode()).isEqualTo(200);
+        assertThat(workOrderRepository.findByIdForUpdate(workOrderId).orElseThrow().status())
+                .isEqualTo("paused");
+        assertThat(catalogRepository.findEquipmentById(EQUIPMENT_C).orElseThrow().status())
+                .isEqualTo("down");
+
+        HttpResponse<String> reserved = postJson("/api/work-orders/" + workOrderId + "/reservations",
+                reserveBody(partId, "1.00"), technicianToken, "e2e-reserve-0002", Map.of());
+        assertThat(reserved.statusCode()).isEqualTo(201);
+        long reservationId = ((Number) json(reserved).get("id")).longValue();
+        assertThat(workOrderRepository.findByIdForUpdate(workOrderId).orElseThrow().status())
+                .isEqualTo("paused");
+        assertThat(inventoryRepository.findSparePartById(partId).orElseThrow().reservedQuantity())
+                .isEqualByComparingTo("1.00");
+
+        HttpResponse<String> issued = postJson("/api/reservations/" + reservationId + "/issue",
+                "{\"quantity\":\"1.00\"}", storekeeperToken, "e2e-issue-0001", Map.of());
+        assertThat(issued.statusCode()).isEqualTo(200);
+        assertThat(workOrderRepository.findByIdForUpdate(workOrderId).orElseThrow().status())
+                .isEqualTo("paused");
+
+        Instant continueAt = T0.plusSeconds(720);
+        clock.setInstant(continueAt);
+        HttpResponse<String> continued = postJson("/api/work-orders/" + workOrderId + "/continue-repair",
+                "{\"expected_permit_version\":1}", technicianToken, "e2e-continue-0001",
+                Map.of("X-Trace-Id", "trace-e2e-continue-0001"));
+        assertThat(continued.statusCode()).isEqualTo(200);
+        Map<String, Object> continuedBody = json(continued);
+        assertThat(continuedBody.get("status")).isEqualTo("in_progress");
+        Map<String, Object> cycleBody = map(continuedBody.get("repair_cycle"));
+        assertThat(((Number) cycleBody.get("cycle_no")).intValue()).isEqualTo(1);
+        assertThat(cycleBody.get("started_at")).isEqualTo("2026-12-17T01:12:00Z");
+        assertThat(cycleBody.get("ended_at")).isNull();
+        assertThat(((Number) cycleBody.get("pause_seconds")).longValue()).isZero();
+        assertThat(cycleBody.get("is_rework")).isEqualTo(false);
+        assertThat(cycleBody.get("repair_record")).isNull();
+        WorkOrderActionState state = workOrderRepository.findByIdForUpdate(workOrderId).orElseThrow();
+        assertThat(state.status()).isEqualTo("in_progress");
+        assertThat(state.startRepairAt()).isEqualTo(continueAt);
+        assertThat(state.pauseStartedAt()).isEqualTo(T0);
+        assertThat(state.pauseEndedAt()).isEqualTo(continueAt);
+        assertThat(state.pausedFromStatus()).isEqualTo("accepted");
+        assertThat(state.pauseReason()).isEqualTo("waiting_parts");
+        assertThat(state.pauseNote()).isEqualTo("缺滤芯");
+        PauseRecord pauseRow = pausesFor(workOrderId).getFirst();
+        assertThat(pauseRow.endedAt()).isEqualTo(continueAt);
+        assertThat(pauseRow.durationSeconds()).isEqualTo(720L);
+        assertThat(catalogRepository.findEquipmentById(EQUIPMENT_C).orElseThrow().status())
+                .isEqualTo("maintenance");
+        assertThat(catalogRepository.findActiveDowntime(EQUIPMENT_C)).isPresent();
+        assertThat(downtimeRepository.downtimes()).hasSize(1);
+        assertThat(downtimeRepository.downtimes().getFirst().status()).isEqualTo("active");
+
+        SparePartRecord part = inventoryRepository.findSparePartById(partId).orElseThrow();
+        assertThat(part.onHandQuantity()).isEqualByComparingTo("1.00");
+        assertThat(part.reservedQuantity()).isEqualByComparingTo("0.00");
+        assertThat(part.availableQuantity()).isEqualByComparingTo("1.00");
+        assertThat(part.issuedQuantity()).isEqualByComparingTo("1.00");
+        assertThat(part.returnedQuantity()).isEqualByComparingTo("0.00");
+        ReservationRecord reservation = inventoryRepository.findReservationById(reservationId).orElseThrow();
+        assertThat(reservation.status()).isEqualTo("issued");
+        assertThat(reservation.issuedQuantity()).isEqualByComparingTo("1.00");
+        assertThat(reservation.releasedQuantity()).isEqualByComparingTo("0.00");
+        assertThat(reservation.returnedQuantity()).isEqualByComparingTo("0.00");
+        List<StockMovementRecord> movements = inventoryRepository.allMovements();
+        assertThat(movements).extracting(StockMovementRecord::type).containsExactly("receive", "issue");
+        assertThat(movements.get(1).workOrderId()).isEqualTo(workOrderId);
+        assertThat(auditsWithAction("work_order.created")).hasSize(1);
+        assertThat(auditsWithAction("work_order.paused")).hasSize(1);
+        assertThat(auditsWithAction("work_order.resumed")).hasSize(1);
+        assertThat(auditsWithAction("spare_part.received")).isNotEmpty();
+        assertThat(auditsWithAction("spare_part.reserved")).hasSize(1);
+        assertThat(auditsWithAction("spare_part.issued")).hasSize(1);
+        assertThat(historyFor(workOrderId).stream().map(StatusHistoryEntry::toStatus).toList())
+                .containsExactly("pending_dispatch", "assigned", "accepted", "paused", "in_progress");
+    }
+
+    private String reserveBody(long partId, String quantity) {
+        return "{\"part_id\":" + partId + ",\"quantity\":\"" + quantity + "\"}";
+    }
+
+    private List<PauseRecord> pausesFor(long workOrderId) {
+        return repairRepository.allPauses().stream()
+                .filter(pause -> pause.workOrderId() == workOrderId)
+                .toList();
+    }
+
     private void dispatchAndAccept(long workOrderId) throws Exception {
         HttpResponse<String> dispatch = postJson("/api/work-orders/" + workOrderId + "/dispatch",
                 "{\"technician_id\":" + technicianId + "}", supervisorToken,
@@ -990,6 +1793,47 @@ class WorkOrderProgressHttpIntegrationTest {
         return jwtTokenService.issue(userId, username, role.code(), workshop).value();
     }
 
+    private HttpResponse<String> postBytes(String path, byte[] body, String bearerToken,
+                                           String idempotencyKey, Map<String, String> headers) throws Exception {
+        HttpRequest.Builder builder = HttpRequest.newBuilder(
+                        URI.create("http://localhost:" + port + path))
+                .header("Content-Type", "application/json")
+                .POST(HttpRequest.BodyPublishers.ofByteArray(body));
+        if (idempotencyKey != null) {
+            builder.header("Idempotency-Key", idempotencyKey);
+        }
+        if (bearerToken != null) {
+            builder.header("Authorization", "Bearer " + bearerToken);
+        }
+        headers.forEach(builder::header);
+        return httpClient.send(builder.build(), HttpResponse.BodyHandlers.ofString());
+    }
+
+    private HttpResponse<String> putBytes(String path, byte[] body, String bearerToken,
+                                          String idempotencyKey, Map<String, String> headers) throws Exception {
+        HttpRequest.Builder builder = HttpRequest.newBuilder(
+                        URI.create("http://localhost:" + port + path))
+                .header("Content-Type", "application/json")
+                .PUT(HttpRequest.BodyPublishers.ofByteArray(body));
+        if (idempotencyKey != null) {
+            builder.header("Idempotency-Key", idempotencyKey);
+        }
+        if (bearerToken != null) {
+            builder.header("Authorization", "Bearer " + bearerToken);
+        }
+        headers.forEach(builder::header);
+        return httpClient.send(builder.build(), HttpResponse.BodyHandlers.ofString());
+    }
+
+    private static byte[] jsonWithInvalidUtf8Byte(String prefix, String suffix) {
+        byte[] prefixBytes = prefix.getBytes(StandardCharsets.UTF_8);
+        byte[] suffixBytes = suffix.getBytes(StandardCharsets.UTF_8);
+        byte[] result = Arrays.copyOf(prefixBytes, prefixBytes.length + 1 + suffixBytes.length);
+        result[prefixBytes.length] = (byte) 0xFF;
+        System.arraycopy(suffixBytes, 0, result, prefixBytes.length + 1, suffixBytes.length);
+        return result;
+    }
+
     private HttpResponse<String> postJson(String path, String body, String bearerToken,
                                           String idempotencyKey, Map<String, String> headers) throws Exception {
         HttpRequest.Builder builder = HttpRequest.newBuilder(
@@ -1094,6 +1938,12 @@ class WorkOrderProgressHttpIntegrationTest {
 
         @Bean
         @Primary
+        InMemoryInventoryRepository inMemoryInventoryRepository() {
+            return new InMemoryInventoryRepository();
+        }
+
+        @Bean
+        @Primary
         RecordingAuditRecorder recordingAuditRecorder() {
             return new RecordingAuditRecorder();
         }
@@ -1106,8 +1956,9 @@ class WorkOrderProgressHttpIntegrationTest {
 
         @Bean
         @Primary
-        TestTransactionRunner testTransactionRunner() {
-            return new TestTransactionRunner();
+        TestTransactionRunner testTransactionRunner(InMemoryInventoryRepository inventoryRepository,
+                                                    RecordingAuditRecorder auditRecorder) {
+            return new TestTransactionRunner(inventoryRepository, auditRecorder);
         }
     }
 }

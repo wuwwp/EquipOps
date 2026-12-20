@@ -4,6 +4,7 @@ import java.math.BigDecimal;
 import java.math.RoundingMode;
 import java.nio.charset.StandardCharsets;
 import java.time.Clock;
+import java.time.Duration;
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
@@ -11,6 +12,7 @@ import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.Set;
 import java.util.regex.Pattern;
 
@@ -18,9 +20,12 @@ import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 
 import com.equipops.catalog.CatalogRepository;
+import com.equipops.catalog.CatalogRepository.EquipmentRecord;
+import com.equipops.inventory.InventoryRepository;
 import com.equipops.permit.PermitGateException;
 import com.equipops.permit.PermitRepository.PermitRecord;
 import com.equipops.permit.SafetyPermitService;
+import com.equipops.repair.RepairRepository.PauseRecord;
 import com.equipops.repair.RepairRepository.RepairCycleRecord;
 import com.equipops.repair.RepairRepository.RepairRecordRecord;
 import com.equipops.shared.audit.AuditEntry;
@@ -48,14 +53,22 @@ public class WorkOrderProgressService {
     public static final String STATUS_ACCEPTED = "accepted";
     public static final String STATUS_RETURNED = "returned";
     public static final String STATUS_IN_PROGRESS = "in_progress";
+    public static final String STATUS_PAUSED = "paused";
     public static final String ACTION_START = "start";
     public static final String ACTION_REPAIR_RECORD = "repair_record";
+    public static final String ACTION_PAUSE = "pause";
+    public static final String ACTION_CONTINUE_REPAIR = "continue_repair";
     public static final String EXPECTED_START_STATES = "accepted/returned";
+    public static final String EXPECTED_PAUSE_STATES = "accepted/in_progress";
+    public static final String EXPECTED_CONTINUE_STATES = "paused";
+    public static final String PAUSE_REASON_WAITING_PARTS = "waiting_parts";
     private static final int MAX_AUDIT_TEXT_LENGTH = 500;
     private static final int MAX_TEXT_UTF8_BYTES = 65535;
+    private static final int MAX_PAUSE_NOTE_CODE_POINTS = 200;
     private static final BigDecimal MAX_LABOR_HOURS = new BigDecimal("9999.99");
     private static final Pattern DECIMAL_PATTERN = Pattern.compile("^-?\\d+(\\.\\d+)?$");
     private static final Set<String> START_FIELDS = Set.of("expected_permit_version");
+    private static final Set<String> PAUSE_FIELDS = Set.of("reason", "note");
     private static final Set<String> REPAIR_RECORD_FIELDS = Set.of(
             "cause", "measures", "test_result", "labor_hours");
 
@@ -63,6 +76,7 @@ public class WorkOrderProgressService {
     private final CatalogRepository catalogRepository;
     private final SafetyPermitService safetyPermitService;
     private final RepairRepository repairRepository;
+    private final InventoryRepository inventoryRepository;
     private final AuditRecorder auditRecorder;
     private final JsonMapper jsonMapper;
     private final Clock clock;
@@ -71,6 +85,7 @@ public class WorkOrderProgressService {
                                     CatalogRepository catalogRepository,
                                     SafetyPermitService safetyPermitService,
                                     RepairRepository repairRepository,
+                                    InventoryRepository inventoryRepository,
                                     AuditRecorder auditRecorder,
                                     JsonMapper jsonMapper,
                                     Clock clock) {
@@ -78,6 +93,7 @@ public class WorkOrderProgressService {
         this.catalogRepository = catalogRepository;
         this.safetyPermitService = safetyPermitService;
         this.repairRepository = repairRepository;
+        this.inventoryRepository = inventoryRepository;
         this.auditRecorder = auditRecorder;
         this.jsonMapper = jsonMapper;
         this.clock = clock;
@@ -90,7 +106,7 @@ public class WorkOrderProgressService {
         if (workOrderId < 1) {
             throw ApiException.badRequest("工单 ID 不合法");
         }
-        int expectedPermitVersion = parseStartRequest(rawBody);
+        int expectedPermitVersion = parseExpectedPermitVersion(rawBody);
         Instant now = clock.instant().truncatedTo(ChronoUnit.MILLIS);
 
         WorkOrderRecord preLock = workOrderRepository.findById(workOrderId)
@@ -175,6 +191,145 @@ public class WorkOrderProgressService {
                 before, after, TraceIdFilter.currentTraceId(), ip, now));
     }
 
+    public PauseResult pause(long workOrderId, String rawBody, WorkOrderActor actor, String ip) {
+        requireTechnicianOrSupervisor(actor);
+        if (workOrderId < 1) {
+            throw ApiException.badRequest("工单 ID 不合法");
+        }
+        ValidatedPause request = parsePauseRequest(rawBody);
+        Instant now = clock.instant().truncatedTo(ChronoUnit.MILLIS);
+
+        WorkOrderRecord preLock = workOrderRepository.findById(workOrderId)
+                .orElseThrow(() -> ApiException.notFound("工单不存在"));
+        EquipmentRecord lockedEquipment = catalogRepository.lockEquipmentById(preLock.equipmentId())
+                .orElseThrow(() -> ApiException.notFound("设备不存在"));
+        WorkOrderActionState state = workOrderRepository.findByIdForUpdate(workOrderId)
+                .orElseThrow(() -> ApiException.notFound("工单不存在"));
+        requireOwnershipForTechnician(actor, state);
+        String fromStatus = state.status();
+        if (!STATUS_ACCEPTED.equals(fromStatus) && !STATUS_IN_PROGRESS.equals(fromStatus)) {
+            throw new InvalidTransitionException(
+                    workOrderId, fromStatus, ACTION_PAUSE, EXPECTED_PAUSE_STATES,
+                    "工单当前状态不允许暂停");
+        }
+        if (STATUS_ACCEPTED.equals(fromStatus)) {
+            safetyPermitService.requireLatestReleased(workOrderId);
+        }
+        long pauseId = repairRepository.insertPause(
+                workOrderId, fromStatus, PAUSE_REASON_WAITING_PARTS, request.note(), now, now);
+        int updated = workOrderRepository.updatePaused(
+                workOrderId, fromStatus, PAUSE_REASON_WAITING_PARTS, request.note(), now, now);
+        if (updated != 1) {
+            throw new InvalidTransitionException(
+                    workOrderId, fromStatus, ACTION_PAUSE, EXPECTED_PAUSE_STATES,
+                    "工单当前状态不允许暂停");
+        }
+        if (STATUS_IN_PROGRESS.equals(fromStatus)) {
+            updateEquipmentStatusAfterLeavingInProgress(
+                    preLock.equipmentId(), workOrderId, lockedEquipment.status(), now);
+        }
+        workOrderRepository.closeCurrentStatusHistory(workOrderId, now);
+        workOrderRepository.insertStatusHistory(
+                workOrderId, fromStatus, STATUS_PAUSED, actor.userId(), now);
+
+        Map<String, Object> before = new LinkedHashMap<>();
+        before.put("status", fromStatus);
+        Map<String, Object> after = new LinkedHashMap<>();
+        after.put("status", STATUS_PAUSED);
+        after.put("paused_from_status", fromStatus);
+        after.put("pause_reason", PAUSE_REASON_WAITING_PARTS);
+        after.put("pause_note", request.note());
+        after.put("pause_started_at", now);
+        after.put("pause_id", pauseId);
+        auditRecorder.record(new AuditEntry(
+                actor.userId(), actor.role(),
+                "work_order.paused", "work_order", workOrderId,
+                before, after, TraceIdFilter.currentTraceId(), ip, now));
+        return new PauseResult(workOrderId, state.orderNo(), STATUS_PAUSED, now, pauseId);
+    }
+
+    public ContinueResult continueRepair(long workOrderId, String rawBody, WorkOrderActor actor, String ip) {
+        requireTechnicianOrSupervisor(actor);
+        if (workOrderId < 1) {
+            throw ApiException.badRequest("工单 ID 不合法");
+        }
+        int expectedPermitVersion = parseExpectedPermitVersion(rawBody);
+        Instant now = clock.instant().truncatedTo(ChronoUnit.MILLIS);
+
+        WorkOrderRecord preLock = workOrderRepository.findById(workOrderId)
+                .orElseThrow(() -> ApiException.notFound("工单不存在"));
+        catalogRepository.lockEquipmentById(preLock.equipmentId())
+                .orElseThrow(() -> ApiException.notFound("设备不存在"));
+        WorkOrderActionState state = workOrderRepository.findByIdForUpdate(workOrderId)
+                .orElseThrow(() -> ApiException.notFound("工单不存在"));
+        requireOwnershipForTechnician(actor, state);
+        if (!STATUS_PAUSED.equals(state.status())) {
+            throw new InvalidTransitionException(
+                    workOrderId, state.status(), ACTION_CONTINUE_REPAIR, EXPECTED_CONTINUE_STATES,
+                    "工单当前状态不允许恢复维修");
+        }
+        safetyPermitService.requireReleased(workOrderId, expectedPermitVersion);
+        PauseRecord openPause = repairRepository.findOpenPauseForUpdate(workOrderId)
+                .orElseThrow(() -> new ApiException(
+                        HttpStatus.CONFLICT, "INVALID_TRANSITION",
+                        "工单缺少打开的暂停区间", Map.of(), null));
+        if (!inventoryRepository.existsIssueMovementSince(workOrderId, openPause.startedAt())) {
+            throw new ApiException(
+                    HttpStatus.CONFLICT, "CONTINUE_CONDITION_NOT_MET",
+                    "自本次暂停以来尚无发料记录，不能恢复维修", Map.of(), null);
+        }
+        long durationSeconds = Math.max(0L, Duration.between(openPause.startedAt(), now).getSeconds());
+        int closed = repairRepository.closePause(openPause.id(), now, durationSeconds);
+        if (closed != 1) {
+            throw new ApiException(HttpStatus.CONFLICT, "INVALID_TRANSITION",
+                    "暂停区间已闭合", Map.of(), null);
+        }
+        Optional<RepairCycleRecord> latestCycle = repairRepository.findLatestCycle(workOrderId);
+        RepairCycleRecord cycle;
+        if (latestCycle.isEmpty()) {
+            long cycleId = repairRepository.insertCycle(workOrderId, 1, now, false, now);
+            cycle = new RepairCycleRecord(cycleId, workOrderId, 1, now, null, 0L, false, now);
+        } else {
+            RepairCycleRecord existing = latestCycle.get();
+            if (existing.endedAt() != null) {
+                throw new ApiException(HttpStatus.CONFLICT, "INVALID_TRANSITION",
+                        "当前维修周期已结束", Map.of(), null);
+            }
+            repairRepository.accumulatePauseSeconds(existing.id(), durationSeconds);
+            cycle = new RepairCycleRecord(
+                    existing.id(), existing.workOrderId(), existing.cycleNo(),
+                    existing.startedAt(), existing.endedAt(),
+                    existing.pauseSeconds() + durationSeconds,
+                    existing.isRework(), existing.createdAt());
+        }
+        int updated = workOrderRepository.updateResumed(workOrderId, now, now, now);
+        if (updated != 1) {
+            throw new InvalidTransitionException(
+                    workOrderId, state.status(), ACTION_CONTINUE_REPAIR, EXPECTED_CONTINUE_STATES,
+                    "工单当前状态不允许恢复维修");
+        }
+        if (catalogRepository.hasActiveDowntimeLinkedToWorkOrder(preLock.equipmentId(), workOrderId)) {
+            catalogRepository.updateEquipmentStatus(preLock.equipmentId(), "maintenance", now);
+        }
+        workOrderRepository.closeCurrentStatusHistory(workOrderId, now);
+        workOrderRepository.insertStatusHistory(
+                workOrderId, STATUS_PAUSED, STATUS_IN_PROGRESS, actor.userId(), now);
+
+        Map<String, Object> before = new LinkedHashMap<>();
+        before.put("status", STATUS_PAUSED);
+        Map<String, Object> after = new LinkedHashMap<>();
+        after.put("status", STATUS_IN_PROGRESS);
+        after.put("pause_ended_at", now);
+        after.put("cycle_no", cycle.cycleNo());
+        after.put("pause_seconds", cycle.pauseSeconds());
+        after.put("start_repair_at", now);
+        auditRecorder.record(new AuditEntry(
+                actor.userId(), actor.role(),
+                "work_order.resumed", "work_order", workOrderId,
+                before, after, TraceIdFilter.currentTraceId(), ip, now));
+        return new ContinueResult(workOrderId, state.orderNo(), STATUS_IN_PROGRESS, now, cycle);
+    }
+
     public RepairRecordResult saveRepairRecord(long workOrderId, String rawBody,
                                                WorkOrderActor actor, String ip) {
         if (actor == null || !"technician".equals(actor.role())) {
@@ -230,7 +385,23 @@ public class WorkOrderProgressService {
                 workOrderId, state.orderNo(), STATUS_IN_PROGRESS, now, record);
     }
 
-    private int parseStartRequest(String rawBody) {
+    public void validateStartRequest(String rawBody) {
+        parseExpectedPermitVersion(rawBody);
+    }
+
+    public void validatePauseRequest(String rawBody) {
+        parsePauseRequest(rawBody);
+    }
+
+    public void validateContinueRepairRequest(String rawBody) {
+        parseExpectedPermitVersion(rawBody);
+    }
+
+    public void validateRepairRecordRequest(String rawBody) {
+        parseRepairRecordRequest(rawBody);
+    }
+
+    private int parseExpectedPermitVersion(String rawBody) {
         JsonNode root = parseObject(rawBody);
         if (root.size() != 1 || !fieldNames(root).equals(START_FIELDS)) {
             throw ApiException.badRequest("请求参数不合法");
@@ -244,6 +415,59 @@ public class WorkOrderProgressService {
             throw ApiException.badRequest("expected_permit_version 不合法");
         }
         return value;
+    }
+
+    private ValidatedPause parsePauseRequest(String rawBody) {
+        JsonNode root = parseObject(rawBody);
+        Set<String> names = fieldNames(root);
+        if (!PAUSE_FIELDS.containsAll(names) || !names.contains("reason")) {
+            throw ApiException.badRequest("请求参数不合法");
+        }
+        JsonNode reasonNode = root.get("reason");
+        if (reasonNode == null || !reasonNode.isString()
+                || !PAUSE_REASON_WAITING_PARTS.equals(reasonNode.stringValue())) {
+            throw ApiException.badRequest("reason 不合法");
+        }
+        String note = null;
+        JsonNode noteNode = root.get("note");
+        if (noteNode != null && !noteNode.isNull()) {
+            if (!noteNode.isString()) {
+                throw ApiException.badRequest("note 必须为字符串");
+            }
+            note = noteNode.stringValue();
+            if (note.codePointCount(0, note.length()) > MAX_PAUSE_NOTE_CODE_POINTS) {
+                throw ApiException.badRequest("note 超过最大长度");
+            }
+        }
+        return new ValidatedPause(note);
+    }
+
+    private static void requireTechnicianOrSupervisor(WorkOrderActor actor) {
+        if (actor == null || !("technician".equals(actor.role()) || "supervisor".equals(actor.role()))) {
+            throw ApiException.forbidden("无权限执行该操作");
+        }
+    }
+
+    private static void requireOwnershipForTechnician(WorkOrderActor actor, WorkOrderActionState state) {
+        if ("technician".equals(actor.role())
+                && (state.assignedTo() == null || !state.assignedTo().equals(actor.userId()))) {
+            throw ApiException.notFound("工单不存在");
+        }
+    }
+
+    private void updateEquipmentStatusAfterLeavingInProgress(long equipmentId, long workOrderId,
+                                                             String currentEquipmentStatus, Instant now) {
+        boolean activeDowntime = catalogRepository.findActiveDowntime(equipmentId).isPresent();
+        String targetStatus;
+        if (activeDowntime) {
+            targetStatus = workOrderRepository.existsOtherInProgressForEquipment(equipmentId, workOrderId)
+                    ? "maintenance" : "down";
+        } else {
+            targetStatus = "running";
+        }
+        if (!"retired".equals(currentEquipmentStatus) && !targetStatus.equals(currentEquipmentStatus)) {
+            catalogRepository.updateEquipmentStatus(equipmentId, targetStatus, now);
+        }
     }
 
     private ValidatedRepairRecord parseRepairRecordRequest(String rawBody) {
@@ -365,10 +589,29 @@ public class WorkOrderProgressService {
             RepairRecordRecord record) {
     }
 
+    public record PauseResult(
+            long workOrderId,
+            String orderNo,
+            String status,
+            Instant updatedAt,
+            long pauseId) {
+    }
+
+    public record ContinueResult(
+            long workOrderId,
+            String orderNo,
+            String status,
+            Instant updatedAt,
+            RepairCycleRecord cycle) {
+    }
+
     private record ValidatedRepairRecord(
             String cause,
             String measures,
             String testResult,
             BigDecimal laborHours) {
+    }
+
+    private record ValidatedPause(String note) {
     }
 }

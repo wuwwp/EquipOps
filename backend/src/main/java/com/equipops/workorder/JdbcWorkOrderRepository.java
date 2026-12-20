@@ -33,10 +33,18 @@ public class JdbcWorkOrderRepository implements WorkOrderRepository {
             + "dedup_key, created_at, updated_at) "
             + "values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)";
     private static final String SELECT_ACTION_STATE_FOR_UPDATE = "select id, order_no, status, assigned_to, "
-            + "assigned_by, assigned_at, accepted_at, start_repair_at, updated_at "
+            + "assigned_by, assigned_at, accepted_at, start_repair_at, updated_at, paused_from_status, "
+            + "pause_reason, pause_note, pause_started_at, pause_ended_at "
             + "from work_order where id = ? for update";
     private static final String UPDATE_STARTED = "update work_order set status = 'in_progress', "
             + "start_repair_at = ?, updated_at = ? where id = ? and status = ?";
+    private static final String UPDATE_PAUSED = "update work_order set status = 'paused', "
+            + "paused_from_status = ?, pause_reason = ?, pause_note = ?, pause_started_at = ?, "
+            + "pause_ended_at = null, updated_at = ? where id = ? and status = ?";
+    private static final String UPDATE_RESUMED = "update work_order set status = 'in_progress', "
+            + "pause_ended_at = ?, start_repair_at = ?, updated_at = ? where id = ? and status = 'paused'";
+    private static final String COUNT_OTHER_IN_PROGRESS = "select count(*) from work_order "
+            + "where equipment_id = ? and status = 'in_progress' and id <> ?";
     private static final String UPDATE_DISPATCHED = "update work_order set status = 'assigned', assigned_to = ?, "
             + "assigned_by = ?, assigned_at = ?, updated_at = ? where id = ? and status = 'pending_dispatch'";
     private static final String UPDATE_ACCEPTED = "update work_order set status = 'accepted', "
@@ -85,7 +93,12 @@ public class JdbcWorkOrderRepository implements WorkOrderRepository {
                         toInstant(resultSet.getObject("assigned_at", LocalDateTime.class)),
                         toInstant(resultSet.getObject("accepted_at", LocalDateTime.class)),
                         toInstant(resultSet.getObject("start_repair_at", LocalDateTime.class)),
-                        toInstant(resultSet.getObject("updated_at", LocalDateTime.class))), id)
+                        toInstant(resultSet.getObject("updated_at", LocalDateTime.class)),
+                        resultSet.getString("paused_from_status"),
+                        resultSet.getString("pause_reason"),
+                        resultSet.getString("pause_note"),
+                        toInstant(resultSet.getObject("pause_started_at", LocalDateTime.class)),
+                        toInstant(resultSet.getObject("pause_ended_at", LocalDateTime.class))), id)
                 .stream().findFirst();
     }
 
@@ -170,6 +183,40 @@ public class JdbcWorkOrderRepository implements WorkOrderRepository {
     public int updateStarted(long workOrderId, String fromStatus, Instant startRepairAt, Instant updatedAt) {
         return jdbcTemplate.update(UPDATE_STARTED,
                 toLocalDateTime(startRepairAt), toLocalDateTime(updatedAt), workOrderId, fromStatus);
+    }
+
+    @Override
+    public int updatePaused(long workOrderId, String fromStatus, String reason, String note,
+                            Instant pauseStartedAt, Instant updatedAt) {
+        return jdbcTemplate.update(connection -> {
+            PreparedStatement statement = connection.prepareStatement(UPDATE_PAUSED);
+            statement.setString(1, fromStatus);
+            statement.setString(2, reason);
+            if (note == null) {
+                statement.setNull(3, Types.VARCHAR);
+            } else {
+                statement.setString(3, note);
+            }
+            statement.setObject(4, toLocalDateTime(pauseStartedAt));
+            statement.setObject(5, toLocalDateTime(updatedAt));
+            statement.setLong(6, workOrderId);
+            statement.setString(7, fromStatus);
+            return statement;
+        });
+    }
+
+    @Override
+    public int updateResumed(long workOrderId, Instant pauseEndedAt, Instant startRepairAt, Instant updatedAt) {
+        return jdbcTemplate.update(UPDATE_RESUMED,
+                toLocalDateTime(pauseEndedAt), toLocalDateTime(startRepairAt),
+                toLocalDateTime(updatedAt), workOrderId);
+    }
+
+    @Override
+    public boolean existsOtherInProgressForEquipment(long equipmentId, long excludedWorkOrderId) {
+        Integer count = jdbcTemplate.queryForObject(
+                COUNT_OTHER_IN_PROGRESS, Integer.class, equipmentId, excludedWorkOrderId);
+        return count != null && count > 0;
     }
 
     @Override

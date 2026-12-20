@@ -54,11 +54,14 @@ public class InMemoryWorkOrderRepository implements WorkOrderRepository {
             return Optional.empty();
         }
         AssignmentState assignment = assignments.getOrDefault(
-                id, new AssignmentState(null, null, null, null, null, order.createdAt()));
+                id, new AssignmentState(null, null, null, null, null, order.createdAt(),
+                        null, null, null, null, null));
         return Optional.of(new WorkOrderActionState(
                 order.id(), order.orderNo(), order.status(),
                 assignment.assignedTo(), assignment.assignedBy(), assignment.assignedAt(),
-                assignment.acceptedAt(), assignment.startRepairAt(), assignment.updatedAt()));
+                assignment.acceptedAt(), assignment.startRepairAt(), assignment.updatedAt(),
+                assignment.pausedFromStatus(), assignment.pauseReason(), assignment.pauseNote(),
+                assignment.pauseStartedAt(), assignment.pauseEndedAt()));
     }
 
     @Override
@@ -89,7 +92,8 @@ public class InMemoryWorkOrderRepository implements WorkOrderRepository {
                 workOrder.isDowntime(),
                 workOrder.reporterId(),
                 workOrder.createdAt()));
-        assignments.put(id, new AssignmentState(null, null, null, null, null, workOrder.updatedAt()));
+        assignments.put(id, new AssignmentState(null, null, null, null, null, workOrder.updatedAt(),
+                null, null, null, null, null));
         return id;
     }
 
@@ -105,7 +109,12 @@ public class InMemoryWorkOrderRepository implements WorkOrderRepository {
         assignments.put(workOrderId, new AssignmentState(
                 technicianId, assignedBy, assignedAt,
                 current == null ? null : current.acceptedAt(),
-                current == null ? null : current.startRepairAt(), updatedAt));
+                current == null ? null : current.startRepairAt(), updatedAt,
+                current == null ? null : current.pausedFromStatus(),
+                current == null ? null : current.pauseReason(),
+                current == null ? null : current.pauseNote(),
+                current == null ? null : current.pauseStartedAt(),
+                current == null ? null : current.pauseEndedAt()));
         return 1;
     }
 
@@ -122,7 +131,9 @@ public class InMemoryWorkOrderRepository implements WorkOrderRepository {
         Instant effectiveAcceptedAt = current.acceptedAt() == null ? acceptedAt : current.acceptedAt();
         assignments.put(workOrderId, new AssignmentState(
                 current.assignedTo(), current.assignedBy(), current.assignedAt(),
-                effectiveAcceptedAt, current.startRepairAt(), updatedAt));
+                effectiveAcceptedAt, current.startRepairAt(), updatedAt,
+                current.pausedFromStatus(), current.pauseReason(), current.pauseNote(),
+                current.pauseStartedAt(), current.pauseEndedAt()));
         return 1;
     }
 
@@ -137,8 +148,51 @@ public class InMemoryWorkOrderRepository implements WorkOrderRepository {
         orders.put(workOrderId, withStatus(order, "in_progress"));
         assignments.put(workOrderId, new AssignmentState(
                 current.assignedTo(), current.assignedBy(), current.assignedAt(),
-                current.acceptedAt(), startRepairAt, updatedAt));
+                current.acceptedAt(), startRepairAt, updatedAt,
+                current.pausedFromStatus(), current.pauseReason(), current.pauseNote(),
+                current.pauseStartedAt(), current.pauseEndedAt()));
         return 1;
+    }
+
+    @Override
+    public synchronized int updatePaused(long workOrderId, String fromStatus, String reason, String note,
+                                         Instant pauseStartedAt, Instant updatedAt) {
+        WorkOrderRecord order = orders.get(workOrderId);
+        AssignmentState current = assignments.get(workOrderId);
+        if (order == null || current == null || !fromStatus.equals(order.status())) {
+            return 0;
+        }
+        orders.put(workOrderId, withStatus(order, "paused"));
+        assignments.put(workOrderId, new AssignmentState(
+                current.assignedTo(), current.assignedBy(), current.assignedAt(),
+                current.acceptedAt(), current.startRepairAt(), updatedAt,
+                fromStatus, reason, note, pauseStartedAt, null));
+        return 1;
+    }
+
+    @Override
+    public synchronized int updateResumed(long workOrderId, Instant pauseEndedAt,
+                                          Instant startRepairAt, Instant updatedAt) {
+        WorkOrderRecord order = orders.get(workOrderId);
+        AssignmentState current = assignments.get(workOrderId);
+        if (order == null || current == null || !"paused".equals(order.status())) {
+            return 0;
+        }
+        orders.put(workOrderId, withStatus(order, "in_progress"));
+        assignments.put(workOrderId, new AssignmentState(
+                current.assignedTo(), current.assignedBy(), current.assignedAt(),
+                current.acceptedAt(), startRepairAt, updatedAt,
+                current.pausedFromStatus(), current.pauseReason(), current.pauseNote(),
+                current.pauseStartedAt(), pauseEndedAt));
+        return 1;
+    }
+
+    @Override
+    public synchronized boolean existsOtherInProgressForEquipment(long equipmentId, long excludedWorkOrderId) {
+        return orders.values().stream()
+                .anyMatch(order -> order.equipmentId() == equipmentId
+                        && "in_progress".equals(order.status())
+                        && order.id() != excludedWorkOrderId);
     }
 
     @Override
@@ -186,7 +240,8 @@ public class InMemoryWorkOrderRepository implements WorkOrderRepository {
     public synchronized void seedExistingOrder(WorkOrderRecord order) {
         orders.put(order.id(), order);
         assignments.putIfAbsent(order.id(),
-                new AssignmentState(null, null, null, null, null, order.createdAt()));
+                new AssignmentState(null, null, null, null, null, order.createdAt(),
+                        null, null, null, null, null));
         ids.updateAndGet(current -> Math.max(current, order.id() + 1));
     }
 
@@ -199,7 +254,8 @@ public class InMemoryWorkOrderRepository implements WorkOrderRepository {
                                              Instant assignedAt, Instant acceptedAt,
                                              Instant startRepairAt, Instant updatedAt) {
         assignments.put(workOrderId, new AssignmentState(
-                assignedTo, assignedBy, assignedAt, acceptedAt, startRepairAt, updatedAt));
+                assignedTo, assignedBy, assignedAt, acceptedAt, startRepairAt, updatedAt,
+                null, null, null, null, null));
     }
 
     private static WorkOrderRecord withStatus(WorkOrderRecord order, String status) {
@@ -211,7 +267,9 @@ public class InMemoryWorkOrderRepository implements WorkOrderRepository {
     }
 
     private record AssignmentState(Long assignedTo, Long assignedBy, Instant assignedAt,
-                                   Instant acceptedAt, Instant startRepairAt, Instant updatedAt) {
+                                   Instant acceptedAt, Instant startRepairAt, Instant updatedAt,
+                                   String pausedFromStatus, String pauseReason, String pauseNote,
+                                   Instant pauseStartedAt, Instant pauseEndedAt) {
     }
 
     public record StatusHistoryEntry(long workOrderId, String fromStatus, String toStatus,

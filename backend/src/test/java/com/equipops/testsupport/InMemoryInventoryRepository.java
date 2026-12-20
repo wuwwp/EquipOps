@@ -206,6 +206,16 @@ public class InMemoryInventoryRepository implements InventoryRepository, TestTra
     }
 
     @Override
+    public synchronized boolean existsIssueMovementSince(long workOrderId, Instant since) {
+        return movements.stream()
+                .anyMatch(movement -> movement.workOrderId() != null
+                        && movement.workOrderId() == workOrderId
+                        && "issue".equals(movement.type())
+                        && movement.createdAt() != null
+                        && !movement.createdAt().isBefore(since));
+    }
+
+    @Override
     public synchronized Optional<WorkOrderScopeRecord> findWorkOrderScope(long workOrderId) {
         return Optional.ofNullable(workOrderScopes.get(workOrderId));
     }

@@ -16,14 +16,18 @@ public class InMemoryRepairRepository implements RepairRepository {
 
     private final AtomicLong cycleIds = new AtomicLong(1);
     private final AtomicLong recordIds = new AtomicLong(1);
+    private final AtomicLong pauseIds = new AtomicLong(1);
     private final Map<Long, RepairCycleRecord> cycles = new LinkedHashMap<>();
     private final Map<Long, RepairRecordRecord> records = new LinkedHashMap<>();
+    private final Map<Long, PauseRecord> pauses = new LinkedHashMap<>();
 
     public synchronized void clear() {
         cycleIds.set(1);
         recordIds.set(1);
+        pauseIds.set(1);
         cycles.clear();
         records.clear();
+        pauses.clear();
     }
 
     @Override
@@ -40,6 +44,46 @@ public class InMemoryRepairRepository implements RepairRepository {
         cycles.put(id, new RepairCycleRecord(
                 id, workOrderId, cycleNo, startedAt, null, 0L, isRework, createdAt));
         return id;
+    }
+
+    @Override
+    public synchronized int accumulatePauseSeconds(long repairCycleId, long pauseSeconds) {
+        RepairCycleRecord cycle = cycles.get(repairCycleId);
+        if (cycle == null) {
+            return 0;
+        }
+        cycles.put(repairCycleId, new RepairCycleRecord(
+                cycle.id(), cycle.workOrderId(), cycle.cycleNo(), cycle.startedAt(), cycle.endedAt(),
+                cycle.pauseSeconds() + pauseSeconds, cycle.isRework(), cycle.createdAt()));
+        return 1;
+    }
+
+    @Override
+    public synchronized long insertPause(long workOrderId, String pausedFromStatus, String reason,
+                                         String note, Instant startedAt, Instant createdAt) {
+        long id = pauseIds.getAndIncrement();
+        pauses.put(id, new PauseRecord(
+                id, workOrderId, pausedFromStatus, reason, note, startedAt, null, null, createdAt));
+        return id;
+    }
+
+    @Override
+    public synchronized Optional<PauseRecord> findOpenPauseForUpdate(long workOrderId) {
+        return pauses.values().stream()
+                .filter(pause -> pause.workOrderId() == workOrderId && pause.endedAt() == null)
+                .max(Comparator.comparingLong(PauseRecord::id));
+    }
+
+    @Override
+    public synchronized int closePause(long pauseId, Instant endedAt, long durationSeconds) {
+        PauseRecord current = pauses.get(pauseId);
+        if (current == null || current.endedAt() != null) {
+            return 0;
+        }
+        pauses.put(pauseId, new PauseRecord(
+                current.id(), current.workOrderId(), current.pausedFromStatus(), current.reason(),
+                current.note(), current.startedAt(), endedAt, durationSeconds, current.createdAt()));
+        return 1;
     }
 
     @Override
@@ -89,5 +133,9 @@ public class InMemoryRepairRepository implements RepairRepository {
 
     public synchronized List<RepairRecordRecord> allRepairRecords() {
         return new ArrayList<>(records.values());
+    }
+
+    public synchronized List<PauseRecord> allPauses() {
+        return new ArrayList<>(pauses.values());
     }
 }

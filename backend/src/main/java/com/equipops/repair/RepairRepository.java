@@ -35,9 +35,30 @@ public interface RepairRepository {
             Instant updatedAt) {
     }
 
+    record PauseRecord(
+            long id,
+            long workOrderId,
+            String pausedFromStatus,
+            String reason,
+            String note,
+            Instant startedAt,
+            Instant endedAt,
+            Long durationSeconds,
+            Instant createdAt) {
+    }
+
     Optional<RepairCycleRecord> findLatestCycle(long workOrderId);
 
     long insertCycle(long workOrderId, int cycleNo, Instant startedAt, boolean isRework, Instant createdAt);
+
+    int accumulatePauseSeconds(long repairCycleId, long pauseSeconds);
+
+    long insertPause(long workOrderId, String pausedFromStatus, String reason, String note,
+                     Instant startedAt, Instant createdAt);
+
+    Optional<PauseRecord> findOpenPauseForUpdate(long workOrderId);
+
+    int closePause(long pauseId, Instant endedAt, long durationSeconds);
 
     Optional<RepairRecordRecord> findRepairRecordByCycle(long repairCycleId);
 

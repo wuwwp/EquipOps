@@ -18,13 +18,17 @@ import com.equipops.identity.AuthService;
 import com.equipops.identity.CurrentUserProfile;
 import com.equipops.repair.StartRejectedException;
 import com.equipops.repair.WorkOrderProgressService;
+import com.equipops.repair.WorkOrderProgressService.ContinueResult;
+import com.equipops.repair.WorkOrderProgressService.PauseResult;
 import com.equipops.repair.WorkOrderProgressService.RepairRecordResult;
 import com.equipops.repair.WorkOrderProgressService.StartResult;
 import com.equipops.shared.idempotency.CommandResult;
 import com.equipops.shared.idempotency.IdempotencyConstants;
+import com.equipops.shared.idempotency.IdempotencyKeys;
 import com.equipops.shared.idempotency.IdempotencyRequest;
 import com.equipops.shared.idempotency.IdempotencyResult;
 import com.equipops.shared.idempotency.IdempotentCommandExecutor;
+import com.equipops.shared.web.StrictRequestBody;
 import com.equipops.workorder.InvalidTransitionException;
 import com.equipops.workorder.WorkOrderActionService;
 import com.equipops.workorder.WorkOrderActor;
@@ -34,6 +38,8 @@ import com.equipops.workorder.WorkOrderActor;
 public class WorkOrderProgressController {
 
     static final String START_ENDPOINT = "POST /api/work-orders/{id}/start";
+    static final String PAUSE_ENDPOINT = "POST /api/work-orders/{id}/pause";
+    static final String CONTINUE_REPAIR_ENDPOINT = "POST /api/work-orders/{id}/continue-repair";
     static final String REPAIR_RECORD_ENDPOINT = "PUT /api/work-orders/{id}/repair-record";
 
     private final WorkOrderProgressService workOrderProgressService;
@@ -56,12 +62,15 @@ public class WorkOrderProgressController {
     public ResponseEntity<StartWorkOrderResponse> startWorkOrder(
             @PathVariable("id") long workOrderId,
             @RequestHeader(name = IdempotencyConstants.HEADER_NAME, required = false) String idempotencyKey,
-            @RequestBody(required = false) String rawBody,
+            @RequestBody(required = false) byte[] rawBodyBytes,
             @AuthenticationPrincipal Jwt jwt,
             HttpServletRequest httpRequest) {
         CurrentUserProfile user = authService.currentUser(jwt);
         WorkOrderActor actor = new WorkOrderActor(user.id(), user.role());
         String ip = httpRequest.getRemoteAddr();
+        IdempotencyKeys.requireValid(idempotencyKey);
+        String rawBody = StrictRequestBody.decode(rawBodyBytes);
+        workOrderProgressService.validateStartRequest(rawBody);
         IdempotencyRequest request = new IdempotencyRequest(
                 user.id(), START_ENDPOINT, idempotencyKey, "POST",
                 httpRequest.getRequestURI(), httpRequest.getQueryString(), rawBody);
@@ -83,17 +92,85 @@ public class WorkOrderProgressController {
         }
     }
 
-    @PutMapping("/{id}/repair-record")
-    @PreAuthorize("hasRole('TECHNICIAN')")
-    public ResponseEntity<SaveRepairRecordResponse> saveRepairRecord(
+    @PostMapping("/{id}/pause")
+    @PreAuthorize("hasAnyRole('TECHNICIAN', 'SUPERVISOR')")
+    public ResponseEntity<PauseWorkOrderResponse> pauseWorkOrder(
             @PathVariable("id") long workOrderId,
             @RequestHeader(name = IdempotencyConstants.HEADER_NAME, required = false) String idempotencyKey,
-            @RequestBody(required = false) String rawBody,
+            @RequestBody(required = false) byte[] rawBodyBytes,
             @AuthenticationPrincipal Jwt jwt,
             HttpServletRequest httpRequest) {
         CurrentUserProfile user = authService.currentUser(jwt);
         WorkOrderActor actor = new WorkOrderActor(user.id(), user.role());
         String ip = httpRequest.getRemoteAddr();
+        IdempotencyKeys.requireValid(idempotencyKey);
+        String rawBody = StrictRequestBody.decode(rawBodyBytes);
+        workOrderProgressService.validatePauseRequest(rawBody);
+        IdempotencyRequest request = new IdempotencyRequest(
+                user.id(), PAUSE_ENDPOINT, idempotencyKey, "POST",
+                httpRequest.getRequestURI(), httpRequest.getQueryString(), rawBody);
+        try {
+            IdempotencyResult<PauseWorkOrderResponse> result = idempotentCommandExecutor.execute(
+                    request,
+                    PauseWorkOrderResponse.class,
+                    context -> {
+                        PauseResult outcome = workOrderProgressService.pause(workOrderId, rawBody, actor, ip);
+                        return new CommandResult<>(200, PauseWorkOrderResponse.from(outcome));
+                    });
+            return toResponse(result);
+        } catch (InvalidTransitionException exception) {
+            workOrderActionService.recordTransitionRejected(exception, actor, ip);
+            throw exception;
+        }
+    }
+
+    @PostMapping("/{id}/continue-repair")
+    @PreAuthorize("hasAnyRole('TECHNICIAN', 'SUPERVISOR')")
+    public ResponseEntity<ContinueRepairResponse> continueRepair(
+            @PathVariable("id") long workOrderId,
+            @RequestHeader(name = IdempotencyConstants.HEADER_NAME, required = false) String idempotencyKey,
+            @RequestBody(required = false) byte[] rawBodyBytes,
+            @AuthenticationPrincipal Jwt jwt,
+            HttpServletRequest httpRequest) {
+        CurrentUserProfile user = authService.currentUser(jwt);
+        WorkOrderActor actor = new WorkOrderActor(user.id(), user.role());
+        String ip = httpRequest.getRemoteAddr();
+        IdempotencyKeys.requireValid(idempotencyKey);
+        String rawBody = StrictRequestBody.decode(rawBodyBytes);
+        workOrderProgressService.validateContinueRepairRequest(rawBody);
+        IdempotencyRequest request = new IdempotencyRequest(
+                user.id(), CONTINUE_REPAIR_ENDPOINT, idempotencyKey, "POST",
+                httpRequest.getRequestURI(), httpRequest.getQueryString(), rawBody);
+        try {
+            IdempotencyResult<ContinueRepairResponse> result = idempotentCommandExecutor.execute(
+                    request,
+                    ContinueRepairResponse.class,
+                    context -> {
+                        ContinueResult outcome = workOrderProgressService.continueRepair(
+                                workOrderId, rawBody, actor, ip);
+                        return new CommandResult<>(200, ContinueRepairResponse.from(outcome));
+                    });
+            return toResponse(result);
+        } catch (InvalidTransitionException exception) {
+            workOrderActionService.recordTransitionRejected(exception, actor, ip);
+            throw exception;
+        }
+    }
+
+    @PutMapping("/{id}/repair-record")
+    @PreAuthorize("hasRole('TECHNICIAN')")
+    public ResponseEntity<SaveRepairRecordResponse> saveRepairRecord(
+            @PathVariable("id") long workOrderId,
+            @RequestHeader(name = IdempotencyConstants.HEADER_NAME, required = false) String idempotencyKey,
+            @RequestBody(required = false) byte[] rawBodyBytes,
+            @AuthenticationPrincipal Jwt jwt,
+            HttpServletRequest httpRequest) {
+        CurrentUserProfile user = authService.currentUser(jwt);
+        WorkOrderActor actor = new WorkOrderActor(user.id(), user.role());
+        String ip = httpRequest.getRemoteAddr();
+        IdempotencyKeys.requireValid(idempotencyKey);
+        String rawBody = StrictRequestBody.decode(rawBodyBytes);
+        workOrderProgressService.validateRepairRecordRequest(rawBody);
         IdempotencyRequest request = new IdempotencyRequest(
                 user.id(), REPAIR_RECORD_ENDPOINT, idempotencyKey, "PUT",
                 httpRequest.getRequestURI(), httpRequest.getQueryString(), rawBody);

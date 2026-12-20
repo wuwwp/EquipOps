@@ -282,6 +282,26 @@ public class SafetyPermitService {
      * its transaction; this method is the shared permit gate for start/continue
      * flows so version checks are not duplicated.
      */
+    /**
+     * Requires the latest permit version to be RELEASE without an expected
+     * version from the client (used when pausing from accepted). The caller
+     * must already hold the work_order row lock in its transaction.
+     */
+    public PermitRecord requireLatestReleased(long workOrderId) {
+        PermitRecord latest = permitRepository.findLatestPermit(workOrderId).orElse(null);
+        int latestVersion = latest == null ? 0 : latest.version();
+        String permitResult = latest == null ? null : latest.result();
+        if (latest == null || !RESULT_RELEASE.equals(latest.result())) {
+            throw new PermitGateException(
+                    "SAFETY_PERMIT_NOT_RELEASED",
+                    "安全许可未放行",
+                    latestVersion,
+                    latestVersion,
+                    permitResult);
+        }
+        return latest;
+    }
+
     public PermitRecord requireReleased(long workOrderId, int expectedPermitVersion) {
         PermitRecord latest = permitRepository.findLatestPermit(workOrderId).orElse(null);
         int latestVersion = latest == null ? 0 : latest.version();

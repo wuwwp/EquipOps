@@ -52,6 +52,8 @@ public class JdbcInventoryRepository implements InventoryRepository {
     private static final String COUNT_MOVEMENTS_BY_PART = "select count(*) from stock_movement where part_id = ?";
     private static final String SELECT_MOVEMENTS_BY_WORK_ORDER = "select " + MOVEMENT_COLUMNS
             + " from stock_movement where work_order_id = ? order by id asc";
+    private static final String COUNT_ISSUE_MOVEMENTS_SINCE = "select count(*) from stock_movement "
+            + "where work_order_id = ? and `type` = 'issue' and created_at >= ?";
     private static final String SELECT_RESERVATIONS_COLUMNS = "select r.id, r.work_order_id, r.part_id, "
             + "p.part_code, p.name, p.unit, r.quantity, r.issued_quantity, r.released_quantity, "
             + "r.returned_quantity, r.status, r.created_by, r.created_at, r.updated_at, "
@@ -244,6 +246,13 @@ public class JdbcInventoryRepository implements InventoryRepository {
     @Override
     public List<StockMovementRecord> findMovementsByWorkOrderId(long workOrderId) {
         return jdbcTemplate.query(SELECT_MOVEMENTS_BY_WORK_ORDER, this::mapMovement, workOrderId);
+    }
+
+    @Override
+    public boolean existsIssueMovementSince(long workOrderId, Instant since) {
+        Integer count = jdbcTemplate.queryForObject(
+                COUNT_ISSUE_MOVEMENTS_SINCE, Integer.class, workOrderId, toLocalDateTime(since));
+        return count != null && count > 0;
     }
 
     @Override

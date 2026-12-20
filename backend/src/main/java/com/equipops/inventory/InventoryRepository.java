@@ -102,6 +102,8 @@ public interface InventoryRepository {
 
     List<StockMovementRecord> findMovementsByWorkOrderId(long workOrderId);
 
+    boolean existsIssueMovementSince(long workOrderId, Instant since);
+
     Optional<WorkOrderScopeRecord> findWorkOrderScope(long workOrderId);
 
     Optional<ReservationRecord> findReservationById(long id);

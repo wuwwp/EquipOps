@@ -22,6 +22,18 @@ public class JdbcRepairRepository implements RepairRepository {
     private static final String INSERT_CYCLE = "insert into repair_cycle "
             + "(work_order_id, cycle_no, started_at, ended_at, pause_seconds, is_rework, created_at) "
             + "values (?, ?, ?, null, 0, ?, ?)";
+    private static final String ACCUMULATE_PAUSE_SECONDS = "update repair_cycle "
+            + "set pause_seconds = pause_seconds + ? where id = ?";
+    private static final String PAUSE_COLUMNS = "id, work_order_id, paused_from_status, reason, note, "
+            + "started_at, ended_at, duration_seconds, created_at";
+    private static final String INSERT_PAUSE = "insert into work_order_pause "
+            + "(work_order_id, paused_from_status, reason, note, started_at, ended_at, "
+            + "duration_seconds, created_at) values (?, ?, ?, ?, ?, null, null, ?)";
+    private static final String SELECT_OPEN_PAUSE_FOR_UPDATE = "select " + PAUSE_COLUMNS
+            + " from work_order_pause where work_order_id = ? and ended_at is null "
+            + "order by id desc limit 1 for update";
+    private static final String CLOSE_PAUSE = "update work_order_pause set ended_at = ?, "
+            + "duration_seconds = ? where id = ? and ended_at is null";
     private static final String SELECT_RECORD_BY_CYCLE = "select id, work_order_id, repair_cycle_id, cause, "
             + "measures, test_result, labor_hours, submitted_by, submitted_at, created_at, updated_at "
             + "from repair_record where repair_cycle_id = ?";
@@ -68,6 +80,55 @@ public class JdbcRepairRepository implements RepairRepository {
             return statement;
         }, keyHolder);
         return requireKey(keyHolder, "repair cycle");
+    }
+
+    @Override
+    public int accumulatePauseSeconds(long repairCycleId, long pauseSeconds) {
+        return jdbcTemplate.update(ACCUMULATE_PAUSE_SECONDS, pauseSeconds, repairCycleId);
+    }
+
+    @Override
+    public long insertPause(long workOrderId, String pausedFromStatus, String reason, String note,
+                            Instant startedAt, Instant createdAt) {
+        KeyHolder keyHolder = new GeneratedKeyHolder();
+        jdbcTemplate.update(connection -> {
+            PreparedStatement statement = connection.prepareStatement(
+                    INSERT_PAUSE, Statement.RETURN_GENERATED_KEYS);
+            statement.setLong(1, workOrderId);
+            statement.setString(2, pausedFromStatus);
+            statement.setString(3, reason);
+            if (note == null) {
+                statement.setNull(4, java.sql.Types.VARCHAR);
+            } else {
+                statement.setString(4, note);
+            }
+            statement.setObject(5, toLocalDateTime(startedAt));
+            statement.setObject(6, toLocalDateTime(createdAt));
+            return statement;
+        }, keyHolder);
+        return requireKey(keyHolder, "work order pause");
+    }
+
+    @Override
+    public Optional<PauseRecord> findOpenPauseForUpdate(long workOrderId) {
+        return jdbcTemplate.query(SELECT_OPEN_PAUSE_FOR_UPDATE, (resultSet, rowNumber) ->
+                new PauseRecord(
+                        resultSet.getLong("id"),
+                        resultSet.getLong("work_order_id"),
+                        resultSet.getString("paused_from_status"),
+                        resultSet.getString("reason"),
+                        resultSet.getString("note"),
+                        toInstant(resultSet.getObject("started_at", LocalDateTime.class)),
+                        toInstant(resultSet.getObject("ended_at", LocalDateTime.class)),
+                        resultSet.getObject("duration_seconds", Long.class),
+                        toInstant(resultSet.getObject("created_at", LocalDateTime.class))), workOrderId)
+                .stream().findFirst();
+    }
+
+    @Override
+    public int closePause(long pauseId, Instant endedAt, long durationSeconds) {
+        return jdbcTemplate.update(CLOSE_PAUSE,
+                toLocalDateTime(endedAt), durationSeconds, pauseId);
     }
 
     @Override
