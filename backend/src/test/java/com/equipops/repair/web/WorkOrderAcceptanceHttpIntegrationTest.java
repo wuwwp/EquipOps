@@ -356,6 +356,12 @@ class WorkOrderAcceptanceHttpIntegrationTest {
         assertThat(submitReplay.statusCode()).isEqualTo(200);
         assertThat(submitReplay.headers().firstValue("Idempotent-Replay")).contains("true");
         assertThat(json(submitReplay)).isEqualTo(submitBody);
+        HttpResponse<String> submitInvalidUtf8OnCompletedKey = postBytes(submitPath,
+                jsonWithInvalidUtf8Byte("{\"x\":\"", "\"}"), technicianToken,
+                "e2e-submit-0001", Map.of());
+        assertThat(submitInvalidUtf8OnCompletedKey.statusCode()).isEqualTo(400);
+        assertThat(json(submitInvalidUtf8OnCompletedKey).get("code")).isEqualTo("VALIDATION_ERROR");
+        assertThat(auditsWithAction("work_order.submitted_for_acceptance")).hasSize(1);
         assertThat(repairRepository.findLatestCycle(workOrderId).orElseThrow().endedAt())
                 .isEqualTo(submitAt);
         assertThat(auditsWithAction("work_order.submitted_for_acceptance")).hasSize(1);
@@ -480,6 +486,13 @@ class WorkOrderAcceptanceHttpIntegrationTest {
         assertThat(newOrderId).isNotEqualTo(workOrderId);
         assertThat(workOrderRepository.findById(newOrderId).orElseThrow().status())
                 .isEqualTo("pending_dispatch");
+        HttpResponse<String> submitConflictOnOtherPath = postJson(
+                "/api/work-orders/" + newOrderId + "/submit-acceptance", null, technicianToken,
+                "e2e-submit-0001", Map.of());
+        assertThat(submitConflictOnOtherPath.statusCode()).isEqualTo(409);
+        assertThat(json(submitConflictOnOtherPath).get("code")).isEqualTo("IDEMPOTENCY_KEY_CONFLICT");
+        assertThat(workOrderRepository.findById(newOrderId).orElseThrow().status())
+                .isEqualTo("pending_dispatch");
 
         Instant closeAt = T3;
         clock.setInstant(closeAt);
@@ -487,6 +500,15 @@ class WorkOrderAcceptanceHttpIntegrationTest {
         HttpResponse<String> missingCloseKey = postJson(closePath, null, supervisorToken, null, Map.of());
         assertThat(missingCloseKey.statusCode()).isEqualTo(400);
         assertThat(json(missingCloseKey).get("code")).isEqualTo("IDEMPOTENCY_KEY_REQUIRED");
+        HttpResponse<String> closeInvalidUtf8 = postBytes(closePath,
+                jsonWithInvalidUtf8Byte("{\"x\":\"", "\"}"), supervisorToken,
+                "e2e-close-utf8-0001", Map.of());
+        assertThat(closeInvalidUtf8.statusCode()).isEqualTo(400);
+        assertThat(json(closeInvalidUtf8).get("code")).isEqualTo("VALIDATION_ERROR");
+        assertThat(idempotencyStore.allRecords().stream()
+                .noneMatch(record -> "e2e-close-utf8-0001".equals(record.idempotencyKey()))).isTrue();
+        assertThat(workOrderRepository.findLifecycleForUpdate(workOrderId).orElseThrow().status())
+                .isEqualTo("pending_close");
         for (String forbiddenToken : List.of(operatorToken, technicianToken, storekeeperToken)) {
             HttpResponse<String> forbidden = postJson(closePath, null, forbiddenToken,
                     "e2e-close-forbid", Map.of());
@@ -544,6 +566,13 @@ class WorkOrderAcceptanceHttpIntegrationTest {
         assertThat(closeReplay.headers().firstValue("Idempotent-Replay")).contains("true");
         assertThat(json(closeReplay)).isEqualTo(closedBody);
         assertThat(auditsWithAction("work_order.closed")).hasSize(1);
+        HttpResponse<String> closeConflictOnOtherPath = postJson(
+                "/api/work-orders/" + newOrderId + "/close", null, supervisorToken,
+                "e2e-close-0001", Map.of());
+        assertThat(closeConflictOnOtherPath.statusCode()).isEqualTo(409);
+        assertThat(json(closeConflictOnOtherPath).get("code")).isEqualTo("IDEMPOTENCY_KEY_CONFLICT");
+        assertThat(workOrderRepository.findById(newOrderId).orElseThrow().status())
+                .isEqualTo("pending_dispatch");
         HttpResponse<String> secondClose = postJson(closePath, null, supervisorToken,
                 "e2e-close-0002", Map.of());
         assertThat(secondClose.statusCode()).isEqualTo(409);

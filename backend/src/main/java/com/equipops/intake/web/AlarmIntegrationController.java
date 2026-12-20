@@ -23,6 +23,7 @@ import com.equipops.shared.audit.AuditEntry;
 import com.equipops.shared.audit.AuditRecorder;
 import com.equipops.shared.idempotency.IdempotencyTransactionRunner;
 import com.equipops.shared.web.ApiException;
+import com.equipops.shared.web.StrictRequestBody;
 import com.equipops.shared.web.TraceIdFilter;
 
 @RestController
@@ -55,10 +56,11 @@ public class AlarmIntegrationController {
     @PostMapping("/alarms")
     public ResponseEntity<IntakeResultResponse> receiveAlarm(
             @RequestHeader(name = ALARM_KEY_HEADER, required = false) String alarmKey,
-            @RequestBody(required = false) String rawBody,
+            @RequestBody(required = false) byte[] rawBodyBytes,
             HttpServletRequest httpRequest) {
         String ip = httpRequest.getRemoteAddr();
         if (authenticator.matches(alarmKey)) {
+            String rawBody = StrictRequestBody.decode(rawBodyBytes);
             rateLimiter.reset(ip);
             IntakeResult result = transactionRunner.inReadCommitted(
                     () -> intakeService.handleIntegrationAlarm(rawBody, ip));

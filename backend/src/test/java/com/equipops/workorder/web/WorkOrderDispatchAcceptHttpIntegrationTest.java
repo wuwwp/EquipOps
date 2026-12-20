@@ -6,9 +6,11 @@ import java.net.URI;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
+import java.nio.charset.StandardCharsets;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.time.ZoneOffset;
+import java.util.Arrays;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -309,6 +311,18 @@ class WorkOrderDispatchAcceptHttpIntegrationTest {
         assertThat(json(conflict).get("code")).isEqualTo("IDEMPOTENCY_KEY_CONFLICT");
         assertThat(workOrderRepository.findByIdForUpdate(workOrderId).orElseThrow().assignedTo())
                 .isEqualTo(technicianId);
+        HttpResponse<String> invalidUtf8Replay = postBytes(dispatchPath,
+                jsonWithInvalidUtf8Byte("{\"technician_id\":\"", "\"}"),
+                supervisorToken, "dispatch-key-0001", Map.of());
+        assertThat(invalidUtf8Replay.statusCode()).isEqualTo(400);
+        assertThat(json(invalidUtf8Replay).get("code")).isEqualTo("VALIDATION_ERROR");
+        HttpResponse<String> typeErrorReplay = postJson(dispatchPath,
+                "{\"technician_id\":\"abc\"}", supervisorToken, "dispatch-key-0001", Map.of());
+        assertThat(typeErrorReplay.statusCode()).isEqualTo(400);
+        assertThat(json(typeErrorReplay).get("code")).isEqualTo("VALIDATION_ERROR");
+        assertThat(workOrderRepository.findByIdForUpdate(workOrderId).orElseThrow().assignedTo())
+                .isEqualTo(technicianId);
+        assertThat(auditsWithAction("work_order.dispatched")).hasSize(1);
 
         HttpResponse<String> secondDispatch = postJson(dispatchPath, technicianBody(otherTechnicianId),
                 supervisorToken, "dispatch-key-0002", Map.of());
@@ -438,6 +452,14 @@ class WorkOrderDispatchAcceptHttpIntegrationTest {
         assertThat(json(replay)).isEqualTo(acceptedBody);
         assertThat(auditsWithAction("work_order.accepted")).hasSize(1);
         assertThat(historyFor(workOrderId)).hasSize(3);
+        HttpResponse<String> invalidUtf8Replay = postBytes(acceptPath,
+                jsonWithInvalidUtf8Byte("{\"x\":\"", "\"}"), technicianToken,
+                "accept-key-0001", Map.of());
+        assertThat(invalidUtf8Replay.statusCode()).isEqualTo(400);
+        assertThat(json(invalidUtf8Replay).get("code")).isEqualTo("VALIDATION_ERROR");
+        assertThat(workOrderRepository.findByIdForUpdate(workOrderId).orElseThrow().acceptedAt())
+                .isEqualTo(T0);
+        assertThat(auditsWithAction("work_order.accepted")).hasSize(1);
 
         long secondWorkOrderId = createManualWorkOrder(EQUIPMENT_CP01_002, "noise", "异响");
         assertThat(dispatch(secondWorkOrderId, technicianId, "dispatch-setup-0002").statusCode()).isEqualTo(200);
@@ -561,6 +583,31 @@ class WorkOrderDispatchAcceptHttpIntegrationTest {
 
     private String token(long userId, String username, Role role, String workshop) {
         return jwtTokenService.issue(userId, username, role.code(), workshop).value();
+    }
+
+    private HttpResponse<String> postBytes(String path, byte[] body, String bearerToken,
+                                           String idempotencyKey, Map<String, String> headers) throws Exception {
+        HttpRequest.Builder builder = HttpRequest.newBuilder(
+                        URI.create("http://localhost:" + port + path))
+                .header("Content-Type", "application/json")
+                .POST(HttpRequest.BodyPublishers.ofByteArray(body));
+        if (idempotencyKey != null) {
+            builder.header("Idempotency-Key", idempotencyKey);
+        }
+        if (bearerToken != null) {
+            builder.header("Authorization", "Bearer " + bearerToken);
+        }
+        headers.forEach(builder::header);
+        return httpClient.send(builder.build(), HttpResponse.BodyHandlers.ofString());
+    }
+
+    private static byte[] jsonWithInvalidUtf8Byte(String prefix, String suffix) {
+        byte[] prefixBytes = prefix.getBytes(StandardCharsets.UTF_8);
+        byte[] suffixBytes = suffix.getBytes(StandardCharsets.UTF_8);
+        byte[] result = Arrays.copyOf(prefixBytes, prefixBytes.length + 1 + suffixBytes.length);
+        result[prefixBytes.length] = (byte) 0xFF;
+        System.arraycopy(suffixBytes, 0, result, prefixBytes.length + 1, suffixBytes.length);
+        return result;
     }
 
     private HttpResponse<String> postJson(String path, String body, String bearerToken,

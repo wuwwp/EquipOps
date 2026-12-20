@@ -163,6 +163,25 @@ public class IntakeService {
         return processEvent(context);
     }
 
+    public void validateManualReportRequest(String rawBody) {
+        validateReport(parseRaw(rawBody, CreateWorkOrderRequest.class));
+    }
+
+    public void validateSimulatedAlarmRequest(String rawBody) {
+        SimulatedAlarmRequest request = parseRaw(rawBody, SimulatedAlarmRequest.class);
+        validateAlarm(
+                request.occurred_at(),
+                request.alarm_code(),
+                request.fault_type_code(),
+                request.raw_fault_text(),
+                request.temperature_c(),
+                request.vibration_mm_s(),
+                request.current_a(),
+                request.is_downtime(),
+                request.priority(),
+                request.title());
+    }
+
     public IntakeResult handleIntegrationAlarm(String rawBody, String ip) {
         AlarmEventRequest request = parseRaw(rawBody, AlarmEventRequest.class);
         if (request.equipment_code() == null || request.equipment_code().isBlank()) {

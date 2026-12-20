@@ -311,6 +311,39 @@ class AuthHttpIntegrationTest {
         assertTraceEnvelope(response, body);
     }
 
+    @Test
+    void meReturnsCurrentUserForAllFourRoles() throws Exception {
+        users.addUser("me_operator", "操作工", PASSWORD, Role.OPERATOR, "workshop_1", true);
+        users.addUser("me_technician", "维修工", PASSWORD, Role.TECHNICIAN, "workshop_1", true);
+        users.addUser("me_supervisor", "主管", PASSWORD, Role.SUPERVISOR, null, true);
+        users.addUser("me_storekeeper", "备件员", PASSWORD, Role.STOREKEEPER, null, true);
+        Map<String, String> expectedWorkshop = Map.of(
+                "me_operator", "workshop_1",
+                "me_technician", "workshop_1",
+                "me_supervisor", "",
+                "me_storekeeper", "");
+        Map<String, String> expectedRole = Map.of(
+                "me_operator", "operator",
+                "me_technician", "technician",
+                "me_supervisor", "supervisor",
+                "me_storekeeper", "storekeeper");
+        for (String username : expectedRole.keySet()) {
+            String token = loginToken(username, PASSWORD);
+            HttpResponse<String> me = get("/api/auth/me", token, Map.of());
+            assertThat(me.statusCode()).as(username).isEqualTo(200);
+            Map<String, Object> body = json(me);
+            assertThat(body.keySet()).containsExactlyInAnyOrder(
+                    "id", "username", "display_name", "role", "workshop");
+            assertThat(body.get("username")).isEqualTo(username);
+            assertThat(body.get("role")).isEqualTo(expectedRole.get(username));
+            if (expectedWorkshop.get(username).isEmpty()) {
+                assertThat(body.get("workshop")).isNull();
+            } else {
+                assertThat(body.get("workshop")).isEqualTo(expectedWorkshop.get(username));
+            }
+        }
+    }
+
     private String loginToken(String username, String password) throws Exception {
         HttpResponse<String> login = postJson("/api/auth/login",
                 "{\"username\":\"" + username + "\",\"password\":\"" + password + "\"}", Map.of());

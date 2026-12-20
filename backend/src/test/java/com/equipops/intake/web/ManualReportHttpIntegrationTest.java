@@ -6,9 +6,11 @@ import java.net.URI;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
+import java.nio.charset.StandardCharsets;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.time.ZoneOffset;
+import java.util.Arrays;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -538,6 +540,22 @@ class ManualReportHttpIntegrationTest {
         assertThat(json(conflict).get("code")).isEqualTo("IDEMPOTENCY_KEY_CONFLICT");
         assertThat(workOrderRepository.allOrders()).hasSize(1);
 
+        HttpResponse<String> invalidUtf8Replay = postBytes(
+                jsonWithInvalidUtf8Byte("{\"equipment_id\":100,\"fault_type_code\":\"overheat\","
+                        + "\"description\":\"", "\"}"),
+                operatorToken, "idem-key-0001", Map.of());
+        assertThat(invalidUtf8Replay.statusCode()).isEqualTo(400);
+        assertThat(json(invalidUtf8Replay).get("code")).isEqualTo("VALIDATION_ERROR");
+        HttpResponse<String> typeErrorReplay = postManual("idem-key-0001",
+                "{\"equipment_id\":{},\"fault_type_code\":\"overheat\",\"description\":\"x\"}",
+                operatorToken, Map.of());
+        assertThat(typeErrorReplay.statusCode()).isEqualTo(400);
+        assertThat(json(typeErrorReplay).get("code")).isEqualTo("VALIDATION_ERROR");
+        assertThat(workOrderRepository.allOrders()).hasSize(1);
+        assertThat(intakeRepository.equipmentEvents()).hasSize(1);
+        assertThat(intakeRepository.sourceEvents()).hasSize(1);
+        assertThat(auditRecorder.entries()).hasSize(1);
+
         HttpResponse<String> failed = postManual("retry-key-0001",
                 reportBody(EQUIPMENT_CP01_001, "overheat", "x", false,
                         "2026-12-16T00:00:00Z", null, null),
@@ -576,6 +594,37 @@ class ManualReportHttpIntegrationTest {
         long supervisorOrderId = ((Number) supervisorBody.get("work_order_id")).longValue();
         WorkOrderRecord supervisorOrder = workOrderRepository.findById(supervisorOrderId).orElseThrow();
         assertThat(supervisorOrder.reporterId()).isEqualTo(supervisorId);
+    }
+
+    @Test
+    void completedAndCancelledOrdersDoNotBlockNewReportCreationC07C08() throws Exception {
+        workOrderRepository.seedExistingOrder(new WorkOrderRecord(
+                501L, "WO-20261216-0501", EQUIPMENT_CP01_001, "air_compressor", "A",
+                "manual_report", "overheat", null, "urgent", "completed",
+                "已完成旧工单", "旧故障", false, operatorId, T0.minusSeconds(86400)));
+        workOrderRepository.seedExistingOrder(new WorkOrderRecord(
+                502L, "WO-20261216-0502", EQUIPMENT_CP01_002, "air_compressor", "C",
+                "manual_report", "noise", null, "medium", "cancelled",
+                "已取消旧工单", "旧故障", false, operatorId, T0.minusSeconds(86400)));
+
+        HttpResponse<String> afterCompleted = postManual("c07-key-0001",
+                reportBody(EQUIPMENT_CP01_001, "overheat", "完成后再次报修", false, null, null, null),
+                operatorToken, Map.of());
+        assertThat(afterCompleted.statusCode()).isEqualTo(201);
+        long newAfterCompletedId =
+                ((Number) json(afterCompleted).get("work_order_id")).longValue();
+        assertThat(newAfterCompletedId).isNotEqualTo(501L);
+        assertThat(workOrderRepository.findById(newAfterCompletedId).orElseThrow().status())
+                .isEqualTo("pending_dispatch");
+
+        HttpResponse<String> afterCancelled = postManual("c08-key-0001",
+                reportBody(EQUIPMENT_CP01_002, "noise", "取消后再次报修", false, null, null, null),
+                operatorToken, Map.of());
+        assertThat(afterCancelled.statusCode()).isEqualTo(201);
+        long newAfterCancelledId =
+                ((Number) json(afterCancelled).get("work_order_id")).longValue();
+        assertThat(newAfterCancelledId).isNotEqualTo(502L);
+        assertThat(workOrderRepository.allOrders()).hasSize(4);
     }
 
     @Test
@@ -652,6 +701,31 @@ class ManualReportHttpIntegrationTest {
         }
         headers.forEach(builder::header);
         return httpClient.send(builder.build(), HttpResponse.BodyHandlers.ofString());
+    }
+
+    private HttpResponse<String> postBytes(byte[] body, String bearerToken,
+                                          String idempotencyKey, Map<String, String> headers) throws Exception {
+        HttpRequest.Builder builder = HttpRequest.newBuilder(
+                        URI.create("http://localhost:" + port + "/api/work-orders"))
+                .header("Content-Type", "application/json")
+                .POST(HttpRequest.BodyPublishers.ofByteArray(body));
+        if (idempotencyKey != null) {
+            builder.header("Idempotency-Key", idempotencyKey);
+        }
+        if (bearerToken != null) {
+            builder.header("Authorization", "Bearer " + bearerToken);
+        }
+        headers.forEach(builder::header);
+        return httpClient.send(builder.build(), HttpResponse.BodyHandlers.ofString());
+    }
+
+    private static byte[] jsonWithInvalidUtf8Byte(String prefix, String suffix) {
+        byte[] prefixBytes = prefix.getBytes(StandardCharsets.UTF_8);
+        byte[] suffixBytes = suffix.getBytes(StandardCharsets.UTF_8);
+        byte[] result = Arrays.copyOf(prefixBytes, prefixBytes.length + 1 + suffixBytes.length);
+        result[prefixBytes.length] = (byte) 0xFF;
+        System.arraycopy(suffixBytes, 0, result, prefixBytes.length + 1, suffixBytes.length);
+        return result;
     }
 
     @SuppressWarnings("unchecked")

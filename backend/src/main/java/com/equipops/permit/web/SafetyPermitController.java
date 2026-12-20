@@ -23,9 +23,11 @@ import com.equipops.permit.SafetyPermitService.PermitHistory;
 import com.equipops.permit.SafetyPermitService.SafetyPermitActionResult;
 import com.equipops.shared.idempotency.CommandResult;
 import com.equipops.shared.idempotency.IdempotencyConstants;
+import com.equipops.shared.idempotency.IdempotencyKeys;
 import com.equipops.shared.idempotency.IdempotencyRequest;
 import com.equipops.shared.idempotency.IdempotencyResult;
 import com.equipops.shared.idempotency.IdempotentCommandExecutor;
+import com.equipops.shared.web.StrictRequestBody;
 import com.equipops.workorder.InvalidTransitionException;
 import com.equipops.workorder.WorkOrderActionService;
 import com.equipops.workorder.WorkOrderActor;
@@ -57,12 +59,15 @@ public class SafetyPermitController {
     public ResponseEntity<SafetyPermitActionResponse> submitSafetyConfirmation(
             @PathVariable("id") long workOrderId,
             @RequestHeader(name = IdempotencyConstants.HEADER_NAME, required = false) String idempotencyKey,
-            @RequestBody(required = false) String rawBody,
+            @RequestBody(required = false) byte[] rawBodyBytes,
             @AuthenticationPrincipal Jwt jwt,
             HttpServletRequest httpRequest) {
         CurrentUserProfile user = authService.currentUser(jwt);
         PermitActor actor = new PermitActor(user.id(), user.role(), user.workshop());
         String ip = httpRequest.getRemoteAddr();
+        IdempotencyKeys.requireValid(idempotencyKey);
+        String rawBody = StrictRequestBody.decode(rawBodyBytes);
+        safetyPermitService.validateConfirmationRequest(rawBody);
         IdempotencyRequest request = new IdempotencyRequest(
                 user.id(),
                 CONFIRM_ENDPOINT,
@@ -93,12 +98,15 @@ public class SafetyPermitController {
     public ResponseEntity<SafetyPermitActionResponse> reviewSafetyPermit(
             @PathVariable("id") long workOrderId,
             @RequestHeader(name = IdempotencyConstants.HEADER_NAME, required = false) String idempotencyKey,
-            @RequestBody(required = false) String rawBody,
+            @RequestBody(required = false) byte[] rawBodyBytes,
             @AuthenticationPrincipal Jwt jwt,
             HttpServletRequest httpRequest) {
         CurrentUserProfile user = authService.currentUser(jwt);
         PermitActor actor = new PermitActor(user.id(), user.role(), user.workshop());
         String ip = httpRequest.getRemoteAddr();
+        IdempotencyKeys.requireValid(idempotencyKey);
+        String rawBody = StrictRequestBody.decode(rawBodyBytes);
+        safetyPermitService.validateReviewRequest(rawBody);
         IdempotencyRequest request = new IdempotencyRequest(
                 user.id(),
                 REVIEW_ENDPOINT,

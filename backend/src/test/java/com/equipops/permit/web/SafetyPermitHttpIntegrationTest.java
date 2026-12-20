@@ -6,10 +6,12 @@ import java.net.URI;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
+import java.nio.charset.StandardCharsets;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.time.ZoneOffset;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -319,6 +321,18 @@ class SafetyPermitHttpIntegrationTest {
                 fullConfirmBody(0, fullFailedChecks("loto")), technicianToken, "confirm-key-0001", Map.of());
         assertThat(confirmConflict.statusCode()).isEqualTo(409);
         assertThat(json(confirmConflict).get("code")).isEqualTo("IDEMPOTENCY_KEY_CONFLICT");
+        HttpResponse<String> confirmInvalidUtf8 = postBytes(confirmPath,
+                jsonWithInvalidUtf8Byte("{\"expected_version\":0,\"checks\":[{\"check_code\":\"loto\","
+                        + "\"satisfied\":true,\"evidence\":\"", "\"}]}"),
+                technicianToken, "confirm-key-0001", Map.of());
+        assertThat(confirmInvalidUtf8.statusCode()).isEqualTo(400);
+        assertThat(json(confirmInvalidUtf8).get("code")).isEqualTo("VALIDATION_ERROR");
+        HttpResponse<String> confirmTypeError = postJson(confirmPath, "{}", technicianToken,
+                "confirm-key-0001", Map.of());
+        assertThat(confirmTypeError.statusCode()).isEqualTo(400);
+        assertThat(json(confirmTypeError).get("code")).isEqualTo("VALIDATION_ERROR");
+        assertThat(permitRepository.allPermits()).hasSize(1);
+        assertThat(auditsWithAction("work_order.safety_confirmed")).hasSize(1);
 
         HttpResponse<String> staleConfirm = postJson(confirmPath, firstBody, technicianToken,
                 "confirm-key-0002", Map.of());
@@ -420,6 +434,18 @@ class SafetyPermitHttpIntegrationTest {
                 supervisorToken, "review-key-0001", Map.of());
         assertThat(reviewConflict.statusCode()).isEqualTo(409);
         assertThat(json(reviewConflict).get("code")).isEqualTo("IDEMPOTENCY_KEY_CONFLICT");
+        HttpResponse<String> reviewInvalidUtf8 = postBytes(reviewPath,
+                jsonWithInvalidUtf8Byte("{\"expected_version\":1,\"decisions\":[{\"check_code\":\"shutdown_window\","
+                        + "\"decision\":\"approve\",\"comment\":\"", "\"}]}"),
+                supervisorToken, "review-key-0001", Map.of());
+        assertThat(reviewInvalidUtf8.statusCode()).isEqualTo(400);
+        assertThat(json(reviewInvalidUtf8).get("code")).isEqualTo("VALIDATION_ERROR");
+        HttpResponse<String> reviewTypeError = postJson(reviewPath, "{}", supervisorToken,
+                "review-key-0001", Map.of());
+        assertThat(reviewTypeError.statusCode()).isEqualTo(400);
+        assertThat(json(reviewTypeError).get("code")).isEqualTo("VALIDATION_ERROR");
+        assertThat(permitRepository.allPermits()).hasSize(2);
+        assertThat(auditsWithAction("work_order.safety_reviewed")).hasSize(1);
 
         List<Map<String, Object>> resubmitChecks = fullSatisfiedChecks();
         resubmitChecks.set(0, check("loto", true, "重新确认-loto"));
@@ -999,6 +1025,31 @@ class SafetyPermitHttpIntegrationTest {
             builder.header("Authorization", "Bearer " + bearerToken);
         }
         return httpClient.send(builder.build(), HttpResponse.BodyHandlers.ofString());
+    }
+
+    private HttpResponse<String> postBytes(String path, byte[] body, String bearerToken,
+                                           String idempotencyKey, Map<String, String> headers) throws Exception {
+        HttpRequest.Builder builder = HttpRequest.newBuilder(
+                        URI.create("http://localhost:" + port + path))
+                .header("Content-Type", "application/json")
+                .POST(HttpRequest.BodyPublishers.ofByteArray(body));
+        if (idempotencyKey != null) {
+            builder.header("Idempotency-Key", idempotencyKey);
+        }
+        if (bearerToken != null) {
+            builder.header("Authorization", "Bearer " + bearerToken);
+        }
+        headers.forEach(builder::header);
+        return httpClient.send(builder.build(), HttpResponse.BodyHandlers.ofString());
+    }
+
+    private static byte[] jsonWithInvalidUtf8Byte(String prefix, String suffix) {
+        byte[] prefixBytes = prefix.getBytes(StandardCharsets.UTF_8);
+        byte[] suffixBytes = suffix.getBytes(StandardCharsets.UTF_8);
+        byte[] result = Arrays.copyOf(prefixBytes, prefixBytes.length + 1 + suffixBytes.length);
+        result[prefixBytes.length] = (byte) 0xFF;
+        System.arraycopy(suffixBytes, 0, result, prefixBytes.length + 1, suffixBytes.length);
+        return result;
     }
 
     private HttpResponse<String> postJson(String path, String body, String bearerToken,

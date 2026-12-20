@@ -70,16 +70,7 @@ public class SourceEventService {
         if (eventRowId < 1) {
             throw ApiException.badRequest("event_row_id 不合法");
         }
-        DedupReviewRequest request = parseReviewRequest(rawBody);
-        if (request.decision() == null
-                || (!STATUS_RESOLVED_MERGED.equals(request.decision())
-                && !STATUS_RESOLVED_SEPARATE.equals(request.decision()))) {
-            throw ApiException.badRequest("decision 不合法");
-        }
-        if (request.comment() == null || request.comment().isBlank()
-                || codePointLength(request.comment()) > MAX_COMMENT_LENGTH) {
-            throw ApiException.badRequest("comment 必填且不超过 500 字");
-        }
+        DedupReviewRequest request = parseAndValidateReviewRequest(rawBody);
         Instant now = clock.instant().truncatedTo(ChronoUnit.MILLIS);
         SourceEventReviewState state = intakeRepository.lockSourceEventForReview(eventRowId)
                 .orElseThrow(() -> ApiException.notFound("来源事件不存在"));
@@ -114,6 +105,24 @@ public class SourceEventService {
                 actor.userId(),
                 now,
                 request.comment());
+    }
+
+    public void validateReviewRequest(String rawBody) {
+        parseAndValidateReviewRequest(rawBody);
+    }
+
+    private DedupReviewRequest parseAndValidateReviewRequest(String rawBody) {
+        DedupReviewRequest request = parseReviewRequest(rawBody);
+        if (request.decision() == null
+                || (!STATUS_RESOLVED_MERGED.equals(request.decision())
+                && !STATUS_RESOLVED_SEPARATE.equals(request.decision()))) {
+            throw ApiException.badRequest("decision 不合法");
+        }
+        if (request.comment() == null || request.comment().isBlank()
+                || codePointLength(request.comment()) > MAX_COMMENT_LENGTH) {
+            throw ApiException.badRequest("comment 必填且不超过 500 字");
+        }
+        return request;
     }
 
     private DedupReviewRequest parseReviewRequest(String rawBody) {

@@ -709,6 +709,56 @@ class AlarmIntakeMySqlIntegrationTest {
         }
     }
 
+    @Test
+    void concurrentSameSourceEventDifferentPayloadHashConflictsInMysql() throws Exception {
+        int concurrency = 2;
+        String sourceEventId = "00000000-0000-4000-8000-000000000601";
+        String firstBody = alarmBody("CP-01-001", sourceEventId,
+                "2026-12-17T09:00:00+08:00", null, "E057", "并发冲突甲",
+                "105.5", null, null, true, null, null);
+        String secondBody = alarmBody("CP-01-001", sourceEventId,
+                "2026-12-17T09:00:00+08:00", null, "E057", "并发冲突乙",
+                "106.0", null, null, true, null, null);
+        ExecutorService pool = Executors.newFixedThreadPool(concurrency);
+        CountDownLatch ready = new CountDownLatch(concurrency);
+        CountDownLatch start = new CountDownLatch(1);
+        try {
+            List<Future<HttpResponse<String>>> futures = new ArrayList<>();
+            for (String body : List.of(firstBody, secondBody)) {
+                Callable<HttpResponse<String>> task = () -> {
+                    ready.countDown();
+                    start.await(5, TimeUnit.SECONDS);
+                    return postAlarm(CURRENT_KEY, body, Map.of());
+                };
+                futures.add(pool.submit(task));
+            }
+            assertThat(ready.await(5, TimeUnit.SECONDS)).isTrue();
+            start.countDown();
+            List<HttpResponse<String>> responses = new ArrayList<>();
+            for (Future<HttpResponse<String>> future : futures) {
+                responses.add(future.get(30, TimeUnit.SECONDS));
+            }
+            assertThat(responses.stream().filter(response -> response.statusCode() == 201).count())
+                    .isEqualTo(1);
+            List<HttpResponse<String>> conflicts = responses.stream()
+                    .filter(response -> response.statusCode() == 409).toList();
+            assertThat(conflicts).hasSize(1);
+            assertThat(json(conflicts.getFirst()).get("code")).isEqualTo("SOURCE_EVENT_CONFLICT");
+
+            assertThat(count("work_order")).isEqualTo(1);
+            assertThat(count("equipment_event")).isEqualTo(1);
+            assertThat(count("work_order_source_event")).isEqualTo(1);
+            assertThat(count("downtime")).isEqualTo(1);
+            assertThat(count("downtime_work_order")).isEqualTo(1);
+            assertThat(countWhere("audit_log", "id <> " + openingAuditId)).isEqualTo(1);
+            assertThat(jdbcTemplate.queryForObject(
+                    "select last_seq from work_order_no_seq where biz_date = '20261217'", Integer.class))
+                    .isEqualTo(1);
+        } finally {
+            pool.shutdownNow();
+        }
+    }
+
     private void cleanupBusinessRows() {
         jdbcTemplate.update("delete from stock_movement");
         jdbcTemplate.update("delete from spare_part_reservation");

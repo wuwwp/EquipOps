@@ -20,9 +20,11 @@ import com.equipops.intake.IntakeResult;
 import com.equipops.intake.IntakeService;
 import com.equipops.shared.idempotency.CommandResult;
 import com.equipops.shared.idempotency.IdempotencyConstants;
+import com.equipops.shared.idempotency.IdempotencyKeys;
 import com.equipops.shared.idempotency.IdempotencyRequest;
 import com.equipops.shared.idempotency.IdempotencyResult;
 import com.equipops.shared.idempotency.IdempotentCommandExecutor;
+import com.equipops.shared.web.StrictRequestBody;
 
 @RestController
 @RequestMapping("/api/equipment")
@@ -47,10 +49,13 @@ public class SimulatedAlarmController {
     public ResponseEntity<IntakeResultResponse> triggerSimulatedAlarm(
             @PathVariable long id,
             @RequestHeader(name = IdempotencyConstants.HEADER_NAME, required = false) String idempotencyKey,
-            @RequestBody(required = false) String rawBody,
+            @RequestBody(required = false) byte[] rawBodyBytes,
             @AuthenticationPrincipal Jwt jwt,
             HttpServletRequest httpRequest) {
         CurrentUserProfile user = authService.currentUser(jwt);
+        IdempotencyKeys.requireValid(idempotencyKey);
+        String rawBody = StrictRequestBody.decode(rawBodyBytes);
+        intakeService.validateSimulatedAlarmRequest(rawBody);
         IdempotencyRequest request = new IdempotencyRequest(
                 user.id(),
                 ENDPOINT,

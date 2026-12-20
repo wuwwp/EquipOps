@@ -1,0 +1,285 @@
+# 第一阶段核心闭环总验收与门一/二/四复核报告（issue #25）
+
+- 验收日期：2026-12-20
+- 复核依据：`docs/testing.md` §4/§5/§6.4/§6.8/§9、`docs/design.md` §9、`docs/permissions.md` §2/§5/§6、`docs/contracts/phase1-decisions.md` §5、`docs/api.md` §4.7、`docs/contracts/canonicalization.md` §8
+- 约束遵守：实现与复核阶段未修改冻结文档、`openapi/equipops-v1.yaml`、错误码；验收提交时由验收人补充外部 VM 真实 MySQL 复测记录并更新 issue #25 状态与勾选。
+
+## 1. 验收范围与排除项
+
+### 1.1 本次复核范围
+
+1. E2E-01~E2E-05 与 A-01 固定数据、最终状态/库存/停机/设备/状态历史/审计断言。
+2. 并发 C-01、C-01b、C-02~C-19（C-20 属 AI 阶段，排除）。
+3. 库存不变量 I-01~I-06 与固定随机种子随机操作属性测试。
+4. 第一阶段 20 个幂等写接口（除登录、告警接入外全部 POST/PUT 业务写接口）的幂等回放、冲突、失败清理、owner_token 约束、租约接管 fencing、非法 UTF-8/类型错误在 claim 前 400。
+5. 角色权限、数据范围、工单详情投影矩阵及子资源投影。
+6. OpenAPI 3.1 契约一致性、空库 Flyway 迁移、seed 幂等、hash golden vectors Java/参考脚本复核。
+7. 明确排除项状态检查。
+
+### 1.2 排除项与状态确认
+
+| 排除内容 | 核查结果 |
+|---|---|
+| `work_order` 的 SLA 列保留但不计算、默认 pending/空，不暴露 SLA 计算/报表接口 | 已核对 `V1__core_schema.sql`：`due_response_at`/`due_resolve_at` 可空且无计算写入；`response_sla_result`/`resolve_sla_result` 默认 `'pending'`；`sla_class` 仅用于分类/筛选。Java 代码无到期时间/SLA 结果计算逻辑，OpenAPI 无 SLA 报表/计算接口，投影 DTO 不含 `due_*`/`*_sla_result`/`overdue`；`CoreSchemaMigrationTest`、`tooling/contract-check` 均覆盖禁止字段校验。 |
+| 附件、转单、更正、通知、Agent 表不建 | `CoreSchemaMigrationTest.coreSchemaDeclaresAll24CoreTablesAndNoDeferredTables` 通过：迁移声明 24 张核心表，`attachment`/`work_order_transfer`/`work_order_correction`/`notification`/`agent_run`/`agent_review`/`agent_review_history` 均不存在；`V1__core_schema.sql` 实际 `create table` 计数 24。OpenAPI 契约检查确认无 `/attachments`、`/transfers`、`/corrections`、`/notifications`、`/agent-*`、`/reports` 路径，也无对应 schema/错误码。仅保留未使用配置占位（`equipops.storage.attachment-path`、`equipops.agent.*`），未建表、未暴露接口。 |
+| 附件、转单、更正、通知、Agent、SLA 计算/报表接口、Python 部分 | 未实现、未新增；本阶段验收不包含。 |
+| 门三依赖与镜像 digest、门五运行手册、门六 2C4G 验证 | 不在本单范围，未实现；另开后续工单处理（本报告仅记录排除状态，不创建这些后续工单文件）。 |
+| 通知断言 | 仓库无通知实现与通知表；E2E/A-01 中通知相关期望在本阶段记为“本阶段排除/未实现”，未伪造通过断言。 |
+| SLA 暂停停表/解决 SLA 断言 | 第一阶段不计算 SLA；E2E-02/E2E-03 中 SLA 相关期望在验收中标记为排除，未伪造断言。 |
+
+## 2. 本机环境与版本
+
+| 项 | 值 |
+|---|---|
+| 操作系统 | Windows 11 Home China 10.0.26300, amd64 |
+| Java | OpenJDK 21.0.13 LTS（Temurin，`D:\dev\jdk-21`） |
+| Maven Wrapper | Apache Maven 3.9.16 |
+| Spring Boot（测试启动日志） | 4.2.1 |
+| Node.js | v26.15.0 |
+| MySQL 测试目标 | Testcontainers `mysql:8.4`，Testcontainers 2.0.5（本机无 Docker，未实际启动） |
+| Docker | 不可用（`docker: command not found`） |
+
+## 3. 测试命令与实际结果
+
+### 3.1 全量 Java 测试
+
+命令：
+
+```bash
+cd backend && ./mvnw -B -ntp test
+```
+
+实际结果：`Tests run: 239, Failures: 0, Errors: 0, Skipped: 66`，`BUILD SUCCESS`。
+
+#### 3.1.1 外部 VM 真实 MySQL 8.4 全量复测（验收人补记）
+
+在具备 Docker 的外部 Linux VM 上同步同一未提交工作区，执行 `mvn -B -ntp -o test`（Testcontainers `mysql:8.4`）：
+
+| 项 | 值 |
+|---|---|
+| 执行环境 | Linux VM，Docker 可用，OpenJDK 21，Maven 3.9.x 离线仓库 |
+| 数据库 | Testcontainers `mysql:8.4`，真实启动容器并执行空库 Flyway 迁移 |
+| 实际结果 | `Tests run: 239, Failures: 0, Errors: 0, Skipped: 0`，`BUILD SUCCESS`（exit 0） |
+| 说明 | 本机跳过的 66 个 Testcontainers MySQL 测试（13 个测试类）全部在 VM 执行通过，含 `CoreDatabaseIntegrationTest` 6、`AlarmIntakeMySqlIntegrationTest` 7（含新增 C-04c）、`WorkOrderQueryMySqlIntegrationTest` 2 及各并发/锁顺序/租约 fencing 测试。§4~§9 中“本机跳过”为 Claude Code 本机执行记录，均已由本次 VM 全量复测覆盖通过。 |
+
+### 3.2 跳过的 66 个测试（本机无 Docker，Testcontainers 自动跳过；已由 3.1.1 VM 复测全部通过）
+
+| 测试类 | 跳过数 | 覆盖内容 |
+|---|---:|---|
+| `CoreDatabaseIntegrationTest` | 6 | 空库 Flyway 迁移、24 核心表、约束、seed 幂等与期初 `receive` 流水 |
+| `CatalogMySqlIntegrationTest` | 3 | 设备/扫码读接口真实 MySQL 行为 |
+| `AuthMySqlIntegrationTest` | 4 | 登录/JWT/锁定/审计真实 MySQL 行为 |
+| `AlarmIntakeMySqlIntegrationTest` | 7 | 告警接入、来源事件幂等、C-04/C-04b/C-04c 并发、去重队列真实 MySQL 行为 |
+| `ManualReportMySqlIntegrationTest` | 5 | 人工报修落库、订单号、C-06/C-17 并发、合并/去重真实 MySQL 行为 |
+| `SparePartsMySqlIntegrationTest` | 12 | C-02/C-03/C-05/C-11/C-14/C-15/C-16、库存不变量、幂等清理/fencing 真实 MySQL 行为 |
+| `SafetyPermitMySqlIntegrationTest` | 3 | 安全许可生命周期、C-10 并发、投影真实 MySQL 行为 |
+| `WorkOrderAcceptanceMySqlIntegrationTest` | 3 | 验收/返工/关单、C-12 并发真实 MySQL 行为 |
+| `WorkOrderCancelMySqlIntegrationTest` | 6 | 取消自动闭环、C-08/C-18/C-19 并发真实 MySQL 行为 |
+| `WorkOrderProgressMySqlIntegrationTest` | 7 | 开工/暂停/继续/维修记录、C-13 并发真实 MySQL 行为 |
+| `IdempotencyMySqlIntegrationTest` | 5 | 幂等记录、24 小时过期、租约接管/旧 owner 回滚/不误删接管记录真实 MySQL 行为 |
+| `WorkOrderDispatchAcceptMySqlIntegrationTest` | 3 | 派单/接单、C-01/C-01b 并发真实 MySQL 行为 |
+| `WorkOrderQueryMySqlIntegrationTest` | 2 | 工单列表/详情/审计查询真实 MySQL 行为 |
+| **合计** | **66** | 本机未执行；均已由 3.1.1 外部 VM 真实 MySQL 8.4 复测通过 |
+
+### 3.3 其他校验命令结果
+
+| 命令 | 实际结果 |
+|---|---|
+| `cd backend && ./mvnw -B -ntp -Dtest=OpenApiContractConsistencyTest -Dcontract.strict=true test` | 通过（exit 0） |
+| `node scripts/verify_hash_vectors.mjs` | `Verified 25 vectors (18 hashes, 7 rejected-input cases).` |
+| `node tooling/context-check/check.mjs` | `docs/INDEX.md: 225 个标题锚点通过校验`；`AGENTS.md: 28 个标题锚点通过校验`；`OK: 6 个工单 Context Pack 通过校验` |
+| `node tooling/contract-check/check.mjs --contract openapi/equipops-v1.yaml` | `Contract check passed: 36 operations, 20 idempotent writes, 4 role projections, 22 error codes.` |
+| `cd tooling/contract-check && npm run lint` | `openapi/equipops-v1.yaml: validated`，`Woohoo! Your API description is valid.` |
+
+## 4. E2E-01~05 与 A-01 对照表
+
+说明：HTTP 集成测试使用 Spring Boot RANDOM_PORT 与内存适配器（与 MySQL 行为对齐的业务规则/HTTP 层）；下表“跳过（无 Docker）”仅指 Claude Code 本机执行状态，对应真实 MySQL 测试均已由 3.1.1 外部 VM 全量复测通过。通知断言一律标注为“本阶段排除/未实现”。
+
+| 编号 | 测试类/方法 | 结果 | 断言覆盖与说明 |
+|---|---|---|---|
+| E2E-01 | `WorkOrderAcceptanceHttpIntegrationTest.e2e01SubmitAcceptancePassCloseHappyPath` | 通过 | 告警/人工报修建单→派单→接单→A 类安全确认+主管审批→`/start`→预占/发料→维修记录→提交验收→操作工通过→主管关单全链路；最终 `completed`，`SP-OIL-001` `on_hand=2/reserved=0/available=2/issued=1/returned=0`，预占 `issued`，停机结束设备 `running`，状态历史 7 条，审计/幂等记录完整；通知断言排除/未实现。 |
+| E2E-01（MySQL） | `WorkOrderAcceptanceMySqlIntegrationTest.submitAcceptanceAcceptanceClosePersistsRowsAuditIdempotencyAndStock` | 跳过（无 Docker） | 真实 MySQL 下同链路落库、审计、幂等、库存断言；本机未执行。 |
+| E2E-02 | `WorkOrderProgressHttpIntegrationTest.e2e02PauseReplenishReserveIssueContinuePath` | 通过 | 已补齐至最终 `completed`：预占缺货 409 不落库→暂停 `waiting_parts`→补货→预占/发料→`/continue-repair` 创建 `cycle_no=1`→维修记录→提交验收→验收通过→关单；最终 `SP-FILTER-001` `on_hand=1/reserved=0/available=1/issued=1/returned=0`，预占 `issued`，暂停期间不停停机、停机在验收通过时结束、设备 `running`，状态历史含 `paused→in_progress→pending_acceptance→pending_close→completed`，审计覆盖暂停/恢复/验收/关单；SLA 停表与通知断言排除/未实现。 |
+| E2E-02（MySQL） | `WorkOrderProgressMySqlIntegrationTest.pauseReplenishReserveIssueContinuePersistsMysqlRowsInMysql` | 跳过（无 Docker） | 真实 MySQL 下暂停→补货→预占→发料→恢复至 `in_progress` 的落库与库存断言；本机未执行（MySQL 完整闭环另由 E2E-01/验收测试覆盖）。 |
+| E2E-03 | `WorkOrderAcceptanceHttpIntegrationTest.acceptanceRejectedCreatesReturnedPermitHoldAndReworkCycle` | 通过 | 验收不通过→`returned` 且自动新许可版本 HOLD→维修工重新确认→主管审批→返工 `/start` 创建 `cycle_no=2,is_rework=true`→新周期维修记录→再次提交验收→通过→关单；状态历史、许可版本历史、返工计数、停机/设备、审计完整；SLA 仍按首次待验收的断言按排除处理。 |
+| E2E-03（MySQL） | `WorkOrderAcceptanceMySqlIntegrationTest.rejectionCreatesNewHoldPermitAndReworkCycleInMysql` | 跳过（无 Docker） | 真实 MySQL 下同流程落库断言；本机未执行。 |
+| E2E-04 | `AlarmIntakeHttpIntegrationTest.e2e04TwoAlarmSourceEventsWithinWindowShareSingleOpenWorkOrder` | 通过 | 同设备同故障 300 秒内两个不同来源事件：首个 201 建单，第二个 200 `merged=true,duplicate=false,dedup_review_status=none`；只有 1 张开放工单、2 条来源事件关联、1 条停机 primary、设备 `down`，审计含 `work_order.created` + `work_order.merged`。 |
+| E2E-04（MySQL） | `AlarmIntakeMySqlIntegrationTest.aliasResolutionMergeRulesQueueAndDedupReviewPersistInMysql` | 跳过（无 Docker） | 真实 MySQL 下来源事件/合并/去重队列持久化；本机未执行。 |
+| E2E-05 | `WorkOrderProgressHttpIntegrationTest.e2e05LotoBlockedHoldBlocksStartUntilReleasedPermit` | 通过 | LOTO 失败→HOLD 版本 1→`/start(expected=1)` 409 `SAFETY_PERMIT_NOT_RELEASED`（`start_rejected` 审计）→重新确认 expected=1 生成版本 2 `APPROVAL_REQUIRED`→主管两项批准版本 3 RELEASE→`/start(expected=3)` 成功进入 `in_progress`；状态历史、许可版本、审计断言完整。 |
+| E2E-05（MySQL） | `SafetyPermitMySqlIntegrationTest.fullPermitLifecyclePersistsMysqlRowsProjectionsAuditAndIdempotency`（相关许可落库部分） | 跳过（无 Docker） | 真实 MySQL 安全许可生命周期/版本/投影/审计；本机未执行。 |
+| A-01 | `WorkOrderProgressHttpIntegrationTest.a01ApprovalRequiredAndRejectResetFlowAllowsStartOnlyAfterApproval` | 通过 | 分支一：阻断项全过+审批未批→版本 1 `APPROVAL_REQUIRED`→主管批准两项→版本 2 RELEASE→`/start` 成功。分支二：主管拒绝一项→`APPROVAL_REQUIRED`+拒绝原因→`/start` 409 `SAFETY_PERMIT_NOT_RELEASED`→维修工重新确认（审批项重置 pending）→主管重新批准→RELEASE→开工成功；审批/拒绝/版本/审计完整；通知断言排除/未实现。 |
+| A-01（MySQL） | `SafetyPermitMySqlIntegrationTest` 相关许可生命周期测试 | 跳过（无 Docker） | 真实 MySQL 许可落库/审批/版本断言；本机未执行。 |
+
+## 5. 并发测试 C-01、C-01b、C-02~C-19 对照表
+
+| 编号 | 测试类/方法 | 结果 | 说明 |
+|---|---|---|---|
+| C-01 | `WorkOrderDispatchAcceptMySqlIntegrationTest.concurrentAcceptC01AndOtherTechnicianC01bInMysql` | 跳过（无 Docker） | 真实 MySQL 10 并发接单：1 个 200、9 个 409 `INVALID_TRANSITION`；最终 `accepted`、`assigned_to` 唯一。 |
+| C-01b | 同上 | 跳过（无 Docker） | 非被派维修工调用 `/accept` 返回 404，工单仍 `assigned` 且 `assigned_to` 不变。 |
+| C-02 | `SparePartsHttpIntegrationTest.concurrentReservationsRespectAvailableStockC02`；`SparePartsMySqlIntegrationTest.reservationsMysqlRowsProjectionsIdempotencyTransitionAuditAndC02` | HTTP 通过 / MySQL 跳过 | 10 并发预占仅剩 1 件：1 个 201、9 个 409；`reserved=1,available=0,on_hand=1`。 |
+| C-03 | `SparePartsHttpIntegrationTest.concurrentIssueAndReturnRespectAtomicGuardsC03C05C16`；`SparePartsMySqlIntegrationTest.concurrentIssueReturnC03C05C16InMysql` | HTTP 通过 / MySQL 跳过 | 两个并发发料同预占：1 个 200、1 个 409 `RESERVATION_EXCEEDED`；`reserved` 不为负，`issue` 流水仅 1 条。 |
+| C-04 | `AlarmIntakeMySqlIntegrationTest.concurrentDifferentAlarmEventsCreateSingleOpenWorkOrderInMysql` | 跳过（无 Docker） | 10 并发告警（不同来源事件 ID，300 秒内）：1 个 201、9 个 200 返回原单；1 张开放工单，`work_order_source_event` 10 行。 |
+| C-04b | `AlarmIntakeMySqlIntegrationTest.concurrentDuplicateSourceEventIsNaturalIdempotentInMysql` | 跳过（无 Docker） | 同 `(source_type, source_event_id)` 同 hash 并发 10 次：1 张工单、1 行来源事件；其余 200 `duplicate=true`。 |
+| C-04c | `AlarmIntakeMySqlIntegrationTest.concurrentSameSourceEventDifferentPayloadHashConflictsInMysql`（本单新增） | 跳过（无 Docker） | 同来源事件 ID 不同 payload_hash 并发 2 次：1 个 201、1 个 409 `SOURCE_EVENT_CONFLICT`；仅 1 张工单/1 条来源事件/1 条审计。 |
+| C-05 | `SparePartsHttpIntegrationTest.concurrentIssueAndReturnRespectAtomicGuardsC03C05C16`；`SparePartsMySqlIntegrationTest.concurrentIssueReturnC03C05C16InMysql` | HTTP 通过 / MySQL 跳过 | 10 并发发料不允许负库存：1 个 200、9 个 409，库存不为负。 |
+| C-06 | `ManualReportMySqlIntegrationTest.concurrentIntakeCreatesSingleOpenWorkOrderAndSingleDowntimeInMysql` | 跳过（无 Docker） | 10 并发不同幂等 key 同设备同故障建单：1 个 201、9 个 200 并入原单；无重复建单，单一停机。 |
+| C-07 | `ManualReportHttpIntegrationTest.completedAndCancelledOrdersDoNotBlockNewReportCreationC07C08`（本单新增） | 通过 | 原工单 `completed` 后同设备同故障新建返回 201，新工单 `pending_dispatch`；`active_dedup_key` 不阻塞。 |
+| C-08 | `WorkOrderCancelHttpIntegrationTest.cancelPausedClosesPauseIntervalPreservesSnapshotAndReleasesDedupKeyC08`；`WorkOrderCancelMySqlIntegrationTest.cancelPausedOrderPersistsPauseSnapshotDowntimeAuditIdempotencyAndC08`；新增 `ManualReportHttpIntegrationTest.completedAndCancelledOrdersDoNotBlockNewReportCreationC07C08` | HTTP 通过 / MySQL 跳过 | 取消后同设备同故障再次创建 201；暂停取消闭合暂停区间、保留快照并释放 dedup key。 |
+| C-09 | `IntakeServiceTest.mergeDedupWindowIncludesExactly300SecondsAndFlagsLaterEvents`；`ManualReportHttpIntegrationTest.mergedReportWithinWindowContentConflictAndOver300sAreMarkedCorrectly`；`AlarmIntakeHttpIntegrationTest.sourceEventQueueAndDedupReviewSemanticsIncludingResolvedSeparate`；MySQL 对应测试 | 单元/HTTP 通过；MySQL 跳过 | 300 秒边界内正常合并，超过/早于建单时间且原单开放均 200 并入并标记 `pending/over_300s`；MySQL 侧落库覆盖在跳过列表。 |
+| C-10 | `SafetyPermitMySqlIntegrationTest.concurrentSameVersionOnlyOneSucceedsC10InMysql` | 跳过（无 Docker） | 同 `expected_version` 并发 2 次：1 个成功生成 version+1，另 1 个 409 `PERMIT_VERSION_CONFLICT`，不丢审批。 |
+| C-11 | `SparePartsHttpIntegrationTest.concurrentReceiveSameKeyC11AndDifferentKeysC14`；`SparePartsMySqlIntegrationTest.receiveWritesMysqlMovementAuditIdempotencyAndConcurrentC11C14` | HTTP 通过 / MySQL 跳过 | 同 key 并发 10 次 `receive`：最多 1 次成功生效，其余 409 `IDEMPOTENCY_IN_PROGRESS` 或回放；`on_hand` 只加 1 次。 |
+| C-12 | `WorkOrderAcceptanceHttpIntegrationTest.concurrentCloseOnlyOneSucceedsC12`；`WorkOrderAcceptanceMySqlIntegrationTest.closeReservationRulesAndC12ConcurrencyInMysql` | HTTP 通过 / MySQL 跳过 | 10 并发 `/close`：1 个 200，其余 409 或幂等回放；状态只迁移一次。 |
+| C-13 | `WorkOrderProgressMySqlIntegrationTest.permitChangeAndStartConcurrencyFollowsC13InMysql` | 跳过（无 Docker） | 许可变更/审批与 `/start` 并发按 `work_order` 锁串行，分支断言 409 `PERMIT_VERSION_CONFLICT` / 409 `INVALID_TRANSITION`，无“`in_progress` 且最新许可非 RELEASE”状态。 |
+| C-14 | `SparePartsHttpIntegrationTest.concurrentReceiveSameKeyC11AndDifferentKeysC14`；`SparePartsMySqlIntegrationTest.receiveWritesMysqlMovementAuditIdempotencyAndConcurrentC11C14` | HTTP 通过 / MySQL 跳过 | 10 个不同 key 并发 `receive` +1：10 个 200，`on_hand += 10`，10 条流水，无丢更新。 |
+| C-15 | `SparePartsHttpIntegrationTest.concurrentIssueAndReleaseAreMutuallyExclusiveC15`；`SparePartsMySqlIntegrationTest.concurrentIssueAndReleaseC15InMysql` | HTTP 通过 / MySQL 跳过 | 同预占并发 `issue 1` 与 `release`：1 个成功、另 1 个 409；剩余为 0，`reserved` 不为负，不同时发料又释放同一剩余。 |
+| C-16 | `SparePartsHttpIntegrationTest.concurrentIssueAndReturnRespectAtomicGuardsC03C05C16`；`SparePartsMySqlIntegrationTest.concurrentIssueReturnC03C05C16InMysql` | HTTP 通过 / MySQL 跳过 | 同预占 `issued_quantity=1` 并发 2 次 `return 1`：1 个 200（`returned`），另 1 个 409 `RETURN_EXCEEDED`；`returned_quantity<=issued_quantity`，`on_hand` 只加回 1。 |
+| C-17 | `ManualReportMySqlIntegrationTest.concurrentDifferentFaultsShareOneActiveDowntimeWithEarliestStartInMysql` | 跳过（无 Docker） | 同设备两不同故障并发报修：仅 1 条活跃停机，先拿锁者为 `primary`、另一为 `linked`，`started_at` 取最早 `occurred_at`。 |
+| C-18 | `WorkOrderCancelHttpIntegrationTest.concurrentCancelPrimaryAndCreateLinkedOrderC18`；`WorkOrderCancelMySqlIntegrationTest.concurrentCancelPrimaryAndCreateLinkedOrderC18` | HTTP 通过 / MySQL 跳过 | 取消 primary 与新建 linked 并发按设备行锁串行；最终无两条 primary，无活跃工单时停机按取消时间结束、设备 `running`。 |
+| C-19 | `WorkOrderCancelHttpIntegrationTest.concurrentCancelAndIssueOrdersSeriallyC19`；`WorkOrderCancelMySqlIntegrationTest.concurrentCancelAndIssueOrdersSeriallyC19` | HTTP 通过 / MySQL 跳过 | 取消（带部分发料预占）与 issue 并发按锁顺序串行；最终工单 `cancelled`、无活跃/部分发料预占、无未退发料、库存不变量成立。 |
+| C-20 | — | 本单排除 | 属 AI 复核阶段（后置），第一阶段不实现、不验收。 |
+
+## 6. 库存不变量 I-01~I-06 与随机操作属性测试
+
+### 6.1 不变量覆盖
+
+`SparePartsHttpIntegrationTest.assertInventoryInvariants()`（及 MySQL 测试中的同名断言）在每个库存测试结束处断言：
+
+| 编号 | 断言内容 | 覆盖情况 |
+|---|---|---|
+| I-01 | `on_hand = Σreceive`，`reserved=0`，`available=on_hand`；`SP-OIL-001` 期初由 1 条 `receive=3,note="期初库存"` 建立 | HTTP：`sparePartReadsAndWorkOrderReservationProjections...` 等通过；MySQL `CoreDatabaseIntegrationTest`/`SparePartsMySqlIntegrationTest.openingSeedAndReadEndpointsUseMysqlRowsWithRoleProjections` 本机跳过。 |
+| I-02 | 预占后 `reserved = Σ(剩余预占)`，`available = on_hand - reserved`，`on_hand` 不变 | HTTP 通过；MySQL 断言同源但本机跳过。 |
+| I-03 | 发料后 `on_hand = Σreceive - Σissue + Σreturn`，`issued_quantity = Σissue`，`reserved >= 0` | HTTP 通过；MySQL 断言同源但本机跳过。 |
+| I-04 | 退库后 `returned_quantity = Σreturn`，`on_hand` 增加对应数量 | HTTP 通过；MySQL 断言同源但本机跳过。 |
+| I-05 | 释放后 `reserved` 不含该预占，`released_quantity` 等于释放数量，状态 `released` | HTTP 通过；MySQL 断言同源但本机跳过。 |
+| I-06 | 任意混合操作后 `available = on_hand - reserved`，`reserved = Σ(quantity - issued_quantity - released_quantity)`（status in active/partially_issued），全部数量 >=0，`returned_quantity <= issued_quantity`（备件级与预占级） | HTTP/MySQL 断言同源；HTTP 全部通过，MySQL 本机跳过。 |
+
+另：`CoreDatabaseIntegrationTest`（跳过）包含直接 SQL 插入违反 check 约束被拒绝的测试；`CoreSchemaMigrationTest`（通过）断言 DDL 中存在 `chk_spare_part_returned_le_issued`、`chk_reservation_returned_le_issued` 等约束。
+
+### 6.2 固定随机种子随机操作属性测试（本单新增）
+
+- 测试：`SparePartsHttpIntegrationTest.fixedSeedRandomOperationsPreserveInventoryInvariants`
+- 结果：**通过**
+- 设计：固定随机种子 `20261217L` 洗牌生成 202 步操作序列（30 `receive`、50 `reserve`、40 `issue`、35 `return`、25 `release`、12 `cancel`、10 `close` 的组合；含 16 张 `accepted` 工单、2 张 `pending_close` 工单，其中 1 张预置预占），每一步 HTTP 操作后断言：
+  - 库存不为负、`available = on_hand - reserved`；
+  - 备件级 `on_hand/issued/returned` 与流水汇总一致（I-01~I-06）；
+  - 每个预占 `issued_quantity == Σissue 流水`、`returned_quantity == Σreturn 流水`；
+  - 五种预占状态（`active/partially_issued/issued/released/returned`）与数量字段一致，终态剩余为 0、`returned <= issued`；
+  - `issue/return` 流水必须引用存在且备件匹配的预占，`receive` 流水不引用预占；
+  - 七类操作在固定序列中均至少成功执行一次（含取消自动闭环与关单规则）。
+
+## 7. 第一阶段写接口幂等覆盖清单（20 个需 `Idempotency-Key` 的写接口）
+
+通用机制测试（所有接口共用 `IdempotentCommandExecutor`）：
+
+- `IdempotentCommandExecutorTest`（16 个通过）：缺 key/非法 key 400、同 key 同 body 回放 `Idempotent-Replay`、同 key 不同 body 409 冲突、作用域隔离、租约内并发 409 `IDEMPOTENCY_IN_PROGRESS`、租约到期接管后旧 owner 409 `IDEMPOTENCY_OWNER_LOST` 且业务回滚、失败清理仅删除 `processing + owner_token` 记录、失败清理不误删接管者记录并返回 OWNER_LOST、死锁/锁等待重试、只缓存 2xx、24 小时过期视为新请求。
+- `IdempotencyRequestTest`（2 个通过）：请求哈希与黄金向量/规范化。
+- `IdempotencyMySqlIntegrationTest`（5 个，**本机跳过**）：真实 MySQL 下回放/冲突/24 小时过期、失败回滚清理、租约接管旧 owner 回滚、失败清理不删除接管者记录、死锁重试耗尽清理。
+- `SparePartsMySqlIntegrationTest.fencingOwnerLostRollsBackReceiveAndReserveInMysql`（**本机跳过**）：receive/reserve 真实 MySQL 的接管 fencing 与业务回滚。
+- 所有 HTTP 写接口测试均断言非法请求后无残留幂等记录或业务副作用；本单还统一补强了预校验与 claim 顺序（见第 10 节）。
+
+| # | 写接口 | 同 key 回放 | 同 key 不同 body 409 | 缺 key 400 | 失败清理/重试 | 非法 UTF-8/类型 claim 前 400 | 主要测试 |
+|---:|---|---|---|---|---|---|---|
+| 1 | `POST /api/work-orders` | 是 | 是 | 是 | 是（越界 400 清理后同 key 重试成功） | 是（本单补 invalid UTF-8 + 真类型错误 400，已存在完成 key 不被回放/冲突） | `ManualReportHttpIntegrationTest.rolesScopeValidationAndIdempotencyBehavior` |
+| 2 | `POST /api/work-orders/{id}/dispatch` | 是 | 是 | 是 | 是（无效/冲突 409 不缓存） | 是（本单补 invalid UTF-8 + 类型错误） | `WorkOrderDispatchAcceptHttpIntegrationTest.dispatchTransitions...` |
+| 3 | `POST /api/work-orders/{id}/accept` | 是 | 是（不同工单路径） | 是 | 是（再次接单 409 不缓存） | 是（本单补 invalid UTF-8） | `WorkOrderDispatchAcceptHttpIntegrationTest.acceptRequires...` |
+| 4 | `POST /api/work-orders/{id}/safety-confirmations` | 是 | 是 | 是 | 是（版本冲突清理后同 key 重试成功） | 是（本单补 invalid UTF-8 + `{}` 结构错误） | `SafetyPermitHttpIntegrationTest.fullPermitLifecycle...`、`requestValidationStateRulesPermissionsAndFailureRetry` |
+| 5 | `POST /api/work-orders/{id}/safety-permits/review` | 是 | 是 | 是 | 是（版本/状态冲突 409 清理） | 是（本单补 invalid UTF-8 + 结构错误） | 同上 |
+| 6 | `POST /api/work-orders/{id}/start` | 是 | 是 | 是 | 是（版本冲突 409 不缓存，非法状态迁移清理） | 是（类型校验已有，本单补 invalid UTF-8） | `WorkOrderProgressHttpIntegrationTest.startAccepted...` |
+| 7 | `POST /api/work-orders/{id}/pause` | 是 | 是 | 是 | 是（不满足许可/状态不缓存） | 是（已有 invalid UTF-8/类型测试） | `WorkOrderProgressHttpIntegrationTest.pauseValidates...` |
+| 8 | `POST /api/work-orders/{id}/continue-repair` | 是 | 是 | 是 | 是（条件不满足 409 不缓存） | 是（本单补 invalid UTF-8） | `WorkOrderProgressHttpIntegrationTest.continueRepairFromAcceptedPaused...` |
+| 9 | `PUT /api/work-orders/{id}/repair-record` | 是 | 是 | 是 | 是（400 清理后同 key 重试成功） | 是（已有 invalid UTF-8/类型测试） | `WorkOrderProgressHttpIntegrationTest.repairRecordUpsert...` |
+| 10 | `POST /api/work-orders/{id}/submit-acceptance` | 是 | 是（本单补不同工单路径 409） | 是 | 是（缺记录/状态 409 不缓存） | 是（已有/本单补完成 key 下 invalid UTF-8 400） | `WorkOrderAcceptanceHttpIntegrationTest.e2e01...`、`submitAcceptanceRequiresCompleteRecordAndOwnership` |
+| 11 | `POST /api/work-orders/{id}/acceptance` | 是 | 是 | 是 | 是（状态冲突 409 清理，无副作用） | 是（已有 invalid UTF-8/类型测试，含完成 key 类型错误 400） | `WorkOrderAcceptanceHttpIntegrationTest.e2e01...`、`acceptanceValidationScopeAttachmentsAndIdempotencyPrecedence` |
+| 12 | `POST /api/work-orders/{id}/close` | 是 | 是（本单补不同工单路径 409） | 是 | 是（活跃预占 409 不缓存） | 是（本单补 invalid UTF-8 claim 前 400，无记录无副作用） | `WorkOrderAcceptanceHttpIntegrationTest.e2e01...`、`closeRejectsActiveOrPartiallyIssuedReservationsAndKeepsIssued` |
+| 13 | `POST /api/work-orders/{id}/cancel` | 是 | 是 | 是 | 是（非法请求/再次取消 409 不缓存） | 是（已有 invalid UTF-8/类型测试，含完成 key 不回放） | `WorkOrderCancelHttpIntegrationTest.cancelRoleValidationIdempotencyAndNoSideEffects` |
+| 14 | `POST /api/equipment/{id}/simulated-alarms` | 是 | 是 | 是 | 是（越界 400 清理后同 key 重试成功） | 是（本单补 invalid UTF-8 + 类型错误） | `AlarmIntakeHttpIntegrationTest.simulatedAlarmRequiresSupervisor...` |
+| 15 | `POST /api/source-events/{event_row_id}/dedup-review` | 是 | 是 | 是 | 是（非 pending 409 清理） | 是（本单补 invalid UTF-8 + 类型错误） | `AlarmIntakeHttpIntegrationTest.sourceEventQueueAndDedupReviewSemantics...` |
+| 16 | `POST /api/spare-parts/{id}/receive` | 是 | 是 | 是 | 是（400/409 清理，24 小时过期，owner lost MySQL 跳过） | 是（已有 invalid UTF-8/类型测试） | `SparePartsHttpIntegrationTest.receiveValidatesStrictly...`、`invalidUtf8...`、`expired...`；MySQL 跳过 |
+| 17 | `POST /api/work-orders/{id}/reservations` | 是 | 是 | 是 | 是（409/回滚清理，24 小时过期，owner lost MySQL 跳过） | 是（已有 invalid UTF-8/类型测试） | `SparePartsHttpIntegrationTest.reservationValidates...`、`invalidUtf8...`、`inconsistentInventory...`、`expired...`；MySQL 跳过 |
+| 18 | `POST /api/reservations/{id}/issue` | 是 | 是 | 是 | 是（409 `RESERVATION_EXCEEDED` 清理后同 key 成功重试） | 是（已有 invalid UTF-8/类型测试） | `SparePartsHttpIntegrationTest.issueValidates...` |
+| 19 | `POST /api/reservations/{id}/return` | 是 | 是 | 是 | 是（超额 409 不缓存） | 是（本单补 invalid UTF-8，含完成 key 400） | `SparePartsHttpIntegrationTest.returnValidates...` |
+| 20 | `POST /api/reservations/{id}/release` | 是 | 是（不同预占路径） | 是 | 是（重复释放 409 不缓存，本单补断言） | 无请求体（严格解码路径不适用；缺 key 已覆盖） | `SparePartsHttpIntegrationTest.releaseReleasesOnlyRemaining...` |
+
+### 7.1 幂等/租约 fencing 补充说明
+
+- 租约接管后旧请求 409 `IDEMPOTENCY_OWNER_LOST` 且不误删新记录：`IdempotentCommandExecutorTest.takeoverAfterLeaseExpiryFailsLateOldOwnerAndRollsBackItsEffect` / `failureCleanupDoesNotDeleteTakeoverProcessingRecordAndReturnsOwnerLost`（通过）；`IdempotencyMySqlIntegrationTest.leaseTakeoverFencesLateOldOwnerAndRollsBackItsMysqlEffect` / `failureCleanupDoesNotDeleteTakeoverProcessingRecordInMysql`（本机跳过）；`SparePartsMySqlIntegrationTest.fencingOwnerLostRollsBackReceiveAndReserveInMysql`（本机跳过）。
+- 失败清理仅删除 `state='processing' and owner_token=:my_token` 记录：`IdempotentCommandExecutorTest.failureStatusRollsBackAndCleansUpOwnRecordAndAllowsRetry`、`thrownExceptionRollsBackCleansUpAndRethrows`、`failureCleanupDoesNotDeleteTakeoverProcessingRecordAndReturnsOwnerLost`（通过）；MySQL 对应断言在跳过的 MySQL 测试中。
+- 非法 UTF-8/类型错误在 claim 前 400 的统一实现：`IdempotencyKeys.requireValid → StrictRequestBody.decode → service 预校验 → IdempotentCommandExecutor`；本单修复了旧控制器遗漏（见第 10 节）。
+
+## 8. 权限与工单详情投影覆盖清单
+
+### 8.1 权限、认证与数据范围
+
+| 矩阵/规则 | 测试覆盖 | 结果 |
+|---|---|---|
+| 未登录/无效 token 401；角色不允许 403；越界/不存在 404 | `AuthHttpIntegrationTest`、`JwtSecurityTest`、各业务 HTTP 测试的 401/403/404 断言（含 `WorkOrderQueryHttpIntegrationTest.unauthorizedDetailPathAndDataScopeReturn401And404`） | 通过 |
+| 登录成功/锁定第 5/6 次边界/429 `AUTH_RATE_LIMITED`/JWT 单数 `role`/iss/aud/过期/轮换 | `AuthHttpIntegrationTest`、`AuthServiceTest`、`JwtSecurityTest`、`LoginRateLimiterTest` | 通过（MySQL 版本跳过） |
+| 五类只读接口认证与四角色可读 | `CatalogHttpIntegrationTest.allFiveReadEndpointsRequireAuthentication`、`allFourRolesCanReadScanEquipmentDetailAndFaultTypes`（本单新增）；`AuthHttpIntegrationTest.meReturnsCurrentUserForAllFourRoles`（本单新增） | 通过 |
+| `/api/users`、`/api/source-events`、`/api/audit-logs` 仅主管 | `CatalogHttpIntegrationTest.usersEndpointRequiresSupervisor...`；`AlarmIntakeHttpIntegrationTest`（本单补 technician/storekeeper 403 循环）；`AuditLogHttpIntegrationTest.auditLogsRequireSupervisor...` | 通过 |
+| 人工报修角色与操作工车间范围 | `ManualReportHttpIntegrationTest.rolesScopeValidationAndIdempotencyBehavior`（storekeeper 403、操作工跨车间 404、维修工/主管可报修） | 通过 |
+| 派单/接单/安全确认/审批/开工/暂停/继续/维修记录/验收/关单/取消/库存操作角色 | `WorkOrderDispatchAcceptHttpIntegrationTest`、`SafetyPermitHttpIntegrationTest`、`WorkOrderProgressHttpIntegrationTest`（含主管暂停/恢复）、`WorkOrderAcceptanceHttpIntegrationTest`、`WorkOrderCancelHttpIntegrationTest`、`SparePartsHttpIntegrationTest` | 通过 |
+| 工单列表/详情数据范围（操作工本车间+自己报、维修工自己+自己报、主管全部、备件员仅领用关联） | `WorkOrderQueryHttpIntegrationTest.listApplies...`、`detail...`、`unauthorizedDetailPath...` | 通过 |
+| 备件预占/流水/目录角色与范围 | `SparePartsHttpIntegrationTest.sparePartReads...`、`storekeeperReservationViewRequires...`、`SparePartsMySqlIntegrationTest`（跳过） | HTTP 通过 / MySQL 跳过 |
+| 来源事件裁决、模拟告警仅主管；告警接入 X-Alarm-Key | `AlarmIntakeHttpIntegrationTest`（含本单补角色循环） | 通过 |
+
+### 8.2 工单详情与子资源投影
+
+| 投影块 | 测试覆盖 | 结果 |
+|---|---|---|
+| 基础块全员字段（操作工/维修工/主管）与备件员 9 字段子集 | `WorkOrderQueryHttpIntegrationTest.supervisorDetail...`、`operatorDetail...`、`technicianDetail...`、`storekeeperDetail...`；`BASIC_FULL_FIELDS`/`BASIC_STOREKEEPER_FIELDS` 精确集合断言；`assertNoPostPhaseFields` | 通过 |
+| 来源事件（主管/维修工全量、操作工摘要、备件员不下发） | `WorkOrderQueryHttpIntegrationTest` 详情与子资源投影断言 | 通过 |
+| 安全许可（主管全量、操作工当前摘要、维修工全部版本但去掉 `review_comment`、备件员不下发） | `WorkOrderQueryHttpIntegrationTest` + `SafetyPermitHttpIntegrationTest` + `subresourceProjectionsFollowRoleMatrixAndDataScope` | 通过 |
+| 维修记录（主管/维修工可见，操作工/备件员不下发） | `WorkOrderQueryHttpIntegrationTest` 详情字段集合断言；`operator` 不包含 `repair_cycles`，`storekeeper` 不包含 `acceptance_records/repair_cycles` | 通过 |
+| 验收记录（主管/操作工/维修工全量，备件员不下发） | `WorkOrderQueryHttpIntegrationTest` | 通过 |
+| 备件预占/流水（主管/备件员含价格；维修工无价格有流水；操作工摘要无价格无流水） | `WorkOrderQueryHttpIntegrationTest.subresourceProjections...`、`SparePartsHttpIntegrationTest.sparePartReads...` | 通过 |
+| 越权字段不下发（附件/转单/AI/通知/审计原文/dedup key/SLA 计算字段/password_hash/owner_token） | `assertNoPostPhaseFields`、各角色精确字段集合、`tooling/contract-check` 禁止字段检查 | 通过 |
+| 子资源投影（`/safety-permits`、`/reservations`） | `WorkOrderQueryHttpIntegrationTest.subresourceProjectionsFollowRoleMatrixAndDataScope`（401/403/404、空数据、操作工摘要/维修工去价/主管与备件员全量、备件员无关联 404） | 通过 |
+| 附件/转单子资源 | 本阶段不实现（无表、无接口、无投影字段），已列入排除项 | 排除 |
+
+## 9. OpenAPI、迁移、seed、hash vectors 结果
+
+| 项目 | 命令/测试 | 结果 |
+|---|---|---|
+| OpenAPI 3.1 契约结构检查 | `node tooling/contract-check/check.mjs --contract openapi/equipops-v1.yaml` | 通过：36 operations、20 idempotent writes、4 role projections、22 error codes |
+| OpenAPI lint | `cd tooling/contract-check && npm run lint` | 通过：`equipops-v1.yaml` valid |
+| 实现路由与契约一致性 | `OpenApiContractConsistencyTest`（4 个测试通过，含 strict 模式单独执行通过） | 通过 |
+| 冻结 DDL / 迁移静态检查 | `CoreSchemaMigrationTest`（2 通过）、`FlywayMigrationResourceTest`（1 通过） | 通过：24 核心表、生成列/唯一/check 约束、无延迟表；但未在真实空 MySQL 执行 |
+| 空库 Flyway 迁移、约束、seed 幂等 | `CoreDatabaseIntegrationTest`（6 个，**本机全部跳过**） | 未验证（Docker 不可用），不得记为通过 |
+| 基础 seed 目录与密码策略 | `SeedDataTest`（3 通过） | 通过 |
+| 第一阶段夹具基线 | `PhaseOneFixtureBaselineTest`（6 通过） | 通过 |
+| Hash golden vectors（Java） | `HashVectorTest`（3 通过，包含全量 25 向量逐位比对与非法输入错误类别） | 通过 |
+| Hash golden vectors（独立参考实现） | `node scripts/verify_hash_vectors.mjs` | 通过：`Verified 25 vectors (18 hashes, 7 rejected-input cases).` |
+
+## 10. 发现与修复
+
+### 10.1 生产缺陷（最小修复）
+
+发现：部分较早完成的写接口控制器仍使用 `String rawBody` 接收请求体，且部分请求 JSON 结构/类型校验发生在幂等 claim 之后的命令内：
+
+- 涉及入口：`ManualReportController`、`SimulatedAlarmController`、`SourceEventController`、`SafetyPermitController`、`WorkOrderActionController`、`AlarmIntegrationController`。
+- 风险：Spring 将 `String` 请求体按宽松 UTF-8 解码，非法字节可能被替换为 U+FFFD 而继续进入 JSON/业务逻辑；部分类型错误/未知字段要等到 claim 后清理，不满足“非法 UTF-8/类型错误在 claim 前 400”的统一约束，也会与同 key 已完成请求产生错误的回放/冲突交互。
+
+修复（不改变合法请求接口行为与 OpenAPI/错误码）：
+
+1. 上述写接口统一改为 `byte[] rawBodyBytes`，在构建 `IdempotencyRequest`/进入幂等执行器前执行 `IdempotencyKeys.requireValid` → `StrictRequestBody.decode`（严格 UTF-8，非法字节 400）→ service 预校验（`parseRaw`/结构校验）→ `IdempotentCommandExecutor`。
+2. 新增服务预校验入口：`IntakeService.validateManualReportRequest`、`IntakeService.validateSimulatedAlarmRequest`、`SourceEventService.validateReviewRequest`、`SafetyPermitService.validateConfirmationRequest`/`validateReviewRequest`、`WorkOrderActionService.validateDispatchRequest`；`AlarmIntegrationController` 在告警密钥校验通过后使用 `StrictRequestBody.decode`。
+3. 新增/补强回归测试：ManualReport、Dispatch、Accept、SafetyPermit confirm/review、Start、Continue、Acceptance、Close、Return、SimulatedAlarm、DedupReview 在“已存在完成幂等 key”下发送非法 UTF-8/类型错误，断言返回 400 `VALIDATION_ERROR` 而不是回放/409 冲突，且业务副作用与幂等记录不被污染。
+
+### 10.2 测试缺口补齐（不改接口行为）
+
+1. E2E-02 补齐到最终 `completed`（维修记录→提交验收→验收通过→关单）的最终状态/库存/停机/设备/状态历史/审计断言；同时把 `WorkOrderProgressHttpIntegrationTest` 测试配置的 `InMemoryDowntimeRepository` 接线补全为带工单/设备仓库，以匹配生产语义。
+2. 新增 E2E-04 专项 HTTP 测试；新增 E2E-05 与 A-01 完整 HTTP 测试（LOTO 阻断后放行开工、审批拒绝后重置再批准开工）。
+3. 新增 C-04c 并发 MySQL 测试（同来源事件不同 payload_hash → 1 成功 + 409 `SOURCE_EVENT_CONFLICT`）；新增 C-07/C-08 人工报修去重 key 释放测试；新增固定随机种子随机库存操作属性测试。
+4. 补齐提交验收/关单/释放的冲突与失败清理断言；新增四角色只读接口与 `/api/auth/me` 的全角色覆盖测试；补强来源事件/去重裁决角色 403 循环。
+5. 未发现其他生产缺陷；冻结文档、OpenAPI、错误码未改动。
+
+## 11. 未验证项与后续工单
+
+1. **本机无 Docker，66 个 Testcontainers MySQL 测试在本机自动跳过**：包括所有 `*MySqlIntegrationTest`、`CoreDatabaseIntegrationTest`、`IdempotencyMySqlIntegrationTest`；其中包含 C-01、C-01b、C-04、C-04b、C-04c、C-06、C-10、C-13、C-17 的真实 MySQL 并发验收，空库 Flyway 迁移与 seed 幂等、check/唯一约束、真实 MySQL 锁顺序与租约 fencing。上述 66 个测试已由验收人在外部 Linux VM + Docker + Testcontainers `mysql:8.4` 环境全量复测通过（见 3.1.1：239 tests / 0 failures / 0 errors / 0 skipped）。
+2. **后续工单（不在本单实现/验收）**：
+   - 门三：依赖 BOM/wrapper 锁文件、依赖兼容性矩阵、基础镜像 digest 验证；
+   - 门五：部署拓扑、健康/就绪探针、迁移回滚、备份加密与恢复演练、日志与审计保留、故障处置运行手册；
+   - 门六：真实 2C4G 环境启动/迁移/内存峰值/备份恢复/附件补偿与 Agent 不可用演练；
+   - 后续阶段：附件、转单、更正、通知、Agent/AI 复核、SLA 计算与报表接口、Python/RAG 部分（本单已确认未建表、未暴露接口）。
+3. 真实 MySQL 集成测试已在具备 Docker 的外部 VM 重新执行 `mvn -B -ntp -o test` 并全量通过（见 3.1.1）。
+4. 验收提交时同步更新 issue #25：`Status: resolved`、7 项验收勾选、追加 `## Decision`，并将本报告随提交入库。

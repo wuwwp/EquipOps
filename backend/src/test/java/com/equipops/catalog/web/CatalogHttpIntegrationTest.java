@@ -256,6 +256,30 @@ class CatalogHttpIntegrationTest {
     }
 
     @Test
+    void allFourRolesCanReadScanEquipmentDetailAndFaultTypes() throws Exception {
+        EquipmentRecord equipment = equipment(10L, "CP-01-001", "1号空压机", "workshop_1");
+        catalogRepository.addEquipment(equipment);
+        catalogRepository.addQrToken("token-all-roles", 10L, true);
+        catalogRepository.addFaultType(
+                new FaultTypeRecord("overheat", "排气温度高", "urgent", "air_compressor"), true);
+        Map<String, String> tokens = Map.of(
+                "operator", token(1L, "operator1", Role.OPERATOR, "workshop_1"),
+                "technician", token(2L, "technician1", Role.TECHNICIAN, "workshop_1"),
+                "supervisor", token(3L, "supervisor1", Role.SUPERVISOR, null),
+                "storekeeper", token(4L, "storekeeper1", Role.STOREKEEPER, null));
+        for (Map.Entry<String, String> entry : tokens.entrySet()) {
+            assertThat(get("/api/scan/token-all-roles", entry.getValue()).statusCode())
+                    .as(entry.getKey() + " scan").isEqualTo(200);
+            assertThat(get("/api/equipment/10", entry.getValue()).statusCode())
+                    .as(entry.getKey() + " equipment detail").isEqualTo(200);
+            assertThat(get("/api/fault-types", entry.getValue()).statusCode())
+                    .as(entry.getKey() + " fault types").isEqualTo(200);
+            assertThat(get("/api/equipment", entry.getValue()).statusCode())
+                    .as(entry.getKey() + " equipment list").isEqualTo(200);
+        }
+    }
+
+    @Test
     void usersEndpointRequiresSupervisorAndReturnsOnlyEnabledTechnicians() throws Exception {
         long enabledTechId = userRepository.addUser(
                 "tech_enabled", "启用维修工", "DemoPass123", Role.TECHNICIAN, "workshop_1", true);

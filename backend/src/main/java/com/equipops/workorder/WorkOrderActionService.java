@@ -102,6 +102,13 @@ public class WorkOrderActionService {
                 technician.id(), now, state.acceptedAt(), now);
     }
 
+    public void validateDispatchRequest(String rawBody) {
+        DispatchRequest request = parseDispatchRequest(rawBody);
+        if (request.technician_id() == null || request.technician_id() < 1) {
+            throw ApiException.badRequest("technician_id 不合法");
+        }
+    }
+
     public WorkOrderActionResult accept(long workOrderId, WorkOrderActor actor, String ip) {
         if (actor == null || !"technician".equals(actor.role())) {
             throw ApiException.forbidden("无权限执行该操作");

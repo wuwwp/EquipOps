@@ -385,6 +385,14 @@ public class SafetyPermitService {
         return new PermitHistory(latestVersion, permits);
     }
 
+    public void validateConfirmationRequest(String rawBody) {
+        validateConfirmationStructure(parseRaw(rawBody, SafetyConfirmationRequest.class));
+    }
+
+    public void validateReviewRequest(String rawBody) {
+        validateReviewStructure(parseRaw(rawBody, SafetyReviewRequest.class));
+    }
+
     private PermitRecord persist(long workOrderId, int version, String riskLevel, String result,
                                  Instant now, long actorId, List<NewPermitCheck> newChecks) {
         long permitId;

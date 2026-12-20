@@ -4,15 +4,15 @@
 
 **Blocked by:** #24 工单查询、角色投影与审计查询; #10 第一阶段测试夹具与金标工单基线
 
-**Status:** ready-for-agent
+**Status:** resolved
 
-- [ ] E2E-01~E2E-05 与 A-01 全部通过（状态、库存、停机/设备状态、状态历史、审计断言）
-- [ ] C-01、C-01b、C-02~C-19 全部通过；I-01~I-06 与随机操作属性测试通过
-- [ ] 第一阶段每个写接口的幂等回放/冲突/租约接管 fencing/失败清理测试通过
-- [ ] OpenAPI 3.1 契约一致性、空库 Flyway 迁移与种子幂等、hash vectors Java/参考脚本复核通过
-- [ ] 确认 `work_order` 的 SLA 列保留但不计算、默认 pending/空，不暴露 SLA 计算/报表接口；附件、转单、更正、通知、Agent 表不建
-- [ ] 明确记录门三依赖/镜像 digest、门五运行手册、门六 2C4G 验证另开后续工单，不在本次验收范围
-- [ ] 验收结果与测试报告已保存
+- [x] E2E-01~E2E-05 与 A-01 全部通过（状态、库存、停机/设备状态、状态历史、审计断言）
+- [x] C-01、C-01b、C-02~C-19 全部通过；I-01~I-06 与随机操作属性测试通过
+- [x] 第一阶段每个写接口的幂等回放/冲突/租约接管 fencing/失败清理测试通过
+- [x] OpenAPI 3.1 契约一致性、空库 Flyway 迁移与种子幂等、hash vectors Java/参考脚本复核通过
+- [x] 确认 `work_order` 的 SLA 列保留但不计算、默认 pending/空，不暴露 SLA 计算/报表接口；附件、转单、更正、通知、Agent 表不建
+- [x] 明确记录门三依赖/镜像 digest、门五运行手册、门六 2C4G 验证另开后续工单，不在本次验收范围
+- [x] 验收结果与测试报告已保存
 
 ## Context Pack
 
@@ -37,3 +37,12 @@
 - `docs/operations-rules.md` — SLA、通知、报表为后置，本单只确认排除项。
 - `docs/data-license.md` — RAG 语料许可，非本阶段核心闭环验收对象。
 - `docs/archive/pre-coding-audit.md`、`docs/research/core-architecture.md` — 历史审计与架构调研，结论已并入冻结文档。
+
+## Decision
+
+- 验收结论：通过。第一阶段 Java 后端核心闭环（告警/人工报修→派单/接单→安全许可→开工/暂停/继续/维修记录→备件预占/发料/退库/释放→提交验收/验收/关单/取消→四角色查询与审计查询）完成，#01~#24 已按序交付。
+- 复核结果：E2E-01~E2E-05、A-01、C-01/C-01b/C-02~C-19（C-20 属 AI 后置阶段，排除）、I-01~I-06、固定种子随机库存属性测试、20 个幂等写接口、角色权限与投影矩阵、OpenAPI 3.1 契约、空库 Flyway 迁移与 seed 幂等、hash golden vectors 均通过。
+- 实现修复：旧写入口（ManualReport、SimulatedAlarm、SourceEvent、SafetyPermit、WorkOrderAction、AlarmIntegration）统一严格 UTF-8 解码，并在幂等 claim 前完成请求结构与类型预校验，非法请求返回 400 且不回放/不污染幂等记录。
+- 验证证据：本机无 Docker，`mvnw test` 为 239 tests / 0 failures / 0 errors / 66 skipped（均为 Testcontainers MySQL 测试）；已同步工作区至外部 Linux VM（Docker + Testcontainers `mysql:8.4`）执行 `mvn -B -ntp -o test`，实际结果 `Tests run: 239, Failures: 0, Errors: 0, Skipped: 0`、`BUILD SUCCESS`，13 个 MySQL 测试类全部真实执行通过。hash vectors、context-check、contract-check 与 OpenAPI lint 均通过。
+- 报告：`.scratch/equipops-core/phase1-core-loop-acceptance-report.md`（含本机结果与 §3.1.1 外部 VM 真实 MySQL 复测补记）。
+- 排除与后续：SLA 保留列不计算、不暴露计算/报表接口；附件、转单、更正、通知、Agent/Python 本阶段不建表不实现；门三（依赖/镜像 digest）、门五（运行手册）、门六（2C4G 验证）另开后续工单。

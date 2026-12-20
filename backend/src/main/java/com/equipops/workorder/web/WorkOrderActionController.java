@@ -17,9 +17,11 @@ import com.equipops.identity.AuthService;
 import com.equipops.identity.CurrentUserProfile;
 import com.equipops.shared.idempotency.CommandResult;
 import com.equipops.shared.idempotency.IdempotencyConstants;
+import com.equipops.shared.idempotency.IdempotencyKeys;
 import com.equipops.shared.idempotency.IdempotencyRequest;
 import com.equipops.shared.idempotency.IdempotencyResult;
 import com.equipops.shared.idempotency.IdempotentCommandExecutor;
+import com.equipops.shared.web.StrictRequestBody;
 import com.equipops.workorder.InvalidTransitionException;
 import com.equipops.workorder.WorkOrderActionService;
 import com.equipops.workorder.WorkOrderActionResult;
@@ -49,12 +51,15 @@ public class WorkOrderActionController {
     public ResponseEntity<WorkOrderActionResponse> dispatch(
             @PathVariable("id") long workOrderId,
             @RequestHeader(name = IdempotencyConstants.HEADER_NAME, required = false) String idempotencyKey,
-            @RequestBody(required = false) String rawBody,
+            @RequestBody(required = false) byte[] rawBodyBytes,
             @AuthenticationPrincipal Jwt jwt,
             HttpServletRequest httpRequest) {
         CurrentUserProfile user = authService.currentUser(jwt);
         WorkOrderActor actor = new WorkOrderActor(user.id(), user.role());
         String ip = httpRequest.getRemoteAddr();
+        IdempotencyKeys.requireValid(idempotencyKey);
+        String rawBody = StrictRequestBody.decode(rawBodyBytes);
+        workOrderActionService.validateDispatchRequest(rawBody);
         IdempotencyRequest request = new IdempotencyRequest(
                 user.id(),
                 DISPATCH_ENDPOINT,
@@ -86,12 +91,14 @@ public class WorkOrderActionController {
     public ResponseEntity<WorkOrderActionResponse> accept(
             @PathVariable("id") long workOrderId,
             @RequestHeader(name = IdempotencyConstants.HEADER_NAME, required = false) String idempotencyKey,
-            @RequestBody(required = false) String rawBody,
+            @RequestBody(required = false) byte[] rawBodyBytes,
             @AuthenticationPrincipal Jwt jwt,
             HttpServletRequest httpRequest) {
         CurrentUserProfile user = authService.currentUser(jwt);
         WorkOrderActor actor = new WorkOrderActor(user.id(), user.role());
         String ip = httpRequest.getRemoteAddr();
+        IdempotencyKeys.requireValid(idempotencyKey);
+        String rawBody = StrictRequestBody.decode(rawBodyBytes);
         String bodyForHash = rawBody == null || rawBody.isBlank() ? null : rawBody;
         IdempotencyRequest request = new IdempotencyRequest(
                 user.id(),

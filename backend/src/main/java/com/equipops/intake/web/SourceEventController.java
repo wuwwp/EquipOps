@@ -22,9 +22,11 @@ import com.equipops.intake.SourceEventService;
 import com.equipops.intake.SourceEventService.ReviewResult;
 import com.equipops.shared.idempotency.CommandResult;
 import com.equipops.shared.idempotency.IdempotencyConstants;
+import com.equipops.shared.idempotency.IdempotencyKeys;
 import com.equipops.shared.idempotency.IdempotencyRequest;
 import com.equipops.shared.idempotency.IdempotencyResult;
 import com.equipops.shared.idempotency.IdempotentCommandExecutor;
+import com.equipops.shared.web.StrictRequestBody;
 
 @RestController
 @RequestMapping("/api")
@@ -58,10 +60,13 @@ public class SourceEventController {
     public ResponseEntity<SourceEventReviewResponse> reviewDedupSourceEvent(
             @PathVariable("event_row_id") long eventRowId,
             @RequestHeader(name = IdempotencyConstants.HEADER_NAME, required = false) String idempotencyKey,
-            @RequestBody(required = false) String rawBody,
+            @RequestBody(required = false) byte[] rawBodyBytes,
             @AuthenticationPrincipal Jwt jwt,
             HttpServletRequest httpRequest) {
         CurrentUserProfile user = authService.currentUser(jwt);
+        IdempotencyKeys.requireValid(idempotencyKey);
+        String rawBody = StrictRequestBody.decode(rawBodyBytes);
+        sourceEventService.validateReviewRequest(rawBody);
         IdempotencyRequest request = new IdempotencyRequest(
                 user.id(),
                 REVIEW_ENDPOINT,

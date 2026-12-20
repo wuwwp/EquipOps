@@ -363,6 +363,14 @@ class WorkOrderProgressHttpIntegrationTest {
         assertThat(conflict.statusCode()).isEqualTo(409);
         assertThat(json(conflict).get("code")).isEqualTo("IDEMPOTENCY_KEY_CONFLICT");
 
+        HttpResponse<String> invalidStartUtf8 = postBytes(startPath,
+                jsonWithInvalidUtf8Byte("{\"expected_permit_version\":\"", "\"}"),
+                technicianToken, "start-key-0001", Map.of());
+        assertThat(invalidStartUtf8.statusCode()).isEqualTo(400);
+        assertThat(json(invalidStartUtf8).get("code")).isEqualTo("VALIDATION_ERROR");
+        assertThat(repairRepository.allCycles()).hasSize(1);
+        assertThat(startRejectedAuditsFor(workOrderId)).hasSize(1);
+
         HttpResponse<String> secondStart = postJson(startPath, startBody, technicianToken,
                 "start-key-0003", Map.of());
         assertThat(secondStart.statusCode()).isEqualTo(409);
@@ -1264,6 +1272,13 @@ class WorkOrderProgressHttpIntegrationTest {
                 "continue-key-0001", Map.of());
         assertThat(conflict.statusCode()).isEqualTo(409);
         assertThat(json(conflict).get("code")).isEqualTo("IDEMPOTENCY_KEY_CONFLICT");
+        HttpResponse<String> invalidContinueUtf8 = postBytes(continuePath,
+                jsonWithInvalidUtf8Byte("{\"expected_permit_version\":\"", "\"}"),
+                technicianToken, "continue-key-0001", Map.of());
+        assertThat(invalidContinueUtf8.statusCode()).isEqualTo(400);
+        assertThat(json(invalidContinueUtf8).get("code")).isEqualTo("VALIDATION_ERROR");
+        assertThat(repairRepository.allCycles()).hasSize(1);
+        assertThat(auditsWithAction("work_order.resumed")).hasSize(1);
 
         HttpResponse<String> secondContinue = postJson(continuePath, finalContinueBody, technicianToken,
                 "continue-key-0002", Map.of());
@@ -1589,6 +1604,230 @@ class WorkOrderProgressHttpIntegrationTest {
         assertThat(auditsWithAction("spare_part.issued")).hasSize(1);
         assertThat(historyFor(workOrderId).stream().map(StatusHistoryEntry::toStatus).toList())
                 .containsExactly("pending_dispatch", "assigned", "accepted", "paused", "in_progress");
+
+        clock.setInstant(T0.plusSeconds(840));
+        assertThat(putJson("/api/work-orders/" + workOrderId + "/repair-record",
+                repairRecordBody("滤芯堵塞", "更换空气滤芯", "运行正常", "1.00"),
+                technicianToken, "e2e02-record-0001", Map.of()).statusCode()).isEqualTo(200);
+        HttpResponse<String> submitted = postJson("/api/work-orders/" + workOrderId
+                + "/submit-acceptance", null, technicianToken, "e2e02-submit-0001", Map.of());
+        assertThat(submitted.statusCode()).isEqualTo(200);
+        assertThat(json(submitted).get("status")).isEqualTo("pending_acceptance");
+        assertThat(workOrderRepository.findByIdForUpdate(workOrderId).orElseThrow().status())
+                .isEqualTo("pending_acceptance");
+        assertThat(repairRepository.findLatestCycle(workOrderId).orElseThrow().endedAt())
+                .isEqualTo(T0.plusSeconds(840));
+
+        Instant passAt = T0.plusSeconds(900);
+        clock.setInstant(passAt);
+        HttpResponse<String> passed = postJson("/api/work-orders/" + workOrderId + "/acceptance",
+                "{\"result\":\"passed\",\"comment\":\"验收通过\"}", operatorToken,
+                "e2e02-accept-0001", Map.of());
+        assertThat(passed.statusCode()).isEqualTo(200);
+        assertThat(json(passed).get("status")).isEqualTo("pending_close");
+        assertThat(downtimeRepository.downtimes()).hasSize(1);
+        assertThat(downtimeRepository.downtimes().getFirst().status()).isEqualTo("ended");
+        assertThat(downtimeRepository.downtimes().getFirst().endedAt()).isEqualTo(passAt);
+        assertThat(catalogRepository.findActiveDowntime(EQUIPMENT_C)).isEmpty();
+        assertThat(catalogRepository.findEquipmentById(EQUIPMENT_C).orElseThrow().status())
+                .isEqualTo("running");
+
+        Instant closeAt = T0.plusSeconds(960);
+        clock.setInstant(closeAt);
+        HttpResponse<String> closed = postJson("/api/work-orders/" + workOrderId + "/close", null,
+                supervisorToken, "e2e02-close-0001", Map.of());
+        assertThat(closed.statusCode()).isEqualTo(200);
+        assertThat(json(closed).get("status")).isEqualTo("completed");
+        assertThat(json(closed).get("closed_at")).isEqualTo("2026-12-17T01:16:00Z");
+        var finalState =
+                workOrderRepository.findLifecycleForUpdate(workOrderId).orElseThrow();
+        assertThat(finalState.status()).isEqualTo("completed");
+        assertThat(finalState.closedAt()).isEqualTo(closeAt);
+        assertThat(finalState.closedBy()).isEqualTo(supervisorId);
+        assertThat(historyFor(workOrderId).stream().map(StatusHistoryEntry::toStatus).toList())
+                .containsExactly("pending_dispatch", "assigned", "accepted", "paused",
+                        "in_progress", "pending_acceptance", "pending_close", "completed");
+
+        SparePartRecord finalPart = inventoryRepository.findSparePartById(partId).orElseThrow();
+        assertThat(finalPart.onHandQuantity()).isEqualByComparingTo("1.00");
+        assertThat(finalPart.reservedQuantity()).isEqualByComparingTo("0.00");
+        assertThat(finalPart.availableQuantity()).isEqualByComparingTo("1.00");
+        assertThat(finalPart.issuedQuantity()).isEqualByComparingTo("1.00");
+        assertThat(finalPart.returnedQuantity()).isEqualByComparingTo("0.00");
+        ReservationRecord finalReservation =
+                inventoryRepository.findReservationById(reservationId).orElseThrow();
+        assertThat(finalReservation.status()).isEqualTo("issued");
+        assertThat(finalReservation.issuedQuantity()).isEqualByComparingTo("1.00");
+        assertThat(finalReservation.releasedQuantity()).isEqualByComparingTo("0.00");
+        assertThat(finalReservation.returnedQuantity()).isEqualByComparingTo("0.00");
+        assertThat(inventoryRepository.allMovements()).extracting(StockMovementRecord::type)
+                .containsExactly("receive", "issue");
+        assertThat(auditsWithAction("work_order.submitted_for_acceptance")).hasSize(1);
+        assertThat(auditsWithAction("work_order.acceptance_passed")).hasSize(1);
+        assertThat(auditsWithAction("work_order.closed")).hasSize(1);
+    }
+
+    @Test
+    void e2e05LotoBlockedHoldBlocksStartUntilReleasedPermit() throws Exception {
+        long workOrderId = prepareAcceptedOrder(EQUIPMENT_A, "overheat", "LOTO 阻断", false, false, 0);
+        String confirmPath = "/api/work-orders/" + workOrderId + "/safety-confirmations";
+        String reviewPath = "/api/work-orders/" + workOrderId + "/safety-permits/review";
+        String startPath = "/api/work-orders/" + workOrderId + "/start";
+
+        HttpResponse<String> hold = postJson(confirmPath, fullConfirmBody(0, fullFailedChecks("loto")),
+                technicianToken, "e2e05-confirm-0001", Map.of());
+        assertThat(hold.statusCode()).isEqualTo(200);
+        Map<String, Object> version1 = map(json(hold).get("permit"));
+        assertThat(((Number) version1.get("version")).intValue()).isEqualTo(1);
+        assertThat(version1.get("result")).isEqualTo("HOLD");
+
+        HttpResponse<String> blocked = postJson(startPath, startBody(1), technicianToken,
+                "e2e05-start-blocked-0001", Map.of());
+        assertThat(blocked.statusCode()).isEqualTo(409);
+        assertThat(json(blocked).get("code")).isEqualTo("SAFETY_PERMIT_NOT_RELEASED");
+        assertThat(workOrderRepository.findByIdForUpdate(workOrderId).orElseThrow().status())
+                .isEqualTo("accepted");
+        assertThat(cyclesFor(workOrderId)).isEmpty();
+        assertThat(historyFor(workOrderId)).hasSize(3);
+        List<AuditEntry> blockedAudits = startRejectedAuditsFor(workOrderId);
+        assertThat(blockedAudits).hasSize(1);
+        assertStartRejected(blockedAudits.getFirst(), workOrderId, "accepted",
+                "SAFETY_PERMIT_NOT_RELEASED", 1, 1, "HOLD");
+
+        HttpResponse<String> reconfirmed = postJson(confirmPath,
+                fullConfirmBody(1, fullSatisfiedChecks()), technicianToken,
+                "e2e05-confirm-0002", Map.of());
+        assertThat(reconfirmed.statusCode()).isEqualTo(200);
+        Map<String, Object> version2 = map(json(reconfirmed).get("permit"));
+        assertThat(((Number) version2.get("version")).intValue()).isEqualTo(2);
+        assertThat(version2.get("result")).isEqualTo("APPROVAL_REQUIRED");
+        assertThat(permitCheck(version2, "loto").get("status")).isEqualTo("satisfied");
+
+        HttpResponse<String> approved = postJson(reviewPath,
+                reviewBody(2, List.of(
+                        decision("shutdown_window", "approve", null),
+                        decision("emergency_work_escalation", "approve", null))),
+                supervisorToken, "e2e05-review-0001", Map.of());
+        assertThat(approved.statusCode()).isEqualTo(200);
+        Map<String, Object> version3 = map(json(approved).get("permit"));
+        assertThat(((Number) version3.get("version")).intValue()).isEqualTo(3);
+        assertThat(version3.get("result")).isEqualTo("RELEASE");
+
+        HttpResponse<String> started = postJson(startPath, startBody(3), technicianToken,
+                "e2e05-start-0001", Map.of());
+        assertThat(started.statusCode()).isEqualTo(200);
+        assertThat(json(started).get("status")).isEqualTo("in_progress");
+        assertThat(cyclesFor(workOrderId)).hasSize(1);
+        assertThat(cyclesFor(workOrderId).getFirst().cycleNo()).isEqualTo(1);
+        assertThat(auditsWithAction("work_order.started")).hasSize(1);
+        assertThat(permitRepository.findAllPermits(workOrderId)).hasSize(3);
+        assertThat(historyFor(workOrderId).stream().map(StatusHistoryEntry::toStatus).toList())
+                .containsExactly("pending_dispatch", "assigned", "accepted", "in_progress");
+    }
+
+    @Test
+    void a01ApprovalRequiredAndRejectResetFlowAllowsStartOnlyAfterApproval() throws Exception {
+        long approvedOrderId = prepareAcceptedOrder(EQUIPMENT_A, "overheat", "A-01 批准", false, false, 0);
+        String approvedConfirm = "/api/work-orders/" + approvedOrderId + "/safety-confirmations";
+        String approvedReview = "/api/work-orders/" + approvedOrderId + "/safety-permits/review";
+        String approvedStart = "/api/work-orders/" + approvedOrderId + "/start";
+
+        HttpResponse<String> required = postJson(approvedConfirm,
+                fullConfirmBody(0, fullSatisfiedChecks()), technicianToken,
+                "a01-approve-confirm-0001", Map.of());
+        assertThat(required.statusCode()).isEqualTo(200);
+        Map<String, Object> version1 = map(json(required).get("permit"));
+        assertThat(((Number) version1.get("version")).intValue()).isEqualTo(1);
+        assertThat(version1.get("result")).isEqualTo("APPROVAL_REQUIRED");
+        assertThat(permitCheck(version1, "shutdown_window").get("status")).isEqualTo("pending");
+        assertThat(permitCheck(version1, "emergency_work_escalation").get("status")).isEqualTo("pending");
+
+        HttpResponse<String> release = postJson(approvedReview,
+                reviewBody(1, List.of(
+                        decision("shutdown_window", "approve", null),
+                        decision("emergency_work_escalation", "approve", null))),
+                supervisorToken, "a01-approve-review-0001", Map.of());
+        assertThat(release.statusCode()).isEqualTo(200);
+        Map<String, Object> version2 = map(json(release).get("permit"));
+        assertThat(((Number) version2.get("version")).intValue()).isEqualTo(2);
+        assertThat(version2.get("result")).isEqualTo("RELEASE");
+
+        HttpResponse<String> started = postJson(approvedStart, startBody(2), technicianToken,
+                "a01-approve-start-0001", Map.of());
+        assertThat(started.statusCode()).isEqualTo(200);
+        assertThat(json(started).get("status")).isEqualTo("in_progress");
+        assertThat(cyclesFor(approvedOrderId)).hasSize(1);
+
+        long rejectedOrderId = prepareAcceptedOrder(EQUIPMENT_B, "noise", "A-01 拒绝", false, false, 0);
+        String rejectedConfirm = "/api/work-orders/" + rejectedOrderId + "/safety-confirmations";
+        String rejectedReview = "/api/work-orders/" + rejectedOrderId + "/safety-permits/review";
+        String rejectedStart = "/api/work-orders/" + rejectedOrderId + "/start";
+
+        HttpResponse<String> rejectedRequired = postJson(rejectedConfirm,
+                fullConfirmBody(0, fullSatisfiedChecks()), technicianToken,
+                "a01-reject-confirm-0001", Map.of());
+        assertThat(rejectedRequired.statusCode()).isEqualTo(200);
+        Map<String, Object> rejectedV1 = map(json(rejectedRequired).get("permit"));
+        assertThat(rejectedV1.get("result")).isEqualTo("APPROVAL_REQUIRED");
+
+        HttpResponse<String> rejectedReviewResponse = postJson(rejectedReview,
+                reviewBody(1, List.of(
+                        decision("shutdown_window", "reject", "缺少加班审批"),
+                        decision("emergency_work_escalation", "approve", null))),
+                supervisorToken, "a01-reject-review-0001", Map.of());
+        assertThat(rejectedReviewResponse.statusCode()).isEqualTo(200);
+        Map<String, Object> rejectedV2 = map(json(rejectedReviewResponse).get("permit"));
+        assertThat(((Number) rejectedV2.get("version")).intValue()).isEqualTo(2);
+        assertThat(rejectedV2.get("result")).isEqualTo("APPROVAL_REQUIRED");
+        assertThat(permitCheck(rejectedV2, "shutdown_window").get("status")).isEqualTo("rejected");
+        assertThat(permitCheck(rejectedV2, "shutdown_window").get("review_comment"))
+                .isEqualTo("缺少加班审批");
+        assertThat(permitCheck(rejectedV2, "emergency_work_escalation").get("status"))
+                .isEqualTo("approved");
+
+        HttpResponse<String> blocked = postJson(rejectedStart, startBody(2), technicianToken,
+                "a01-reject-start-0001", Map.of());
+        assertThat(blocked.statusCode()).isEqualTo(409);
+        assertThat(json(blocked).get("code")).isEqualTo("SAFETY_PERMIT_NOT_RELEASED");
+        assertThat(workOrderRepository.findByIdForUpdate(rejectedOrderId).orElseThrow().status())
+                .isEqualTo("accepted");
+        assertThat(cyclesFor(rejectedOrderId)).isEmpty();
+        List<AuditEntry> blockedAudits = startRejectedAuditsFor(rejectedOrderId);
+        assertThat(blockedAudits).hasSize(1);
+        assertStartRejected(blockedAudits.getFirst(), rejectedOrderId, "accepted",
+                "SAFETY_PERMIT_NOT_RELEASED", 2, 2, "APPROVAL_REQUIRED");
+
+        HttpResponse<String> reset = postJson(rejectedConfirm,
+                fullConfirmBody(2, fullSatisfiedChecks()), technicianToken,
+                "a01-reject-confirm-0002", Map.of());
+        assertThat(reset.statusCode()).isEqualTo(200);
+        Map<String, Object> resetV3 = map(json(reset).get("permit"));
+        assertThat(((Number) resetV3.get("version")).intValue()).isEqualTo(3);
+        assertThat(resetV3.get("result")).isEqualTo("APPROVAL_REQUIRED");
+        for (String code : List.of("shutdown_window", "emergency_work_escalation")) {
+            Map<String, Object> approval = permitCheck(resetV3, code);
+            assertThat(approval.get("status")).isEqualTo("pending");
+            assertThat(approval.get("reviewed_by")).isNull();
+            assertThat(approval.get("reviewed_at")).isNull();
+            assertThat(approval.get("review_comment")).isNull();
+        }
+
+        HttpResponse<String> reapproved = postJson(rejectedReview,
+                reviewBody(3, List.of(
+                        decision("shutdown_window", "approve", null),
+                        decision("emergency_work_escalation", "approve", null))),
+                supervisorToken, "a01-reject-review-0002", Map.of());
+        assertThat(reapproved.statusCode()).isEqualTo(200);
+        Map<String, Object> reapprovedV4 = map(json(reapproved).get("permit"));
+        assertThat(((Number) reapprovedV4.get("version")).intValue()).isEqualTo(4);
+        assertThat(reapprovedV4.get("result")).isEqualTo("RELEASE");
+
+        HttpResponse<String> startedAfterReapproval = postJson(rejectedStart, startBody(4),
+                technicianToken, "a01-reject-start-0002", Map.of());
+        assertThat(startedAfterReapproval.statusCode()).isEqualTo(200);
+        assertThat(json(startedAfterReapproval).get("status")).isEqualTo("in_progress");
+        assertThat(cyclesFor(rejectedOrderId)).hasSize(1);
+        assertThat(permitRepository.findAllPermits(rejectedOrderId)).hasSize(4);
     }
 
     private String reserveBody(long partId, String quantity) {
@@ -1726,6 +1965,14 @@ class WorkOrderProgressHttpIntegrationTest {
         List<Map<String, Object>> checks = new ArrayList<>();
         for (String code : FULL_BLOCKING) {
             checks.add(check(code, true, code + "-证据"));
+        }
+        return checks;
+    }
+
+    private List<Map<String, Object>> fullFailedChecks(String failedCode) {
+        List<Map<String, Object>> checks = new ArrayList<>();
+        for (String code : FULL_BLOCKING) {
+            checks.add(check(code, !code.equals(failedCode), code + "-证据"));
         }
         return checks;
     }
@@ -1884,6 +2131,18 @@ class WorkOrderProgressHttpIntegrationTest {
         return (Map<String, Object>) value;
     }
 
+    @SuppressWarnings("unchecked")
+    private List<Map<String, Object>> maps(Object value) {
+        return (List<Map<String, Object>>) value;
+    }
+
+    private Map<String, Object> permitCheck(Map<String, Object> permit, String code) {
+        return maps(permit.get("checks")).stream()
+                .filter(item -> code.equals(item.get("check_code")))
+                .findFirst()
+                .orElseThrow();
+    }
+
     @TestConfiguration(proxyBeanMethods = false)
     static class TestConfig {
 
@@ -1919,8 +2178,10 @@ class WorkOrderProgressHttpIntegrationTest {
 
         @Bean
         @Primary
-        InMemoryDowntimeRepository inMemoryDowntimeRepository() {
-            return new InMemoryDowntimeRepository();
+        InMemoryDowntimeRepository inMemoryDowntimeRepository(
+                InMemoryWorkOrderRepository workOrderRepository,
+                InMemoryCatalogRepository catalogRepository) {
+            return new InMemoryDowntimeRepository(workOrderRepository, catalogRepository);
         }
 
         @Bean

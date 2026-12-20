@@ -14,9 +14,11 @@ import java.time.LocalDate;
 import java.time.ZoneOffset;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Random;
 import java.util.concurrent.Callable;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutorService;
@@ -1623,6 +1625,14 @@ class SparePartsHttpIntegrationTest {
         assertThat(conflict.statusCode()).isEqualTo(409);
         assertThat(json(conflict).get("code")).isEqualTo("IDEMPOTENCY_KEY_CONFLICT");
         assertThat(auditsWithAction("spare_part.returned")).hasSize(1);
+        HttpResponse<String> invalidReturnUtf8 = postBytes(path,
+                jsonWithInvalidUtf8Byte("{\"quantity\":\"0.5", "\"}"),
+                storekeeperToken, "return-key-0001", Map.of());
+        assertThat(invalidReturnUtf8.statusCode()).isEqualTo(400);
+        assertThat(json(invalidReturnUtf8).get("code")).isEqualTo("VALIDATION_ERROR");
+        assertThat(auditsWithAction("spare_part.returned")).hasSize(1);
+        assertThat(inventoryRepository.findSparePartById(oilPartId).orElseThrow().returnedQuantity())
+                .isEqualByComparingTo("0.50");
 
         HttpResponse<String> overReturn = postJson(path, mutationBody("0.75"), storekeeperToken,
                 "return-over-0001", Map.of());
@@ -1795,6 +1805,9 @@ class SparePartsHttpIntegrationTest {
         HttpResponse<String> repeated = postJson(path, null, supervisorToken,
                 "release-key-0002", Map.of());
         assertThat(repeated.statusCode()).isEqualTo(409);
+        assertThat(json(repeated).get("code")).isEqualTo("INVALID_TRANSITION");
+        assertThat(idempotencyStore.allRecords().stream()
+                .noneMatch(record -> "release-key-0002".equals(record.idempotencyKey()))).isTrue();
         assertThat(auditsWithAction("spare_part.released")).hasSize(1);
         assertThat(inventoryRepository.findSparePartById(oilPartId).orElseThrow().reservedQuantity())
                 .isEqualByComparingTo("0.00");
@@ -1973,6 +1986,226 @@ class SparePartsHttpIntegrationTest {
             assertThat(auditsWithAction("spare_part.released")).hasSize(1);
         }
         assertInventoryInvariants();
+    }
+
+    @Test
+    void fixedSeedRandomOperationsPreserveInventoryInvariants() throws Exception {
+        List<Long> acceptedOrders = new ArrayList<>();
+        for (int index = 0; index < 16; index++) {
+            acceptedOrders.add(seedOrder(1101L + index, "accepted", technicianId, operatorId,
+                    EQUIPMENT_WORKSHOP_1, "workshop_1", "fault-" + index));
+        }
+        long reservedCloseOrder = seedOrder(1202L, "accepted", technicianId, operatorId,
+                EQUIPMENT_WORKSHOP_1, "workshop_1", "fault-close-reserved");
+        long seededReservation = reserve(reservedCloseOrder, oilPartId, "1.00", "random-setup-reserve");
+        seedOrder(reservedCloseOrder, "pending_close", technicianId, operatorId,
+                EQUIPMENT_WORKSHOP_1, "workshop_1", "fault-close-reserved");
+        long emptyCloseOrder = seedOrder(1201L, "pending_close", technicianId, operatorId,
+                EQUIPMENT_WORKSHOP_1, "workshop_1", "fault-close-empty");
+        List<Long> pendingCloseOrders = List.of(emptyCloseOrder, reservedCloseOrder);
+        List<Long> partIds = List.of(oilPartId, filterPartId);
+
+        List<String> operations = new ArrayList<>();
+        addOperations(operations, "receive", 30);
+        addOperations(operations, "reserve", 50);
+        addOperations(operations, "issue", 40);
+        addOperations(operations, "return", 35);
+        addOperations(operations, "release", 25);
+        addOperations(operations, "cancel", 12);
+        addOperations(operations, "close", 10);
+        java.util.Collections.shuffle(operations, new Random(20261217L));
+        Map<String, Integer> successes = new HashMap<>();
+        operations.forEach(name -> successes.put(name, 0));
+
+        for (int step = 0; step < operations.size(); step++) {
+            String operation = operations.get(step);
+            String keyPrefix = "random-" + operation + "-" + step;
+            HttpResponse<String> response = null;
+            switch (operation) {
+                case "receive" -> {
+                    long partId = partIds.get(randomPart(partIds, step));
+                    int quantity = (step % 3) + 1;
+                    response = postJson("/api/spare-parts/" + partId + "/receive",
+                            "{\"quantity\":\"" + quantity + ".00\",\"note\":\"随机补货\"}",
+                            storekeeperToken, keyPrefix, Map.of());
+                }
+                case "reserve" -> {
+                    long orderId = acceptedOrders.get(step % acceptedOrders.size());
+                    long partId = partIds.get((step / 2) % partIds.size());
+                    int quantity = (step % 2) + 1;
+                    response = postJson("/api/work-orders/" + orderId + "/reservations",
+                            reservationBody(partId, quantity + ".00"),
+                            technicianToken, keyPrefix, Map.of());
+                }
+                case "issue" -> {
+                    List<ReservationRecord> issuable = inventoryRepository.allReservations().stream()
+                            .filter(reservation -> ("active".equals(reservation.status())
+                                    || "partially_issued".equals(reservation.status()))
+                                    && reservation.quantity()
+                                    .subtract(reservation.issuedQuantity())
+                                    .subtract(reservation.releasedQuantity()).signum() > 0)
+                            .toList();
+                    if (!issuable.isEmpty()) {
+                        ReservationRecord reservation = issuable.get(step % issuable.size());
+                        BigDecimal remaining = reservation.quantity()
+                                .subtract(reservation.issuedQuantity())
+                                .subtract(reservation.releasedQuantity());
+                        int maxWhole = Math.min(2, remaining.intValue());
+                        int quantity = (step % Math.max(1, maxWhole)) + 1;
+                        response = postJson("/api/reservations/" + reservation.id() + "/issue",
+                                mutationBody(quantity + ".00"), storekeeperToken, keyPrefix, Map.of());
+                    }
+                }
+                case "return" -> {
+                    List<ReservationRecord> returnable = inventoryRepository.allReservations().stream()
+                            .filter(reservation -> reservation.issuedQuantity()
+                                    .subtract(reservation.returnedQuantity()).signum() > 0)
+                            .toList();
+                    if (!returnable.isEmpty()) {
+                        ReservationRecord reservation = returnable.get(step % returnable.size());
+                        BigDecimal unreturned = reservation.issuedQuantity()
+                                .subtract(reservation.returnedQuantity());
+                        int maxWhole = Math.min(2, unreturned.intValue());
+                        int quantity = (step % Math.max(1, maxWhole)) + 1;
+                        response = postJson("/api/reservations/" + reservation.id() + "/return",
+                                mutationBody(quantity + ".00"), storekeeperToken, keyPrefix, Map.of());
+                    }
+                }
+                case "release" -> {
+                    List<ReservationRecord> releasable = inventoryRepository.allReservations().stream()
+                            .filter(reservation -> "active".equals(reservation.status())
+                                    || "partially_issued".equals(reservation.status()))
+                            .filter(reservation -> reservation.quantity()
+                                    .subtract(reservation.issuedQuantity())
+                                    .subtract(reservation.releasedQuantity()).signum() > 0)
+                            .toList();
+                    if (!releasable.isEmpty()) {
+                        ReservationRecord reservation = releasable.get(step % releasable.size());
+                        response = postJson("/api/reservations/" + reservation.id() + "/release",
+                                null, supervisorToken, keyPrefix, Map.of());
+                    }
+                }
+                case "cancel" -> {
+                    long orderId = acceptedOrders.get(step % acceptedOrders.size());
+                    response = postJson("/api/work-orders/" + orderId + "/cancel",
+                            "{\"reason\":\"随机取消\"}", supervisorToken, keyPrefix, Map.of());
+                }
+                case "close" -> {
+                    long orderId = pendingCloseOrders.get(step % pendingCloseOrders.size());
+                    response = postJson("/api/work-orders/" + orderId + "/close",
+                            null, supervisorToken, keyPrefix, Map.of());
+                }
+                default -> throw new IllegalStateException("unexpected operation " + operation);
+            }
+            if (response != null) {
+                assertThat(response.statusCode()).as("step %d %s body=%s",
+                        step, operation, response.body()).isIn(200, 201, 400, 404, 409);
+                if (response.statusCode() == 200 || response.statusCode() == 201) {
+                    successes.merge(operation, 1, Integer::sum);
+                }
+            }
+            assertRandomInventoryState();
+        }
+
+        assertThat(successes.get("receive")).as("receive successes %s", successes).isPositive();
+        assertThat(successes.get("reserve")).as("reserve successes %s", successes).isPositive();
+        assertThat(successes.get("issue")).as("issue successes %s", successes).isPositive();
+        assertThat(successes.get("return")).as("return successes %s", successes).isPositive();
+        assertThat(successes.get("release")).as("release successes %s", successes).isPositive();
+        assertThat(successes.get("cancel")).as("cancel successes %s", successes).isPositive();
+        assertThat(successes.get("close")).as("close successes %s", successes).isPositive();
+        assertThat(inventoryRepository.findReservationById(seededReservation).orElseThrow().status())
+                .isIn("active", "partially_issued", "issued", "released", "returned");
+    }
+
+    private static int randomPart(List<Long> partIds, int step) {
+        return (step / 3) % partIds.size();
+    }
+
+    private static void addOperations(List<String> operations, String name, int count) {
+        for (int index = 0; index < count; index++) {
+            operations.add(name);
+        }
+    }
+
+    private void assertRandomInventoryState() {
+        assertInventoryInvariants();
+        List<ReservationRecord> reservations = inventoryRepository.allReservations();
+        List<StockMovementRecord> movements = inventoryRepository.allMovements();
+        for (SparePartRecord part : inventoryRepository.findSpareParts(1, 100)) {
+            assertThat(part.onHandQuantity()).isGreaterThanOrEqualTo(BigDecimal.ZERO);
+            assertThat(part.reservedQuantity()).isGreaterThanOrEqualTo(BigDecimal.ZERO);
+            assertThat(part.availableQuantity()).isEqualByComparingTo(
+                    part.onHandQuantity().subtract(part.reservedQuantity()));
+            assertThat(part.onHandQuantity().subtract(part.reservedQuantity()))
+                    .isGreaterThanOrEqualTo(BigDecimal.ZERO);
+        }
+        for (ReservationRecord reservation : reservations) {
+            List<StockMovementRecord> reservationMovements = movements.stream()
+                    .filter(movement -> movement.reservationId() != null
+                            && movement.reservationId() == reservation.id())
+                    .toList();
+            BigDecimal sumIssue = sumMovementTypes(reservationMovements, "issue");
+            BigDecimal sumReturn = sumMovementTypes(reservationMovements, "return");
+            assertThat(reservation.issuedQuantity()).as("reservation %d issued vs issue movements",
+                    reservation.id()).isEqualByComparingTo(sumIssue);
+            assertThat(reservation.returnedQuantity()).as("reservation %d returned vs return movements",
+                    reservation.id()).isEqualByComparingTo(sumReturn);
+            assertThat(reservation.issuedQuantity()).isGreaterThanOrEqualTo(BigDecimal.ZERO);
+            assertThat(reservation.releasedQuantity()).isGreaterThanOrEqualTo(BigDecimal.ZERO);
+            assertThat(reservation.returnedQuantity()).isGreaterThanOrEqualTo(BigDecimal.ZERO);
+            assertThat(reservation.returnedQuantity()).isLessThanOrEqualTo(reservation.issuedQuantity());
+            assertThat(reservation.issuedQuantity().add(reservation.releasedQuantity()))
+                    .isLessThanOrEqualTo(reservation.quantity());
+            BigDecimal remaining = reservation.quantity()
+                    .subtract(reservation.issuedQuantity())
+                    .subtract(reservation.releasedQuantity());
+            switch (reservation.status()) {
+                case "active" -> {
+                    assertThat(reservation.issuedQuantity()).isEqualByComparingTo(BigDecimal.ZERO);
+                    assertThat(reservation.releasedQuantity()).isEqualByComparingTo(BigDecimal.ZERO);
+                    assertThat(reservation.returnedQuantity()).isEqualByComparingTo(BigDecimal.ZERO);
+                    assertThat(remaining).isEqualByComparingTo(reservation.quantity());
+                }
+                case "partially_issued" -> {
+                    assertThat(reservation.issuedQuantity()).isGreaterThan(BigDecimal.ZERO);
+                    assertThat(remaining).isGreaterThan(BigDecimal.ZERO);
+                }
+                case "issued" -> {
+                    assertThat(remaining).isEqualByComparingTo(BigDecimal.ZERO);
+                    assertThat(reservation.issuedQuantity()).isGreaterThan(BigDecimal.ZERO);
+                }
+                case "released" -> {
+                    assertThat(remaining).isEqualByComparingTo(BigDecimal.ZERO);
+                    assertThat(reservation.releasedQuantity()).isGreaterThan(BigDecimal.ZERO);
+                }
+                case "returned" -> {
+                    assertThat(remaining).isEqualByComparingTo(BigDecimal.ZERO);
+                    assertThat(reservation.returnedQuantity()).isGreaterThan(BigDecimal.ZERO);
+                    assertThat(reservation.returnedQuantity())
+                            .isEqualByComparingTo(reservation.issuedQuantity());
+                }
+                default -> throw new AssertionError("unknown reservation status: " + reservation.status());
+            }
+            for (StockMovementRecord movement : reservationMovements) {
+                assertThat(movement.type()).isIn("issue", "return");
+                assertThat(movement.partId()).isEqualTo(reservation.partId());
+                assertThat(movement.quantity()).isGreaterThan(BigDecimal.ZERO);
+            }
+        }
+        for (StockMovementRecord movement : movements) {
+            assertThat(movement.type()).isIn("receive", "issue", "return");
+            assertThat(movement.quantity()).isGreaterThan(BigDecimal.ZERO);
+            if (movement.type().equals("receive")) {
+                assertThat(movement.reservationId()).isNull();
+            } else {
+                assertThat(movement.reservationId()).as("issue/return movement must reference reservation")
+                        .isNotNull();
+                assertThat(reservations.stream().anyMatch(reservation ->
+                        reservation.id() == movement.reservationId()
+                                && reservation.partId() == movement.partId())).isTrue();
+            }
+        }
     }
 
     private long reserve(long orderId, long partId, String quantity, String idempotencyKey) throws Exception {
