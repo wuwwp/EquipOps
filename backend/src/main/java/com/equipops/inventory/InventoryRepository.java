@@ -100,6 +100,10 @@ public interface InventoryRepository {
 
     List<ReservationRecord> findReservationsByWorkOrderId(long workOrderId);
 
+    default List<ReservationRecord> lockReservationsByWorkOrderId(long workOrderId) {
+        return findReservationsByWorkOrderId(workOrderId);
+    }
+
     List<StockMovementRecord> findMovementsByWorkOrderId(long workOrderId);
 
     boolean existsIssueMovementSince(long workOrderId, Instant since);

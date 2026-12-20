@@ -198,6 +198,11 @@ public class InMemoryInventoryRepository implements InventoryRepository, TestTra
     }
 
     @Override
+    public synchronized List<ReservationRecord> lockReservationsByWorkOrderId(long workOrderId) {
+        return findReservationsByWorkOrderId(workOrderId);
+    }
+
+    @Override
     public synchronized List<StockMovementRecord> findMovementsByWorkOrderId(long workOrderId) {
         return movements.stream()
                 .filter(movement -> movement.workOrderId() != null && movement.workOrderId() == workOrderId)

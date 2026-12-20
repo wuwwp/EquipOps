@@ -99,6 +99,56 @@ public class InMemoryDowntimeRepository implements DowntimeRepository {
     }
 
     @Override
+    public synchronized Optional<String> findRelationType(long downtimeId, long workOrderId) {
+        DowntimeRecord downtime = downtimes.get(downtimeId);
+        if (downtime == null || !"active".equals(downtime.status())) {
+            return Optional.empty();
+        }
+        return links.stream()
+                .filter(link -> link.downtimeId() == downtimeId && link.workOrderId() == workOrderId)
+                .map(LinkRecord::relationType)
+                .findFirst();
+    }
+
+    @Override
+    public synchronized List<Long> findActiveLinkedWorkOrderIds(long downtimeId, long excludedWorkOrderId) {
+        if (workOrderRepository == null) {
+            return List.of();
+        }
+        Set<Long> linkedIds = new java.util.HashSet<>();
+        for (LinkRecord link : links) {
+            if (link.downtimeId() == downtimeId && "linked".equals(link.relationType())
+                    && link.workOrderId() != excludedWorkOrderId) {
+                linkedIds.add(link.workOrderId());
+            }
+        }
+        return workOrderRepository.allOrders().stream()
+                .filter(order -> linkedIds.contains(order.id())
+                        && !INACTIVE_WORK_ORDER_STATUSES.contains(order.status()))
+                .sorted(Comparator.comparing(WorkOrderRecord::createdAt)
+                        .thenComparingLong(WorkOrderRecord::id))
+                .map(WorkOrderRecord::id)
+                .toList();
+    }
+
+    @Override
+    public synchronized int updateRelationType(long downtimeId, long workOrderId, String relationType) {
+        DowntimeRecord downtime = downtimes.get(downtimeId);
+        if (downtime == null || !"active".equals(downtime.status())) {
+            return 0;
+        }
+        for (int index = 0; index < links.size(); index++) {
+            LinkRecord link = links.get(index);
+            if (link.downtimeId() == downtimeId && link.workOrderId() == workOrderId) {
+                links.set(index, new LinkRecord(
+                        link.downtimeId(), link.workOrderId(), relationType, link.createdAt()));
+                return 1;
+            }
+        }
+        return 0;
+    }
+
+    @Override
     public synchronized int endActiveDowntime(long downtimeId, Instant endedAt) {
         DowntimeRecord current = downtimes.get(downtimeId);
         if (current == null || !"active".equals(current.status())) {

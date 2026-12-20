@@ -6,6 +6,7 @@ import java.sql.Types;
 import java.time.Instant;
 import java.time.LocalDateTime;
 import java.time.ZoneOffset;
+import java.util.List;
 import java.util.Optional;
 
 import org.springframework.jdbc.core.JdbcTemplate;
@@ -32,6 +33,17 @@ public class JdbcDowntimeRepository implements DowntimeRepository {
             + "join work_order w on w.id = dwo.work_order_id "
             + "where dwo.downtime_id = ? and dwo.work_order_id <> ? "
             + "and w.status not in ('pending_close', 'completed', 'cancelled')";
+    private static final String SELECT_LINK_RELATION = "select dwo.relation_type from downtime_work_order dwo "
+            + "join downtime d on d.id = dwo.downtime_id "
+            + "where dwo.downtime_id = ? and dwo.work_order_id = ? and d.status = 'active'";
+    private static final String SELECT_ACTIVE_LINKED_WORK_ORDERS = "select dwo.work_order_id "
+            + "from downtime_work_order dwo join work_order w on w.id = dwo.work_order_id "
+            + "where dwo.downtime_id = ? and dwo.relation_type = 'linked' and dwo.work_order_id <> ? "
+            + "and w.status not in ('pending_close', 'completed', 'cancelled') "
+            + "order by w.created_at asc, w.id asc";
+    private static final String UPDATE_RELATION_TYPE = "update downtime_work_order dwo "
+            + "join downtime d on d.id = dwo.downtime_id set dwo.relation_type = ? "
+            + "where dwo.downtime_id = ? and dwo.work_order_id = ? and d.status = 'active'";
     private static final String END_ACTIVE_DOWNTIME = "update downtime set status = 'ended', ended_at = ? "
             + "where id = ? and status = 'active'";
 
@@ -105,6 +117,25 @@ public class JdbcDowntimeRepository implements DowntimeRepository {
         Integer count = jdbcTemplate.queryForObject(
                 COUNT_OTHER_ACTIVE_WORK_ORDERS, Integer.class, downtimeId, excludedWorkOrderId);
         return count != null && count > 0;
+    }
+
+    @Override
+    public Optional<String> findRelationType(long downtimeId, long workOrderId) {
+        return jdbcTemplate.query(SELECT_LINK_RELATION,
+                (resultSet, rowNumber) -> resultSet.getString("relation_type"),
+                downtimeId, workOrderId).stream().findFirst();
+    }
+
+    @Override
+    public List<Long> findActiveLinkedWorkOrderIds(long downtimeId, long excludedWorkOrderId) {
+        return jdbcTemplate.query(SELECT_ACTIVE_LINKED_WORK_ORDERS,
+                (resultSet, rowNumber) -> resultSet.getLong("work_order_id"),
+                downtimeId, excludedWorkOrderId);
+    }
+
+    @Override
+    public int updateRelationType(long downtimeId, long workOrderId, String relationType) {
+        return jdbcTemplate.update(UPDATE_RELATION_TYPE, relationType, downtimeId, workOrderId);
     }
 
     @Override

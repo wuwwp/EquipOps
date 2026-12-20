@@ -17,8 +17,10 @@ import com.equipops.workorder.WorkOrderRepository;
 
 /**
  * In-transaction issue, return and release operations on reservations. Every
- * path locks work_order -> spare_part -> spare_part_reservation before applying
- * the conditional stock updates, writing the movement and the audit row.
+ * standalone path locks work_order -> spare_part -> spare_part_reservation
+ * before applying the conditional stock updates, writing the movement and the
+ * audit row. The *Locked variants reuse the exact same update rules when the
+ * caller already holds those locks in the frozen order (for example /cancel).
  */
 final class ReservationStockOperation {
 
@@ -54,8 +56,13 @@ final class ReservationStockOperation {
                           long operatorId, String operatorRole,
                           String traceId, String ip, Instant now) {
         LockedContext locked = lockInOrder(reservationId);
-        ReservationRecord reservation = locked.reservation();
-        SparePartRecord part = locked.part();
+        return issueLocked(locked.reservation(), locked.part(), quantity,
+                operatorId, operatorRole, traceId, ip, now);
+    }
+
+    MutationOutcome issueLocked(ReservationRecord reservation, SparePartRecord part, BigDecimal quantity,
+                                long operatorId, String operatorRole,
+                                String traceId, String ip, Instant now) {
         BigDecimal remaining = remaining(reservation);
         if (!ISSUABLE_STATUSES.contains(reservation.status()) || remaining.compareTo(quantity) < 0) {
             throw reservationExceeded();
@@ -96,8 +103,13 @@ final class ReservationStockOperation {
                                 long operatorId, String operatorRole,
                                 String traceId, String ip, Instant now) {
         LockedContext locked = lockInOrder(reservationId);
-        ReservationRecord reservation = locked.reservation();
-        SparePartRecord part = locked.part();
+        return returnStockLocked(locked.reservation(), locked.part(), quantity,
+                operatorId, operatorRole, traceId, ip, now);
+    }
+
+    MutationOutcome returnStockLocked(ReservationRecord reservation, SparePartRecord part, BigDecimal quantity,
+                                      long operatorId, String operatorRole,
+                                      String traceId, String ip, Instant now) {
         boolean returnable = RETURNABLE_STATUSES.contains(reservation.status())
                 && reservation.issuedQuantity().signum() > 0
                 && reservation.issuedQuantity().subtract(reservation.returnedQuantity())
@@ -146,8 +158,13 @@ final class ReservationStockOperation {
                             long operatorId, String operatorRole,
                             String traceId, String ip, Instant now) {
         LockedContext locked = lockInOrder(reservationId);
-        ReservationRecord reservation = locked.reservation();
-        SparePartRecord part = locked.part();
+        return releaseLocked(locked.reservation(), locked.part(),
+                operatorId, operatorRole, traceId, ip, now);
+    }
+
+    MutationOutcome releaseLocked(ReservationRecord reservation, SparePartRecord part,
+                                  long operatorId, String operatorRole,
+                                  String traceId, String ip, Instant now) {
         if (!RELEASABLE_STATUSES.contains(reservation.status())) {
             throw releaseInvalidState();
         }
@@ -205,7 +222,7 @@ final class ReservationStockOperation {
                 .orElseThrow(() -> new IllegalStateException("Spare part disappeared after update"));
     }
 
-    private static BigDecimal remaining(ReservationRecord reservation) {
+    static BigDecimal remaining(ReservationRecord reservation) {
         return reservation.quantity()
                 .subtract(reservation.issuedQuantity())
                 .subtract(reservation.releasedQuantity());

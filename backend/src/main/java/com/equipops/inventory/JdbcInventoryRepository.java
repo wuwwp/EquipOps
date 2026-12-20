@@ -61,6 +61,8 @@ public class JdbcInventoryRepository implements InventoryRepository {
             + "from spare_part_reservation r join spare_part p on p.id = r.part_id ";
     private static final String SELECT_RESERVATIONS_BY_WORK_ORDER = SELECT_RESERVATIONS_COLUMNS
             + "where r.work_order_id = ? order by r.id asc";
+    private static final String SELECT_RESERVATIONS_BY_WORK_ORDER_FOR_UPDATE = SELECT_RESERVATIONS_COLUMNS
+            + "where r.work_order_id = ? order by r.id asc for update";
     private static final String SELECT_RESERVATIONS_BY_PART = SELECT_RESERVATIONS_COLUMNS
             + "where r.part_id = ? order by r.id asc";
     private static final String SELECT_RESERVATION_BY_ID = SELECT_RESERVATIONS_COLUMNS
@@ -222,6 +224,11 @@ public class JdbcInventoryRepository implements InventoryRepository {
     @Override
     public List<ReservationRecord> findReservationsByWorkOrderId(long workOrderId) {
         return jdbcTemplate.query(SELECT_RESERVATIONS_BY_WORK_ORDER, this::mapReservation, workOrderId);
+    }
+
+    @Override
+    public List<ReservationRecord> lockReservationsByWorkOrderId(long workOrderId) {
+        return jdbcTemplate.query(SELECT_RESERVATIONS_BY_WORK_ORDER_FOR_UPDATE, this::mapReservation, workOrderId);
     }
 
     private ReservationRecord mapReservation(java.sql.ResultSet resultSet, int rowNumber)

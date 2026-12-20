@@ -107,6 +107,11 @@ public interface WorkOrderRepository {
 
     int updateClosed(long workOrderId, long closedBy, Instant closedAt, Instant updatedAt);
 
+    default int updateCancelled(long workOrderId, String fromStatus, String cancelReason,
+                                Instant pauseEndedAt, Instant updatedAt) {
+        throw new UnsupportedOperationException("updateCancelled not implemented");
+    }
+
     boolean existsOtherInProgressForEquipment(long equipmentId, long excludedWorkOrderId);
 
     void insertInitialStatusHistory(long workOrderId, String toStatus, Long operatorId, Instant enteredAt);

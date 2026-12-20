@@ -5,6 +5,7 @@ import java.math.RoundingMode;
 import java.time.Clock;
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
+import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -225,6 +226,75 @@ public class InventoryService {
         parseQuantityRequest(rawBody);
     }
 
+    /**
+     * Closes every open reservation of a work order during cancellation. The
+     * caller already holds the equipment and work_order row locks; this method
+     * locks spare_part rows by id ascending, then reservation rows by id
+     * ascending, releases remaining quantities first and auto-returns every
+     * issued-but-unreturned quantity through the shared stock operation.
+     */
+    public CancelClosureResult closeReservationsForCancelledWorkOrder(
+            long workOrderId, long operatorId, String operatorRole,
+            String traceId, String ip, Instant now) {
+        List<ReservationRecord> candidates = inventoryRepository.findReservationsByWorkOrderId(workOrderId);
+        List<Long> partIds = candidates.stream()
+                .filter(reservation -> isOpenReservationStatus(reservation.status()))
+                .map(ReservationRecord::partId)
+                .distinct()
+                .sorted()
+                .toList();
+        Map<Long, SparePartRecord> lockedParts = new LinkedHashMap<>();
+        for (Long partId : partIds) {
+            SparePartRecord part = inventoryRepository.lockSparePartById(partId)
+                    .orElseThrow(() -> ApiException.notFound("备件不存在"));
+            lockedParts.put(partId, part);
+        }
+        List<ReservationRecord> locked = inventoryRepository.lockReservationsByWorkOrderId(workOrderId);
+        List<Long> releasedIds = new ArrayList<>();
+        List<AutoReturned> autoReturned = new ArrayList<>();
+        for (ReservationRecord reservation : locked) {
+            if (!isOpenReservationStatus(reservation.status())) {
+                continue;
+            }
+            SparePartRecord part = lockedParts.get(reservation.partId());
+            if (part == null) {
+                part = inventoryRepository.lockSparePartById(reservation.partId())
+                        .orElseThrow(() -> ApiException.notFound("备件不存在"));
+                lockedParts.put(part.id(), part);
+            }
+            BigDecimal remaining = ReservationStockOperation.remaining(reservation);
+            if (("active".equals(reservation.status())
+                    || "partially_issued".equals(reservation.status()))
+                    && remaining.signum() > 0) {
+                ReservationStockOperation.MutationOutcome outcome = reservationStockOperation.releaseLocked(
+                        reservation, part, operatorId, operatorRole, traceId, ip, now);
+                releasedIds.add(reservation.id());
+                reservation = outcome.reservation();
+                part = outcome.sparePart();
+            }
+            BigDecimal unreturned = reservation.issuedQuantity().subtract(reservation.returnedQuantity());
+            if (unreturned.signum() > 0) {
+                ReservationStockOperation.MutationOutcome outcome = reservationStockOperation.returnStockLocked(
+                        reservation, part, unreturned, operatorId, operatorRole, traceId, ip, now);
+                autoReturned.add(new AutoReturned(reservation.id(), unreturned));
+                reservation = outcome.reservation();
+                part = outcome.sparePart();
+            }
+            lockedParts.put(part.id(), part);
+            if ("active".equals(reservation.status()) || "partially_issued".equals(reservation.status())) {
+                throw new IllegalStateException("取消工单后仍存在活跃预占: " + reservation.id());
+            }
+            if (reservation.quantity().compareTo(
+                    reservation.issuedQuantity().add(reservation.releasedQuantity())) != 0) {
+                throw new IllegalStateException("取消工单后预占仍有剩余: " + reservation.id());
+            }
+            if (reservation.issuedQuantity().compareTo(reservation.returnedQuantity()) != 0) {
+                throw new IllegalStateException("取消工单后仍有未退发料: " + reservation.id());
+            }
+        }
+        return new CancelClosureResult(List.copyOf(releasedIds), List.copyOf(autoReturned));
+    }
+
     public ReservationView reservationView(long workOrderId, InventoryActor actor) {
         requireRole(actor, RESERVATION_VIEW_ROLES);
         if (workOrderId < 1) {
@@ -256,6 +326,13 @@ public class InventoryService {
             throw ApiException.notFound("工单不存在");
         }
         return new ReservationView(reservations, movements);
+    }
+
+    private static boolean isOpenReservationStatus(String status) {
+        return "active".equals(status)
+                || "partially_issued".equals(status)
+                || "issued".equals(status)
+                || "released".equals(status);
     }
 
     private ReceiveCommand parseReceiveRequest(String rawBody) {
@@ -385,6 +462,13 @@ public class InventoryService {
 
     public record ReservationView(List<ReservationRecord> reservations,
                                   List<StockMovementRecord> movements) {
+    }
+
+    public record CancelClosureResult(List<Long> releasedReservationIds,
+                                      List<AutoReturned> autoReturned) {
+    }
+
+    public record AutoReturned(long reservationId, BigDecimal quantity) {
     }
 
     public record ReservationMutationResult(ReservationRecord reservation, SparePartRecord sparePart,

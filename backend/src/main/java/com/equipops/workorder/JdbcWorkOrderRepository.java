@@ -59,6 +59,10 @@ public class JdbcWorkOrderRepository implements WorkOrderRepository {
     private static final String UPDATE_CLOSED = "update work_order "
             + "set status = 'completed', closed_at = ?, closed_by = ?, updated_at = ? "
             + "where id = ? and status = 'pending_close'";
+    private static final String UPDATE_CANCELLED = "update work_order "
+            + "set status = 'cancelled', cancel_reason = ?, "
+            + "pause_ended_at = coalesce(?, pause_ended_at), updated_at = ? "
+            + "where id = ? and status = ?";
     private static final String COUNT_OTHER_IN_PROGRESS = "select count(*) from work_order "
             + "where equipment_id = ? and status = 'in_progress' and id <> ?";
     private static final String UPDATE_DISPATCHED = "update work_order set status = 'assigned', assigned_to = ?, "
@@ -270,6 +274,24 @@ public class JdbcWorkOrderRepository implements WorkOrderRepository {
     public int updateClosed(long workOrderId, long closedBy, Instant closedAt, Instant updatedAt) {
         return jdbcTemplate.update(UPDATE_CLOSED,
                 toLocalDateTime(closedAt), closedBy, toLocalDateTime(updatedAt), workOrderId);
+    }
+
+    @Override
+    public int updateCancelled(long workOrderId, String fromStatus, String cancelReason,
+                               Instant pauseEndedAt, Instant updatedAt) {
+        return jdbcTemplate.update(connection -> {
+            PreparedStatement statement = connection.prepareStatement(UPDATE_CANCELLED);
+            statement.setString(1, cancelReason);
+            if (pauseEndedAt == null) {
+                statement.setNull(2, Types.TIMESTAMP);
+            } else {
+                statement.setObject(2, toLocalDateTime(pauseEndedAt));
+            }
+            statement.setObject(3, toLocalDateTime(updatedAt));
+            statement.setLong(4, workOrderId);
+            statement.setString(5, fromStatus);
+            return statement;
+        });
     }
 
     @Override

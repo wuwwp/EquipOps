@@ -24,6 +24,7 @@ public class InMemoryWorkOrderRepository implements WorkOrderRepository {
     private final Map<Long, AssignmentState> assignments = new LinkedHashMap<>();
     private final Map<String, Integer> sequences = new HashMap<>();
     private final List<StatusHistoryEntry> histories = new ArrayList<>();
+    private final Map<Long, String> cancelReasons = new LinkedHashMap<>();
 
     public synchronized void clear() {
         ids.set(1);
@@ -31,6 +32,7 @@ public class InMemoryWorkOrderRepository implements WorkOrderRepository {
         assignments.clear();
         sequences.clear();
         histories.clear();
+        cancelReasons.clear();
     }
 
     @Override
@@ -280,6 +282,31 @@ public class InMemoryWorkOrderRepository implements WorkOrderRepository {
                 current.submitAcceptanceAt(), current.firstSubmittedAt(),
                 current.acceptedAcceptanceAt(), closedAt, closedBy));
         return 1;
+    }
+
+    @Override
+    public synchronized int updateCancelled(long workOrderId, String fromStatus, String cancelReason,
+                                            Instant pauseEndedAt, Instant updatedAt) {
+        WorkOrderRecord order = orders.get(workOrderId);
+        AssignmentState current = assignments.get(workOrderId);
+        if (order == null || current == null || !order.status().equals(fromStatus)) {
+            return 0;
+        }
+        orders.put(workOrderId, withStatus(order, "cancelled"));
+        cancelReasons.put(workOrderId, cancelReason);
+        assignments.put(workOrderId, new AssignmentState(
+                current.assignedTo(), current.assignedBy(), current.assignedAt(),
+                current.acceptedAt(), current.startRepairAt(), updatedAt,
+                current.pausedFromStatus(), current.pauseReason(), current.pauseNote(),
+                current.pauseStartedAt(),
+                pauseEndedAt == null ? current.pauseEndedAt() : pauseEndedAt,
+                current.submitAcceptanceAt(), current.firstSubmittedAt(),
+                current.acceptedAcceptanceAt(), current.closedAt(), current.closedBy()));
+        return 1;
+    }
+
+    public synchronized String cancelReason(long workOrderId) {
+        return cancelReasons.get(workOrderId);
     }
 
     @Override
