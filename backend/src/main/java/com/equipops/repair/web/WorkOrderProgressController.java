@@ -1,0 +1,121 @@
+package com.equipops.repair.web;
+
+import jakarta.servlet.http.HttpServletRequest;
+
+import org.springframework.http.ResponseEntity;
+import org.springframework.security.access.prepost.PreAuthorize;
+import org.springframework.security.core.annotation.AuthenticationPrincipal;
+import org.springframework.security.oauth2.jwt.Jwt;
+import org.springframework.web.bind.annotation.PathVariable;
+import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.PutMapping;
+import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.RequestHeader;
+import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RestController;
+
+import com.equipops.identity.AuthService;
+import com.equipops.identity.CurrentUserProfile;
+import com.equipops.repair.StartRejectedException;
+import com.equipops.repair.WorkOrderProgressService;
+import com.equipops.repair.WorkOrderProgressService.RepairRecordResult;
+import com.equipops.repair.WorkOrderProgressService.StartResult;
+import com.equipops.shared.idempotency.CommandResult;
+import com.equipops.shared.idempotency.IdempotencyConstants;
+import com.equipops.shared.idempotency.IdempotencyRequest;
+import com.equipops.shared.idempotency.IdempotencyResult;
+import com.equipops.shared.idempotency.IdempotentCommandExecutor;
+import com.equipops.workorder.InvalidTransitionException;
+import com.equipops.workorder.WorkOrderActionService;
+import com.equipops.workorder.WorkOrderActor;
+
+@RestController
+@RequestMapping("/api/work-orders")
+public class WorkOrderProgressController {
+
+    static final String START_ENDPOINT = "POST /api/work-orders/{id}/start";
+    static final String REPAIR_RECORD_ENDPOINT = "PUT /api/work-orders/{id}/repair-record";
+
+    private final WorkOrderProgressService workOrderProgressService;
+    private final AuthService authService;
+    private final IdempotentCommandExecutor idempotentCommandExecutor;
+    private final WorkOrderActionService workOrderActionService;
+
+    public WorkOrderProgressController(WorkOrderProgressService workOrderProgressService,
+                                       AuthService authService,
+                                       IdempotentCommandExecutor idempotentCommandExecutor,
+                                       WorkOrderActionService workOrderActionService) {
+        this.workOrderProgressService = workOrderProgressService;
+        this.authService = authService;
+        this.idempotentCommandExecutor = idempotentCommandExecutor;
+        this.workOrderActionService = workOrderActionService;
+    }
+
+    @PostMapping("/{id}/start")
+    @PreAuthorize("hasRole('TECHNICIAN')")
+    public ResponseEntity<StartWorkOrderResponse> startWorkOrder(
+            @PathVariable("id") long workOrderId,
+            @RequestHeader(name = IdempotencyConstants.HEADER_NAME, required = false) String idempotencyKey,
+            @RequestBody(required = false) String rawBody,
+            @AuthenticationPrincipal Jwt jwt,
+            HttpServletRequest httpRequest) {
+        CurrentUserProfile user = authService.currentUser(jwt);
+        WorkOrderActor actor = new WorkOrderActor(user.id(), user.role());
+        String ip = httpRequest.getRemoteAddr();
+        IdempotencyRequest request = new IdempotencyRequest(
+                user.id(), START_ENDPOINT, idempotencyKey, "POST",
+                httpRequest.getRequestURI(), httpRequest.getQueryString(), rawBody);
+        try {
+            IdempotencyResult<StartWorkOrderResponse> result = idempotentCommandExecutor.execute(
+                    request,
+                    StartWorkOrderResponse.class,
+                    context -> {
+                        StartResult outcome = workOrderProgressService.start(workOrderId, rawBody, actor, ip);
+                        return new CommandResult<>(200, StartWorkOrderResponse.from(outcome));
+                    });
+            return toResponse(result);
+        } catch (StartRejectedException exception) {
+            workOrderProgressService.recordStartRejected(exception, actor, ip);
+            throw exception;
+        } catch (InvalidTransitionException exception) {
+            workOrderActionService.recordTransitionRejected(exception, actor, ip);
+            throw exception;
+        }
+    }
+
+    @PutMapping("/{id}/repair-record")
+    @PreAuthorize("hasRole('TECHNICIAN')")
+    public ResponseEntity<SaveRepairRecordResponse> saveRepairRecord(
+            @PathVariable("id") long workOrderId,
+            @RequestHeader(name = IdempotencyConstants.HEADER_NAME, required = false) String idempotencyKey,
+            @RequestBody(required = false) String rawBody,
+            @AuthenticationPrincipal Jwt jwt,
+            HttpServletRequest httpRequest) {
+        CurrentUserProfile user = authService.currentUser(jwt);
+        WorkOrderActor actor = new WorkOrderActor(user.id(), user.role());
+        String ip = httpRequest.getRemoteAddr();
+        IdempotencyRequest request = new IdempotencyRequest(
+                user.id(), REPAIR_RECORD_ENDPOINT, idempotencyKey, "PUT",
+                httpRequest.getRequestURI(), httpRequest.getQueryString(), rawBody);
+        try {
+            IdempotencyResult<SaveRepairRecordResponse> result = idempotentCommandExecutor.execute(
+                    request,
+                    SaveRepairRecordResponse.class,
+                    context -> {
+                        RepairRecordResult outcome = workOrderProgressService.saveRepairRecord(
+                                workOrderId, rawBody, actor, ip);
+                        return new CommandResult<>(200, SaveRepairRecordResponse.from(outcome));
+                    });
+            return toResponse(result);
+        } catch (InvalidTransitionException exception) {
+            workOrderActionService.recordTransitionRejected(exception, actor, ip);
+            throw exception;
+        }
+    }
+
+    private static <T> ResponseEntity<T> toResponse(IdempotencyResult<T> result) {
+        ResponseEntity.BodyBuilder builder = ResponseEntity.status(result.status());
+        result.headers().forEach(builder::header);
+        return builder.body(result.body());
+    }
+}

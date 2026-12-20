@@ -276,6 +276,35 @@ public class SafetyPermitService {
                 workOrderId, workOrder.orderNo(), workOrder.status(), permit);
     }
 
+    /**
+     * Validates the latest permit version against the expected version and
+     * requires RELEASE. The caller must already hold the work_order row lock in
+     * its transaction; this method is the shared permit gate for start/continue
+     * flows so version checks are not duplicated.
+     */
+    public PermitRecord requireReleased(long workOrderId, int expectedPermitVersion) {
+        PermitRecord latest = permitRepository.findLatestPermit(workOrderId).orElse(null);
+        int latestVersion = latest == null ? 0 : latest.version();
+        String permitResult = latest == null ? null : latest.result();
+        if (latestVersion != expectedPermitVersion) {
+            throw new PermitGateException(
+                    "PERMIT_VERSION_CONFLICT",
+                    "安全许可版本已变化，请刷新后重试",
+                    expectedPermitVersion,
+                    latestVersion,
+                    permitResult);
+        }
+        if (latest == null || !RESULT_RELEASE.equals(latest.result())) {
+            throw new PermitGateException(
+                    "SAFETY_PERMIT_NOT_RELEASED",
+                    "安全许可未放行",
+                    expectedPermitVersion,
+                    latestVersion,
+                    permitResult);
+        }
+        return latest;
+    }
+
     public PermitHistory history(long workOrderId, PermitActor actor) {
         if (actor == null || !HISTORY_ROLES.contains(actor.role())) {
             throw ApiException.forbidden("无权限执行该操作");

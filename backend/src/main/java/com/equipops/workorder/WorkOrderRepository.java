@@ -35,6 +35,7 @@ public interface WorkOrderRepository {
             Long assignedBy,
             Instant assignedAt,
             Instant acceptedAt,
+            Instant startRepairAt,
             Instant updatedAt) {
     }
 
@@ -68,6 +69,8 @@ public interface WorkOrderRepository {
     int updateDispatched(long workOrderId, long technicianId, long assignedBy, Instant assignedAt, Instant updatedAt);
 
     int updateAccepted(long workOrderId, long technicianId, Instant acceptedAt, Instant updatedAt);
+
+    int updateStarted(long workOrderId, String fromStatus, Instant startRepairAt, Instant updatedAt);
 
     void insertInitialStatusHistory(long workOrderId, String toStatus, Long operatorId, Instant enteredAt);
 

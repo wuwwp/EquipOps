@@ -37,6 +37,9 @@ public class JdbcCatalogRepository implements CatalogRepository {
     private static final String COUNT_EQUIPMENT = "select count(*) from equipment";
     private static final String SELECT_ACTIVE_DOWNTIME = "select id, started_at, reason, status from downtime "
             + "where equipment_id = ? and status = 'active' order by id desc limit 1";
+    private static final String COUNT_ACTIVE_DOWNTIME_LINK = "select count(*) from downtime_work_order dwo "
+            + "join downtime d on d.id = dwo.downtime_id "
+            + "where d.equipment_id = ? and d.status = 'active' and dwo.work_order_id = ?";
     private static final String SELECT_OPEN_WORK_ORDERS = "select id, order_no, status, fault_type_code "
             + "from work_order where equipment_id = ? and status in ("
             + "'pending_dispatch', 'assigned', 'accepted', 'in_progress', 'paused', "
@@ -121,6 +124,13 @@ public class JdbcCatalogRepository implements CatalogRepository {
                         resultSet.getString("reason"),
                         resultSet.getString("status")), equipmentId)
                 .stream().findFirst();
+    }
+
+    @Override
+    public boolean hasActiveDowntimeLinkedToWorkOrder(long equipmentId, long workOrderId) {
+        Integer count = jdbcTemplate.queryForObject(
+                COUNT_ACTIVE_DOWNTIME_LINK, Integer.class, equipmentId, workOrderId);
+        return count != null && count > 0;
     }
 
     @Override

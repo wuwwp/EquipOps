@@ -54,11 +54,11 @@ public class InMemoryWorkOrderRepository implements WorkOrderRepository {
             return Optional.empty();
         }
         AssignmentState assignment = assignments.getOrDefault(
-                id, new AssignmentState(null, null, null, null, order.createdAt()));
+                id, new AssignmentState(null, null, null, null, null, order.createdAt()));
         return Optional.of(new WorkOrderActionState(
                 order.id(), order.orderNo(), order.status(),
                 assignment.assignedTo(), assignment.assignedBy(), assignment.assignedAt(),
-                assignment.acceptedAt(), assignment.updatedAt()));
+                assignment.acceptedAt(), assignment.startRepairAt(), assignment.updatedAt()));
     }
 
     @Override
@@ -89,7 +89,7 @@ public class InMemoryWorkOrderRepository implements WorkOrderRepository {
                 workOrder.isDowntime(),
                 workOrder.reporterId(),
                 workOrder.createdAt()));
-        assignments.put(id, new AssignmentState(null, null, null, null, workOrder.updatedAt()));
+        assignments.put(id, new AssignmentState(null, null, null, null, null, workOrder.updatedAt()));
         return id;
     }
 
@@ -104,7 +104,8 @@ public class InMemoryWorkOrderRepository implements WorkOrderRepository {
         AssignmentState current = assignments.get(workOrderId);
         assignments.put(workOrderId, new AssignmentState(
                 technicianId, assignedBy, assignedAt,
-                current == null ? null : current.acceptedAt(), updatedAt));
+                current == null ? null : current.acceptedAt(),
+                current == null ? null : current.startRepairAt(), updatedAt));
         return 1;
     }
 
@@ -121,7 +122,22 @@ public class InMemoryWorkOrderRepository implements WorkOrderRepository {
         Instant effectiveAcceptedAt = current.acceptedAt() == null ? acceptedAt : current.acceptedAt();
         assignments.put(workOrderId, new AssignmentState(
                 current.assignedTo(), current.assignedBy(), current.assignedAt(),
-                effectiveAcceptedAt, updatedAt));
+                effectiveAcceptedAt, current.startRepairAt(), updatedAt));
+        return 1;
+    }
+
+    @Override
+    public synchronized int updateStarted(long workOrderId, String fromStatus,
+                                          Instant startRepairAt, Instant updatedAt) {
+        WorkOrderRecord order = orders.get(workOrderId);
+        AssignmentState current = assignments.get(workOrderId);
+        if (order == null || current == null || !fromStatus.equals(order.status())) {
+            return 0;
+        }
+        orders.put(workOrderId, withStatus(order, "in_progress"));
+        assignments.put(workOrderId, new AssignmentState(
+                current.assignedTo(), current.assignedBy(), current.assignedAt(),
+                current.acceptedAt(), startRepairAt, updatedAt));
         return 1;
     }
 
@@ -169,14 +185,21 @@ public class InMemoryWorkOrderRepository implements WorkOrderRepository {
 
     public synchronized void seedExistingOrder(WorkOrderRecord order) {
         orders.put(order.id(), order);
-        assignments.putIfAbsent(order.id(), new AssignmentState(null, null, null, null, order.createdAt()));
+        assignments.putIfAbsent(order.id(),
+                new AssignmentState(null, null, null, null, null, order.createdAt()));
         ids.updateAndGet(current -> Math.max(current, order.id() + 1));
     }
 
     public synchronized void seedActionState(long workOrderId, Long assignedTo, Long assignedBy,
                                              Instant assignedAt, Instant acceptedAt, Instant updatedAt) {
+        seedActionState(workOrderId, assignedTo, assignedBy, assignedAt, acceptedAt, null, updatedAt);
+    }
+
+    public synchronized void seedActionState(long workOrderId, Long assignedTo, Long assignedBy,
+                                             Instant assignedAt, Instant acceptedAt,
+                                             Instant startRepairAt, Instant updatedAt) {
         assignments.put(workOrderId, new AssignmentState(
-                assignedTo, assignedBy, assignedAt, acceptedAt, updatedAt));
+                assignedTo, assignedBy, assignedAt, acceptedAt, startRepairAt, updatedAt));
     }
 
     private static WorkOrderRecord withStatus(WorkOrderRecord order, String status) {
@@ -188,7 +211,7 @@ public class InMemoryWorkOrderRepository implements WorkOrderRepository {
     }
 
     private record AssignmentState(Long assignedTo, Long assignedBy, Instant assignedAt,
-                                   Instant acceptedAt, Instant updatedAt) {
+                                   Instant acceptedAt, Instant startRepairAt, Instant updatedAt) {
     }
 
     public record StatusHistoryEntry(long workOrderId, String fromStatus, String toStatus,

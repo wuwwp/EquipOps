@@ -211,6 +211,11 @@ class IntakeServiceTest {
         }
 
         @Override
+        public int updateStarted(long workOrderId, String fromStatus, Instant startRepairAt, Instant updatedAt) {
+            return delegate.updateStarted(workOrderId, fromStatus, startRepairAt, updatedAt);
+        }
+
+        @Override
         public void insertInitialStatusHistory(long workOrderId, String toStatus, Long operatorId, Instant enteredAt) {
             delegate.insertInitialStatusHistory(workOrderId, toStatus, operatorId, enteredAt);
         }
@@ -265,6 +270,11 @@ class IntakeServiceTest {
 
         @Override
         public int updateAccepted(long workOrderId, long technicianId, Instant acceptedAt, Instant updatedAt) {
+            throw new UnsupportedOperationException();
+        }
+
+        @Override
+        public int updateStarted(long workOrderId, String fromStatus, Instant startRepairAt, Instant updatedAt) {
             throw new UnsupportedOperationException();
         }
 

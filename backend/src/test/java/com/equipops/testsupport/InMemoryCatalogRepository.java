@@ -4,9 +4,11 @@ import java.time.Instant;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
 
 import com.equipops.catalog.CatalogRepository;
 
@@ -15,6 +17,7 @@ public class InMemoryCatalogRepository implements CatalogRepository {
     private final Map<Long, EquipmentRecord> equipmentById = new HashMap<>();
     private final Map<String, TokenState> tokens = new HashMap<>();
     private final Map<Long, ActiveDowntimeRecord> activeDowntimes = new HashMap<>();
+    private final Map<Long, Set<Long>> activeDowntimeWorkOrderLinks = new HashMap<>();
     private final Map<Long, List<OpenWorkOrderRecord>> openWorkOrders = new HashMap<>();
     private final List<FaultTypeState> faultTypes = new ArrayList<>();
 
@@ -22,8 +25,13 @@ public class InMemoryCatalogRepository implements CatalogRepository {
         equipmentById.clear();
         tokens.clear();
         activeDowntimes.clear();
+        activeDowntimeWorkOrderLinks.clear();
         openWorkOrders.clear();
         faultTypes.clear();
+    }
+
+    public synchronized void linkActiveDowntimeWorkOrder(long equipmentId, long workOrderId) {
+        activeDowntimeWorkOrderLinks.computeIfAbsent(equipmentId, ignored -> new HashSet<>()).add(workOrderId);
     }
 
     public synchronized void addEquipment(EquipmentRecord equipment) {
@@ -137,6 +145,12 @@ public class InMemoryCatalogRepository implements CatalogRepository {
     @Override
     public synchronized Optional<ActiveDowntimeRecord> findActiveDowntime(long equipmentId) {
         return Optional.ofNullable(activeDowntimes.get(equipmentId));
+    }
+
+    @Override
+    public synchronized boolean hasActiveDowntimeLinkedToWorkOrder(long equipmentId, long workOrderId) {
+        return activeDowntimes.containsKey(equipmentId)
+                && activeDowntimeWorkOrderLinks.getOrDefault(equipmentId, Set.of()).contains(workOrderId);
     }
 
     @Override

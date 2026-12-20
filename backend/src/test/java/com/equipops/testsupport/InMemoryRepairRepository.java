@@ -1,0 +1,93 @@
+package com.equipops.testsupport;
+
+import java.math.BigDecimal;
+import java.time.Instant;
+import java.util.ArrayList;
+import java.util.Comparator;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Optional;
+import java.util.concurrent.atomic.AtomicLong;
+
+import com.equipops.repair.RepairRepository;
+
+public class InMemoryRepairRepository implements RepairRepository {
+
+    private final AtomicLong cycleIds = new AtomicLong(1);
+    private final AtomicLong recordIds = new AtomicLong(1);
+    private final Map<Long, RepairCycleRecord> cycles = new LinkedHashMap<>();
+    private final Map<Long, RepairRecordRecord> records = new LinkedHashMap<>();
+
+    public synchronized void clear() {
+        cycleIds.set(1);
+        recordIds.set(1);
+        cycles.clear();
+        records.clear();
+    }
+
+    @Override
+    public synchronized Optional<RepairCycleRecord> findLatestCycle(long workOrderId) {
+        return cycles.values().stream()
+                .filter(cycle -> cycle.workOrderId() == workOrderId)
+                .max(Comparator.comparingInt(RepairCycleRecord::cycleNo));
+    }
+
+    @Override
+    public synchronized long insertCycle(long workOrderId, int cycleNo, Instant startedAt,
+                                         boolean isRework, Instant createdAt) {
+        long id = cycleIds.getAndIncrement();
+        cycles.put(id, new RepairCycleRecord(
+                id, workOrderId, cycleNo, startedAt, null, 0L, isRework, createdAt));
+        return id;
+    }
+
+    @Override
+    public synchronized Optional<RepairRecordRecord> findRepairRecordByCycle(long repairCycleId) {
+        return records.values().stream()
+                .filter(record -> record.repairCycleId() == repairCycleId)
+                .findFirst();
+    }
+
+    @Override
+    public synchronized long insertRepairRecord(long workOrderId, long repairCycleId, String cause,
+                                                String measures, String testResult, BigDecimal laborHours,
+                                                long submittedBy, Instant submittedAt,
+                                                Instant createdAt, Instant updatedAt) {
+        long id = recordIds.getAndIncrement();
+        records.put(id, new RepairRecordRecord(
+                id, workOrderId, repairCycleId, cause, measures, testResult, laborHours,
+                submittedBy, submittedAt, createdAt, updatedAt));
+        return id;
+    }
+
+    @Override
+    public synchronized void updateRepairRecord(long repairRecordId, String cause, String measures,
+                                                String testResult, BigDecimal laborHours, long submittedBy,
+                                                Instant submittedAt, Instant updatedAt) {
+        RepairRecordRecord existing = records.get(repairRecordId);
+        if (existing == null) {
+            return;
+        }
+        records.put(repairRecordId, new RepairRecordRecord(
+                existing.id(), existing.workOrderId(), existing.repairCycleId(),
+                cause, measures, testResult, laborHours, submittedBy, submittedAt,
+                existing.createdAt(), updatedAt));
+    }
+
+    public synchronized void seedCycle(long id, long workOrderId, int cycleNo, Instant startedAt,
+                                       Instant endedAt, long pauseSeconds, boolean isRework,
+                                       Instant createdAt) {
+        cycles.put(id, new RepairCycleRecord(
+                id, workOrderId, cycleNo, startedAt, endedAt, pauseSeconds, isRework, createdAt));
+        cycleIds.updateAndGet(current -> Math.max(current, id + 1));
+    }
+
+    public synchronized List<RepairCycleRecord> allCycles() {
+        return List.copyOf(cycles.values());
+    }
+
+    public synchronized List<RepairRecordRecord> allRepairRecords() {
+        return new ArrayList<>(records.values());
+    }
+}
