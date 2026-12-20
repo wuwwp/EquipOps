@@ -1,12 +1,18 @@
 package com.equipops.shared.idempotency;
 
 import java.security.SecureRandom;
+import java.sql.SQLException;
 import java.time.Clock;
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
+import java.util.ArrayDeque;
 import java.util.Base64;
+import java.util.Collections;
+import java.util.Deque;
+import java.util.IdentityHashMap;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Set;
 import java.util.function.Supplier;
 
 import org.springframework.http.HttpStatus;
@@ -24,6 +30,9 @@ import tools.jackson.databind.json.JsonMapper;
 public class IdempotentCommandExecutor {
 
     private static final SecureRandom SECURE_RANDOM = new SecureRandom();
+    private static final int MAX_LOCK_RETRIES = 2;
+    private static final int MYSQL_DEADLOCK = 1213;
+    private static final int MYSQL_LOCK_WAIT_TIMEOUT = 1205;
 
     private final IdempotencyStore store;
     private final IdempotencyTransactionRunner transactionRunner;
@@ -100,39 +109,77 @@ public class IdempotentCommandExecutor {
                 request.endpoint(),
                 request.idempotencyKey(),
                 requestHash);
-        try {
-            CommandResult<T> outcome = transactionRunner.inReadCommitted(() -> {
-                CommandResult<T> commandResult = command.execute(context);
-                if (!commandResult.isSuccess()) {
-                    throw new NonSuccessSignal(commandResult);
+        int retries = 0;
+        while (true) {
+            try {
+                CommandResult<T> outcome = transactionRunner.inReadCommitted(() -> {
+                    CommandResult<T> commandResult = command.execute(context);
+                    if (!commandResult.isSuccess()) {
+                        throw new NonSuccessSignal(commandResult);
+                    }
+                    String responseBody = serializeBody(commandResult.body());
+                    Instant completedAt = clock.instant().truncatedTo(ChronoUnit.MILLIS);
+                    boolean completed = store.complete(
+                            request.actorId(),
+                            request.endpoint(),
+                            request.idempotencyKey(),
+                            owned.ownerToken(),
+                            commandResult.status(),
+                            responseBody,
+                            completedAt);
+                    if (!completed) {
+                        throw new OwnerLostSignal();
+                    }
+                    return commandResult;
+                });
+                return new IdempotencyResult<>(outcome.status(), outcome.body(), false);
+            } catch (NonSuccessSignal signal) {
+                cleanupOrThrowOwnerLost(request, owned.ownerToken());
+                @SuppressWarnings("unchecked")
+                CommandResult<T> failure = (CommandResult<T>) signal.result();
+                return new IdempotencyResult<>(failure.status(), failure.body(), false);
+            } catch (OwnerLostSignal signal) {
+                throw ownerLost();
+            } catch (RuntimeException exception) {
+                if (isRetryableLockFailure(exception)) {
+                    if (retries < MAX_LOCK_RETRIES) {
+                        retries++;
+                        continue;
+                    }
+                    cleanupOrThrowOwnerLost(request, owned.ownerToken());
+                    throw conflict("IDEMPOTENCY_IN_PROGRESS", "数据库并发冲突，请稍后重试");
                 }
-                String responseBody = serializeBody(commandResult.body());
-                Instant completedAt = clock.instant().truncatedTo(ChronoUnit.MILLIS);
-                boolean completed = store.complete(
-                        request.actorId(),
-                        request.endpoint(),
-                        request.idempotencyKey(),
-                        owned.ownerToken(),
-                        commandResult.status(),
-                        responseBody,
-                        completedAt);
-                if (!completed) {
-                    throw new OwnerLostSignal();
-                }
-                return commandResult;
-            });
-            return new IdempotencyResult<>(outcome.status(), outcome.body(), false);
-        } catch (NonSuccessSignal signal) {
-            cleanupOrThrowOwnerLost(request, owned.ownerToken());
-            @SuppressWarnings("unchecked")
-            CommandResult<T> failure = (CommandResult<T>) signal.result();
-            return new IdempotencyResult<>(failure.status(), failure.body(), false);
-        } catch (OwnerLostSignal signal) {
-            throw ownerLost();
-        } catch (RuntimeException exception) {
-            cleanupOrThrowOwnerLost(request, owned.ownerToken());
-            throw exception;
+                cleanupOrThrowOwnerLost(request, owned.ownerToken());
+                throw exception;
+            }
         }
+    }
+
+    private static boolean isRetryableLockFailure(Throwable throwable) {
+        Set<Throwable> visited = Collections.newSetFromMap(new IdentityHashMap<>());
+        Deque<Throwable> pending = new ArrayDeque<>();
+        pending.add(throwable);
+        while (!pending.isEmpty()) {
+            Throwable current = pending.removeFirst();
+            if (current == null || !visited.add(current)) {
+                continue;
+            }
+            if (current instanceof SQLException sqlException) {
+                for (SQLException next = sqlException; next != null; next = next.getNextException()) {
+                    int errorCode = next.getErrorCode();
+                    if (errorCode == MYSQL_DEADLOCK || errorCode == MYSQL_LOCK_WAIT_TIMEOUT) {
+                        return true;
+                    }
+                    if (next.getCause() != null) {
+                        pending.addLast(next.getCause());
+                    }
+                }
+            }
+            if (current.getCause() != null) {
+                pending.addLast(current.getCause());
+            }
+        }
+        return false;
     }
 
     private <T> IdempotencyResult<T> replay(IdempotencyRecord record, Class<T> responseType) {

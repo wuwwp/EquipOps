@@ -1,5 +1,8 @@
 package com.equipops.bootstrap;
 
+import java.math.BigDecimal;
+import java.math.RoundingMode;
+import java.nio.charset.StandardCharsets;
 import java.security.SecureRandom;
 import java.sql.Connection;
 import java.sql.Date;
@@ -8,43 +11,113 @@ import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.sql.Statement;
 import java.sql.Types;
+import java.time.Instant;
+import java.time.temporal.ChronoUnit;
 import java.util.Base64;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
 
+import javax.sql.DataSource;
+
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.jdbc.datasource.SingleConnectionDataSource;
 import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
 
+import com.equipops.inventory.InventoryRepository;
+import com.equipops.inventory.InventoryRepository.SparePartRecord;
+import com.equipops.inventory.InventoryRepository.StockMovementRecord;
+import com.equipops.inventory.JdbcInventoryRepository;
+import com.equipops.inventory.SparePartReceiveOperation;
+import com.equipops.shared.audit.AuditEntry;
+import com.equipops.shared.audit.AuditRecorder;
+import com.equipops.shared.audit.JdbcAuditRecorder;
 import com.equipops.shared.security.PasswordPolicy;
 
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.json.JsonMapper;
+
 /**
- * Idempotent base seed for phase 1. It only creates reference data and the
- * spare-part catalog; it never writes stock movements or opening stock.
+ * Idempotent base seed for phase 1. Reference data and the spare-part catalog
+ * are upserted; opening stock is created once through the shared normal
+ * receive path (spare_part.on_hand increment + stock_movement receive + audit
+ * row) in an independent READ COMMITTED transaction.
  */
 public final class DatabaseSeeder {
 
     private static final SecureRandom SECURE_RANDOM = new SecureRandom();
+    private static final JsonMapper JSON_MAPPER = JsonMapper.builder().build();
+    private static final String OPENING_STOCK_STOREKEEPER = "storekeeper1";
 
     private DatabaseSeeder() {
     }
 
-    public static void seed(Connection connection, String demoPassword) throws SQLException {
-        if (!PasswordPolicy.isValid(demoPassword)) {
-            throw new IllegalArgumentException(
-                    "DEMO_PASSWORD must be at least 8 characters and contain both a letter and a digit");
+    /**
+     * Opens an independent connection from the DataSource, runs the seed in a
+     * READ COMMITTED transaction and commits, so a caller's older snapshot can
+     * never hide a previously committed opening-stock movement.
+     */
+    public static void seed(DataSource dataSource, String demoPassword) throws SQLException {
+        validatePassword(demoPassword);
+        try (Connection connection = dataSource.getConnection()) {
+            seed(connection, demoPassword);
         }
+    }
+
+    public static void seed(Connection connection, String demoPassword) throws SQLException {
+        validatePassword(demoPassword);
         boolean originalAutoCommit = connection.getAutoCommit();
-        connection.setAutoCommit(false);
+        int originalIsolation = connection.getTransactionIsolation();
+        boolean isolationChanged = false;
         try {
+            if (originalIsolation != Connection.TRANSACTION_READ_COMMITTED) {
+                try {
+                    connection.setTransactionIsolation(Connection.TRANSACTION_READ_COMMITTED);
+                    isolationChanged = true;
+                } catch (SQLException isolationException) {
+                    if (originalAutoCommit) {
+                        throw isolationException;
+                    }
+                    // A caller-owned transaction may already hold an old snapshot; the
+                    // locking reads below still see the latest committed opening rows.
+                }
+            }
+            connection.setAutoCommit(false);
             seedWorkshops(connection);
             seedEquipmentType(connection);
             seedFaultTypes(connection);
             seedUsers(connection, demoPassword);
             seedEquipmentAndQrTokens(connection);
             seedSpareParts(connection);
+            seedOpeningStock(connection);
             connection.commit();
         } catch (SQLException | RuntimeException exception) {
-            connection.rollback();
+            try {
+                connection.rollback();
+            } catch (SQLException rollbackException) {
+                exception.addSuppressed(rollbackException);
+            }
             throw exception;
         } finally {
-            connection.setAutoCommit(originalAutoCommit);
+            try {
+                connection.setAutoCommit(originalAutoCommit);
+            } catch (SQLException ignored) {
+                // Restoring connection state is best effort; the seed result is already decided.
+            }
+            if (isolationChanged) {
+                try {
+                    connection.setTransactionIsolation(originalIsolation);
+                } catch (SQLException ignored) {
+                    // See above.
+                }
+            }
+        }
+    }
+
+    private static void validatePassword(String demoPassword) {
+        if (!PasswordPolicy.isValid(demoPassword)) {
+            throw new IllegalArgumentException(
+                    "DEMO_PASSWORD must be at least 8 characters and contain both a letter and a digit");
         }
     }
 
@@ -252,6 +325,171 @@ public final class DatabaseSeeder {
                 statement.addBatch();
             }
             statement.executeBatch();
+        }
+    }
+
+    private static void seedOpeningStock(Connection connection) throws SQLException {
+        Long storekeeperId = findUserId(connection, OPENING_STOCK_STOREKEEPER);
+        if (storekeeperId == null) {
+            throw new SQLException("Storekeeper user not found after user seed: " + OPENING_STOCK_STOREKEEPER);
+        }
+        JdbcTemplate jdbcTemplate = new JdbcTemplate(new SingleConnectionDataSource(connection, true));
+        InventoryRepository inventoryRepository = new JdbcInventoryRepository(jdbcTemplate);
+        AuditRecorder auditRecorder = new SeedAuditRecorder(
+                new JdbcAuditRecorder(jdbcTemplate, JSON_MAPPER));
+        SparePartReceiveOperation receiveOperation =
+                new SparePartReceiveOperation(inventoryRepository, auditRecorder);
+        Instant now = Instant.now().truncatedTo(ChronoUnit.MILLIS);
+
+        for (SeedData.OpeningStock opening : SeedData.OPENING_STOCK) {
+            BigDecimal quantity = opening.quantity().setScale(2, RoundingMode.UNNECESSARY);
+            long partId = findPartIdByCode(jdbcTemplate, opening.partCode());
+            SparePartRecord locked = inventoryRepository.lockSparePartById(partId)
+                    .orElseThrow(() -> new SQLException(
+                            "Opening stock spare part not found: " + opening.partCode()));
+            List<StockMovementRecord> existing = inventoryRepository
+                    .findMovementsByNoteForUpdate(partId, opening.note());
+            if (!existing.isEmpty()) {
+                verifyExistingOpeningStock(jdbcTemplate, opening, quantity, partId, storekeeperId, existing);
+                continue;
+            }
+            receiveOperation.receiveLocked(
+                    locked, quantity, opening.note(),
+                    storekeeperId, "storekeeper", null, null, now);
+        }
+    }
+
+    private static long findPartIdByCode(JdbcTemplate jdbcTemplate, String partCode) throws SQLException {
+        List<Long> ids = jdbcTemplate.queryForList(
+                "select id from spare_part where part_code = ?", Long.class, partCode);
+        if (ids.isEmpty()) {
+            throw new SQLException("Opening stock spare part not found: " + partCode);
+        }
+        return ids.getFirst();
+    }
+
+    private static void verifyExistingOpeningStock(JdbcTemplate jdbcTemplate,
+                                                   SeedData.OpeningStock opening,
+                                                   BigDecimal expectedQuantity,
+                                                   long partId,
+                                                   long storekeeperId,
+                                                   List<StockMovementRecord> existing) {
+        if (existing.size() != 1) {
+            throw new IllegalStateException("期初库存流水不唯一: part_code=" + opening.partCode()
+                    + ", count=" + existing.size());
+        }
+        StockMovementRecord movement = existing.getFirst();
+        boolean matches = movement.partId() == partId
+                && "receive".equals(movement.type())
+                && movement.quantity().compareTo(expectedQuantity) == 0
+                && opening.note().equals(movement.note())
+                && movement.operatorId() == storekeeperId
+                && movement.workOrderId() == null
+                && movement.reservationId() == null;
+        if (!matches) {
+            throw new IllegalStateException("期初库存流水与固定口径不匹配: part_code=" + opening.partCode()
+                    + ", movement_id=" + movement.id()
+                    + ", type=" + movement.type()
+                    + ", quantity=" + movement.quantity()
+                    + ", note=" + movement.note()
+                    + ", operator_id=" + movement.operatorId()
+                    + ", work_order_id=" + movement.workOrderId()
+                    + ", reservation_id=" + movement.reservationId());
+        }
+        List<Map<String, Object>> audits = jdbcTemplate.queryForList(
+                "select actor_id, actor_role, trace_id, ip, `after` from audit_log "
+                        + "where action = 'spare_part.received' and object_type = 'spare_part' and object_id = ?",
+                partId);
+        int matchingAudits = 0;
+        for (Map<String, Object> audit : audits) {
+            if (matchesOpeningAudit(audit, opening, expectedQuantity, partId, storekeeperId, movement.id())) {
+                matchingAudits++;
+            }
+        }
+        if (matchingAudits != 1) {
+            throw new IllegalStateException("期初库存审计缺失或与流水不匹配: part_code=" + opening.partCode()
+                    + ", movement_id=" + movement.id() + ", matching_audits=" + matchingAudits);
+        }
+    }
+
+    private static boolean matchesOpeningAudit(Map<String, Object> audit,
+                                               SeedData.OpeningStock opening,
+                                               BigDecimal expectedQuantity,
+                                               long partId,
+                                               long storekeeperId,
+                                               long movementId) {
+        Object actorIdValue = audit.get("actor_id");
+        if (!(actorIdValue instanceof Number actorId) || actorId.longValue() != storekeeperId) {
+            return false;
+        }
+        if (!"storekeeper".equals(audit.get("actor_role"))
+                || audit.get("trace_id") != null || audit.get("ip") != null) {
+            return false;
+        }
+        JsonNode after;
+        try {
+            after = JSON_MAPPER.readTree(jsonText(audit.get("after")));
+        } catch (RuntimeException exception) {
+            return false;
+        }
+        if (after == null || !after.isObject()) {
+            return false;
+        }
+        JsonNode movementNode = after.get("movement_id");
+        JsonNode partNode = after.get("part_id");
+        JsonNode quantityNode = after.get("quantity");
+        JsonNode noteNode = after.get("note");
+        return movementNode != null && movementNode.isIntegralNumber()
+                && movementNode.longValue() == movementId
+                && partNode != null && partNode.isIntegralNumber()
+                && partNode.longValue() == partId
+                && quantityNode != null && quantityNode.isString()
+                && expectedQuantity.toPlainString().equals(quantityNode.stringValue())
+                && noteNode != null && noteNode.isString()
+                && opening.note().equals(noteNode.stringValue());
+    }
+
+    private static String jsonText(Object raw) {
+        if (raw instanceof byte[] bytes) {
+            return new String(bytes, StandardCharsets.UTF_8);
+        }
+        return raw == null ? null : String.valueOf(raw);
+    }
+
+    private static final class SeedAuditRecorder implements AuditRecorder {
+
+        private final AuditRecorder delegate;
+
+        private SeedAuditRecorder(AuditRecorder delegate) {
+            this.delegate = delegate;
+        }
+
+        @Override
+        public void record(AuditEntry entry) {
+            delegate.record(new AuditEntry(
+                    entry.actorId(), entry.actorRole(), entry.action(), entry.objectType(), entry.objectId(),
+                    decimalStrings(entry.before()), decimalStrings(entry.after()),
+                    entry.traceId(), entry.ip(), entry.createdAt()));
+        }
+
+        private static Map<String, Object> decimalStrings(Map<String, Object> source) {
+            if (source == null) {
+                return null;
+            }
+            Map<String, Object> converted = new LinkedHashMap<>();
+            source.forEach((key, value) ->
+                    converted.put(key, value instanceof BigDecimal decimal ? decimal.toPlainString() : value));
+            return converted;
+        }
+    }
+
+    private static Long findUserId(Connection connection, String username) throws SQLException {
+        String sql = "select id from `user` where username = ?";
+        try (PreparedStatement statement = connection.prepareStatement(sql)) {
+            statement.setString(1, username);
+            try (ResultSet resultSet = statement.executeQuery()) {
+                return resultSet.next() ? resultSet.getLong(1) : null;
+            }
         }
     }
 

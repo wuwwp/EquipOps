@@ -4,6 +4,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.assertj.core.api.Assertions.catchThrowable;
 
+import java.sql.SQLException;
 import java.time.Duration;
 import java.time.Instant;
 import java.time.ZoneOffset;
@@ -22,6 +23,9 @@ import java.util.function.Supplier;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.springframework.dao.CannotAcquireLockException;
+import org.springframework.dao.DataIntegrityViolationException;
+import org.springframework.dao.DeadlockLoserDataAccessException;
 import org.springframework.http.HttpStatus;
 
 import com.equipops.shared.web.ApiException;
@@ -310,6 +314,70 @@ class IdempotentCommandExecutorTest {
         assertThat(transactions.committedCount("command")).isEqualTo(1);
         assertThat(store.findByScope(1L, "POST /api/test-commands/{id}", "key-cleanup-fencing")
                 .orElseThrow().state()).isEqualTo("completed");
+    }
+
+    @Test
+    void retriesMysqlDeadlockAndLockWaitTimeoutUpToTwiceKeepingOwnerToken() {
+        handler.enqueueThrow(new DeadlockLoserDataAccessException("deadlock",
+                new SQLException("deadlock", "40001", 1213)));
+        handler.enqueueThrow(new CannotAcquireLockException("lock wait timeout",
+                new SQLException("lock wait timeout", "HY000", 1205)));
+        handler.enqueueSuccess(201, Map.of("ok", "after-retry"));
+
+        IdempotencyResult<Map<String, Object>> result = execute(request("key-lock-retry-ok", "{\"a\":1}"));
+
+        assertThat(result.status()).isEqualTo(201);
+        assertThat(result.body()).isEqualTo(Map.of("ok", "after-retry"));
+        assertThat(result.replayed()).isFalse();
+        assertThat(handler.executions()).isEqualTo(3);
+        assertThat(ownerTokens).hasSize(3);
+        assertThat(ownerTokens.stream().distinct().count()).isEqualTo(1);
+        assertThat(transactions.committedCount("command")).isEqualTo(1);
+        IdempotencyRecord completed = store.findByScope(
+                1L, "POST /api/test-commands/{id}", "key-lock-retry-ok").orElseThrow();
+        assertThat(completed.state()).isEqualTo("completed");
+        assertThat(completed.responseStatus()).isEqualTo(201);
+    }
+
+    @Test
+    void exhaustedMysqlLockRetriesCleanProcessingRecordAndReturn409() {
+        handler.enqueueThrow(new DeadlockLoserDataAccessException("deadlock",
+                new SQLException("deadlock", "40001", 1213)));
+        handler.enqueueThrow(new CannotAcquireLockException("lock wait timeout",
+                new SQLException("lock wait timeout", "HY000", 1205)));
+        handler.enqueueThrow(new DeadlockLoserDataAccessException("deadlock",
+                new SQLException("deadlock", "40001", 1213)));
+        handler.enqueueSuccess(200, Map.of("ok", "later"));
+
+        ApiException error = assertThrowsApi(() -> execute(request("key-lock-retry-exhausted", "{\"a\":1}")));
+
+        assertThat(error.status()).isEqualTo(HttpStatus.CONFLICT);
+        assertThat(error.code()).isEqualTo("IDEMPOTENCY_IN_PROGRESS");
+        assertThat(handler.executions()).isEqualTo(3);
+        assertThat(transactions.committedCount("command")).isZero();
+        assertThat(store.findByScope(1L, "POST /api/test-commands/{id}", "key-lock-retry-exhausted"))
+                .isEmpty();
+
+        IdempotencyResult<Map<String, Object>> retried = execute(
+                request("key-lock-retry-exhausted", "{\"a\":1}"));
+        assertThat(retried.status()).isEqualTo(200);
+        assertThat(retried.body()).isEqualTo(Map.of("ok", "later"));
+        assertThat(handler.executions()).isEqualTo(4);
+        assertThat(store.findByScope(1L, "POST /api/test-commands/{id}", "key-lock-retry-exhausted")
+                .orElseThrow().state()).isEqualTo("completed");
+    }
+
+    @Test
+    void doesNotRetryNonLockSqlFailures() {
+        handler.enqueueThrow(new DataIntegrityViolationException("duplicate",
+                new SQLException("duplicate key", "23000", 1062)));
+        handler.enqueueSuccess(200, Map.of("never", true));
+
+        assertThatThrownBy(() -> execute(request("key-non-lock-sql", "{\"a\":1}")))
+                .isInstanceOf(DataIntegrityViolationException.class);
+        assertThat(handler.executions()).isEqualTo(1);
+        assertThat(store.findByScope(1L, "POST /api/test-commands/{id}", "key-non-lock-sql"))
+                .isEmpty();
     }
 
     @Test

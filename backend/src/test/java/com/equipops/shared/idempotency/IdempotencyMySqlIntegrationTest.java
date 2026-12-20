@@ -5,6 +5,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.assertj.core.api.Assertions.catchThrowable;
 
 import java.sql.Connection;
+import java.sql.SQLException;
 import java.time.Duration;
 import java.time.Instant;
 import java.time.ZoneOffset;
@@ -24,6 +25,8 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.dao.CannotAcquireLockException;
+import org.springframework.dao.DeadlockLoserDataAccessException;
 import org.springframework.http.HttpStatus;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.context.DynamicPropertyRegistry;
@@ -88,9 +91,7 @@ class IdempotencyMySqlIntegrationTest {
 
     @BeforeEach
     void setUp() throws Exception {
-        try (Connection connection = dataSource.getConnection()) {
-            DatabaseSeeder.seed(connection, "DemoPass123");
-        }
+        DatabaseSeeder.seed(dataSource, "DemoPass123");
         jdbcTemplate.execute("create table if not exists idempotency_test_effect ("
                 + "effect_key varchar(64) not null primary key, count int not null)");
         jdbcTemplate.update("delete from idempotency_test_effect");
@@ -268,6 +269,39 @@ class IdempotencyMySqlIntegrationTest {
         assertThat(effectCount()).isEqualTo(1);
         assertThat(store.findByScope(actorId, ENDPOINT, "mysql-key-cleanup")
                 .orElseThrow().state()).isEqualTo("completed");
+    }
+
+    @Test
+    void mysqlDeadlockRetriesRollbackAndExhaustedRetriesCleanProcessingRecord() {
+        handler.enqueueThrow(new DeadlockLoserDataAccessException("deadlock",
+                new SQLException("deadlock", "40001", 1213)));
+        handler.enqueueSuccess(201, Map.of("ok", "retried"));
+        IdempotencyResult<Map<String, Object>> result = execute(request("mysql-retry-ok", "{\"a\":1}"));
+        assertThat(result.status()).isEqualTo(201);
+        assertThat(result.body()).isEqualTo(Map.of("ok", "retried"));
+        assertThat(handler.executions()).isEqualTo(2);
+        assertThat(effectCount()).isEqualTo(1);
+        assertThat(store.findByScope(actorId, ENDPOINT, "mysql-retry-ok").orElseThrow().state())
+                .isEqualTo("completed");
+
+        handler.enqueueThrow(new CannotAcquireLockException("lock wait timeout",
+                new SQLException("lock wait timeout", "HY000", 1205)));
+        handler.enqueueThrow(new CannotAcquireLockException("lock wait timeout",
+                new SQLException("lock wait timeout", "HY000", 1205)));
+        handler.enqueueThrow(new CannotAcquireLockException("lock wait timeout",
+                new SQLException("lock wait timeout", "HY000", 1205)));
+        handler.enqueueSuccess(200, Map.of("never", true));
+
+        ApiException exhausted = assertThrowsApi(
+                () -> execute(request("mysql-retry-exhausted", "{\"a\":1}")));
+        assertThat(exhausted.status()).isEqualTo(HttpStatus.CONFLICT);
+        assertThat(exhausted.code()).isEqualTo("IDEMPOTENCY_IN_PROGRESS");
+        assertThat(handler.executions()).isEqualTo(5);
+        assertThat(effectCount()).isEqualTo(1);
+        assertThat(store.findByScope(actorId, ENDPOINT, "mysql-retry-exhausted")).isEmpty();
+        assertThat(jdbcTemplate.queryForObject(
+                "select count(*) from idempotency_record where state = 'processing'", Integer.class))
+                .isZero();
     }
 
     private IdempotencyResult<Map<String, Object>> executeSupplier(IdempotencyRequest request) {

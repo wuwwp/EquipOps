@@ -95,9 +95,7 @@ class AuthMySqlIntegrationTest {
     @BeforeEach
     void seedAndResetClock() throws Exception {
         clock.setInstant(T0);
-        try (Connection connection = dataSource.getConnection()) {
-            DatabaseSeeder.seed(connection, PASSWORD);
-        }
+        DatabaseSeeder.seed(dataSource, PASSWORD);
     }
 
     @Test

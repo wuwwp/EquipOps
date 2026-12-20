@@ -48,6 +48,10 @@ class SeedDataTest {
             assertThat(sparePart.safetyStock()).isNotNull();
             assertThat(sparePart.unitPrice()).isNotNull();
         });
+        assertThat(SeedData.OPENING_STOCK).hasSize(1);
+        assertThat(SeedData.OPENING_STOCK.getFirst().partCode()).isEqualTo("SP-OIL-001");
+        assertThat(SeedData.OPENING_STOCK.getFirst().quantity()).isEqualByComparingTo("3.00");
+        assertThat(SeedData.OPENING_STOCK.getFirst().note()).isEqualTo("期初库存");
     }
 
     @Test

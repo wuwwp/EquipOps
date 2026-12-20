@@ -102,13 +102,17 @@ class ManualReportMySqlIntegrationTest {
     @Autowired
     private JsonMapper jsonMapper;
 
+    private long openingAuditId;
+
     @BeforeEach
     void resetDatabaseAndClock() throws Exception {
         clock.setInstant(T0);
         cleanupBusinessRows();
-        try (Connection connection = dataSource.getConnection()) {
-            DatabaseSeeder.seed(connection, PASSWORD);
-        }
+        DatabaseSeeder.seed(dataSource, PASSWORD);
+        assertThat(count("audit_log")).isEqualTo(1);
+        assertThat(countWhere("audit_log", "action = 'spare_part.received'")).isEqualTo(1);
+        openingAuditId = jdbcTemplate.queryForObject(
+                "select id from audit_log where action = 'spare_part.received'", Long.class);
     }
 
     @Test
@@ -288,7 +292,7 @@ class ManualReportMySqlIntegrationTest {
         assertThat(count("work_order_status_history")).isEqualTo(1);
         assertThat(count("downtime")).isEqualTo(1);
         assertThat(count("downtime_work_order")).isEqualTo(1);
-        assertThat(count("audit_log")).isEqualTo(1);
+        assertThat(countWhere("audit_log", "id <> " + openingAuditId)).isEqualTo(1);
         assertThat(jdbcTemplate.queryForObject(
                 "select last_seq from work_order_no_seq where biz_date = '20261217'", Integer.class)).isEqualTo(1);
 
@@ -370,7 +374,7 @@ class ManualReportMySqlIntegrationTest {
                 "select last_seq from work_order_no_seq where biz_date = '20261217'", Integer.class)).isEqualTo(1);
 
         List<Map<String, Object>> audits = jdbcTemplate.queryForList(
-                "select * from audit_log order by id");
+                "select * from audit_log where id <> ? order by id", openingAuditId);
         assertThat(audits).hasSize(4);
         assertThat(audits.stream().map(row -> row.get("action")).toList())
                 .containsExactly("work_order.created", "work_order.merged",
@@ -479,7 +483,7 @@ class ManualReportMySqlIntegrationTest {
         assertThat(count("work_order_status_history")).isZero();
         assertThat(count("downtime")).isZero();
         assertThat(count("downtime_work_order")).isZero();
-        assertThat(count("audit_log")).isZero();
+        assertThat(countWhere("audit_log", "id <> " + openingAuditId)).isZero();
         assertThat(count("work_order_no_seq")).isZero();
         assertThat(count("idempotency_record")).isZero();
         assertThat(jdbcTemplate.queryForObject("select status from equipment where id = ?", String.class, equipment1))
@@ -652,6 +656,10 @@ class ManualReportMySqlIntegrationTest {
     }
 
     private void cleanupBusinessRows() {
+        jdbcTemplate.update("delete from stock_movement");
+        jdbcTemplate.update("delete from spare_part_reservation");
+        jdbcTemplate.update("update spare_part set on_hand_quantity = 0, reserved_quantity = 0, "
+                + "issued_quantity = 0, returned_quantity = 0");
         jdbcTemplate.update("delete from work_order_source_event");
         jdbcTemplate.update("delete from work_order_status_history");
         jdbcTemplate.update("delete from downtime_work_order");
@@ -763,6 +771,12 @@ class ManualReportMySqlIntegrationTest {
 
     private int count(String table) {
         Integer value = jdbcTemplate.queryForObject("select count(*) from " + table, Integer.class);
+        return value == null ? 0 : value;
+    }
+
+    private int countWhere(String table, String condition) {
+        Integer value = jdbcTemplate.queryForObject(
+                "select count(*) from " + table + " where " + condition, Integer.class);
         return value == null ? 0 : value;
     }
 

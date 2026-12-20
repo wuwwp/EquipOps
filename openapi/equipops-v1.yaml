@@ -806,8 +806,12 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/SparePartListResponse"
+        "400":
+          $ref: "#/components/responses/BadRequest"
         "401":
           $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
   /api/spare-parts/{id}/movements:
     get:
       tags:
@@ -825,6 +829,8 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/StockMovementListResponse"
+        "400":
+          $ref: "#/components/responses/BadRequest"
         "401":
           $ref: "#/components/responses/Unauthorized"
         "403":
@@ -884,7 +890,7 @@ paths:
           content:
             application/json:
               schema:
-                $ref: "#/components/schemas/ReservationFull"
+                $ref: "#/components/schemas/ReservationTechnician"
         "400":
           $ref: "#/components/responses/BadRequest"
         "401":
@@ -909,6 +915,8 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ReservationListResponse"
+        "400":
+          $ref: "#/components/responses/BadRequest"
         "401":
           $ref: "#/components/responses/Unauthorized"
         "404":
@@ -2914,7 +2922,7 @@ components:
               items:
                 $ref: "#/components/schemas/SparePartCatalog"
     SparePartListResponse:
-      oneOf:
+      anyOf:
         - $ref: "#/components/schemas/SparePartListFullResponse"
         - $ref: "#/components/schemas/SparePartListCatalogResponse"
     StockMovementListResponse:

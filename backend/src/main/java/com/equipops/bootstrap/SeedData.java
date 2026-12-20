@@ -5,8 +5,8 @@ import java.time.LocalDate;
 import java.util.List;
 
 /**
- * Static reference data for the phase 1 base seed.
- * Opening stock (receive movements) is intentionally NOT part of this seed.
+ * Static reference data for the phase 1 base seed. Opening stock is created
+ * through the normal receive path (stock_movement + audit) by DatabaseSeeder.
  */
 public final class SeedData {
 
@@ -15,6 +15,10 @@ public final class SeedData {
 
     public static final String EQUIPMENT_TYPE_CODE = "air_compressor";
     public static final String EQUIPMENT_TYPE_NAME = "空压机";
+    public static final String OPENING_STOCK_NOTE = "期初库存";
+
+    public record OpeningStock(String partCode, BigDecimal quantity, String note) {
+    }
 
     public record Workshop(String code, String name) {
     }
@@ -71,4 +75,7 @@ public final class SeedData {
                     new BigDecimal("2.00"), "CNY", new BigDecimal("320.00")),
             new SparePart("SP-FILTER-001", "空气滤芯", "标准件", "个", "备件库",
                     new BigDecimal("2.00"), "CNY", new BigDecimal("120.00")));
+
+    public static final List<OpeningStock> OPENING_STOCK = List.of(
+            new OpeningStock("SP-OIL-001", new BigDecimal("3.00"), OPENING_STOCK_NOTE));
 }

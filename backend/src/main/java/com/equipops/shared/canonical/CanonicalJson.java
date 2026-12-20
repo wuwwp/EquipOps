@@ -70,18 +70,28 @@ public final class CanonicalJson {
             throw new CanonicalizationException(CanonicalizationException.ErrorKind.BOM,
                     "JSON input must not start with UTF-8 BOM");
         }
-        String text;
+        return canonicalize(decodeUtf8(utf8Json));
+    }
+
+    /**
+     * Decodes raw request bytes as strict UTF-8; malformed or unmappable byte
+     * sequences are rejected instead of being replaced with U+FFFD.
+     */
+    public static String decodeUtf8(byte[] utf8Bytes) {
+        if (utf8Bytes == null) {
+            throw new CanonicalizationException(CanonicalizationException.ErrorKind.INVALID_JSON,
+                    "UTF-8 input is null");
+        }
         try {
-            text = StandardCharsets.UTF_8.newDecoder()
+            return StandardCharsets.UTF_8.newDecoder()
                     .onMalformedInput(CodingErrorAction.REPORT)
                     .onUnmappableCharacter(CodingErrorAction.REPORT)
-                    .decode(ByteBuffer.wrap(utf8Json))
+                    .decode(ByteBuffer.wrap(utf8Bytes))
                     .toString();
         } catch (CharacterCodingException exception) {
             throw new CanonicalizationException(CanonicalizationException.ErrorKind.INVALID_ENCODING,
-                    "JSON input is not valid UTF-8", exception);
+                    "input is not valid UTF-8", exception);
         }
-        return canonicalize(text);
     }
 
     private static String renderValue(JsonParser parser, JsonToken token) throws JacksonException {

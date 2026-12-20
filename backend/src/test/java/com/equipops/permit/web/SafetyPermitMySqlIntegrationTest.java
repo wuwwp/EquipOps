@@ -112,9 +112,7 @@ class SafetyPermitMySqlIntegrationTest {
         clock.setInstant(T0);
         keySequence.set(0);
         cleanupBusinessRows();
-        try (Connection connection = dataSource.getConnection()) {
-            DatabaseSeeder.seed(connection, PASSWORD);
-        }
+        DatabaseSeeder.seed(dataSource, PASSWORD);
         insertUser("supervisor2", "第二维修主管", "supervisor", null);
     }
 
@@ -752,6 +750,10 @@ class SafetyPermitMySqlIntegrationTest {
     }
 
     private void cleanupBusinessRows() {
+        jdbcTemplate.update("delete from stock_movement");
+        jdbcTemplate.update("delete from spare_part_reservation");
+        jdbcTemplate.update("update spare_part set on_hand_quantity = 0, reserved_quantity = 0, "
+                + "issued_quantity = 0, returned_quantity = 0");
         jdbcTemplate.update("delete from safety_permit_check");
         jdbcTemplate.update("delete from safety_permit");
         jdbcTemplate.update("delete from work_order_source_event");

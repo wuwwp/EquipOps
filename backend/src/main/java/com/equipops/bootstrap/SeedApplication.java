@@ -1,8 +1,8 @@
 package com.equipops.bootstrap;
 
-import java.sql.Connection;
-import java.sql.DriverManager;
 import java.util.Map;
+
+import org.springframework.jdbc.datasource.DriverManagerDataSource;
 
 import com.equipops.shared.security.PasswordPolicy;
 
@@ -36,8 +36,9 @@ public final class SeedApplication {
 
         String url = "jdbc:mysql://" + host + ":" + port + "/" + database
                 + "?useUnicode=true&characterEncoding=utf8&serverTimezone=UTC&useSSL=false&allowPublicKeyRetrieval=true";
-        try (Connection connection = DriverManager.getConnection(url, user, password)) {
-            DatabaseSeeder.seed(connection, demoPassword);
+        DriverManagerDataSource dataSource = new DriverManagerDataSource(url, user, password);
+        try {
+            DatabaseSeeder.seed(dataSource, demoPassword);
             System.out.println("Base seed completed (idempotent).");
         } catch (Exception exception) {
             System.err.println("Base seed failed: " + exception.getMessage());

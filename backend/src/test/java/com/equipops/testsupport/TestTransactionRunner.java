@@ -1,6 +1,7 @@
 package com.equipops.testsupport;
 
 import java.util.HashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.function.Supplier;
@@ -9,23 +10,50 @@ import com.equipops.shared.idempotency.IdempotencyTransactionRunner;
 
 /**
  * Test transaction boundary with per-thread pending effects: effects are
- * merged into committed state only when work returns normally.
+ * merged into committed state only when work returns normally. Registered
+ * transactional resources are snapshotted/restored so in-memory state also
+ * rolls back on exceptions.
  */
 public class TestTransactionRunner implements IdempotencyTransactionRunner {
 
     private final ThreadLocal<Map<String, Integer>> pending = new ThreadLocal<>();
     private final Map<String, Integer> committed = new ConcurrentHashMap<>();
+    private final List<TestTransactionalResource> resources;
+    private final Object resourceLock = new Object();
+
+    public TestTransactionRunner() {
+        this.resources = List.of();
+    }
+
+    public TestTransactionRunner(TestTransactionalResource... resources) {
+        this.resources = List.of(resources);
+    }
 
     @Override
     public <T> T inReadCommitted(Supplier<T> work) {
+        if (resources.isEmpty()) {
+            return runTransaction(work);
+        }
+        synchronized (resourceLock) {
+            return runTransaction(work);
+        }
+    }
+
+    private <T> T runTransaction(Supplier<T> work) {
         if (pending.get() != null) {
             throw new IllegalStateException("Nested transactions are not supported in this test runner");
         }
+        List<Object> snapshots = resources.stream().map(TestTransactionalResource::snapshot).toList();
         pending.set(new HashMap<>());
         try {
             T result = work.get();
             merge(pending.get());
             return result;
+        } catch (RuntimeException | Error exception) {
+            for (int index = resources.size() - 1; index >= 0; index--) {
+                resources.get(index).restore(snapshots.get(index));
+            }
+            throw exception;
         } finally {
             pending.remove();
         }

@@ -6,7 +6,7 @@ import java.util.concurrent.CopyOnWriteArrayList;
 import com.equipops.shared.audit.AuditEntry;
 import com.equipops.shared.audit.AuditRecorder;
 
-public class RecordingAuditRecorder implements AuditRecorder {
+public class RecordingAuditRecorder implements AuditRecorder, TestTransactionalResource {
 
     private final CopyOnWriteArrayList<AuditEntry> entries = new CopyOnWriteArrayList<>();
 
@@ -21,5 +21,17 @@ public class RecordingAuditRecorder implements AuditRecorder {
 
     public void clear() {
         entries.clear();
+    }
+
+    @Override
+    public Object snapshot() {
+        return List.copyOf(entries);
+    }
+
+    @Override
+    @SuppressWarnings("unchecked")
+    public void restore(Object snapshot) {
+        entries.clear();
+        entries.addAll((List<AuditEntry>) snapshot);
     }
 }

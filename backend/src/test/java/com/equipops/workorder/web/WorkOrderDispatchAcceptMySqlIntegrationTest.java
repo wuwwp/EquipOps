@@ -105,9 +105,7 @@ class WorkOrderDispatchAcceptMySqlIntegrationTest {
     void resetDatabaseAndClock() throws Exception {
         clock.setInstant(T0);
         cleanupBusinessRows();
-        try (Connection connection = dataSource.getConnection()) {
-            DatabaseSeeder.seed(connection, PASSWORD);
-        }
+        DatabaseSeeder.seed(dataSource, PASSWORD);
         insertTechnician("technician2", "另一维修工", true);
         insertTechnician("technician3", "禁用维修工", false);
     }
@@ -561,6 +559,10 @@ class WorkOrderDispatchAcceptMySqlIntegrationTest {
     }
 
     private void cleanupBusinessRows() {
+        jdbcTemplate.update("delete from stock_movement");
+        jdbcTemplate.update("delete from spare_part_reservation");
+        jdbcTemplate.update("update spare_part set on_hand_quantity = 0, reserved_quantity = 0, "
+                + "issued_quantity = 0, returned_quantity = 0");
         jdbcTemplate.update("delete from work_order_source_event");
         jdbcTemplate.update("delete from work_order_status_history");
         jdbcTemplate.update("delete from downtime_work_order");

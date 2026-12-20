@@ -111,14 +111,18 @@ class AlarmIntakeMySqlIntegrationTest {
     @Autowired
     private AlarmRateLimiter alarmRateLimiter;
 
+    private long openingAuditId;
+
     @BeforeEach
     void resetDatabaseAndClock() throws Exception {
         clock.setInstant(T0);
         alarmRateLimiter.clear();
         cleanupBusinessRows();
-        try (Connection connection = dataSource.getConnection()) {
-            DatabaseSeeder.seed(connection, PASSWORD);
-        }
+        DatabaseSeeder.seed(dataSource, PASSWORD);
+        assertThat(count("audit_log")).isEqualTo(1);
+        assertThat(countWhere("audit_log", "action = 'spare_part.received'")).isEqualTo(1);
+        openingAuditId = jdbcTemplate.queryForObject(
+                "select id from audit_log where action = 'spare_part.received'", Long.class);
     }
 
     @Test
@@ -243,7 +247,7 @@ class AlarmIntakeMySqlIntegrationTest {
         assertThat(count("work_order_source_event")).isEqualTo(1);
         assertThat(count("downtime")).isEqualTo(1);
         assertThat(count("downtime_work_order")).isEqualTo(1);
-        assertThat(count("audit_log")).isEqualTo(1);
+        assertThat(countWhere("audit_log", "id <> " + openingAuditId)).isEqualTo(1);
 
         HttpResponse<String> conflict = postAlarm(CURRENT_KEY,
                 body.replace("\"temperature_c\":\"105.5\"", "\"temperature_c\":\"106.0\""), Map.of());
@@ -252,7 +256,7 @@ class AlarmIntakeMySqlIntegrationTest {
         assertThat(count("work_order")).isEqualTo(1);
         assertThat(count("equipment_event")).isEqualTo(1);
         assertThat(count("work_order_source_event")).isEqualTo(1);
-        assertThat(count("audit_log")).isEqualTo(1);
+        assertThat(countWhere("audit_log", "id <> " + openingAuditId)).isEqualTo(1);
     }
 
     @Test
@@ -296,7 +300,7 @@ class AlarmIntakeMySqlIntegrationTest {
         clock.advance(java.time.Duration.ofSeconds(60));
         HttpResponse<String> afterWindow = postAlarm("wrong-mysql-alarm-key", body, Map.of());
         assertThat(afterWindow.statusCode()).isEqualTo(401);
-        assertThat(count("audit_log")).isEqualTo(12);
+        assertThat(countWhere("audit_log", "id <> " + openingAuditId)).isEqualTo(12);
     }
 
     @Test
@@ -560,7 +564,7 @@ class AlarmIntakeMySqlIntegrationTest {
         assertThat(count("work_order")).isEqualTo(1);
         assertThat(count("equipment_event")).isEqualTo(1);
         assertThat(count("work_order_source_event")).isEqualTo(1);
-        assertThat(count("audit_log")).isEqualTo(1);
+        assertThat(countWhere("audit_log", "id <> " + openingAuditId)).isEqualTo(1);
 
         HttpResponse<String> conflict = postJson("/api/equipment/" + equipmentId + "/simulated-alarms",
                 simulatedBody("2026-12-17T09:00:00+08:00", "E057", "106.0"),
@@ -697,7 +701,7 @@ class AlarmIntakeMySqlIntegrationTest {
             assertThat(count("work_order_source_event")).isEqualTo(1);
             assertThat(count("downtime")).isEqualTo(1);
             assertThat(count("downtime_work_order")).isEqualTo(1);
-            assertThat(count("audit_log")).isEqualTo(1);
+            assertThat(countWhere("audit_log", "id <> " + openingAuditId)).isEqualTo(1);
             assertThat(jdbcTemplate.queryForObject(
                     "select last_seq from work_order_no_seq where biz_date = '20261217'", Integer.class)).isEqualTo(1);
         } finally {
@@ -706,6 +710,10 @@ class AlarmIntakeMySqlIntegrationTest {
     }
 
     private void cleanupBusinessRows() {
+        jdbcTemplate.update("delete from stock_movement");
+        jdbcTemplate.update("delete from spare_part_reservation");
+        jdbcTemplate.update("update spare_part set on_hand_quantity = 0, reserved_quantity = 0, "
+                + "issued_quantity = 0, returned_quantity = 0");
         jdbcTemplate.update("delete from work_order_source_event");
         jdbcTemplate.update("delete from work_order_status_history");
         jdbcTemplate.update("delete from downtime_work_order");
@@ -887,6 +895,12 @@ class AlarmIntakeMySqlIntegrationTest {
 
     private int count(String table) {
         Integer value = jdbcTemplate.queryForObject("select count(*) from " + table, Integer.class);
+        return value == null ? 0 : value;
+    }
+
+    private int countWhere(String table, String condition) {
+        Integer value = jdbcTemplate.queryForObject(
+                "select count(*) from " + table + " where " + condition, Integer.class);
         return value == null ? 0 : value;
     }
 

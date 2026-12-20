@@ -78,9 +78,7 @@ class CatalogMySqlIntegrationTest {
 
     @BeforeEach
     void seedReferenceData() throws Exception {
-        try (Connection connection = dataSource.getConnection()) {
-            DatabaseSeeder.seed(connection, PASSWORD);
-        }
+        DatabaseSeeder.seed(dataSource, PASSWORD);
     }
 
     @Test
