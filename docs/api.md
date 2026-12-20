@@ -1,7 +1,7 @@
 # EquipOps API 契约（v14）
 
 > 配套：[设计基线](design.md)、[领域数据模型](domain-model.md)、[角色权限矩阵](permissions.md)、[SLA、通知与报表口径](operations-rules.md)、[测试设计](testing.md)。
-> 一期后端：Java（Spring Boot 4.2.1）+ 独立 Python Agent 服务。所有业务接口在 Java；Python 只暴露内部 `/advise`。
+> 一期后端：Java（Spring Boot 4.2.1）+ 独立 Python Agent 服务。所有业务接口在 Java；Python 只暴露内部 `/advise`。**第一阶段实现状态（2026-12-20）**：Java 核心闭环已落地并通过 #25 验收，机器契约与实现为 `openapi/equipops-v1.yaml` 的 36 个 operation；本文保留 v14 全量设计清单，未出现在 OpenAPI 中的接口（设备履历、转单、附件、更正、通知标记、报表、AI 助手/Python、转单队列读取）及通知写入、SLA 计算、`overdue` 过滤均属后续阶段，不在第一阶段实现范围内；第一阶段字段/错误码以 OpenAPI 与 `docs/contracts/phase1-decisions.md` 为准。
 
 ## 1. 通用约定
 
@@ -17,7 +17,7 @@
 - HTTP 状态码：未登录/token 无效 401；无权限 403；不存在/越界 404；参数校验 400；状态/并发/幂等/版本冲突 409；登录失败或限流 429；成功 200，创建 201。
 
 ### 1.1 Java HTTP/API 错误码清单（响应体 `code`，仅列实际使用）
-`AUTH_INVALID_CREDENTIALS`(401)、`AUTH_ACCOUNT_LOCKED`(429)、`AUTH_RATE_LIMITED`(429：按用户名+IP 限流超限，带 `Retry-After`)、`FORBIDDEN`(403)、`NOT_FOUND`(404)、`VALIDATION_ERROR`(400)、`EVENT_TIME_OUT_OF_RANGE`(400：`occurred_at` 不在 `[now-24h, now+5min]`)、`FAULT_TYPE_UNKNOWN`(400)、`FAULT_TYPE_AMBIGUOUS`(400)、`ATTACHMENT_OWNER_MISMATCH`(400)、`ATTACHMENT_NOT_AVAILABLE`(409：附件 `storage_status != stored` 或最终文件缺失，下载/同 key 重放时返回)、`IDEMPOTENCY_KEY_REQUIRED`(400)、`IDEMPOTENCY_KEY_CONFLICT`(409)、`IDEMPOTENCY_IN_PROGRESS`(409)、`IDEMPOTENCY_OWNER_LOST`(409)、`INVALID_TRANSITION`(409)、`SAFETY_PERMIT_NOT_RELEASED`(409)、`PERMIT_VERSION_CONFLICT`(409)、`REVIEW_VERSION_CONFLICT`(409：Agent 复核/重开的 `expected_version` 与当前不符或并发修改)、`INSUFFICIENT_STOCK`(409)、`RESERVATION_EXCEEDED`(409)、`RETURN_EXCEEDED`(409)、`ACTIVE_RESERVATION_ON_CLOSE`(409)、`CONTINUE_CONDITION_NOT_MET`(409)、`SOURCE_EVENT_CONFLICT`(409)。
+`AUTH_INVALID_CREDENTIALS`(401)、`AUTH_ACCOUNT_LOCKED`(429)、`AUTH_RATE_LIMITED`(429：按用户名+IP 限流超限，带 `Retry-After`)、`FORBIDDEN`(403)、`NOT_FOUND`(404)、`METHOD_NOT_ALLOWED`(405：请求方法不被支持)、`VALIDATION_ERROR`(400)、`EVENT_TIME_OUT_OF_RANGE`(400：`occurred_at` 不在 `[now-24h, now+5min]`)、`FAULT_TYPE_UNKNOWN`(400)、`FAULT_TYPE_AMBIGUOUS`(400)、`IDEMPOTENCY_KEY_REQUIRED`(400)、`IDEMPOTENCY_KEY_CONFLICT`(409)、`IDEMPOTENCY_IN_PROGRESS`(409)、`IDEMPOTENCY_OWNER_LOST`(409)、`INVALID_TRANSITION`(409)、`SAFETY_PERMIT_NOT_RELEASED`(409)、`PERMIT_VERSION_CONFLICT`(409)、`INSUFFICIENT_STOCK`(409)、`RESERVATION_EXCEEDED`(409)、`RETURN_EXCEEDED`(409)、`ACTIVE_RESERVATION_ON_CLOSE`(409)、`CONTINUE_CONDITION_NOT_MET`(409)、`SOURCE_EVENT_CONFLICT`(409)、`INTERNAL_ERROR`(500：未预期服务器错误)。`ATTACHMENT_OWNER_MISMATCH`、`ATTACHMENT_NOT_AVAILABLE`、`REVIEW_VERSION_CONFLICT` 属附件/Agent 后置阶段，第一阶段不返回也不纳入 OpenAPI 枚举。
 
 ### 1.2 Agent 响应体 `error_code` 清单（非 HTTP 错误码，写入 `agent_run.error_code`）
 `MODEL_TIMEOUT`、`MODEL_RATE_LIMITED`、`MODEL_5XX`、`MODEL_BAD_REQUEST`、`MODEL_UNPARSEABLE`、`MODEL_OUTPUT_UNSAFE`（Java 结构化输出校验命中危险操作词表：丢弃全部 AI 建议、保留 `local_excerpts`，按 `tool_failure` 复核并写审计）、`LICENSE_ALLOWLIST_GATE_FAILED`（Python 调用模型前 allowlist 门禁失败，未调用模型）、`LICENSE_VALIDATION_FAILED`（Java 响应后 allowlist/摘录校验失败）、`OUTPUT_UNVERIFIED`（Python 生成引用时摘录不是 chunk 原文子串或 `excerpt_hash` 自检失败）。
@@ -76,9 +76,9 @@
 | 方法 | 路径 | 谁 | 幂等 | 说明 |
 |---|---|---|---|---|
 | GET | `/api/scan/{token}` | 已登录 | — | 根据二维码 token 返回设备基础信息 + 当前活跃停机 + 该设备开放工单摘要；token 无效/撤销 404 |
-| GET | `/api/equipment` | 全部 | — | 设备列表（按角色过滤范围；操作工/维修工可看本厂设备基础信息） |
+| GET | `/api/equipment` | 全部 | — | 设备列表（本厂公开设备台账，四个已登录角色均可见，不按车间裁剪；分页） |
 | GET | `/api/equipment/{id}` | 全部 | — | 设备档案 |
-| GET | `/api/equipment/{id}/history` | 全部 | — | 设备履历：停机记录、已完成工单摘要、备件更换。设备公开档案/停机记录各角色可见；已完成工单摘要按查看者的工单数据范围裁剪（操作工本车间设备+自己报的、维修工被指派给自己的+自己报的、主管全部、备件员仅领用关联）；备件更换汇总不含价格 |
+| GET | `/api/equipment/{id}/history` | 全部 | — | **第二阶段后置，当前未实现**。设备履历：停机记录、已完成工单摘要、备件更换。设备公开档案/停机记录各角色可见；已完成工单摘要按查看者的工单数据范围裁剪（操作工本车间设备+自己报的、维修工被指派给自己的+自己报的、主管全部、备件员仅领用关联）；备件更换汇总不含价格 |
 | GET | `/api/fault-types` | 已登录 | — | 启用的标准故障类型列表 `{code, name, default_priority, equipment_type}`（人工报修下拉；不返回 aliases） |
 | GET | `/api/users` | 维修主管 | — | 用户列表，仅支持 `?role=technician`（启用的维修工：id、display_name、workshop、enabled），供派单/转单选择；缺省或传入其他 role 值 → 400 `VALIDATION_ERROR` |
 | GET | `/api/source-events` | 维修主管 | — | 疑似重复裁决队列：`?dedup_review_status=pending`（默认 pending）；返回 `event_row_id`（`work_order_source_event.id`）、work_order_id、source_type、event_time、来源原始码/文本摘要、`dedup_review_reason`；不支持的参数值 → 400 `VALIDATION_ERROR` |
@@ -95,8 +95,8 @@
 | 方法 | 路径 | 谁 | 幂等 | 说明 |
 |---|---|---|---|---|
 | POST | `/api/work-orders` | 操作工、维修工、维修主管 | 是 | 人工报修创建：`{equipment_id, fault_type_code, description, is_downtime, occurred_at?, priority?, title?}`；`fault_type_code` 必填（标准 code，来自下拉列表）；`description` ≤ 500 字符；`occurred_at` 缺省 `now`，带偏移 ISO-8601，合法窗口 `[now-24h, now+5min]`，越界 400 `EVENT_TIME_OUT_OF_RANGE` 且不落库；操作工限本车间设备；服务端生成 `source_event_id`（UUID），同一事务写 `equipment_event(manual_report)` + `work_order_source_event` + 工单（新建或并入），`reporter_id=当前用户`，`title`/`priority` 默认 `"{asset_code} {fault_type.name}"` / `fault_type.default_priority`；返回 201 新建 / 200 并入或重复来源事件（`duplicate`/`merged` 标记 + `work_order_id` + `source_event_id`） |
-| GET | `/api/work-orders` | 按数据范围 | — | 过滤：`status`、`equipment_id`、`assigned_to`、`fault_type_code`、`sla_class`、`overdue`、`page/size` |
-| GET | `/api/work-orders/{id}` | 按数据范围 | — | 详情：按角色投影返回（见 §4.7），含状态时间线、来源事件、安全许可版本、维修记录、验收记录、附件、备件预占、AI 运行、通知摘要中的**该角色可见部分** |
+| GET | `/api/work-orders` | 按数据范围 | — | 过滤：`status`、`equipment_id`、`assigned_to`、`fault_type_code`、`sla_class`、`page/size`（第一阶段不下发 `overdue`；未知参数拒绝 400 `VALIDATION_ERROR`） |
+| GET | `/api/work-orders/{id}` | 按数据范围 | — | 详情：第一阶段按 [phase1-decisions §5](contracts/phase1-decisions.md) 的角色投影返回基础块与来源事件/安全许可/维修记录/验收记录/备件预占的可见子集；附件、转单、AI 运行、通知摘要等后置不下发（完整 v14 投影见 §4.7） |
 | POST | `/api/work-orders/{id}/dispatch` | 维修主管 | 是 | `{technician_id}`；`pending_dispatch → assigned`；通知维修工 |
 | POST | `/api/work-orders/{id}/accept` | 维修工 own | 是 | `assigned → accepted`；写 `accepted_at`（仅首次）、判定响应 SLA；通知主管；条件更新防并发接单 |
 | POST | `/api/work-orders/{id}/transfers` | 维修工 own | 是 | `{reason, to_technician_id?}`；仅 `assigned`/`accepted`；数据库唯一约束保证同工单最多一条 pending；若给出 `to_technician_id` 必须是启用状态的维修工且 ≠ 原负责维修工，否则 400 `VALIDATION_ERROR` |
@@ -200,7 +200,7 @@
 报表口径以 [SLA、通知与报表口径](operations-rules.md) 为准，统一采用**当前主数据快照口径（非历史时点复原）**：历史区间报表按查询时当前 `work_order.status`/设备在册状态过滤；返回体带 `from`、`to`、`timezone`、`definition` 字段，其中 `definition` 明示该口径及“区间后取消/报废会改变历史结果”的已声明限制。
 
 ### 4.7 工单详情与附件按角色投影（DTO，冻结）
-`GET /api/work-orders/{id}` 与列表接口按角色返回裁剪后的字段，越权字段不下发（不是前端隐藏）；无数据范围 404。
+`GET /api/work-orders/{id}` 与列表接口按角色返回裁剪后的字段，越权字段不下发（不是前端隐藏）；无数据范围 404。**第一阶段字段精确集合以 [phase1-decisions §5](contracts/phase1-decisions.md) 与 `openapi/equipops-v1.yaml` 为准**；下表为 v14 全量产品设计，其中附件、转单、AI 运行/复核、通知摘要、审计原文等后置块第一阶段均不下发。
 
 | 内容块 | 维修主管 | 操作工（scope） | 维修工（own 或自己报的） | 备件员（领用关联） |
 |---|---|---|---|---|

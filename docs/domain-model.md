@@ -1,6 +1,6 @@
 # EquipOps 领域数据模型（v14）
 
-> 本文是 EquipOps 一期数据模型基线，配套：[设计基线](design.md)、[API 契约](api.md)、[角色权限矩阵](permissions.md)、[SLA、通知与报表口径](operations-rules.md)、[测试设计](testing.md)。
+> 本文是 EquipOps 一期数据模型基线，配套：[设计基线](design.md)、[API 契约](api.md)、[角色权限矩阵](permissions.md)、[SLA、通知与报表口径](operations-rules.md)、[测试设计](testing.md)。**第一阶段落地范围（2026-12-20）**：`V1__core_schema.sql` 已落地 24 张核心表（workshop、equipment_type、fault_type、`user`、equipment、qr_token、equipment_event、work_order、work_order_source_event、work_order_status_history、work_order_pause、repair_cycle、repair_record、acceptance_record、work_order_no_seq、safety_permit、safety_permit_check、spare_part、spare_part_reservation、stock_movement、downtime、downtime_work_order、idempotency_record、audit_log）；本文其余后置表（attachment、work_order_transfer、work_order_correction、notification、agent_run、agent_review、rag_* 等）不在第一阶段建表。
 > 时间统一存 UTC，界面显示本地时间；金额 `decimal(14,2)`；工时 `decimal(6,2)`；数量整数或 `decimal(12,2)`；时间列用 `datetime(3)`；主键 `bigint` 自增；字符集 `utf8mb4`；引擎 `InnoDB`。
 > SQL 关键字一律小写（`select`/`insert`/`create table` 等）。
 
@@ -154,7 +154,7 @@
 - 登录失败计数用行锁/原子自增更新（`failed_login_count = failed_login_count + 1`），按用户名+IP 限流（10 次/分，超限 429 + `Retry-After`）。
 
 #### equipment（设备）
-`id`、`asset_code`（唯一）、`name`、`equipment_type`（受控值，一期固定 `air_compressor`，显示“空压机”；数据库 check/枚举约束）、`workshop`（规范 code，`FK → workshop.code`）、`location`、`criticality`（A/B/C）、`status`（running/down/maintenance/retired）、`qr_token_id`、`commissioned_on`、`created_at`、`updated_at`。
+`id`、`asset_code`（唯一）、`name`、`equipment_type`（受控值，一期固定 `air_compressor`，显示“空压机”；`FK → equipment_type.code`，#01 决策不重复建列级 check/枚举约束）、`workshop`（规范 code，`FK → workshop.code`）、`location`、`criticality`（A/B/C）、`status`（running/down/maintenance/retired）、`qr_token_id`、`commissioned_on`、`created_at`、`updated_at`。
 - `status` 按 1 节“设备状态”规则在各业务事件里同事务更新并写审计。
 
 #### qr_token（二维码）

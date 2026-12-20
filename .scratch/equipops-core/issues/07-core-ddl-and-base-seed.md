@@ -4,15 +4,17 @@
 
 **Blocked by:** #1 决定 equipment_type 建模方式; #6 后端最小工程骨架
 
-**Status:** ready-for-agent
+**Status:** resolved
 
-- [ ] 空库执行迁移从零成功，重复校验迁移无漂移
-- [ ] 24 张核心表及生成列、唯一索引、检查约束、外键、索引全部落地；直接 SQL 违反检查约束/唯一索引被数据库拒绝
-- [ ] `work_order` 的 SLA 快照列保留（`sla_class` 可写，结果列默认 `pending`/空），不计算 SLA
-- [ ] 不创建附件、转单、更正、通知、Agent 相关表
-- [ ] 基础种子脚本可重复执行且幂等，包含车间、用户、设备、二维码、故障类型、备件目录，不写任何库存流水/期初库存
-- [ ] 不含任何业务 HTTP 接口
+- [x] 空库执行迁移从零成功，重复校验迁移无漂移
+- [x] 24 张核心表及生成列、唯一索引、检查约束、外键、索引全部落地；直接 SQL 违反检查约束/唯一索引被数据库拒绝
+- [x] `work_order` 的 SLA 快照列保留（`sla_class` 可写，结果列默认 `pending`/空），不计算 SLA
+- [x] 不创建附件、转单、更正、通知、Agent 相关表
+- [x] 基础种子脚本可重复执行且幂等，包含车间、用户、设备、二维码、故障类型、备件目录，不写任何库存流水/期初库存
+- [x] 不含任何业务 HTTP 接口
 
 ## Decision
 
-真实 MySQL 8.4 Testcontainers 已在外部虚拟机验证通过，共 14 个：CoreDatabaseIntegrationTest 3、AuthMySqlIntegrationTest 4、CatalogMySqlIntegrationTest 3、IdempotencyMySqlIntegrationTest 4；本机无 Docker 跳过项不再列为未验证。
+- 真实 MySQL 8.4 Testcontainers 已在外部虚拟机验证通过，共 14 个：CoreDatabaseIntegrationTest 3、AuthMySqlIntegrationTest 4、CatalogMySqlIntegrationTest 3、IdempotencyMySqlIntegrationTest 4；本机无 Docker 跳过项不再列为未验证。
+- 本单验收以切片时点为准：当时 24 张核心表落地、种子无业务接口且不写任何库存流水；后续 #11~#24 新增业务接口，#19 在 `DatabaseSeeder` 增加期初库存 `receive=3`（`SP-OIL-001`，由正常 `receive` 流水建立），此后以 #19 与 #25 验收结果为准。
+- #25 外部 Linux VM + Docker + Testcontainers `mysql:8.4` 全量复测通过（239 tests，0 failures/errors/skipped），包含空库 Flyway 迁移、seed 幂等与 MySQL 约束验证。

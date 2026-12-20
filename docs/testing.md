@@ -289,7 +289,7 @@
 
 ## 9. 总体通过标准（验收门槛，待执行）
 
-> 以下是冻结的验收门槛，尚未执行；夹具、测试代码与结果报告在实现阶段产出后才算验证，不在设计文档中写成“已通过”。
+> 以下是冻结的验收门槛。**第一阶段核心闭环状态（2026-12-20）**：已由 #25 验收通过，本机 239 tests（0 failures / 0 errors / 66 个 Testcontainers 跳过）并在外部 Linux VM + Docker + 真实 MySQL 8.4 复测 `239 tests / 0 failures / 0 errors / 0 skipped`；E2E-01~05、A-01、C-01~C-19、I-01~I-06 与固定种子随机库存属性测试通过。本文件仍保留完整产品验收口径，其中转单、附件、SLA/通知/报表、C-20、Agent/RAG、50 题评测等后置项待后续阶段执行；阶段结果见 [验收报告](../.scratch/equipops-core/phase1-core-loop-acceptance-report.md)。
 
 - Java 规则测试 100% 通过（含 C-01~C-20、权限与工单详情投影/附件权限矩阵、基础接口权限、登录锁定第 5/6 次边界与 JWT 单数 `role`/iss/aud/轮换、SLA、通知、报表、库存不变量 I-01~I-06、预占工单状态限制、期初库存由 receive 建立、退库上限/释放后退库、取消自动退库覆盖 issued/released、暂停闭合且保留快照、全写操作幂等 + 租约 fencing + 失败清理 owner_token 约束 + multipart 对账/缺失、补货、安全许可初始 version=0/逐项审批/状态限制/版本、返工重新开工、转单（含遗留预占保留与继续发料）、歧义故障类型拒绝/疑似重复裁决、取消状态限制与终态停机约束、停机 primary 提升/停机结束语义/设备状态、维修周期方案 B 与周期 started_at、操作工查预占、人工报修事件落库、Agent 复核状态机/重开/并发、evidence_label→复核原因唯一映射、AI 前置与后置 allowlist 校验 fail closed（含摘录子串、normalized_text 复验、citations ⊆ sent_chunks）、excerpt_hash 完整性）。输入防泄漏启发式测试为可选增强，不计入验收门槛。
 - 5 个 E2E 场景 + 单独待审批测试 A-01 100% 通过（固定数据、最终状态/库存/审计/通知断言）。

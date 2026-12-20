@@ -1293,6 +1293,7 @@ components:
         - AUTH_RATE_LIMITED
         - FORBIDDEN
         - NOT_FOUND
+        - METHOD_NOT_ALLOWED
         - VALIDATION_ERROR
         - EVENT_TIME_OUT_OF_RANGE
         - FAULT_TYPE_UNKNOWN
@@ -1310,6 +1311,7 @@ components:
         - ACTIVE_RESERVATION_ON_CLOSE
         - CONTINUE_CONDITION_NOT_MET
         - SOURCE_EVENT_CONFLICT
+        - INTERNAL_ERROR
     ErrorResponse:
       type: object
       additionalProperties: false

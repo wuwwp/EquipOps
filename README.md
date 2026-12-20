@@ -2,7 +2,7 @@
 
 > 面向中小制造工厂的设备运维与故障应急平台。
 >
-> **状态：设计阶段（基线 v14）。** 设计基线已完成第十三轮修订（基于 [docs/archive/pre-coding-audit.md](docs/archive/pre-coding-audit.md) 外部编码前审计）并完成 v14 定向复核收尾（补齐 P1-04/P1-11/P1-16/P1-17 四项），业务代码尚未开始；工程资产（DDL/OpenAPI/锁文件/golden vectors/夹具/运行手册）统一列入 [docs/design.md](docs/design.md) §9「编码前放行门（v13 建立，v14 沿用）」，通过后方可进入编码。
+> **状态：第一阶段 Java 后端核心闭环已完成并验收通过（#01~#25，最新提交见 git 历史）。** 已落地 Maven Wrapper、Spring Boot 4.2.1、MySQL 8.4/Flyway 24 张核心表、36 个 OpenAPI operation（20 个幂等写接口）、四角色权限与工单投影、审计查询及哈希/契约校验；239 个自动化测试通过（其中 66 个 Testcontainers MySQL 测试已在外部 Linux VM 真实 MySQL 8.4 复测通过）。验收记录见 [第一阶段验收报告](.scratch/equipops-core/phase1-core-loop-acceptance-report.md)。`docs/` 下 v14 文档仍是全量产品设计基线（含前端、Python Agent、附件/转单/通知/SLA/报表等后置内容），第一阶段实际范围与后置项见 [架构研究](docs/research/core-architecture.md) §1。
 
 ### v14 变更摘要
 
@@ -48,7 +48,7 @@ flowchart LR
 
 | 层 | 技术栈（目标版本，待放行门验证） |
 |---|---|
-| Java 后端 | Java 21 LTS、Spring Boot 4.2.1、MyBatis-Plus 3.5.19、Spring Security 7.2.1（OAuth2 Resource Server / JWT）、MySQL 8.4 LTS、Flyway 12.11.0、springdoc-openapi 3.3.0 |
+| Java 后端 | Java 21 LTS、Spring Boot 4.2.1、MyBatis-Plus 3.5.19（依赖已固定；第一阶段实际持久化实现使用 Spring `JdbcTemplate`，未调用 MyBatis-Plus API）、Spring Security 7.2.1（OAuth2 Resource Server / JWT）、MySQL 8.4 LTS、Flyway 12.11.0、springdoc-openapi 3.3.0 |
 | 前端 | Vue 3.5.47、Vite 7.3.8、TypeScript、Element Plus 2.14.10（电脑端）、Vant 4.10.2（H5）、ECharts 6.1.0、Axios 1.22.0 |
 | AI 助手 | Python 3.12、FastAPI 0.168.3、LangChain 1.7.0（单次编排）、Uvicorn 0.58.0、Pydantic 2.14.4、SQLite FTS5 / BM25 |
 | 部署 | Docker Compose v5.8.1、Nginx、HTTPS；Actuator + Micrometer；基础镜像以 digest 固定 |
@@ -97,7 +97,7 @@ equipops/
 
 1. 设计基线：状态机、数据模型、API 契约、测试夹具、评测集。
 1.5 编码前放行门（v13 建立，v14 沿用，[docs/design.md](docs/design.md) §9）：OpenAPI 3.1、可执行 DDL/迁移、canonicalization + golden vectors、锁文件/镜像 digest、夹具与运行手册、真实 2C4G 验证。
-2. Java 后端：设备台账、工单状态机、派工、安全许可、备件、SLA、审计。
+2. Java 后端（第一阶段核心闭环已完成：#01~#25 验收通过；SLA、通知、报表等后置）。
 3. 前端：电脑端工作台与手机 H5。
 4. AI 助手：本地 FTS 检索、带引用的建议、评测脚本。
 5. 部署与加固：Docker Compose、Nginx/HTTPS、监控、负载/内存检查。

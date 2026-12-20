@@ -174,17 +174,17 @@
 
 #### `docs/contracts/phase1-decisions.md`
 
-全文 121 行。用途：第一阶段冻结决策：equipment_type、规范化边界、审计、时间戳、投影 DTO。何时读：编写审计字段、时间戳更新或工单投影前。何时不读：不整篇通读；按 #03/#04/#05 对应小节读。
+全文 123 行。用途：第一阶段冻结决策：equipment_type、规范化边界、审计、时间戳、投影 DTO。何时读：编写审计字段、时间戳更新或工单投影前。何时不读：不整篇通读；按 #03/#04/#05 对应小节读。
 
 | 标题原文 | 锚点 | 起止行 | 一句话用途 | 何时读 / 何时不读 |
 |---|---|---|---|---|
 | 1. `equipment_type` 建模方式（#01） | `` docs/contracts/phase1-decisions.md#1. `equipment_type` 建模方式（#01） `` | 6–16 | 冻结 equipment_type 采用独立引用表 | 读：建表/迁移或设备类型字段建模；不读：其他业务切片 |
 | 2. 规范化 JSON 边界规则（#02） | `docs/contracts/phase1-decisions.md#2. 规范化 JSON 边界规则（#02）` | 17–30 | 重复键、BOM、query 空值等规范化边界 | 读：实现/核对 canonicalization 或幂等哈希；不读：普通业务接口 |
-| 3. 审计 action 命名与 before/after 结构（#03） | `docs/contracts/phase1-decisions.md#3. 审计 action 命名与 before/after 结构（#03）` | 31–74 | 审计 action 命名与字段总标题 | 读：不单独读正文，直接读 3.1/3.2；不读：不需要审计字段时 |
+| 3. 审计 action 命名与 before/after 结构（#03） | `docs/contracts/phase1-decisions.md#3. 审计 action 命名与 before/after 结构（#03）` | 31–76 | 审计 action 命名与字段总标题 | 读：不单独读正文，直接读 3.1/3.2；不读：不需要审计字段时 |
 | 3.1 通用约定 | `docs/contracts/phase1-decisions.md#3.1 通用约定` | 33–42 | 审计 object_type、截断、脱敏与事务约定 | 读：写审计字段前；不读：不涉及审计的只读任务 |
-| 3.2 action 与字段集合 | `docs/contracts/phase1-decisions.md#3.2 action 与字段集合` | 43–74 | 各业务动作审计 before/after 固定字段表 | 读：实现任何写接口审计或审计断言测试；不读：纯只读查询 |
-| 4. 时间戳更新语义（#04） | `docs/contracts/phase1-decisions.md#4. 时间戳更新语义（#04）` | 75–96 | 各迁移路径的时间戳/暂停快照更新表 | 读：暂停、恢复、验收、返工、取消相关任务；不读：不写时间字段的任务 |
-| 5. 第一阶段工单投影 DTO（#05） | `docs/contracts/phase1-decisions.md#5. 第一阶段工单投影 DTO（#05）` | 97–121 | 四角色工单投影字段集合与 403/404 口径 | 读：工单查询、详情、子资源投影任务；不读：命令写接口内部实现 |
+| 3.2 action 与字段集合 | `docs/contracts/phase1-decisions.md#3.2 action 与字段集合` | 43–76 | 各业务动作审计 before/after 固定字段表 | 读：实现任何写接口审计或审计断言测试；不读：纯只读查询 |
+| 4. 时间戳更新语义（#04） | `docs/contracts/phase1-decisions.md#4. 时间戳更新语义（#04）` | 77–98 | 各迁移路径的时间戳/暂停快照更新表 | 读：暂停、恢复、验收、返工、取消相关任务；不读：不写时间字段的任务 |
+| 5. 第一阶段工单投影 DTO（#05） | `docs/contracts/phase1-decisions.md#5. 第一阶段工单投影 DTO（#05）` | 99–123 | 四角色工单投影字段集合与 403/404 口径 | 读：工单查询、详情、子资源投影任务；不读：命令写接口内部实现 |
 
 #### `docs/contracts/canonicalization.md`
 

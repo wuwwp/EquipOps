@@ -1,8 +1,8 @@
 # EquipOps 第一阶段核心流程实现骨架（架构研究）
 
-> 状态：设计研究，不写业务代码。
+> 状态：架构研究基线；第一阶段 Java 核心闭环已按 #01~#25 落地验收，结构差异已在本文标注（如未单独抽出 `EquipmentStatusSynchronizer`、持久化实际使用 Spring `JdbcTemplate`）。
 > 基线：`README.md`、`docs/design.md` §4/§9、`docs/domain-model.md`、`docs/api.md` §4/§6、`docs/permissions.md`、`docs/testing.md`、`docs/research/tech-stack-verification.md`（2026-12-19）。
-> 约束：MyBatis-Plus 使用 `mybatis-plus-spring-boot4-starter:3.5.19`；Testcontainers 使用 `org.testcontainers:testcontainers-mysql:2.0.5`；Docker 镜像 digest 与 Python/Docker 运行时实测留待后续放行门。
+> 约束：MyBatis-Plus 依赖固定为 `mybatis-plus-spring-boot4-starter:3.5.19`（第一阶段主代码未调用其 API，实际持久化实现使用 Spring `JdbcTemplate`）；Testcontainers 使用 `org.testcontainers:testcontainers-mysql:2.0.5`；Docker 镜像 digest 与 Python/Docker 运行时实测留待后续放行门。
 
 ## 1. 第一阶段范围
 
@@ -52,7 +52,7 @@
 | `spare_part_reservation` | `inventory` | 预占、发料、退库、释放、取消闭包 | 行锁 + 条件原子更新；`quantity > 0`、`issued+released <= quantity`、`returned <= issued` |
 | `stock_movement` | `inventory` | 补货、发料、退库、取消自动退库 | 只追加；类型 `receive/issue/return` |
 | `downtime` / `downtime_work_order` | `downtime` | 建单/告警、验收通过、取消 | `active_equipment_id` 唯一、`active_primary_downtime_id` 唯一；设备行锁内变更 |
-| `equipment.status` | 表所有者 `catalog`；规则唯一写入口 `downtime.EquipmentStatusSynchronizer` | 建单创建停机、进入/离开 `in_progress`、验收通过结束停机、取消 | 设备行锁内按「活跃停机 + 任一关联工单 `in_progress`」重算 |
+| `equipment.status` | 表所有者 `catalog`；实际由 `downtime.DowntimeService`、`repair.WorkOrderProgressService`、`WorkOrderAcceptanceService`、`WorkOrderCancelService` 在持有设备行锁的调用路径内更新（原设计 `downtime.EquipmentStatusSynchronizer` 未单独建类） | 建单创建停机、进入/离开 `in_progress`、验收通过结束停机、取消 | 设备行锁内按「活跃停机 + 任一关联工单 `in_progress`」重算 |
 | `equipment_event` / `work_order_source_event` | `intake` | 人工报修、告警接收、疑似重复裁决 | `equipment_event(source_type,source_event_id)` 唯一；`work_order_source_event(source_type,source_event_id)` 唯一、`equipment_event_id` 唯一 |
 | `audit_log` | `shared.audit` | 全部写用例 | 只追加，脱敏，和业务同事务 |
 | `idempotency_record` | `shared.idempotency` | 所有需要幂等的写接口 | `(actor_id, endpoint, idempotency_key)` 唯一；租约 + `owner_token` fencing |
@@ -183,7 +183,7 @@ interface DowntimeService {
   void onWorkOrderLeftActiveSet(long workOrderId, Instant at); // 验收通过/取消
   void onCancel(long workOrderId, long equipmentId, Instant at);
 }
-interface EquipmentStatusSynchronizer { void sync(long equipmentId); }
+interface EquipmentStatusSynchronizer { void sync(long equipmentId); } // 原设计接口：第一阶段未单独抽出该类型，状态更新在持有设备行锁的 downtime/repair 服务中完成
 
 // shared/audit
 interface AuditRecorder { void record(AuditEntry entry); }
@@ -281,13 +281,13 @@ HTTP
 - 安全许可：每次提交/审批都在 `expected_version` 校验通过后插入 `version=latest+1` 新快照及检查项；`risk_level` 由 `equipment.criticality` 决定（A/B `full`，C `simplified`）；版本 0 仅在应用层存在。`/start`、`/continue-repair` 先锁工单再调用 `PermitService.requireReleased`。
 - 维修周期：`/start` 创建 `cycle_no=1,is_rework=false`（`accepted` 首次）或 `max+1,is_rework=true`（`returned` 返工）；暂停不结束周期；`/continue-repair` 对已有周期累加 `pause_seconds`，无周期则创建第 1 个周期（`accepted→paused` 首次恢复）；`/submit-acceptance` 写当前周期 `ended_at`。
 - 建单：`equipment_event` + `work_order_source_event` + 工单同事务；`OrderNoAllocator` 与建单在同一事务内锁 `work_order_no_seq` 行自增；`active_dedup_key` 唯一键捕获重复后查回开放工单并入；故障类型解析顺序和默认值严格按 `design.md` §4.1。
-- 停机：`DowntimeService` + `EquipmentStatusSynchronizer` 是设备状态的唯一推导入口；每次涉及停机/状态的迁移都按 `domain-model.md` §2.5 重算 `equipment.status`（`down`/`maintenance`/`running`）。
+- 停机：`DowntimeService` 与 `repair` 下的 Progress/Acceptance/Cancel 服务在持有设备行锁时按 `domain-model.md` §2.5 重算 `equipment.status`（`down`/`maintenance`/`running`）；原设计的独立 `EquipmentStatusSynchronizer` 类第一阶段未抽出。
 - 审计：`AuditRecorder` 只追加；`before`/`after` 记录结构化字段，统一脱敏（不含密码哈希、token、密钥、附件内容），`trace_id` 从 MDC 贯穿；登录失败、非法迁移尝试、审批/裁决均留痕。审计 action 命名在阶段一冻结为 `domain.action` 形式（如 `work_order.created`、`work_order.safety_confirmed`、`spare_part.issued`）。
 
 ### 4.5 技术落地约定
 
-- 依赖：Java 21、Spring Boot 4.2.1、`spring-boot-starter-webmvc`、`spring-boot-starter-oauth2-resource-server`、`spring-boot-starter-actuator`（仅内网 health）、`mybatis-plus-spring-boot4-starter:3.5.19`、`flyway-core`/`flyway-mysql`、`springdoc-openapi-starter-webmvc-ui:3.3.0`；测试用 `org.testcontainers:testcontainers-mysql:2.0.5` + `spring-boot-starter-test`。仅为测试依赖，不引入 JPA/Redis/MQ。
-- 测试容器：集成测试通过 Testcontainers 启动 MySQL 8.4（本机当前无 Docker，运行时实测留待后续环境），单元测试用固定 `Clock` 注入。
+- 依赖：Java 21、Spring Boot 4.2.1、`spring-boot-starter-webmvc`、`spring-boot-starter-oauth2-resource-server`、`spring-boot-starter-actuator`（仅内网 health）、`mybatis-plus-spring-boot4-starter:3.5.19`（依赖已固定；第一阶段主代码改用 Spring `JdbcTemplate`）、`flyway-core`/`flyway-mysql`、`springdoc-openapi-starter-webmvc-ui:3.3.0`（当前未引入，第一阶段使用静态 OpenAPI YAML 与 contract-check）；测试用 `org.testcontainers:testcontainers-mysql:2.0.5` + `spring-boot-starter-test`。仅为测试依赖，不引入 JPA/Redis/MQ。
+- 测试容器：集成测试通过 Testcontainers 启动 MySQL 8.4（已在外部 Linux VM + Docker 全量实测通过）。单元测试用固定 `Clock` 注入。
 - 配置：`.env` 提供 `JWT_SECRET`、可选 `JWT_SECRET_PREVIOUS`、`DEMO_PASSWORD`、`ALARM_API_KEY`、`ALARM_API_KEY_PREVIOUS`、`ATTACHMENT_STORAGE_PATH`（第一阶段未用）、`AGENT_INTERNAL_TOKEN`（未用，环境模板保留）等；`scripts/seed` 读取环境变量，以正常 `receive` 流水建立期初库存。
 
 ## 5. 第一阶段交付物清单

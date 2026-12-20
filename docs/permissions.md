@@ -1,6 +1,6 @@
 # EquipOps 角色权限矩阵（一期 v14）
 
-> 配套：[设计基线](design.md)、[领域数据模型](domain-model.md)、[API 契约](api.md)、[SLA、通知与报表口径](operations-rules.md)、[测试设计](testing.md)。
+> 配套：[设计基线](design.md)、[领域数据模型](domain-model.md)、[API 契约](api.md)、[SLA、通知与报表口径](operations-rules.md)、[测试设计](testing.md)。**第一阶段范围注记（2026-12-20）**：Java 核心闭环已按 #01~#25 验收；附件上传/下载、转单申请/审批、更正、通知标记、报表、AI 复核/重开与设备履历读取等权限行随对应功能后置，第一阶段不实现；第一阶段已实现接口的权限以 `openapi/equipops-v1.yaml`、`docs/contracts/phase1-decisions.md` 与后端校验为准。
 
 ## 1. 角色
 
@@ -50,7 +50,7 @@
 | 提交验收 | — | own | — | — |
 | 查看备件目录（选择预占用） | — | ✓（仅 id/编码/名称/单位/可用数量） | ✓ | ✓ |
 | 申请备件预占 | — | own | — | — |
-| 查看工单预占（`GET /api/work-orders/{id}/reservations`） | 本车间/自己报的（只读） | own | ✓ | ✓ |
+| 查看工单预占（`GET /api/work-orders/{id}/reservations`） | 本车间/自己报的（只读） | own 或自己报的（只读） | ✓ | ✓ |
 | 确认发料 | — | — | — | ✓ |
 | 确认退库 | — | — | — | ✓ |
 | 补货入库（receive） | — | — | — | ✓ |

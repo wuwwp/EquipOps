@@ -12,7 +12,7 @@ Issue 与 spec 以 markdown 文件形式存放在本仓库 `.scratch/<feature-sl
 
 ### Domain docs
 
-单上下文（single-context）：仓库根目录一个 `GLOSSARY.md` + `docs/adr/`。见 `docs/agents/domain.md`。
+单上下文（single-context）：领域术语与设计文档当前统一维护在 `docs/INDEX.md`、`docs/domain-model.md` 及现有 `docs/` 文档中；仓库尚未建立根目录 `GLOSSARY.md` 或 `docs/adr/`，需要新增时再按 `docs/agents/domain.md` 约定创建并同步 `docs/INDEX.md`。
 
 ## 文档按需阅读路由（渐进式披露）
 

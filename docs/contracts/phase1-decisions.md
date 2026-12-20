@@ -47,6 +47,7 @@
 | action | before | after |
 |---|---|---|
 | `auth.login_failed` | `{}` | `{username, reason, failed_login_count, locked_until}` |
+| `alarm.auth_failed` | `{}` | `{reason}`（`object_type="integration"`、`object_id=null`、`actor_id/actor_role=null`；`reason` 仅 `missing_key`/`invalid_key`/`rate_limited`，不记录任何密钥） |
 | `work_order.created` | `null` | `{order_no, status, equipment_id, fault_type_code, source_type, reporter_id, priority, is_downtime, downtime_id, downtime_role}` |
 | `work_order.merged` | `{work_order_id, status}` | `{order_no, source_event_id, source_type, dedup_review_status, dedup_review_reason}` |
 | `work_order.dedup_reviewed` | `{dedup_review_status:"pending"}` | `{dedup_review_status, review_comment}` |
@@ -54,6 +55,7 @@
 | `work_order.accepted` | `{status, accepted_at}` | `{status:"accepted", accepted_at}` |
 | `work_order.safety_confirmed` | `{permit_version, permit_result}` | `{permit_version, permit_result, risk_level, checks:[{check_code, decision}]}` |
 | `work_order.safety_reviewed` | `{permit_version, permit_result}` | `{permit_version, permit_result, decisions:[{check_code, decision}], review_comment}` |
+| `work_order.start_rejected` | `{status}` | `{attempted_action:"start", expected_from:"accepted/returned", to_status:null, error_code:<原错误码>, expected_permit_version, latest_permit_version, permit_result}`（`object_type="work_order"`、`object_id=work_order_id`；无许可时 `permit_result=null`；仅在许可闸门返回 `SAFETY_PERMIT_NOT_RELEASED`/`PERMIT_VERSION_CONFLICT` 时于业务事务回滚后独立写入） |
 | `work_order.started` | `{status}` | `{status:"in_progress", repair_cycle_id, cycle_no, is_rework, permit_version, start_repair_at}` |
 | `work_order.paused` | `{status}` | `{status:"paused", paused_from_status, pause_reason, pause_note, pause_started_at, pause_id}` |
 | `work_order.resumed` | `{status:"paused"}` | `{status:"in_progress", pause_ended_at, cycle_no, pause_seconds, start_repair_at}` |
