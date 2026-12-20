@@ -53,6 +53,10 @@ public class InMemoryCatalogRepository implements CatalogRepository {
         activeDowntimes.put(equipmentId, downtime);
     }
 
+    public synchronized void endActiveDowntime(long equipmentId) {
+        activeDowntimes.remove(equipmentId);
+    }
+
     public synchronized void addOpenWorkOrder(long equipmentId, OpenWorkOrderRecord workOrder) {
         openWorkOrders.computeIfAbsent(equipmentId, ignored -> new ArrayList<>()).add(workOrder);
     }

@@ -122,4 +122,6 @@ public interface InventoryRepository {
     int releaseReservation(long reservationId, BigDecimal remainingQuantity, Instant updatedAt);
 
     int reduceReserved(long partId, BigDecimal quantity, Instant updatedAt);
+
+    boolean hasActiveReservationForWorkOrder(long workOrderId);
 }

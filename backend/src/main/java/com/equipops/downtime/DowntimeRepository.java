@@ -9,7 +9,8 @@ import java.util.Optional;
  */
 public interface DowntimeRepository {
 
-    record DowntimeRecord(long id, long equipmentId, Instant startedAt, String reason, String source, String status) {
+    record DowntimeRecord(long id, long equipmentId, Instant startedAt, Instant endedAt, String reason,
+                          String source, String status) {
     }
 
     record NewDowntime(long equipmentId, Instant startedAt, String reason, String source, String status,
@@ -25,4 +26,8 @@ public interface DowntimeRepository {
     boolean existsLink(long downtimeId, long workOrderId);
 
     void linkWorkOrder(long downtimeId, long workOrderId, String relationType, Instant createdAt);
+
+    boolean hasOtherActiveWorkOrder(long downtimeId, long excludedWorkOrderId);
+
+    int endActiveDowntime(long downtimeId, Instant endedAt);
 }

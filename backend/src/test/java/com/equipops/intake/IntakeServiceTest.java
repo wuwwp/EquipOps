@@ -194,6 +194,11 @@ class IntakeServiceTest {
         }
 
         @Override
+        public Optional<WorkOrderLifecycleState> findLifecycleForUpdate(long id) {
+            return delegate.findLifecycleForUpdate(id);
+        }
+
+        @Override
         public long insert(NewWorkOrder workOrder) {
             insertAttempts++;
             throw new DuplicateDedupKeyException(new IllegalStateException("simulated race"));
@@ -224,6 +229,26 @@ class IntakeServiceTest {
         @Override
         public int updateResumed(long workOrderId, Instant pauseEndedAt, Instant startRepairAt, Instant updatedAt) {
             return delegate.updateResumed(workOrderId, pauseEndedAt, startRepairAt, updatedAt);
+        }
+
+        @Override
+        public int updateSubmittedForAcceptance(long workOrderId, Instant submitAcceptanceAt, Instant updatedAt) {
+            return delegate.updateSubmittedForAcceptance(workOrderId, submitAcceptanceAt, updatedAt);
+        }
+
+        @Override
+        public int updateAcceptancePassed(long workOrderId, Instant acceptedAcceptanceAt, Instant updatedAt) {
+            return delegate.updateAcceptancePassed(workOrderId, acceptedAcceptanceAt, updatedAt);
+        }
+
+        @Override
+        public int updateAcceptanceRejected(long workOrderId, Instant acceptedAcceptanceAt, Instant updatedAt) {
+            return delegate.updateAcceptanceRejected(workOrderId, acceptedAcceptanceAt, updatedAt);
+        }
+
+        @Override
+        public int updateClosed(long workOrderId, long closedBy, Instant closedAt, Instant updatedAt) {
+            return delegate.updateClosed(workOrderId, closedBy, closedAt, updatedAt);
         }
 
         @Override
@@ -274,6 +299,11 @@ class IntakeServiceTest {
         }
 
         @Override
+        public Optional<WorkOrderLifecycleState> findLifecycleForUpdate(long id) {
+            return Optional.empty();
+        }
+
+        @Override
         public long insert(NewWorkOrder workOrder) {
             throw new UnsupportedOperationException();
         }
@@ -302,6 +332,26 @@ class IntakeServiceTest {
 
         @Override
         public int updateResumed(long workOrderId, Instant pauseEndedAt, Instant startRepairAt, Instant updatedAt) {
+            throw new UnsupportedOperationException();
+        }
+
+        @Override
+        public int updateSubmittedForAcceptance(long workOrderId, Instant submitAcceptanceAt, Instant updatedAt) {
+            throw new UnsupportedOperationException();
+        }
+
+        @Override
+        public int updateAcceptancePassed(long workOrderId, Instant acceptedAcceptanceAt, Instant updatedAt) {
+            throw new UnsupportedOperationException();
+        }
+
+        @Override
+        public int updateAcceptanceRejected(long workOrderId, Instant acceptedAcceptanceAt, Instant updatedAt) {
+            throw new UnsupportedOperationException();
+        }
+
+        @Override
+        public int updateClosed(long workOrderId, long closedBy, Instant closedAt, Instant updatedAt) {
             throw new UnsupportedOperationException();
         }
 

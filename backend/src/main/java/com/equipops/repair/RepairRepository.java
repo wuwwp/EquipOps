@@ -35,6 +35,18 @@ public interface RepairRepository {
             Instant updatedAt) {
     }
 
+    record AcceptanceRecordRecord(
+            long id,
+            long workOrderId,
+            long repairCycleId,
+            String result,
+            String comment,
+            String reworkReason,
+            long acceptedBy,
+            Instant acceptedAt,
+            Instant createdAt) {
+    }
+
     record PauseRecord(
             long id,
             long workOrderId,
@@ -52,6 +64,14 @@ public interface RepairRepository {
     long insertCycle(long workOrderId, int cycleNo, Instant startedAt, boolean isRework, Instant createdAt);
 
     int accumulatePauseSeconds(long repairCycleId, long pauseSeconds);
+
+    int endCycle(long repairCycleId, Instant endedAt);
+
+    long insertAcceptanceRecord(long workOrderId, long repairCycleId, String result, String comment,
+                                String reworkReason, long acceptedBy, Instant acceptedAt,
+                                Instant createdAt);
+
+    Optional<AcceptanceRecordRecord> findAcceptanceRecordByCycle(long repairCycleId);
 
     long insertPause(long workOrderId, String pausedFromStatus, String reason, String note,
                      Instant startedAt, Instant createdAt);

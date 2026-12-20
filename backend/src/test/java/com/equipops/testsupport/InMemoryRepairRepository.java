@@ -17,17 +17,21 @@ public class InMemoryRepairRepository implements RepairRepository {
     private final AtomicLong cycleIds = new AtomicLong(1);
     private final AtomicLong recordIds = new AtomicLong(1);
     private final AtomicLong pauseIds = new AtomicLong(1);
+    private final AtomicLong acceptanceIds = new AtomicLong(1);
     private final Map<Long, RepairCycleRecord> cycles = new LinkedHashMap<>();
     private final Map<Long, RepairRecordRecord> records = new LinkedHashMap<>();
     private final Map<Long, PauseRecord> pauses = new LinkedHashMap<>();
+    private final Map<Long, AcceptanceRecordRecord> acceptanceRecords = new LinkedHashMap<>();
 
     public synchronized void clear() {
         cycleIds.set(1);
         recordIds.set(1);
         pauseIds.set(1);
+        acceptanceIds.set(1);
         cycles.clear();
         records.clear();
         pauses.clear();
+        acceptanceRecords.clear();
     }
 
     @Override
@@ -56,6 +60,36 @@ public class InMemoryRepairRepository implements RepairRepository {
                 cycle.id(), cycle.workOrderId(), cycle.cycleNo(), cycle.startedAt(), cycle.endedAt(),
                 cycle.pauseSeconds() + pauseSeconds, cycle.isRework(), cycle.createdAt()));
         return 1;
+    }
+
+    @Override
+    public synchronized int endCycle(long repairCycleId, Instant endedAt) {
+        RepairCycleRecord cycle = cycles.get(repairCycleId);
+        if (cycle == null || cycle.endedAt() != null) {
+            return 0;
+        }
+        cycles.put(repairCycleId, new RepairCycleRecord(
+                cycle.id(), cycle.workOrderId(), cycle.cycleNo(), cycle.startedAt(), endedAt,
+                cycle.pauseSeconds(), cycle.isRework(), cycle.createdAt()));
+        return 1;
+    }
+
+    @Override
+    public synchronized long insertAcceptanceRecord(long workOrderId, long repairCycleId, String result,
+                                                    String comment, String reworkReason, long acceptedBy,
+                                                    Instant acceptedAt, Instant createdAt) {
+        long id = acceptanceIds.getAndIncrement();
+        acceptanceRecords.put(id, new AcceptanceRecordRecord(
+                id, workOrderId, repairCycleId, result, comment, reworkReason,
+                acceptedBy, acceptedAt, createdAt));
+        return id;
+    }
+
+    @Override
+    public synchronized Optional<AcceptanceRecordRecord> findAcceptanceRecordByCycle(long repairCycleId) {
+        return acceptanceRecords.values().stream()
+                .filter(record -> record.repairCycleId() == repairCycleId)
+                .findFirst();
     }
 
     @Override
@@ -137,5 +171,9 @@ public class InMemoryRepairRepository implements RepairRepository {
 
     public synchronized List<PauseRecord> allPauses() {
         return new ArrayList<>(pauses.values());
+    }
+
+    public synchronized List<AcceptanceRecordRecord> allAcceptanceRecords() {
+        return new ArrayList<>(acceptanceRecords.values());
     }
 }

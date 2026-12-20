@@ -43,6 +43,22 @@ public class JdbcWorkOrderRepository implements WorkOrderRepository {
             + "pause_ended_at = null, updated_at = ? where id = ? and status = ?";
     private static final String UPDATE_RESUMED = "update work_order set status = 'in_progress', "
             + "pause_ended_at = ?, start_repair_at = ?, updated_at = ? where id = ? and status = 'paused'";
+    private static final String SELECT_LIFECYCLE_FOR_UPDATE = "select id, order_no, equipment_id, sla_class, "
+            + "status, assigned_to, reporter_id, submit_acceptance_at, first_submitted_at, "
+            + "accepted_acceptance_at, closed_at, closed_by from work_order where id = ? for update";
+    private static final String UPDATE_SUBMITTED_FOR_ACCEPTANCE = "update work_order "
+            + "set status = 'pending_acceptance', submit_acceptance_at = ?, "
+            + "first_submitted_at = coalesce(first_submitted_at, ?), updated_at = ? "
+            + "where id = ? and status = 'in_progress'";
+    private static final String UPDATE_ACCEPTANCE_PASSED = "update work_order "
+            + "set status = 'pending_close', accepted_acceptance_at = ?, updated_at = ? "
+            + "where id = ? and status = 'pending_acceptance'";
+    private static final String UPDATE_ACCEPTANCE_REJECTED = "update work_order "
+            + "set status = 'returned', accepted_acceptance_at = ?, updated_at = ? "
+            + "where id = ? and status = 'pending_acceptance'";
+    private static final String UPDATE_CLOSED = "update work_order "
+            + "set status = 'completed', closed_at = ?, closed_by = ?, updated_at = ? "
+            + "where id = ? and status = 'pending_close'";
     private static final String COUNT_OTHER_IN_PROGRESS = "select count(*) from work_order "
             + "where equipment_id = ? and status = 'in_progress' and id <> ?";
     private static final String UPDATE_DISPATCHED = "update work_order set status = 'assigned', assigned_to = ?, "
@@ -99,6 +115,25 @@ public class JdbcWorkOrderRepository implements WorkOrderRepository {
                         resultSet.getString("pause_note"),
                         toInstant(resultSet.getObject("pause_started_at", LocalDateTime.class)),
                         toInstant(resultSet.getObject("pause_ended_at", LocalDateTime.class))), id)
+                .stream().findFirst();
+    }
+
+    @Override
+    public Optional<WorkOrderLifecycleState> findLifecycleForUpdate(long id) {
+        return jdbcTemplate.query(SELECT_LIFECYCLE_FOR_UPDATE, (resultSet, rowNumber) ->
+                new WorkOrderLifecycleState(
+                        resultSet.getLong("id"),
+                        resultSet.getString("order_no"),
+                        resultSet.getLong("equipment_id"),
+                        resultSet.getString("sla_class"),
+                        resultSet.getString("status"),
+                        resultSet.getObject("assigned_to", Long.class),
+                        resultSet.getObject("reporter_id", Long.class),
+                        toInstant(resultSet.getObject("submit_acceptance_at", LocalDateTime.class)),
+                        toInstant(resultSet.getObject("first_submitted_at", LocalDateTime.class)),
+                        toInstant(resultSet.getObject("accepted_acceptance_at", LocalDateTime.class)),
+                        toInstant(resultSet.getObject("closed_at", LocalDateTime.class)),
+                        resultSet.getObject("closed_by", Long.class)), id)
                 .stream().findFirst();
     }
 
@@ -210,6 +245,31 @@ public class JdbcWorkOrderRepository implements WorkOrderRepository {
         return jdbcTemplate.update(UPDATE_RESUMED,
                 toLocalDateTime(pauseEndedAt), toLocalDateTime(startRepairAt),
                 toLocalDateTime(updatedAt), workOrderId);
+    }
+
+    @Override
+    public int updateSubmittedForAcceptance(long workOrderId, Instant submitAcceptanceAt, Instant updatedAt) {
+        return jdbcTemplate.update(UPDATE_SUBMITTED_FOR_ACCEPTANCE,
+                toLocalDateTime(submitAcceptanceAt), toLocalDateTime(submitAcceptanceAt),
+                toLocalDateTime(updatedAt), workOrderId);
+    }
+
+    @Override
+    public int updateAcceptancePassed(long workOrderId, Instant acceptedAcceptanceAt, Instant updatedAt) {
+        return jdbcTemplate.update(UPDATE_ACCEPTANCE_PASSED,
+                toLocalDateTime(acceptedAcceptanceAt), toLocalDateTime(updatedAt), workOrderId);
+    }
+
+    @Override
+    public int updateAcceptanceRejected(long workOrderId, Instant acceptedAcceptanceAt, Instant updatedAt) {
+        return jdbcTemplate.update(UPDATE_ACCEPTANCE_REJECTED,
+                toLocalDateTime(acceptedAcceptanceAt), toLocalDateTime(updatedAt), workOrderId);
+    }
+
+    @Override
+    public int updateClosed(long workOrderId, long closedBy, Instant closedAt, Instant updatedAt) {
+        return jdbcTemplate.update(UPDATE_CLOSED,
+                toLocalDateTime(closedAt), closedBy, toLocalDateTime(updatedAt), workOrderId);
     }
 
     @Override

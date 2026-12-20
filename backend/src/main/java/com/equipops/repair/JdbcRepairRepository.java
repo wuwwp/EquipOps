@@ -24,6 +24,14 @@ public class JdbcRepairRepository implements RepairRepository {
             + "values (?, ?, ?, null, 0, ?, ?)";
     private static final String ACCUMULATE_PAUSE_SECONDS = "update repair_cycle "
             + "set pause_seconds = pause_seconds + ? where id = ?";
+    private static final String END_CYCLE = "update repair_cycle set ended_at = ? "
+            + "where id = ? and ended_at is null";
+    private static final String INSERT_ACCEPTANCE_RECORD = "insert into acceptance_record "
+            + "(work_order_id, repair_cycle_id, result, comment, rework_reason, accepted_by, "
+            + "accepted_at, created_at) values (?, ?, ?, ?, ?, ?, ?, ?)";
+    private static final String SELECT_ACCEPTANCE_RECORD_BY_CYCLE = "select id, work_order_id, "
+            + "repair_cycle_id, result, comment, rework_reason, accepted_by, accepted_at, created_at "
+            + "from acceptance_record where repair_cycle_id = ?";
     private static final String PAUSE_COLUMNS = "id, work_order_id, paused_from_status, reason, note, "
             + "started_at, ended_at, duration_seconds, created_at";
     private static final String INSERT_PAUSE = "insert into work_order_pause "
@@ -85,6 +93,56 @@ public class JdbcRepairRepository implements RepairRepository {
     @Override
     public int accumulatePauseSeconds(long repairCycleId, long pauseSeconds) {
         return jdbcTemplate.update(ACCUMULATE_PAUSE_SECONDS, pauseSeconds, repairCycleId);
+    }
+
+    @Override
+    public int endCycle(long repairCycleId, Instant endedAt) {
+        return jdbcTemplate.update(END_CYCLE, toLocalDateTime(endedAt), repairCycleId);
+    }
+
+    @Override
+    public long insertAcceptanceRecord(long workOrderId, long repairCycleId, String result, String comment,
+                                       String reworkReason, long acceptedBy, Instant acceptedAt,
+                                       Instant createdAt) {
+        KeyHolder keyHolder = new GeneratedKeyHolder();
+        jdbcTemplate.update(connection -> {
+            PreparedStatement statement = connection.prepareStatement(
+                    INSERT_ACCEPTANCE_RECORD, Statement.RETURN_GENERATED_KEYS);
+            statement.setLong(1, workOrderId);
+            statement.setLong(2, repairCycleId);
+            statement.setString(3, result);
+            if (comment == null) {
+                statement.setNull(4, java.sql.Types.VARCHAR);
+            } else {
+                statement.setString(4, comment);
+            }
+            if (reworkReason == null) {
+                statement.setNull(5, java.sql.Types.VARCHAR);
+            } else {
+                statement.setString(5, reworkReason);
+            }
+            statement.setLong(6, acceptedBy);
+            statement.setObject(7, toLocalDateTime(acceptedAt));
+            statement.setObject(8, toLocalDateTime(createdAt));
+            return statement;
+        }, keyHolder);
+        return requireKey(keyHolder, "acceptance record");
+    }
+
+    @Override
+    public Optional<AcceptanceRecordRecord> findAcceptanceRecordByCycle(long repairCycleId) {
+        return jdbcTemplate.query(SELECT_ACCEPTANCE_RECORD_BY_CYCLE, (resultSet, rowNumber) ->
+                new AcceptanceRecordRecord(
+                        resultSet.getLong("id"),
+                        resultSet.getLong("work_order_id"),
+                        resultSet.getLong("repair_cycle_id"),
+                        resultSet.getString("result"),
+                        resultSet.getString("comment"),
+                        resultSet.getString("rework_reason"),
+                        resultSet.getLong("accepted_by"),
+                        toInstant(resultSet.getObject("accepted_at", LocalDateTime.class)),
+                        toInstant(resultSet.getObject("created_at", LocalDateTime.class))), repairCycleId)
+                .stream().findFirst();
     }
 
     @Override

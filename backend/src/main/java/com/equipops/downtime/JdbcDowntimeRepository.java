@@ -16,8 +16,9 @@ import org.springframework.stereotype.Repository;
 @Repository
 public class JdbcDowntimeRepository implements DowntimeRepository {
 
-    private static final String SELECT_ACTIVE_FOR_UPDATE = "select id, equipment_id, started_at, reason, source, status "
-            + "from downtime where equipment_id = ? and status = 'active' order by id desc limit 1 for update";
+    private static final String SELECT_ACTIVE_FOR_UPDATE = "select id, equipment_id, started_at, ended_at, "
+            + "reason, source, status from downtime where equipment_id = ? and status = 'active' "
+            + "order by id desc limit 1 for update";
     private static final String INSERT_DOWNTIME = "insert into downtime "
             + "(equipment_id, started_at, ended_at, reason, source, status, created_at) "
             + "values (?, ?, null, ?, ?, ?, ?)";
@@ -27,6 +28,12 @@ public class JdbcDowntimeRepository implements DowntimeRepository {
             + "where downtime_id = ? and work_order_id = ?";
     private static final String INSERT_LINK = "insert into downtime_work_order "
             + "(downtime_id, work_order_id, relation_type, created_at) values (?, ?, ?, ?)";
+    private static final String COUNT_OTHER_ACTIVE_WORK_ORDERS = "select count(*) from downtime_work_order dwo "
+            + "join work_order w on w.id = dwo.work_order_id "
+            + "where dwo.downtime_id = ? and dwo.work_order_id <> ? "
+            + "and w.status not in ('pending_close', 'completed', 'cancelled')";
+    private static final String END_ACTIVE_DOWNTIME = "update downtime set status = 'ended', ended_at = ? "
+            + "where id = ? and status = 'active'";
 
     private final JdbcTemplate jdbcTemplate;
 
@@ -41,6 +48,7 @@ public class JdbcDowntimeRepository implements DowntimeRepository {
                         resultSet.getLong("id"),
                         resultSet.getLong("equipment_id"),
                         toInstant(resultSet.getObject("started_at", LocalDateTime.class)),
+                        toInstant(resultSet.getObject("ended_at", LocalDateTime.class)),
                         resultSet.getString("reason"),
                         resultSet.getString("source"),
                         resultSet.getString("status")), equipmentId)
@@ -90,6 +98,18 @@ public class JdbcDowntimeRepository implements DowntimeRepository {
             statement.setString(3, relationType);
             statement.setObject(4, toLocalDateTime(createdAt));
         });
+    }
+
+    @Override
+    public boolean hasOtherActiveWorkOrder(long downtimeId, long excludedWorkOrderId) {
+        Integer count = jdbcTemplate.queryForObject(
+                COUNT_OTHER_ACTIVE_WORK_ORDERS, Integer.class, downtimeId, excludedWorkOrderId);
+        return count != null && count > 0;
+    }
+
+    @Override
+    public int endActiveDowntime(long downtimeId, Instant endedAt) {
+        return jdbcTemplate.update(END_ACTIVE_DOWNTIME, toLocalDateTime(endedAt), downtimeId);
     }
 
     private static LocalDateTime toLocalDateTime(Instant instant) {

@@ -97,6 +97,8 @@ public class JdbcInventoryRepository implements InventoryRepository {
     private static final String SELECT_WORK_ORDER_SCOPE = "select w.id, w.assigned_to, w.reporter_id, "
             + "w.equipment_id, e.workshop from work_order w "
             + "join equipment e on e.id = w.equipment_id where w.id = ?";
+    private static final String COUNT_ACTIVE_RESERVATIONS = "select count(*) from spare_part_reservation "
+            + "where work_order_id = ? and status in ('active', 'partially_issued')";
 
     private final JdbcTemplate jdbcTemplate;
 
@@ -306,6 +308,12 @@ public class JdbcInventoryRepository implements InventoryRepository {
     public int reduceReserved(long partId, BigDecimal quantity, Instant updatedAt) {
         return jdbcTemplate.update(UPDATE_REDUCE_RESERVED,
                 quantity, toLocalDateTime(updatedAt), partId, quantity);
+    }
+
+    @Override
+    public boolean hasActiveReservationForWorkOrder(long workOrderId) {
+        Integer count = jdbcTemplate.queryForObject(COUNT_ACTIVE_RESERVATIONS, Integer.class, workOrderId);
+        return count != null && count > 0;
     }
 
     @Override

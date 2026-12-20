@@ -44,6 +44,21 @@ public interface WorkOrderRepository {
             Instant pauseEndedAt) {
     }
 
+    record WorkOrderLifecycleState(
+            long id,
+            String orderNo,
+            long equipmentId,
+            String slaClass,
+            String status,
+            Long assignedTo,
+            Long reporterId,
+            Instant submitAcceptanceAt,
+            Instant firstSubmittedAt,
+            Instant acceptedAcceptanceAt,
+            Instant closedAt,
+            Long closedBy) {
+    }
+
     record NewWorkOrder(
             String orderNo,
             long equipmentId,
@@ -69,6 +84,8 @@ public interface WorkOrderRepository {
 
     Optional<WorkOrderActionState> findByIdForUpdate(long id);
 
+    Optional<WorkOrderLifecycleState> findLifecycleForUpdate(long id);
+
     long insert(NewWorkOrder workOrder);
 
     int updateDispatched(long workOrderId, long technicianId, long assignedBy, Instant assignedAt, Instant updatedAt);
@@ -81,6 +98,14 @@ public interface WorkOrderRepository {
                      Instant pauseStartedAt, Instant updatedAt);
 
     int updateResumed(long workOrderId, Instant pauseEndedAt, Instant startRepairAt, Instant updatedAt);
+
+    int updateSubmittedForAcceptance(long workOrderId, Instant submitAcceptanceAt, Instant updatedAt);
+
+    int updateAcceptancePassed(long workOrderId, Instant acceptedAcceptanceAt, Instant updatedAt);
+
+    int updateAcceptanceRejected(long workOrderId, Instant acceptedAcceptanceAt, Instant updatedAt);
+
+    int updateClosed(long workOrderId, long closedBy, Instant closedAt, Instant updatedAt);
 
     boolean existsOtherInProgressForEquipment(long equipmentId, long excludedWorkOrderId);
 

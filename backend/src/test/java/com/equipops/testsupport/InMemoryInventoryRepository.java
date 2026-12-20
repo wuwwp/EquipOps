@@ -216,6 +216,14 @@ public class InMemoryInventoryRepository implements InventoryRepository, TestTra
     }
 
     @Override
+    public synchronized boolean hasActiveReservationForWorkOrder(long workOrderId) {
+        return reservations.values().stream()
+                .anyMatch(reservation -> reservation.workOrderId() == workOrderId
+                        && ("active".equals(reservation.status())
+                        || "partially_issued".equals(reservation.status())));
+    }
+
+    @Override
     public synchronized Optional<WorkOrderScopeRecord> findWorkOrderScope(long workOrderId) {
         return Optional.ofNullable(workOrderScopes.get(workOrderId));
     }

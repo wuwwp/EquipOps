@@ -325,6 +325,39 @@ public class SafetyPermitService {
         return latest;
     }
 
+    /**
+     * Generates a new permit version with every check reset to pending and
+     * result HOLD (used when acceptance is rejected or transfers are approved).
+     * The caller must already hold the work_order row lock in its transaction.
+     */
+    public PermitRecord resetToHold(long workOrderId, String slaClass, long createdBy, Instant now) {
+        PermitRecord latest = permitRepository.findLatestPermit(workOrderId).orElse(null);
+        int newVersion = (latest == null ? 0 : latest.version()) + 1;
+        String riskLevel = latest == null ? riskLevelFor(slaClass) : latest.riskLevel();
+        List<NewPermitCheck> newChecks = new ArrayList<>();
+        if (latest != null && !latest.checks().isEmpty()) {
+            for (PermitCheckRecord oldCheck : latest.checks()) {
+                newChecks.add(new NewPermitCheck(
+                        oldCheck.checkCode(), oldCheck.checkType(), oldCheck.required(), CHECK_PENDING,
+                        null, null, null, null, null, null, now, now));
+            }
+        } else {
+            for (String code : RISK_FULL.equals(riskLevel) ? FULL_BLOCKING : SIMPLIFIED_BLOCKING) {
+                newChecks.add(new NewPermitCheck(
+                        code, CHECK_TYPE_BLOCKING, true, CHECK_PENDING,
+                        null, null, null, null, null, null, now, now));
+            }
+            if (RISK_FULL.equals(riskLevel)) {
+                for (String code : FULL_APPROVAL) {
+                    newChecks.add(new NewPermitCheck(
+                            code, CHECK_TYPE_APPROVAL, true, CHECK_PENDING,
+                            null, null, null, null, null, null, now, now));
+                }
+            }
+        }
+        return persist(workOrderId, newVersion, riskLevel, RESULT_HOLD, now, createdBy, newChecks);
+    }
+
     public PermitHistory history(long workOrderId, PermitActor actor) {
         if (actor == null || !HISTORY_ROLES.contains(actor.role())) {
             throw ApiException.forbidden("无权限执行该操作");
