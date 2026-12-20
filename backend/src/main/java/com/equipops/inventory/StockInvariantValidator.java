@@ -53,6 +53,21 @@ final class StockInvariantValidator {
                             .compareTo(reservation.quantity()) <= 0,
                     "reservation " + reservation.id()
                             + " issued_quantity + released_quantity exceeds quantity");
+            BigDecimal reservationRemaining = reservation.quantity()
+                    .subtract(reservation.issuedQuantity())
+                    .subtract(reservation.releasedQuantity());
+            if ("issued".equals(reservation.status())
+                    || "released".equals(reservation.status())
+                    || "returned".equals(reservation.status())) {
+                require(partId, reservationRemaining.signum() == 0,
+                        "reservation " + reservation.id() + " status " + reservation.status()
+                                + " requires zero remaining quantity, got " + reservationRemaining);
+            }
+            if ("returned".equals(reservation.status())) {
+                require(partId, reservation.returnedQuantity().compareTo(reservation.issuedQuantity()) == 0,
+                        "reservation " + reservation.id()
+                                + " returned_quantity must equal issued_quantity when status is returned");
+            }
             if ("active".equals(reservation.status()) || "partially_issued".equals(reservation.status())) {
                 reservedRemaining = reservedRemaining.add(reservation.quantity()
                         .subtract(reservation.issuedQuantity())

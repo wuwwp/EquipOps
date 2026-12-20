@@ -103,4 +103,21 @@ public interface InventoryRepository {
     List<StockMovementRecord> findMovementsByWorkOrderId(long workOrderId);
 
     Optional<WorkOrderScopeRecord> findWorkOrderScope(long workOrderId);
+
+    Optional<ReservationRecord> findReservationById(long id);
+
+    Optional<ReservationRecord> lockReservationById(long id);
+
+    int issueReservation(long reservationId, BigDecimal quantity, Instant updatedAt);
+
+    int issueStock(long partId, BigDecimal quantity, Instant updatedAt);
+
+    int returnReservation(long reservationId, BigDecimal quantity, BigDecimal releaseRemaining,
+                          Instant updatedAt);
+
+    int returnStock(long partId, BigDecimal quantity, BigDecimal reservedRelease, Instant updatedAt);
+
+    int releaseReservation(long reservationId, BigDecimal remainingQuantity, Instant updatedAt);
+
+    int reduceReserved(long partId, BigDecimal quantity, Instant updatedAt);
 }

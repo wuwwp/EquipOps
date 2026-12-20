@@ -4,14 +4,14 @@
 
 **Blocked by:** #19 备件目录、补货、预占与期初 receive seed
 
-**Status:** ready-for-agent
+**Status:** resolved
 
-- [ ] 部分发料/全部发料状态与数量正确；超剩余/超库存条件原子更新失败返回 409，无负库存与重复流水
-- [ ] 并发发同一预占 1 成功 1 409（C-03）；并发发料/释放互斥（C-15）；并发退库不超额（C-16）
-- [ ] 退库支持部分退回与全部退回转 `returned`，以及 `released → returned` 路径；错误状态/量被拒
-- [ ] 释放只释放剩余预占，已发料不退；再次释放 409
-- [ ] 库存不变量 I-03~I-06 在每个测试后成立；流水与审计按 #3 落库
-- [ ] 角色权限（备件员发料/退库、主管释放）与幂等测试通过
+- [x] 部分发料/全部发料状态与数量正确；超剩余/超库存条件原子更新失败返回 409，无负库存与重复流水
+- [x] 并发发同一预占 1 成功 1 409（C-03）；并发发料/释放互斥（C-15）；并发退库不超额（C-16）
+- [x] 退库支持部分退回与全部退回转 `returned`，以及 `released → returned` 路径；错误状态/量被拒
+- [x] 释放只释放剩余预占，已发料不退；再次释放 409
+- [x] 库存不变量 I-03~I-06 在每个测试后成立；流水与审计按 #3 落库
+- [x] 角色权限（备件员发料/退库、主管释放）与幂等测试通过
 
 ## Context Pack
 
@@ -35,3 +35,10 @@
 - `docs/design.md#4.6 SLA、通知与报表（冻结）` — SLA、通知、报表后置，本单不涉及。
 - `docs/operations-rules.md` — 同上，后置口径。
 - `docs/data-license.md`、`docs/contracts/canonicalization.md`、`docs/archive/pre-coding-audit.md`、`docs/research/core-architecture.md` — 与备件发料/退库/释放实现无关。
+
+## Decision
+
+- 发料/退库/释放核心逻辑位于 `ReservationStockOperation`，统一按 `work_order → spare_part → spare_part_reservation` 加锁，再执行条件更新、流水、库存不变量校验与审计；HTTP 写入口为 `ReservationActionController`，响应契约为 `ReservationMutationResponse`。
+- 发料仅 `active`/`partially_issued` 可操作，部分发料转 `partially_issued`，发完剩余转 `issued`；退库支持 `issued`/`partially_issued`/`released`，全部已发料退回转 `returned`，并支持 `released → returned`；释放仅 `active`/`partially_issued`，只释放剩余预占并转 `released`。错误状态/超量/超库存复用冻结错误码 `INVALID_TRANSITION`、`RESERVATION_EXCEEDED`、`RETURN_EXCEEDED`、`INSUFFICIENT_STOCK`。
+- 审查补正：`partially_issued` 全部已发料退库时，未发料剩余预占须同步计入预占行 `released_quantity`，与备件 `reserved_quantity` 扣减使用同一 `releaseRemaining`；`StockInvariantValidator` 补终态剩余为 0 与 `returned_quantity == issued_quantity` 校验。
+- 外部 VM 真实 MySQL 8.4 全量测试：183 个测试，0 失败、0 错误、0 跳过（`SparePartsMySqlIntegrationTest` 12 个，含新增 `partiallyIssuedFullReturnReleasesRemainingInMysql`）。

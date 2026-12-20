@@ -210,6 +210,124 @@ public class InMemoryInventoryRepository implements InventoryRepository, TestTra
         return Optional.ofNullable(workOrderScopes.get(workOrderId));
     }
 
+    @Override
+    public synchronized Optional<ReservationRecord> findReservationById(long id) {
+        return Optional.ofNullable(reservations.get(id));
+    }
+
+    @Override
+    public synchronized Optional<ReservationRecord> lockReservationById(long id) {
+        return Optional.ofNullable(reservations.get(id));
+    }
+
+    @Override
+    public synchronized int issueReservation(long reservationId, BigDecimal quantity, Instant updatedAt) {
+        ReservationRecord current = reservations.get(reservationId);
+        if (current == null
+                || !("active".equals(current.status()) || "partially_issued".equals(current.status()))) {
+            return 0;
+        }
+        BigDecimal remaining = current.quantity()
+                .subtract(current.issuedQuantity())
+                .subtract(current.releasedQuantity());
+        if (remaining.compareTo(quantity) < 0) {
+            return 0;
+        }
+        BigDecimal issued = current.issuedQuantity().add(quantity).setScale(2, RoundingMode.UNNECESSARY);
+        String status = issued.add(current.releasedQuantity()).compareTo(current.quantity()) == 0
+                ? "issued" : "partially_issued";
+        reservations.put(reservationId, withReservation(
+                current, issued, current.returnedQuantity(), current.releasedQuantity(), status, updatedAt));
+        return 1;
+    }
+
+    @Override
+    public synchronized int issueStock(long partId, BigDecimal quantity, Instant updatedAt) {
+        SparePartRecord current = parts.get(partId);
+        if (current == null || current.onHandQuantity().compareTo(quantity) < 0) {
+            return 0;
+        }
+        BigDecimal onHand = current.onHandQuantity().subtract(quantity).setScale(2, RoundingMode.UNNECESSARY);
+        BigDecimal reserved = current.reservedQuantity().subtract(quantity).setScale(2, RoundingMode.UNNECESSARY);
+        BigDecimal issued = current.issuedQuantity().add(quantity).setScale(2, RoundingMode.UNNECESSARY);
+        parts.put(partId, withStock(current, onHand, reserved, issued,
+                current.returnedQuantity(), updatedAt));
+        return 1;
+    }
+
+    @Override
+    public synchronized int returnReservation(long reservationId, BigDecimal quantity,
+                                              BigDecimal releaseRemaining, Instant updatedAt) {
+        ReservationRecord current = reservations.get(reservationId);
+        if (current == null
+                || !("issued".equals(current.status())
+                        || "partially_issued".equals(current.status())
+                        || "released".equals(current.status()))
+                || current.issuedQuantity().signum() <= 0
+                || current.issuedQuantity().subtract(current.returnedQuantity()).compareTo(quantity) < 0) {
+            return 0;
+        }
+        BigDecimal returned = current.returnedQuantity().add(quantity).setScale(2, RoundingMode.UNNECESSARY);
+        BigDecimal released = current.releasedQuantity().add(releaseRemaining)
+                .setScale(2, RoundingMode.UNNECESSARY);
+        String status = returned.compareTo(current.issuedQuantity()) == 0
+                ? "returned" : current.status();
+        reservations.put(reservationId, withReservation(
+                current, current.issuedQuantity(), returned, released, status, updatedAt));
+        return 1;
+    }
+
+    @Override
+    public synchronized int returnStock(long partId, BigDecimal quantity, BigDecimal reservedRelease,
+                                        Instant updatedAt) {
+        SparePartRecord current = parts.get(partId);
+        if (current == null
+                || current.returnedQuantity().add(quantity).compareTo(current.issuedQuantity()) > 0
+                || current.reservedQuantity().compareTo(reservedRelease) < 0) {
+            return 0;
+        }
+        BigDecimal onHand = current.onHandQuantity().add(quantity).setScale(2, RoundingMode.UNNECESSARY);
+        BigDecimal reserved = current.reservedQuantity().subtract(reservedRelease)
+                .setScale(2, RoundingMode.UNNECESSARY);
+        BigDecimal returned = current.returnedQuantity().add(quantity).setScale(2, RoundingMode.UNNECESSARY);
+        parts.put(partId, withStock(current, onHand, reserved, current.issuedQuantity(), returned, updatedAt));
+        return 1;
+    }
+
+    @Override
+    public synchronized int releaseReservation(long reservationId, BigDecimal remainingQuantity,
+                                               Instant updatedAt) {
+        ReservationRecord current = reservations.get(reservationId);
+        if (current == null
+                || !("active".equals(current.status()) || "partially_issued".equals(current.status()))) {
+            return 0;
+        }
+        BigDecimal remaining = current.quantity()
+                .subtract(current.issuedQuantity())
+                .subtract(current.releasedQuantity());
+        if (remaining.compareTo(remainingQuantity) != 0) {
+            return 0;
+        }
+        BigDecimal released = current.releasedQuantity().add(remainingQuantity)
+                .setScale(2, RoundingMode.UNNECESSARY);
+        reservations.put(reservationId, withReservation(
+                current, current.issuedQuantity(), current.returnedQuantity(), released, "released", updatedAt));
+        return 1;
+    }
+
+    @Override
+    public synchronized int reduceReserved(long partId, BigDecimal quantity, Instant updatedAt) {
+        SparePartRecord current = parts.get(partId);
+        if (current == null || current.reservedQuantity().compareTo(quantity) < 0) {
+            return 0;
+        }
+        BigDecimal reserved = current.reservedQuantity().subtract(quantity)
+                .setScale(2, RoundingMode.UNNECESSARY);
+        parts.put(partId, withStock(current, current.onHandQuantity(), reserved,
+                current.issuedQuantity(), current.returnedQuantity(), updatedAt));
+        return 1;
+    }
+
     public synchronized List<ReservationRecord> allReservations() {
         return List.copyOf(reservations.values());
     }
@@ -284,11 +402,28 @@ public class InMemoryInventoryRepository implements InventoryRepository, TestTra
 
     private static SparePartRecord withStock(SparePartRecord current, BigDecimal onHand,
                                              BigDecimal reserved, Instant updatedAt) {
+        return withStock(current, onHand, reserved, current.issuedQuantity(),
+                current.returnedQuantity(), updatedAt);
+    }
+
+    private static SparePartRecord withStock(SparePartRecord current, BigDecimal onHand,
+                                             BigDecimal reserved, BigDecimal issued,
+                                             BigDecimal returned, Instant updatedAt) {
         return new SparePartRecord(
                 current.id(), current.partCode(), current.name(), current.specification(),
                 current.unit(), current.warehouse(), onHand, reserved, onHand.subtract(reserved),
-                current.issuedQuantity(), current.returnedQuantity(), current.safetyStock(),
+                scale2(issued), scale2(returned), current.safetyStock(),
                 current.currency(), current.unitPrice(), current.createdAt(), updatedAt);
+    }
+
+    private static ReservationRecord withReservation(ReservationRecord current, BigDecimal issued,
+                                                     BigDecimal returned, BigDecimal released,
+                                                     String status, Instant updatedAt) {
+        return new ReservationRecord(
+                current.id(), current.workOrderId(), current.partId(), current.partCode(), current.name(),
+                current.unit(), current.quantity(), scale2(issued), scale2(released), scale2(returned),
+                status, current.createdBy(), current.createdAt(), updatedAt,
+                current.unitPrice(), current.currency());
     }
 
     private static BigDecimal scale2(BigDecimal value) {

@@ -1297,6 +1297,722 @@ class SparePartsHttpIntegrationTest {
         assertInventoryInvariants();
     }
 
+    @Test
+    void issueValidatesRolesBodyStockAndWritesPartialFullAuditAndIdempotency() throws Exception {
+        long orderId = seedOrder(901L, "accepted", technicianId, operatorId,
+                EQUIPMENT_WORKSHOP_1, "workshop_1", "overheat");
+        long reservationId = reserve(orderId, oilPartId, "2.00", "issue-setup-reserve");
+        String path = "/api/reservations/" + reservationId + "/issue";
+
+        assertThat(postJson(path, mutationBody("1.00"), null, "issue-unauth-0001", Map.of()).statusCode())
+                .isEqualTo(401);
+        for (String forbiddenToken : List.of(operatorToken, technicianToken, supervisorToken)) {
+            HttpResponse<String> forbidden = postJson(path, mutationBody("1.00"), forbiddenToken,
+                    "issue-forbid-0001", Map.of());
+            assertThat(forbidden.statusCode()).isEqualTo(403);
+            assertThat(json(forbidden).get("code")).isEqualTo("FORBIDDEN");
+        }
+        assertThat(postJson("/api/reservations/0/issue", mutationBody("1.00"), storekeeperToken,
+                "issue-path-0001", Map.of()).statusCode()).isEqualTo(400);
+        assertThat(postJson("/api/reservations/abc/issue", mutationBody("1.00"), storekeeperToken,
+                "issue-path-0002", Map.of()).statusCode()).isEqualTo(400);
+        HttpResponse<String> missing = postJson("/api/reservations/99999/issue", mutationBody("1.00"),
+                storekeeperToken, "issue-missing-0001", Map.of());
+        assertThat(missing.statusCode()).isEqualTo(404);
+        assertThat(json(missing).get("code")).isEqualTo("NOT_FOUND");
+        HttpResponse<String> missingKey = postJson(path, mutationBody("1.00"), storekeeperToken, null, Map.of());
+        assertThat(missingKey.statusCode()).isEqualTo(400);
+        assertThat(json(missingKey).get("code")).isEqualTo("IDEMPOTENCY_KEY_REQUIRED");
+
+        List<String> invalidBodies = List.of(
+                "{", "[]", "{}",
+                "{\"quantity\":\"0\"}",
+                "{\"quantity\":\"-1\"}",
+                "{\"quantity\":\"1.234\"}",
+                "{\"quantity\":\"1e2\"}",
+                "{\"quantity\":1}",
+                "{\"quantity\":null}",
+                "{\"quantity\":\"1\",\"extra\":true}",
+                "{\"quantity\":\"1\",\"quantity\":\"2\"}",
+                "{\"quantity\":\"10000000000.00\"}");
+        for (String invalidBody : invalidBodies) {
+            HttpResponse<String> invalid = postJson(path, invalidBody, storekeeperToken,
+                    "issue-invalid-0001", Map.of());
+            assertThat(invalid.statusCode()).as(invalidBody).isEqualTo(400);
+            assertThat(json(invalid).get("code")).as(invalidBody).isEqualTo("VALIDATION_ERROR");
+        }
+        HttpResponse<String> missingBody = postJson(path, null, storekeeperToken,
+                "issue-invalid-0002", Map.of());
+        assertThat(missingBody.statusCode()).isEqualTo(400);
+        byte[] invalidUtf8 = jsonWithInvalidUtf8Byte("{\"quantity\":\"1.00", "\"}");
+        HttpResponse<String> invalidUtf8Response = postBytes(path, invalidUtf8, storekeeperToken,
+                "issue-utf8-0001", Map.of());
+        assertThat(invalidUtf8Response.statusCode()).isEqualTo(400);
+        assertThat(json(invalidUtf8Response).get("code")).isEqualTo("VALIDATION_ERROR");
+
+        assertThat(auditsWithAction("spare_part.issued")).isEmpty();
+        assertThat(inventoryRepository.countMovementsByPartId(oilPartId)).isEqualTo(1);
+        assertThat(inventoryRepository.findSparePartById(oilPartId).orElseThrow().onHandQuantity())
+                .isEqualByComparingTo("3.00");
+        assertThat(inventoryRepository.findSparePartById(oilPartId).orElseThrow().reservedQuantity())
+                .isEqualByComparingTo("2.00");
+        assertThat(idempotencyStore.allRecords()).noneMatch(
+                record -> record.endpoint().equals("POST /api/reservations/{id}/issue"));
+
+        String issueBody = mutationBody("1.00");
+        HttpResponse<String> issued = postJson(path, issueBody, storekeeperToken,
+                "issue-key-0001", Map.of("X-Trace-Id", "trace-issue-0001"));
+        assertThat(issued.statusCode()).isEqualTo(200);
+        assertThat(issued.headers().firstValue("Idempotent-Replay")).isEmpty();
+        OpenApiSchemaValidator.validate("ReservationMutationResponse", issued.body());
+        Map<String, Object> issuedBody = json(issued);
+        assertThat(issuedBody.keySet()).containsExactlyInAnyOrder("reservation", "movement", "spare_part");
+        Map<String, Object> issuedReservation = map(issuedBody.get("reservation"));
+        assertThat(issuedReservation.keySet()).containsExactlyInAnyOrder(
+                "id", "work_order_id", "part_id", "part_code", "name", "unit",
+                "quantity", "issued_quantity", "released_quantity", "returned_quantity",
+                "status", "created_by", "created_at", "updated_at", "unit_price", "currency");
+        assertThat(((Number) issuedReservation.get("id")).longValue()).isEqualTo(reservationId);
+        assertThat(issuedReservation.get("quantity")).isEqualTo("2.00");
+        assertThat(issuedReservation.get("issued_quantity")).isEqualTo("1.00");
+        assertThat(issuedReservation.get("released_quantity")).isEqualTo("0.00");
+        assertThat(issuedReservation.get("returned_quantity")).isEqualTo("0.00");
+        assertThat(issuedReservation.get("status")).isEqualTo("partially_issued");
+        assertThat(issuedReservation.get("updated_at")).isEqualTo("2026-12-17T01:00:00Z");
+        Map<String, Object> issuedMovement = map(issuedBody.get("movement"));
+        long issueMovementId = ((Number) issuedMovement.get("id")).longValue();
+        assertThat(issuedMovement.keySet()).containsExactlyInAnyOrder(
+                "id", "part_id", "work_order_id", "reservation_id", "type",
+                "quantity", "operator_id", "note", "created_at");
+        assertThat(((Number) issuedMovement.get("part_id")).longValue()).isEqualTo(oilPartId);
+        assertThat(((Number) issuedMovement.get("work_order_id")).longValue()).isEqualTo(orderId);
+        assertThat(((Number) issuedMovement.get("reservation_id")).longValue()).isEqualTo(reservationId);
+        assertThat(issuedMovement.get("type")).isEqualTo("issue");
+        assertThat(issuedMovement.get("quantity")).isEqualTo("1.00");
+        assertThat(((Number) issuedMovement.get("operator_id")).longValue()).isEqualTo(storekeeperId);
+        assertThat(issuedMovement.get("note")).isNull();
+        assertThat(issuedMovement.get("created_at")).isEqualTo("2026-12-17T01:00:00Z");
+        Map<String, Object> issuedPart = map(issuedBody.get("spare_part"));
+        assertThat(issuedPart.get("on_hand_quantity")).isEqualTo("2.00");
+        assertThat(issuedPart.get("reserved_quantity")).isEqualTo("1.00");
+        assertThat(issuedPart.get("available_quantity")).isEqualTo("1.00");
+        assertThat(issuedPart.get("issued_quantity")).isEqualTo("1.00");
+        assertThat(issuedPart.get("returned_quantity")).isEqualTo("0.00");
+        assertThat(issuedPart.get("updated_at")).isEqualTo("2026-12-17T01:00:00Z");
+
+        List<AuditEntry> issuedAudits = auditsWithAction("spare_part.issued");
+        assertThat(issuedAudits).hasSize(1);
+        AuditEntry issuedAudit = issuedAudits.getFirst();
+        assertThat(issuedAudit.actorId()).isEqualTo(storekeeperId);
+        assertThat(issuedAudit.actorRole()).isEqualTo("storekeeper");
+        assertThat(issuedAudit.objectType()).isEqualTo("work_order");
+        assertThat(issuedAudit.objectId()).isEqualTo(orderId);
+        assertThat(issuedAudit.traceId()).isEqualTo("trace-issue-0001");
+        assertThat(issuedAudit.ip()).isNotBlank();
+        assertThat(issuedAudit.createdAt()).isEqualTo(T0);
+        assertThat(issuedAudit.before().keySet()).containsExactlyInAnyOrder(
+                "on_hand_quantity", "reserved_quantity", "available_quantity",
+                "issued_quantity", "returned_quantity", "reservation_status", "released_quantity");
+        assertThat(issuedAudit.before())
+                .containsEntry("on_hand_quantity", new BigDecimal("3.00"))
+                .containsEntry("reserved_quantity", new BigDecimal("2.00"))
+                .containsEntry("available_quantity", new BigDecimal("1.00"))
+                .containsEntry("issued_quantity", new BigDecimal("0.00"))
+                .containsEntry("returned_quantity", new BigDecimal("0.00"))
+                .containsEntry("released_quantity", new BigDecimal("0.00"))
+                .containsEntry("reservation_status", "active");
+        assertThat(issuedAudit.after().keySet()).containsExactlyInAnyOrder(
+                "on_hand_quantity", "reserved_quantity", "available_quantity",
+                "issued_quantity", "returned_quantity", "reservation_status", "released_quantity",
+                "part_id", "reservation_id", "quantity", "movement_id");
+        assertThat(issuedAudit.after())
+                .containsEntry("part_id", oilPartId)
+                .containsEntry("reservation_id", reservationId)
+                .containsEntry("quantity", new BigDecimal("1.00"))
+                .containsEntry("movement_id", issueMovementId)
+                .containsEntry("reservation_status", "partially_issued")
+                .containsEntry("issued_quantity", new BigDecimal("1.00"))
+                .containsEntry("returned_quantity", new BigDecimal("0.00"))
+                .containsEntry("released_quantity", new BigDecimal("0.00"))
+                .containsEntry("on_hand_quantity", new BigDecimal("2.00"))
+                .containsEntry("reserved_quantity", new BigDecimal("1.00"))
+                .containsEntry("available_quantity", new BigDecimal("1.00"));
+
+        IdempotencyRecord issueRecord = idempotencyStore.allRecords().stream()
+                .filter(record -> record.endpoint().equals("POST /api/reservations/{id}/issue"))
+                .findFirst().orElseThrow();
+        assertThat(issueRecord.actorId()).isEqualTo(storekeeperId);
+        assertThat(issueRecord.idempotencyKey()).isEqualTo("issue-key-0001");
+        assertThat(issueRecord.responseStatus()).isEqualTo(200);
+        assertThat(issueRecord.requestHash()).isEqualTo(
+                HashService.requestHash("POST", path, null, issueBody));
+
+        HttpResponse<String> replay = postJson(path, "{ \"quantity\" : \"1.00\" }", storekeeperToken,
+                "issue-key-0001", Map.of());
+        assertThat(replay.statusCode()).isEqualTo(200);
+        assertThat(replay.headers().firstValue("Idempotent-Replay")).contains("true");
+        assertThat(json(replay)).isEqualTo(issuedBody);
+        assertThat(auditsWithAction("spare_part.issued")).hasSize(1);
+        assertThat(inventoryRepository.countMovementsByPartId(oilPartId)).isEqualTo(2);
+
+        HttpResponse<String> conflict = postJson(path, mutationBody("0.50"), storekeeperToken,
+                "issue-key-0001", Map.of());
+        assertThat(conflict.statusCode()).isEqualTo(409);
+        assertThat(json(conflict).get("code")).isEqualTo("IDEMPOTENCY_KEY_CONFLICT");
+
+        HttpResponse<String> exceeded = postJson(path, mutationBody("1.50"), storekeeperToken,
+                "issue-retry-0001", Map.of());
+        assertThat(exceeded.statusCode()).isEqualTo(409);
+        assertThat(json(exceeded).get("code")).isEqualTo("RESERVATION_EXCEEDED");
+        assertThat(idempotencyStore.allRecords().stream()
+                .noneMatch(record -> record.idempotencyKey().equals("issue-retry-0001"))).isTrue();
+        assertThat(inventoryRepository.findSparePartById(oilPartId).orElseThrow().issuedQuantity())
+                .isEqualByComparingTo("1.00");
+        assertThat(auditsWithAction("spare_part.issued")).hasSize(1);
+
+        HttpResponse<String> fullIssue = postJson(path, mutationBody("1.00"), storekeeperToken,
+                "issue-retry-0001", Map.of());
+        assertThat(fullIssue.statusCode()).isEqualTo(200);
+        assertThat(fullIssue.headers().firstValue("Idempotent-Replay")).isEmpty();
+        Map<String, Object> fullReservation = map(json(fullIssue).get("reservation"));
+        assertThat(fullReservation.get("issued_quantity")).isEqualTo("2.00");
+        assertThat(fullReservation.get("status")).isEqualTo("issued");
+        Map<String, Object> fullPart = map(json(fullIssue).get("spare_part"));
+        assertThat(fullPart.get("on_hand_quantity")).isEqualTo("1.00");
+        assertThat(fullPart.get("reserved_quantity")).isEqualTo("0.00");
+        assertThat(fullPart.get("available_quantity")).isEqualTo("1.00");
+        assertThat(fullPart.get("issued_quantity")).isEqualTo("2.00");
+        List<AuditEntry> twoIssues = auditsWithAction("spare_part.issued");
+        assertThat(twoIssues).hasSize(2);
+        assertThat(twoIssues.get(1).before()).containsEntry("reservation_status", "partially_issued");
+        assertThat(twoIssues.get(1).after()).containsEntry("reservation_status", "issued");
+
+        HttpResponse<String> afterFull = postJson(path, mutationBody("0.50"), storekeeperToken,
+                "issue-after-full-0001", Map.of());
+        assertThat(afterFull.statusCode()).isEqualTo(409);
+        assertThat(json(afterFull).get("code")).isEqualTo("RESERVATION_EXCEEDED");
+        assertThat(auditsWithAction("spare_part.issued")).hasSize(2);
+        assertThat(inventoryRepository.countMovementsByPartId(oilPartId)).isEqualTo(3);
+
+        long shortageOrder = seedOrder(902L, "accepted", technicianId, operatorId,
+                EQUIPMENT_WORKSHOP_1, "workshop_1", "noise");
+        long shortageReservation = reserve(shortageOrder, oilPartId, "1.00", "issue-shortage-reserve");
+        inventoryRepository.setSparePartQuantities(oilPartId,
+                new BigDecimal("0.00"), new BigDecimal("1.00"),
+                new BigDecimal("2.00"), new BigDecimal("0.00"), T0);
+        HttpResponse<String> insufficient = postJson(
+                "/api/reservations/" + shortageReservation + "/issue", mutationBody("1.00"),
+                storekeeperToken, "issue-insufficient-0001", Map.of());
+        assertThat(insufficient.statusCode()).isEqualTo(409);
+        assertThat(json(insufficient).get("code")).isEqualTo("INSUFFICIENT_STOCK");
+        assertThat(auditsWithAction("spare_part.issued")).hasSize(2);
+        assertThat(inventoryRepository.findReservationById(shortageReservation).orElseThrow().status())
+                .isEqualTo("active");
+        assertThat(idempotencyStore.allRecords().stream()
+                .noneMatch(record -> record.idempotencyKey().equals("issue-insufficient-0001"))).isTrue();
+        inventoryRepository.setSparePartQuantities(oilPartId,
+                new BigDecimal("1.00"), new BigDecimal("1.00"),
+                new BigDecimal("2.00"), new BigDecimal("0.00"), T0);
+        assertInventoryInvariants();
+    }
+
+    @Test
+    void returnValidatesRolesStatesQuantitiesAndSupportsReleasedToReturned() throws Exception {
+        long orderId = seedOrder(911L, "accepted", technicianId, operatorId,
+                EQUIPMENT_WORKSHOP_1, "workshop_1", "overheat");
+        long reservationId = reserve(orderId, oilPartId, "2.00", "return-setup-reserve");
+        HttpResponse<String> setupIssue = postJson(
+                "/api/reservations/" + reservationId + "/issue", mutationBody("1.00"),
+                storekeeperToken, "return-setup-issue", Map.of());
+        assertThat(setupIssue.statusCode()).isEqualTo(200);
+        String path = "/api/reservations/" + reservationId + "/return";
+
+        assertThat(postJson(path, mutationBody("0.50"), null, "return-unauth-0001", Map.of()).statusCode())
+                .isEqualTo(401);
+        for (String forbiddenToken : List.of(operatorToken, technicianToken, supervisorToken)) {
+            HttpResponse<String> forbidden = postJson(path, mutationBody("0.50"), forbiddenToken,
+                    "return-forbid-0001", Map.of());
+            assertThat(forbidden.statusCode()).isEqualTo(403);
+            assertThat(json(forbidden).get("code")).isEqualTo("FORBIDDEN");
+        }
+        assertThat(postJson("/api/reservations/0/return", mutationBody("0.50"), storekeeperToken,
+                "return-path-0001", Map.of()).statusCode()).isEqualTo(400);
+        assertThat(postJson("/api/reservations/abc/return", mutationBody("0.50"), storekeeperToken,
+                "return-path-0002", Map.of()).statusCode()).isEqualTo(400);
+        assertThat(postJson("/api/reservations/99999/return", mutationBody("0.50"), storekeeperToken,
+                "return-missing-0001", Map.of()).statusCode()).isEqualTo(404);
+        HttpResponse<String> missingKey = postJson(path, mutationBody("0.50"), storekeeperToken, null, Map.of());
+        assertThat(missingKey.statusCode()).isEqualTo(400);
+        assertThat(json(missingKey).get("code")).isEqualTo("IDEMPOTENCY_KEY_REQUIRED");
+        for (String invalidBody : List.of("{}", "{\"quantity\":\"0\"}", "{\"quantity\":\"-1\"}",
+                "{\"quantity\":\"0.501\"}", "{\"quantity\":1}", "{\"quantity\":\"0.5\",\"extra\":1}")) {
+            HttpResponse<String> invalid = postJson(path, invalidBody, storekeeperToken,
+                    "return-invalid-0001", Map.of());
+            assertThat(invalid.statusCode()).as(invalidBody).isEqualTo(400);
+            assertThat(json(invalid).get("code")).as(invalidBody).isEqualTo("VALIDATION_ERROR");
+        }
+        assertThat(auditsWithAction("spare_part.returned")).isEmpty();
+        assertThat(inventoryRepository.findSparePartById(oilPartId).orElseThrow().returnedQuantity())
+                .isEqualByComparingTo("0.00");
+
+        String firstBody = mutationBody("0.50");
+        HttpResponse<String> firstReturn = postJson(path, firstBody, storekeeperToken,
+                "return-key-0001", Map.of("X-Trace-Id", "trace-return-0001"));
+        assertThat(firstReturn.statusCode()).isEqualTo(200);
+        assertThat(firstReturn.headers().firstValue("Idempotent-Replay")).isEmpty();
+        OpenApiSchemaValidator.validate("ReservationMutationResponse", firstReturn.body());
+        Map<String, Object> firstBodyJson = json(firstReturn);
+        Map<String, Object> firstReservation = map(firstBodyJson.get("reservation"));
+        assertThat(firstReservation.get("issued_quantity")).isEqualTo("1.00");
+        assertThat(firstReservation.get("returned_quantity")).isEqualTo("0.50");
+        assertThat(firstReservation.get("released_quantity")).isEqualTo("0.00");
+        assertThat(firstReservation.get("status")).isEqualTo("partially_issued");
+        Map<String, Object> firstMovement = map(firstBodyJson.get("movement"));
+        long firstMovementId = ((Number) firstMovement.get("id")).longValue();
+        assertThat(firstMovement.get("type")).isEqualTo("return");
+        assertThat(firstMovement.get("quantity")).isEqualTo("0.50");
+        assertThat(((Number) firstMovement.get("work_order_id")).longValue()).isEqualTo(orderId);
+        assertThat(((Number) firstMovement.get("reservation_id")).longValue()).isEqualTo(reservationId);
+        assertThat(((Number) firstMovement.get("operator_id")).longValue()).isEqualTo(storekeeperId);
+        Map<String, Object> firstPart = map(firstBodyJson.get("spare_part"));
+        assertThat(firstPart.get("on_hand_quantity")).isEqualTo("2.50");
+        assertThat(firstPart.get("reserved_quantity")).isEqualTo("1.00");
+        assertThat(firstPart.get("available_quantity")).isEqualTo("1.50");
+        assertThat(firstPart.get("issued_quantity")).isEqualTo("1.00");
+        assertThat(firstPart.get("returned_quantity")).isEqualTo("0.50");
+
+        List<AuditEntry> returnedAudits = auditsWithAction("spare_part.returned");
+        assertThat(returnedAudits).hasSize(1);
+        AuditEntry firstAudit = returnedAudits.getFirst();
+        assertThat(firstAudit.actorId()).isEqualTo(storekeeperId);
+        assertThat(firstAudit.actorRole()).isEqualTo("storekeeper");
+        assertThat(firstAudit.objectType()).isEqualTo("work_order");
+        assertThat(firstAudit.objectId()).isEqualTo(orderId);
+        assertThat(firstAudit.traceId()).isEqualTo("trace-return-0001");
+        assertThat(firstAudit.createdAt()).isEqualTo(T0);
+        assertThat(firstAudit.before().keySet()).containsExactlyInAnyOrder(
+                "on_hand_quantity", "reserved_quantity", "available_quantity",
+                "issued_quantity", "returned_quantity", "reservation_status", "released_quantity");
+        assertThat(firstAudit.before())
+                .containsEntry("on_hand_quantity", new BigDecimal("2.00"))
+                .containsEntry("reserved_quantity", new BigDecimal("1.00"))
+                .containsEntry("available_quantity", new BigDecimal("1.00"))
+                .containsEntry("reservation_status", "partially_issued")
+                .containsEntry("returned_quantity", new BigDecimal("0.00"));
+        assertThat(firstAudit.after().keySet()).containsExactlyInAnyOrder(
+                "on_hand_quantity", "reserved_quantity", "available_quantity",
+                "issued_quantity", "returned_quantity", "reservation_status", "released_quantity",
+                "part_id", "reservation_id", "quantity", "movement_id");
+        assertThat(firstAudit.after())
+                .containsEntry("part_id", oilPartId)
+                .containsEntry("reservation_id", reservationId)
+                .containsEntry("quantity", new BigDecimal("0.50"))
+                .containsEntry("movement_id", firstMovementId)
+                .containsEntry("reservation_status", "partially_issued")
+                .containsEntry("returned_quantity", new BigDecimal("0.50"))
+                .containsEntry("on_hand_quantity", new BigDecimal("2.50"))
+                .containsEntry("available_quantity", new BigDecimal("1.50"));
+
+        HttpResponse<String> replay = postJson(path, "{ \"quantity\" : \"0.50\" }", storekeeperToken,
+                "return-key-0001", Map.of());
+        assertThat(replay.statusCode()).isEqualTo(200);
+        assertThat(replay.headers().firstValue("Idempotent-Replay")).contains("true");
+        assertThat(json(replay)).isEqualTo(firstBodyJson);
+        HttpResponse<String> conflict = postJson(path, mutationBody("0.25"), storekeeperToken,
+                "return-key-0001", Map.of());
+        assertThat(conflict.statusCode()).isEqualTo(409);
+        assertThat(json(conflict).get("code")).isEqualTo("IDEMPOTENCY_KEY_CONFLICT");
+        assertThat(auditsWithAction("spare_part.returned")).hasSize(1);
+
+        HttpResponse<String> overReturn = postJson(path, mutationBody("0.75"), storekeeperToken,
+                "return-over-0001", Map.of());
+        assertThat(overReturn.statusCode()).isEqualTo(409);
+        assertThat(json(overReturn).get("code")).isEqualTo("RETURN_EXCEEDED");
+        assertThat(idempotencyStore.allRecords().stream()
+                .noneMatch(record -> record.idempotencyKey().equals("return-over-0001"))).isTrue();
+        assertThat(auditsWithAction("spare_part.returned")).hasSize(1);
+
+        HttpResponse<String> secondReturn = postJson(path, mutationBody("0.50"), storekeeperToken,
+                "return-key-0002", Map.of());
+        assertThat(secondReturn.statusCode()).isEqualTo(200);
+        Map<String, Object> secondReservation = map(json(secondReturn).get("reservation"));
+        assertThat(secondReservation.get("returned_quantity")).isEqualTo("1.00");
+        assertThat(secondReservation.get("released_quantity")).isEqualTo("1.00");
+        assertThat(secondReservation.get("status")).isEqualTo("returned");
+        List<AuditEntry> twoReturns = auditsWithAction("spare_part.returned");
+        assertThat(twoReturns).hasSize(2);
+        AuditEntry secondReturnAudit = twoReturns.get(1);
+        assertThat(secondReturnAudit.before())
+                .containsEntry("released_quantity", new BigDecimal("0.00"));
+        assertThat(secondReturnAudit.after())
+                .containsEntry("released_quantity", new BigDecimal("1.00"));
+        Map<String, Object> secondPart = map(json(secondReturn).get("spare_part"));
+        assertThat(secondPart.get("on_hand_quantity")).isEqualTo("3.00");
+        assertThat(secondPart.get("reserved_quantity")).isEqualTo("0.00");
+        assertThat(secondPart.get("available_quantity")).isEqualTo("3.00");
+        assertThat(secondPart.get("returned_quantity")).isEqualTo("1.00");
+        HttpResponse<String> afterReturned = postJson(path, mutationBody("0.25"), storekeeperToken,
+                "return-after-0001", Map.of());
+        assertThat(afterReturned.statusCode()).isEqualTo(409);
+        assertThat(json(afterReturned).get("code")).isEqualTo("RETURN_EXCEEDED");
+
+        long order2 = seedOrder(912L, "accepted", technicianId, operatorId,
+                EQUIPMENT_WORKSHOP_1, "workshop_1", "noise");
+        long reservation2 = reserve(order2, oilPartId, "1.00", "return2-setup-reserve");
+        assertThat(postJson("/api/reservations/" + reservation2 + "/issue", mutationBody("1.00"),
+                storekeeperToken, "return2-setup-issue", Map.of()).statusCode()).isEqualTo(200);
+        HttpResponse<String> partialOfIssued = postJson("/api/reservations/" + reservation2 + "/return",
+                mutationBody("0.25"), storekeeperToken, "return2-partial-0001", Map.of());
+        assertThat(partialOfIssued.statusCode()).isEqualTo(200);
+        assertThat(map(json(partialOfIssued).get("reservation")).get("status")).isEqualTo("issued");
+        assertThat(map(json(partialOfIssued).get("reservation")).get("returned_quantity")).isEqualTo("0.25");
+        HttpResponse<String> fullOfIssued = postJson("/api/reservations/" + reservation2 + "/return",
+                mutationBody("0.75"), storekeeperToken, "return2-full-0001", Map.of());
+        assertThat(fullOfIssued.statusCode()).isEqualTo(200);
+        assertThat(map(json(fullOfIssued).get("reservation")).get("status")).isEqualTo("returned");
+        assertThat(map(json(fullOfIssued).get("reservation")).get("released_quantity")).isEqualTo("0.00");
+        assertThat(map(json(fullOfIssued).get("spare_part")).get("on_hand_quantity")).isEqualTo("3.00");
+
+        long activeOrder = seedOrder(913L, "accepted", technicianId, operatorId,
+                EQUIPMENT_WORKSHOP_1, "workshop_1", "vibration");
+        long activeReservation = reserve(activeOrder, oilPartId, "1.00", "return-active-reserve");
+        HttpResponse<String> activeReturn = postJson("/api/reservations/" + activeReservation + "/return",
+                mutationBody("0.50"), storekeeperToken, "return-active-0001", Map.of());
+        assertThat(activeReturn.statusCode()).isEqualTo(409);
+        assertThat(json(activeReturn).get("code")).isEqualTo("RETURN_EXCEEDED");
+        assertThat(inventoryRepository.findReservationById(activeReservation).orElseThrow().status())
+                .isEqualTo("active");
+
+        long releasedOrder = seedOrder(914L, "accepted", technicianId, operatorId,
+                EQUIPMENT_WORKSHOP_1, "workshop_1", "overheat");
+        long releasedReservation = reserve(releasedOrder, oilPartId, "2.00", "return-released-reserve");
+        assertThat(postJson("/api/reservations/" + releasedReservation + "/issue", mutationBody("1.00"),
+                storekeeperToken, "return-released-issue", Map.of()).statusCode()).isEqualTo(200);
+        HttpResponse<String> released = postJson("/api/reservations/" + releasedReservation + "/release",
+                null, supervisorToken, "return-released-release", Map.of());
+        assertThat(released.statusCode()).isEqualTo(200);
+        assertThat(map(json(released).get("reservation")).get("status")).isEqualTo("released");
+        HttpResponse<String> releasedReturn = postJson(
+                "/api/reservations/" + releasedReservation + "/return", mutationBody("1.00"),
+                storekeeperToken, "return-released-return", Map.of());
+        assertThat(releasedReturn.statusCode()).isEqualTo(200);
+        Map<String, Object> releasedReturnedReservation = map(json(releasedReturn).get("reservation"));
+        assertThat(releasedReturnedReservation.get("status")).isEqualTo("returned");
+        assertThat(releasedReturnedReservation.get("released_quantity")).isEqualTo("1.00");
+        assertThat(releasedReturnedReservation.get("issued_quantity")).isEqualTo("1.00");
+        assertThat(releasedReturnedReservation.get("returned_quantity")).isEqualTo("1.00");
+        assertThat(auditsWithAction("spare_part.returned")).hasSize(5);
+        assertInventoryInvariants();
+    }
+
+    @Test
+    void releaseReleasesOnlyRemainingSupportsIdempotencyAndRejectsRepeatedOrWrongState() throws Exception {
+        long orderId = seedOrder(921L, "accepted", technicianId, operatorId,
+                EQUIPMENT_WORKSHOP_1, "workshop_1", "overheat");
+        long reservationId = reserve(orderId, oilPartId, "2.00", "release-setup-reserve");
+        String path = "/api/reservations/" + reservationId + "/release";
+
+        assertThat(postJson(path, null, null, "release-unauth-0001", Map.of()).statusCode()).isEqualTo(401);
+        for (String forbiddenToken : List.of(operatorToken, technicianToken, storekeeperToken)) {
+            HttpResponse<String> forbidden = postJson(path, null, forbiddenToken, "release-forbid-0001", Map.of());
+            assertThat(forbidden.statusCode()).isEqualTo(403);
+            assertThat(json(forbidden).get("code")).isEqualTo("FORBIDDEN");
+        }
+        assertThat(postJson("/api/reservations/0/release", null, supervisorToken,
+                "release-path-0001", Map.of()).statusCode()).isEqualTo(400);
+        assertThat(postJson("/api/reservations/abc/release", null, supervisorToken,
+                "release-path-0002", Map.of()).statusCode()).isEqualTo(400);
+        assertThat(postJson("/api/reservations/99999/release", null, supervisorToken,
+                "release-missing-0001", Map.of()).statusCode()).isEqualTo(404);
+        HttpResponse<String> missingKey = postJson(path, null, supervisorToken, null, Map.of());
+        assertThat(missingKey.statusCode()).isEqualTo(400);
+        assertThat(json(missingKey).get("code")).isEqualTo("IDEMPOTENCY_KEY_REQUIRED");
+        assertThat(auditsWithAction("spare_part.released")).isEmpty();
+        assertThat(inventoryRepository.findSparePartById(oilPartId).orElseThrow().reservedQuantity())
+                .isEqualByComparingTo("2.00");
+
+        HttpResponse<String> released = postJson(path, null, supervisorToken,
+                "release-key-0001", Map.of("X-Trace-Id", "trace-release-0001"));
+        assertThat(released.statusCode()).isEqualTo(200);
+        assertThat(released.headers().firstValue("Idempotent-Replay")).isEmpty();
+        OpenApiSchemaValidator.validate("ReservationMutationResponse", released.body());
+        Map<String, Object> releasedBody = json(released);
+        assertThat(releasedBody.keySet()).containsExactlyInAnyOrder("reservation", "movement", "spare_part");
+        assertThat(releasedBody.get("movement")).isNull();
+        Map<String, Object> releasedReservation = map(releasedBody.get("reservation"));
+        assertThat(releasedReservation.get("status")).isEqualTo("released");
+        assertThat(releasedReservation.get("quantity")).isEqualTo("2.00");
+        assertThat(releasedReservation.get("issued_quantity")).isEqualTo("0.00");
+        assertThat(releasedReservation.get("released_quantity")).isEqualTo("2.00");
+        assertThat(releasedReservation.get("returned_quantity")).isEqualTo("0.00");
+        Map<String, Object> releasedPart = map(releasedBody.get("spare_part"));
+        assertThat(releasedPart.get("on_hand_quantity")).isEqualTo("3.00");
+        assertThat(releasedPart.get("reserved_quantity")).isEqualTo("0.00");
+        assertThat(releasedPart.get("available_quantity")).isEqualTo("3.00");
+        assertThat(releasedPart.get("issued_quantity")).isEqualTo("0.00");
+        assertThat(releasedPart.get("returned_quantity")).isEqualTo("0.00");
+
+        List<AuditEntry> releasedAudits = auditsWithAction("spare_part.released");
+        assertThat(releasedAudits).hasSize(1);
+        AuditEntry releaseAudit = releasedAudits.getFirst();
+        assertThat(releaseAudit.actorId()).isEqualTo(supervisorId);
+        assertThat(releaseAudit.actorRole()).isEqualTo("supervisor");
+        assertThat(releaseAudit.objectType()).isEqualTo("work_order");
+        assertThat(releaseAudit.objectId()).isEqualTo(orderId);
+        assertThat(releaseAudit.traceId()).isEqualTo("trace-release-0001");
+        assertThat(releaseAudit.createdAt()).isEqualTo(T0);
+        assertThat(releaseAudit.before().keySet()).containsExactlyInAnyOrder(
+                "on_hand_quantity", "reserved_quantity", "available_quantity",
+                "issued_quantity", "returned_quantity", "reservation_status", "released_quantity");
+        assertThat(releaseAudit.before())
+                .containsEntry("on_hand_quantity", new BigDecimal("3.00"))
+                .containsEntry("reserved_quantity", new BigDecimal("2.00"))
+                .containsEntry("available_quantity", new BigDecimal("1.00"))
+                .containsEntry("issued_quantity", new BigDecimal("0.00"))
+                .containsEntry("returned_quantity", new BigDecimal("0.00"))
+                .containsEntry("released_quantity", new BigDecimal("0.00"))
+                .containsEntry("reservation_status", "active");
+        assertThat(releaseAudit.after().keySet()).containsExactlyInAnyOrder(
+                "on_hand_quantity", "reserved_quantity", "available_quantity",
+                "issued_quantity", "returned_quantity",
+                "part_id", "reservation_id", "quantity", "released_quantity", "reservation_status");
+        assertThat(releaseAudit.after())
+                .containsEntry("part_id", oilPartId)
+                .containsEntry("reservation_id", reservationId)
+                .containsEntry("quantity", new BigDecimal("2.00"))
+                .containsEntry("released_quantity", new BigDecimal("2.00"))
+                .containsEntry("reservation_status", "released")
+                .containsEntry("on_hand_quantity", new BigDecimal("3.00"))
+                .containsEntry("reserved_quantity", new BigDecimal("0.00"))
+                .containsEntry("available_quantity", new BigDecimal("3.00"));
+
+        HttpResponse<String> replay = postJson(path, null, supervisorToken, "release-key-0001", Map.of());
+        assertThat(replay.statusCode()).isEqualTo(200);
+        assertThat(replay.headers().firstValue("Idempotent-Replay")).contains("true");
+        assertThat(json(replay)).isEqualTo(releasedBody);
+        assertThat(auditsWithAction("spare_part.released")).hasSize(1);
+
+        HttpResponse<String> repeated = postJson(path, null, supervisorToken,
+                "release-key-0002", Map.of());
+        assertThat(repeated.statusCode()).isEqualTo(409);
+        assertThat(auditsWithAction("spare_part.released")).hasSize(1);
+        assertThat(inventoryRepository.findSparePartById(oilPartId).orElseThrow().reservedQuantity())
+                .isEqualByComparingTo("0.00");
+
+        long order2 = seedOrder(922L, "accepted", technicianId, operatorId,
+                EQUIPMENT_WORKSHOP_1, "workshop_1", "noise");
+        long reservation2 = reserve(order2, oilPartId, "1.00", "release2-setup-reserve");
+        HttpResponse<String> pathConflict = postJson("/api/reservations/" + reservation2 + "/release",
+                null, supervisorToken, "release-key-0001", Map.of());
+        assertThat(pathConflict.statusCode()).isEqualTo(409);
+        assertThat(json(pathConflict).get("code")).isEqualTo("IDEMPOTENCY_KEY_CONFLICT");
+
+        long partialOrder = seedOrder(923L, "accepted", technicianId, operatorId,
+                EQUIPMENT_WORKSHOP_1, "workshop_1", "overheat");
+        long partialReservation = reserve(partialOrder, oilPartId, "2.00", "release3-setup-reserve");
+        assertThat(postJson("/api/reservations/" + partialReservation + "/issue", mutationBody("1.00"),
+                storekeeperToken, "release3-setup-issue", Map.of()).statusCode()).isEqualTo(200);
+        HttpResponse<String> partialRelease = postJson(
+                "/api/reservations/" + partialReservation + "/release", null, supervisorToken,
+                "release3-key-0001", Map.of());
+        assertThat(partialRelease.statusCode()).isEqualTo(200);
+        Map<String, Object> partialReservationBody = map(json(partialRelease).get("reservation"));
+        assertThat(partialReservationBody.get("status")).isEqualTo("released");
+        assertThat(partialReservationBody.get("issued_quantity")).isEqualTo("1.00");
+        assertThat(partialReservationBody.get("released_quantity")).isEqualTo("1.00");
+        Map<String, Object> partialPartBody = map(json(partialRelease).get("spare_part"));
+        assertThat(partialPartBody.get("on_hand_quantity")).isEqualTo("2.00");
+        assertThat(partialPartBody.get("reserved_quantity")).isEqualTo("1.00");
+        assertThat(partialPartBody.get("available_quantity")).isEqualTo("1.00");
+        assertThat(partialPartBody.get("issued_quantity")).isEqualTo("1.00");
+        HttpResponse<String> repeatedPartial = postJson(
+                "/api/reservations/" + partialReservation + "/release", null, supervisorToken,
+                "release3-key-0002", Map.of());
+        assertThat(repeatedPartial.statusCode()).isEqualTo(409);
+        assertThat(auditsWithAction("spare_part.released")).hasSize(2);
+
+        long issuedOrder = seedOrder(924L, "accepted", technicianId, operatorId,
+                EQUIPMENT_WORKSHOP_1, "workshop_1", "vibration");
+        long issuedReservation = reserve(issuedOrder, oilPartId, "1.00", "release4-setup-reserve");
+        assertThat(postJson("/api/reservations/" + issuedReservation + "/issue", mutationBody("1.00"),
+                storekeeperToken, "release4-setup-issue", Map.of()).statusCode()).isEqualTo(200);
+        HttpResponse<String> issuedRelease = postJson(
+                "/api/reservations/" + issuedReservation + "/release", null, supervisorToken,
+                "release4-key-0001", Map.of());
+        assertThat(issuedRelease.statusCode()).isEqualTo(409);
+        assertThat(json(issuedRelease).get("code")).isEqualTo("INVALID_TRANSITION");
+        assertThat(inventoryRepository.findReservationById(issuedReservation).orElseThrow().status())
+                .isEqualTo("issued");
+        assertInventoryInvariants();
+    }
+
+    @Test
+    void concurrentIssueAndReturnRespectAtomicGuardsC03C05C16() throws Exception {
+        long c03Order = seedOrder(931L, "accepted", technicianId, operatorId,
+                EQUIPMENT_WORKSHOP_1, "workshop_1", "overheat");
+        long c03Reservation = reserve(c03Order, oilPartId, "1.00", "c03-setup-reserve");
+        String c03Path = "/api/reservations/" + c03Reservation + "/issue";
+        List<HttpResponse<String>> c03Responses = runConcurrently(2, index ->
+                () -> postJson(c03Path, mutationBody("1.00"), storekeeperToken,
+                        "c03-issue-key-" + index, Map.of()));
+        assertThat(c03Responses.stream().filter(response -> response.statusCode() == 200).count())
+                .isEqualTo(1);
+        List<HttpResponse<String>> c03Conflicts = c03Responses.stream()
+                .filter(response -> response.statusCode() == 409).toList();
+        assertThat(c03Conflicts).hasSize(1);
+        assertThat(json(c03Conflicts.getFirst()).get("code")).isEqualTo("RESERVATION_EXCEEDED");
+        assertThat(inventoryRepository.findSparePartById(oilPartId).orElseThrow().onHandQuantity())
+                .isEqualByComparingTo("2.00");
+        assertThat(inventoryRepository.findSparePartById(oilPartId).orElseThrow().reservedQuantity())
+                .isEqualByComparingTo("0.00");
+        assertThat(inventoryRepository.findSparePartById(oilPartId).orElseThrow().issuedQuantity())
+                .isEqualByComparingTo("1.00");
+        assertThat(inventoryRepository.findReservationById(c03Reservation).orElseThrow().status())
+                .isEqualTo("issued");
+        assertThat(inventoryRepository.allMovements().stream()
+                .filter(movement -> "issue".equals(movement.type())).count()).isEqualTo(1);
+        assertThat(auditsWithAction("spare_part.issued")).hasSize(1);
+
+        long c05Order = seedOrder(932L, "accepted", technicianId, operatorId,
+                EQUIPMENT_WORKSHOP_1, "workshop_1", "noise");
+        long c05Reservation = reserve(c05Order, oilPartId, "1.00", "c05-setup-reserve");
+        String c05Path = "/api/reservations/" + c05Reservation + "/issue";
+        List<HttpResponse<String>> c05Responses = runConcurrently(10, index ->
+                () -> postJson(c05Path, mutationBody("1.00"), storekeeperToken,
+                        "c05-issue-key-" + index, Map.of()));
+        assertThat(c05Responses.stream().filter(response -> response.statusCode() == 200).count())
+                .isEqualTo(1);
+        List<HttpResponse<String>> c05Conflicts = c05Responses.stream()
+                .filter(response -> response.statusCode() == 409).toList();
+        assertThat(c05Conflicts).hasSize(9);
+        assertThat(c05Conflicts).allSatisfy(response ->
+                assertThat(json(response).get("code")).isEqualTo("RESERVATION_EXCEEDED"));
+        SparePartRecord c05Part = inventoryRepository.findSparePartById(oilPartId).orElseThrow();
+        assertThat(c05Part.onHandQuantity()).isEqualByComparingTo("1.00");
+        assertThat(c05Part.reservedQuantity()).isEqualByComparingTo("0.00");
+        assertThat(c05Part.availableQuantity()).isEqualByComparingTo("1.00");
+        assertThat(c05Part.issuedQuantity()).isEqualByComparingTo("2.00");
+        assertThat(inventoryRepository.allMovements().stream()
+                .filter(movement -> "issue".equals(movement.type())).count()).isEqualTo(2);
+        assertThat(auditsWithAction("spare_part.issued")).hasSize(2);
+
+        long c16Order = seedOrder(933L, "accepted", technicianId, operatorId,
+                EQUIPMENT_WORKSHOP_1, "workshop_1", "overheat");
+        long c16Reservation = reserve(c16Order, oilPartId, "1.00", "c16-setup-reserve");
+        assertThat(postJson("/api/reservations/" + c16Reservation + "/issue", mutationBody("1.00"),
+                storekeeperToken, "c16-setup-issue", Map.of()).statusCode()).isEqualTo(200);
+        String c16Path = "/api/reservations/" + c16Reservation + "/return";
+        List<HttpResponse<String>> c16Responses = runConcurrently(2, index ->
+                () -> postJson(c16Path, mutationBody("1.00"), storekeeperToken,
+                        "c16-return-key-" + index, Map.of()));
+        assertThat(c16Responses.stream().filter(response -> response.statusCode() == 200).count())
+                .isEqualTo(1);
+        List<HttpResponse<String>> c16Conflicts = c16Responses.stream()
+                .filter(response -> response.statusCode() == 409).toList();
+        assertThat(c16Conflicts).hasSize(1);
+        assertThat(json(c16Conflicts.getFirst()).get("code")).isEqualTo("RETURN_EXCEEDED");
+        SparePartRecord c16Part = inventoryRepository.findSparePartById(oilPartId).orElseThrow();
+        assertThat(c16Part.onHandQuantity()).isEqualByComparingTo("1.00");
+        assertThat(c16Part.returnedQuantity()).isEqualByComparingTo("1.00");
+        assertThat(c16Part.issuedQuantity()).isEqualByComparingTo("3.00");
+        assertThat(c16Part.reservedQuantity()).isEqualByComparingTo("0.00");
+        ReservationRecord c16ReservationAfter =
+                inventoryRepository.findReservationById(c16Reservation).orElseThrow();
+        assertThat(c16ReservationAfter.status()).isEqualTo("returned");
+        assertThat(c16ReservationAfter.returnedQuantity()).isEqualByComparingTo("1.00");
+        assertThat(inventoryRepository.allMovements().stream()
+                .filter(movement -> "return".equals(movement.type())).count()).isEqualTo(1);
+        assertThat(auditsWithAction("spare_part.returned")).hasSize(1);
+        assertInventoryInvariants();
+    }
+
+    @Test
+    void concurrentIssueAndReleaseAreMutuallyExclusiveC15() throws Exception {
+        long orderId = seedOrder(941L, "accepted", technicianId, operatorId,
+                EQUIPMENT_WORKSHOP_1, "workshop_1", "overheat");
+        long reservationId = reserve(orderId, oilPartId, "2.00", "c15-setup-reserve");
+        assertThat(postJson("/api/reservations/" + reservationId + "/issue", mutationBody("1.00"),
+                storekeeperToken, "c15-setup-issue", Map.of()).statusCode()).isEqualTo(200);
+        String issuePath = "/api/reservations/" + reservationId + "/issue";
+        String releasePath = "/api/reservations/" + reservationId + "/release";
+        List<HttpResponse<String>> responses = runConcurrently(2, index -> index == 0
+                ? () -> postJson(issuePath, mutationBody("1.00"), storekeeperToken,
+                        "c15-issue-key-0001", Map.of())
+                : () -> postJson(releasePath, null, supervisorToken,
+                        "c15-release-key-0001", Map.of()));
+        HttpResponse<String> issueResponse = responses.getFirst();
+        HttpResponse<String> releaseResponse = responses.get(1);
+        assertThat(List.of(issueResponse.statusCode(), releaseResponse.statusCode()))
+                .containsExactlyInAnyOrder(200, 409);
+        assertThat(inventoryRepository.findSparePartById(oilPartId).orElseThrow().reservedQuantity())
+                .isEqualByComparingTo("0.00");
+        ReservationRecord reservation = inventoryRepository.findReservationById(reservationId).orElseThrow();
+        assertThat(reservation.quantity()
+                .subtract(reservation.issuedQuantity())
+                .subtract(reservation.releasedQuantity())).isEqualByComparingTo("0.00");
+        if (issueResponse.statusCode() == 200) {
+            assertThat(json(releaseResponse).get("code")).isEqualTo("INVALID_TRANSITION");
+            assertThat(reservation.status()).isEqualTo("issued");
+            assertThat(reservation.issuedQuantity()).isEqualByComparingTo("2.00");
+            assertThat(reservation.releasedQuantity()).isEqualByComparingTo("0.00");
+            SparePartRecord part = inventoryRepository.findSparePartById(oilPartId).orElseThrow();
+            assertThat(part.onHandQuantity()).isEqualByComparingTo("1.00");
+            assertThat(part.issuedQuantity()).isEqualByComparingTo("2.00");
+            assertThat(auditsWithAction("spare_part.issued")).hasSize(2);
+            assertThat(auditsWithAction("spare_part.released")).isEmpty();
+        } else {
+            assertThat(json(issueResponse).get("code")).isEqualTo("RESERVATION_EXCEEDED");
+            assertThat(reservation.status()).isEqualTo("released");
+            assertThat(reservation.issuedQuantity()).isEqualByComparingTo("1.00");
+            assertThat(reservation.releasedQuantity()).isEqualByComparingTo("1.00");
+            SparePartRecord part = inventoryRepository.findSparePartById(oilPartId).orElseThrow();
+            assertThat(part.onHandQuantity()).isEqualByComparingTo("2.00");
+            assertThat(part.reservedQuantity()).isEqualByComparingTo("0.00");
+            assertThat(part.issuedQuantity()).isEqualByComparingTo("1.00");
+            assertThat(auditsWithAction("spare_part.issued")).hasSize(1);
+            assertThat(auditsWithAction("spare_part.released")).hasSize(1);
+        }
+        assertInventoryInvariants();
+    }
+
+    private long reserve(long orderId, long partId, String quantity, String idempotencyKey) throws Exception {
+        HttpResponse<String> response = postJson("/api/work-orders/" + orderId + "/reservations",
+                reservationBody(partId, quantity), technicianToken, idempotencyKey, Map.of());
+        assertThat(response.statusCode()).isEqualTo(201);
+        return ((Number) json(response).get("id")).longValue();
+    }
+
+    private static String mutationBody(String quantity) {
+        return "{\"quantity\":\"" + quantity + "\"}";
+    }
+
+    private List<HttpResponse<String>> runConcurrently(int count,
+            java.util.function.IntFunction<Callable<HttpResponse<String>>> taskFactory) throws Exception {
+        ExecutorService pool = Executors.newFixedThreadPool(count);
+        try {
+            CountDownLatch ready = new CountDownLatch(count);
+            CountDownLatch start = new CountDownLatch(1);
+            List<Future<HttpResponse<String>>> futures = new ArrayList<>();
+            for (int i = 0; i < count; i++) {
+                Callable<HttpResponse<String>> action = taskFactory.apply(i);
+                futures.add(pool.submit(() -> {
+                    ready.countDown();
+                    start.await(5, TimeUnit.SECONDS);
+                    return action.call();
+                }));
+            }
+            assertThat(ready.await(5, TimeUnit.SECONDS)).isTrue();
+            start.countDown();
+            List<HttpResponse<String>> responses = new ArrayList<>();
+            for (Future<HttpResponse<String>> future : futures) {
+                responses.add(future.get(30, TimeUnit.SECONDS));
+            }
+            return responses;
+        } finally {
+            pool.shutdownNow();
+        }
+    }
+
     private long seedOrder(long id, String status, Long assignedTo, Long reporterId,
                            long equipmentId, String workshop, String faultTypeCode) {
         workOrderRepository.seedExistingOrder(new WorkOrderRecord(
@@ -1374,6 +2090,20 @@ class SparePartsHttpIntegrationTest {
                         .subtract(reservation.issuedQuantity())
                         .subtract(reservation.releasedQuantity()))
                         .isEqualByComparingTo("0.00");
+            }
+            BigDecimal remaining = reservation.quantity()
+                    .subtract(reservation.issuedQuantity())
+                    .subtract(reservation.releasedQuantity());
+            if ("issued".equals(reservation.status())
+                    || "released".equals(reservation.status())
+                    || "returned".equals(reservation.status())) {
+                assertThat(remaining).as("terminal reservation %d remaining", reservation.id())
+                        .isEqualByComparingTo("0.00");
+            }
+            if ("returned".equals(reservation.status())) {
+                assertThat(reservation.returnedQuantity())
+                        .as("returned reservation %d returned==issued", reservation.id())
+                        .isEqualByComparingTo(reservation.issuedQuantity());
             }
         }
     }

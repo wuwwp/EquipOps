@@ -61,6 +61,37 @@ public class JdbcInventoryRepository implements InventoryRepository {
             + "where r.work_order_id = ? order by r.id asc";
     private static final String SELECT_RESERVATIONS_BY_PART = SELECT_RESERVATIONS_COLUMNS
             + "where r.part_id = ? order by r.id asc";
+    private static final String SELECT_RESERVATION_BY_ID = SELECT_RESERVATIONS_COLUMNS
+            + "where r.id = ?";
+    private static final String SELECT_RESERVATION_BY_ID_FOR_UPDATE = SELECT_RESERVATIONS_COLUMNS
+            + "where r.id = ? for update";
+    private static final String UPDATE_ISSUE_RESERVATION = "update spare_part_reservation "
+            + "set status = case when issued_quantity + released_quantity + ? = quantity "
+            + "then 'issued' else 'partially_issued' end, "
+            + "issued_quantity = issued_quantity + ?, updated_at = ? "
+            + "where id = ? and status in ('active', 'partially_issued') "
+            + "and quantity - issued_quantity - released_quantity >= ?";
+    private static final String UPDATE_ISSUE_STOCK = "update spare_part "
+            + "set on_hand_quantity = on_hand_quantity - ?, reserved_quantity = reserved_quantity - ?, "
+            + "issued_quantity = issued_quantity + ?, updated_at = ? "
+            + "where id = ? and on_hand_quantity >= ?";
+    private static final String UPDATE_RETURN_RESERVATION = "update spare_part_reservation "
+            + "set status = case when returned_quantity + ? = issued_quantity then 'returned' else status end, "
+            + "released_quantity = released_quantity + ?, "
+            + "returned_quantity = returned_quantity + ?, updated_at = ? "
+            + "where id = ? and status in ('issued', 'partially_issued', 'released') "
+            + "and issued_quantity > 0 and issued_quantity - returned_quantity >= ?";
+    private static final String UPDATE_RETURN_STOCK = "update spare_part "
+            + "set on_hand_quantity = on_hand_quantity + ?, returned_quantity = returned_quantity + ?, "
+            + "reserved_quantity = reserved_quantity - ?, updated_at = ? "
+            + "where id = ? and returned_quantity + ? <= issued_quantity and reserved_quantity >= ?";
+    private static final String UPDATE_RELEASE_RESERVATION = "update spare_part_reservation "
+            + "set released_quantity = released_quantity + ?, status = 'released', updated_at = ? "
+            + "where id = ? and status in ('active', 'partially_issued') "
+            + "and quantity - issued_quantity - released_quantity = ?";
+    private static final String UPDATE_REDUCE_RESERVED = "update spare_part "
+            + "set reserved_quantity = reserved_quantity - ?, updated_at = ? "
+            + "where id = ? and reserved_quantity >= ?";
     private static final String SELECT_WORK_ORDER_SCOPE = "select w.id, w.assigned_to, w.reporter_id, "
             + "w.equipment_id, e.workshop from work_order w "
             + "join equipment e on e.id = w.equipment_id where w.id = ?";
@@ -213,6 +244,59 @@ public class JdbcInventoryRepository implements InventoryRepository {
     @Override
     public List<StockMovementRecord> findMovementsByWorkOrderId(long workOrderId) {
         return jdbcTemplate.query(SELECT_MOVEMENTS_BY_WORK_ORDER, this::mapMovement, workOrderId);
+    }
+
+    @Override
+    public Optional<ReservationRecord> findReservationById(long id) {
+        return jdbcTemplate.query(SELECT_RESERVATION_BY_ID, this::mapReservation, id)
+                .stream().findFirst();
+    }
+
+    @Override
+    public Optional<ReservationRecord> lockReservationById(long id) {
+        return jdbcTemplate.query(SELECT_RESERVATION_BY_ID_FOR_UPDATE, this::mapReservation, id)
+                .stream().findFirst();
+    }
+
+    @Override
+    public int issueReservation(long reservationId, BigDecimal quantity, Instant updatedAt) {
+        LocalDateTime now = toLocalDateTime(updatedAt);
+        return jdbcTemplate.update(UPDATE_ISSUE_RESERVATION,
+                quantity, quantity, now, reservationId, quantity);
+    }
+
+    @Override
+    public int issueStock(long partId, BigDecimal quantity, Instant updatedAt) {
+        LocalDateTime now = toLocalDateTime(updatedAt);
+        return jdbcTemplate.update(UPDATE_ISSUE_STOCK,
+                quantity, quantity, quantity, now, partId, quantity);
+    }
+
+    @Override
+    public int returnReservation(long reservationId, BigDecimal quantity, BigDecimal releaseRemaining,
+                                 Instant updatedAt) {
+        LocalDateTime now = toLocalDateTime(updatedAt);
+        return jdbcTemplate.update(UPDATE_RETURN_RESERVATION,
+                quantity, releaseRemaining, quantity, now, reservationId, quantity);
+    }
+
+    @Override
+    public int returnStock(long partId, BigDecimal quantity, BigDecimal reservedRelease, Instant updatedAt) {
+        LocalDateTime now = toLocalDateTime(updatedAt);
+        return jdbcTemplate.update(UPDATE_RETURN_STOCK,
+                quantity, quantity, reservedRelease, now, partId, quantity, reservedRelease);
+    }
+
+    @Override
+    public int releaseReservation(long reservationId, BigDecimal remainingQuantity, Instant updatedAt) {
+        return jdbcTemplate.update(UPDATE_RELEASE_RESERVATION,
+                remainingQuantity, toLocalDateTime(updatedAt), reservationId, remainingQuantity);
+    }
+
+    @Override
+    public int reduceReserved(long partId, BigDecimal quantity, Instant updatedAt) {
+        return jdbcTemplate.update(UPDATE_REDUCE_RESERVED,
+                quantity, toLocalDateTime(updatedAt), partId, quantity);
     }
 
     @Override

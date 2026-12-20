@@ -60,6 +60,7 @@ public class InventoryService {
     private static final Pattern DECIMAL_PATTERN = Pattern.compile("^-?\\d+(\\.\\d+)?$");
     private static final Set<String> RECEIVE_FIELDS = Set.of("quantity", "note");
     private static final Set<String> RESERVATION_FIELDS = Set.of("part_id", "quantity");
+    private static final Set<String> QUANTITY_FIELDS = Set.of("quantity");
 
     private final InventoryRepository inventoryRepository;
     private final WorkOrderRepository workOrderRepository;
@@ -67,6 +68,7 @@ public class InventoryService {
     private final JsonMapper jsonMapper;
     private final Clock clock;
     private final SparePartReceiveOperation receiveOperation;
+    private final ReservationStockOperation reservationStockOperation;
 
     public InventoryService(InventoryRepository inventoryRepository,
                             WorkOrderRepository workOrderRepository,
@@ -79,6 +81,8 @@ public class InventoryService {
         this.jsonMapper = jsonMapper;
         this.clock = clock;
         this.receiveOperation = new SparePartReceiveOperation(inventoryRepository, auditRecorder);
+        this.reservationStockOperation = new ReservationStockOperation(
+                inventoryRepository, workOrderRepository, auditRecorder);
     }
 
     public SparePartPage listSpareParts(InventoryActor actor, int page, int size) {
@@ -169,12 +173,56 @@ public class InventoryService {
         return new ReserveResult(reservation);
     }
 
+    public ReservationMutationResult issue(long reservationId, String rawBody,
+                                           InventoryActor actor, String ip) {
+        requireRole(actor, Set.of("storekeeper"));
+        if (reservationId < 1) {
+            throw ApiException.badRequest("预占 ID 不合法");
+        }
+        BigDecimal quantity = parseQuantityRequest(rawBody);
+        Instant now = clock.instant().truncatedTo(ChronoUnit.MILLIS);
+        ReservationStockOperation.MutationOutcome outcome = reservationStockOperation.issue(
+                reservationId, quantity, actor.userId(), actor.role(),
+                TraceIdFilter.currentTraceId(), ip, now);
+        return ReservationMutationResult.from(outcome);
+    }
+
+    public ReservationMutationResult returnStock(long reservationId, String rawBody,
+                                                 InventoryActor actor, String ip) {
+        requireRole(actor, Set.of("storekeeper"));
+        if (reservationId < 1) {
+            throw ApiException.badRequest("预占 ID 不合法");
+        }
+        BigDecimal quantity = parseQuantityRequest(rawBody);
+        Instant now = clock.instant().truncatedTo(ChronoUnit.MILLIS);
+        ReservationStockOperation.MutationOutcome outcome = reservationStockOperation.returnStock(
+                reservationId, quantity, actor.userId(), actor.role(),
+                TraceIdFilter.currentTraceId(), ip, now);
+        return ReservationMutationResult.from(outcome);
+    }
+
+    public ReservationMutationResult release(long reservationId, InventoryActor actor, String ip) {
+        requireRole(actor, Set.of("supervisor"));
+        if (reservationId < 1) {
+            throw ApiException.badRequest("预占 ID 不合法");
+        }
+        Instant now = clock.instant().truncatedTo(ChronoUnit.MILLIS);
+        ReservationStockOperation.MutationOutcome outcome = reservationStockOperation.release(
+                reservationId, actor.userId(), actor.role(),
+                TraceIdFilter.currentTraceId(), ip, now);
+        return ReservationMutationResult.from(outcome);
+    }
+
     public void validateReceiveRequest(String rawBody) {
         parseReceiveRequest(rawBody);
     }
 
     public void validateReservationRequest(String rawBody) {
         parseReservationRequest(rawBody);
+    }
+
+    public void validateQuantityRequest(String rawBody) {
+        parseQuantityRequest(rawBody);
     }
 
     public ReservationView reservationView(long workOrderId, InventoryActor actor) {
@@ -246,6 +294,14 @@ public class InventoryService {
         }
         BigDecimal quantity = parseQuantity(root.get("quantity"), "quantity");
         return new ReservationCommand(partId, quantity);
+    }
+
+    private BigDecimal parseQuantityRequest(String rawBody) {
+        JsonNode root = parseObject(rawBody);
+        if (!fieldNames(root).equals(QUANTITY_FIELDS)) {
+            throw ApiException.badRequest("请求参数不合法");
+        }
+        return parseQuantity(root.get("quantity"), "quantity");
     }
 
     private static BigDecimal parseQuantity(JsonNode node, String fieldName) {
@@ -329,6 +385,14 @@ public class InventoryService {
 
     public record ReservationView(List<ReservationRecord> reservations,
                                   List<StockMovementRecord> movements) {
+    }
+
+    public record ReservationMutationResult(ReservationRecord reservation, SparePartRecord sparePart,
+                                            StockMovementRecord movement) {
+        static ReservationMutationResult from(ReservationStockOperation.MutationOutcome outcome) {
+            return new ReservationMutationResult(
+                    outcome.reservation(), outcome.sparePart(), outcome.movement());
+        }
     }
 
     private record ReceiveCommand(BigDecimal quantity, String note) {
