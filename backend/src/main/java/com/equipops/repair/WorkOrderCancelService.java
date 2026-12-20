@@ -25,19 +25,14 @@ import com.equipops.inventory.InventoryService.CancelClosureResult;
 import com.equipops.repair.RepairRepository.PauseRecord;
 import com.equipops.shared.audit.AuditEntry;
 import com.equipops.shared.audit.AuditRecorder;
-import com.equipops.shared.canonical.CanonicalJson;
-import com.equipops.shared.canonical.CanonicalizationException;
 import com.equipops.shared.web.ApiException;
+import com.equipops.shared.web.StrictJson;
 import com.equipops.shared.web.TraceIdFilter;
 import com.equipops.workorder.InvalidTransitionException;
 import com.equipops.workorder.WorkOrderActor;
 import com.equipops.workorder.WorkOrderRepository;
 import com.equipops.workorder.WorkOrderRepository.WorkOrderActionState;
 import com.equipops.workorder.WorkOrderRepository.WorkOrderRecord;
-
-import tools.jackson.core.JacksonException;
-import tools.jackson.databind.JsonNode;
-import tools.jackson.databind.json.JsonMapper;
 
 /**
  * Supervisor cancellation with its same-transaction closure: pause interval
@@ -64,7 +59,6 @@ public class WorkOrderCancelService {
     private static final Set<String> CANCELLABLE_STATUSES = Set.of(
             STATUS_PENDING_DISPATCH, STATUS_ASSIGNED, STATUS_ACCEPTED, STATUS_PAUSED);
     private static final int MAX_REASON_CODE_POINTS = 500;
-    private static final Set<String> CANCEL_FIELDS = Set.of("reason");
 
     private final WorkOrderRepository workOrderRepository;
     private final CatalogRepository catalogRepository;
@@ -72,7 +66,6 @@ public class WorkOrderCancelService {
     private final RepairRepository repairRepository;
     private final InventoryService inventoryService;
     private final AuditRecorder auditRecorder;
-    private final JsonMapper jsonMapper;
     private final Clock clock;
 
     public WorkOrderCancelService(WorkOrderRepository workOrderRepository,
@@ -81,7 +74,6 @@ public class WorkOrderCancelService {
                                   RepairRepository repairRepository,
                                   InventoryService inventoryService,
                                   AuditRecorder auditRecorder,
-                                  JsonMapper jsonMapper,
                                   Clock clock) {
         this.workOrderRepository = workOrderRepository;
         this.catalogRepository = catalogRepository;
@@ -89,11 +81,13 @@ public class WorkOrderCancelService {
         this.repairRepository = repairRepository;
         this.inventoryService = inventoryService;
         this.auditRecorder = auditRecorder;
-        this.jsonMapper = jsonMapper;
         this.clock = clock;
     }
 
-    public void validateCancelRequest(String rawBody) {
+    public void validateCancelRequest(long workOrderId, String rawBody) {
+        if (workOrderId < 1) {
+            throw ApiException.badRequest("工单 ID 不合法");
+        }
         parseCancelRequest(rawBody);
     }
 
@@ -229,15 +223,8 @@ public class WorkOrderCancelService {
     }
 
     private String parseCancelRequest(String rawBody) {
-        JsonNode root = parseObject(rawBody);
-        if (!fieldNames(root).equals(CANCEL_FIELDS)) {
-            throw ApiException.badRequest("请求参数不合法");
-        }
-        JsonNode reasonNode = root.get("reason");
-        if (reasonNode == null || !reasonNode.isString()) {
-            throw ApiException.badRequest("reason 必须为字符串");
-        }
-        String reason = reasonNode.stringValue();
+        CancelRequest request = StrictJson.bind(rawBody, CancelRequest.class);
+        String reason = request.reason();
         if (reason.isBlank()) {
             throw ApiException.badRequest("reason 必填");
         }
@@ -245,30 +232,6 @@ public class WorkOrderCancelService {
             throw ApiException.badRequest("reason 超过最大长度");
         }
         return reason;
-    }
-
-    private JsonNode parseObject(String rawBody) {
-        if (rawBody == null || rawBody.isBlank()) {
-            throw ApiException.badRequest("请求参数不合法");
-        }
-        try {
-            CanonicalJson.canonicalize(rawBody);
-            JsonNode root = jsonMapper.readTree(rawBody);
-            if (root == null || !root.isObject()) {
-                throw ApiException.badRequest("请求参数不合法");
-            }
-            return root;
-        } catch (CanonicalizationException | JacksonException exception) {
-            throw ApiException.badRequest("请求参数不合法");
-        }
-    }
-
-    private static Set<String> fieldNames(JsonNode root) {
-        Set<String> names = new HashSet<>();
-        for (String name : root.propertyNames()) {
-            names.add(name);
-        }
-        return names;
     }
 
     private static InvalidTransitionException invalidTransition(long workOrderId, String currentStatus) {

@@ -14,11 +14,9 @@ import com.equipops.shared.audit.AuditEntry;
 import com.equipops.shared.audit.AuditRecorder;
 import com.equipops.shared.security.Role;
 import com.equipops.shared.web.ApiException;
+import com.equipops.shared.web.StrictJson;
 import com.equipops.shared.web.TraceIdFilter;
 import com.equipops.workorder.WorkOrderRepository.WorkOrderActionState;
-
-import tools.jackson.core.JacksonException;
-import tools.jackson.databind.json.JsonMapper;
 
 /**
  * Dispatch and accept transitions. Both lock the work-order row first, apply a
@@ -37,18 +35,15 @@ public class WorkOrderActionService {
     private final WorkOrderRepository workOrderRepository;
     private final UserRepository userRepository;
     private final AuditRecorder auditRecorder;
-    private final JsonMapper jsonMapper;
     private final Clock clock;
 
     public WorkOrderActionService(WorkOrderRepository workOrderRepository,
                                   UserRepository userRepository,
                                   AuditRecorder auditRecorder,
-                                  JsonMapper jsonMapper,
                                   Clock clock) {
         this.workOrderRepository = workOrderRepository;
         this.userRepository = userRepository;
         this.auditRecorder = auditRecorder;
-        this.jsonMapper = jsonMapper;
         this.clock = clock;
     }
 
@@ -102,10 +97,19 @@ public class WorkOrderActionService {
                 technician.id(), now, state.acceptedAt(), now);
     }
 
-    public void validateDispatchRequest(String rawBody) {
+    public void validateDispatchRequest(long workOrderId, String rawBody) {
+        if (workOrderId < 1) {
+            throw ApiException.badRequest("工单 ID 不合法");
+        }
         DispatchRequest request = parseDispatchRequest(rawBody);
         if (request.technician_id() == null || request.technician_id() < 1) {
             throw ApiException.badRequest("technician_id 不合法");
+        }
+    }
+
+    public void validateAcceptRequest(long workOrderId) {
+        if (workOrderId < 1) {
+            throw ApiException.badRequest("工单 ID 不合法");
         }
     }
 
@@ -168,18 +172,7 @@ public class WorkOrderActionService {
     }
 
     private DispatchRequest parseDispatchRequest(String rawBody) {
-        if (rawBody == null || rawBody.isBlank()) {
-            throw ApiException.badRequest("请求参数不合法");
-        }
-        try {
-            DispatchRequest parsed = jsonMapper.readValue(rawBody, DispatchRequest.class);
-            if (parsed == null) {
-                throw ApiException.badRequest("请求参数不合法");
-            }
-            return parsed;
-        } catch (JacksonException exception) {
-            throw ApiException.badRequest("请求参数不合法");
-        }
+        return StrictJson.bind(rawBody, DispatchRequest.class);
     }
 
     private static InvalidTransitionException invalidTransition(long workOrderId, String currentStatus,

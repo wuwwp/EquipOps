@@ -1,4 +1,6 @@
 package com.equipops.workorder;
 
-public record DispatchRequest(Long technician_id) {
+import com.equipops.shared.web.StrictField;
+
+public record DispatchRequest(@StrictField(required = true) Long technician_id) {
 }

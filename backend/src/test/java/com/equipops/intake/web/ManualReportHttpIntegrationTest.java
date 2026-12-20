@@ -43,6 +43,7 @@ import com.equipops.testsupport.InMemoryIntakeRepository;
 import com.equipops.testsupport.InMemoryUserRepository;
 import com.equipops.testsupport.InMemoryWorkOrderRepository;
 import com.equipops.testsupport.MutableClock;
+import com.equipops.testsupport.OpenApiSchemaValidator;
 import com.equipops.testsupport.RecordingAuditRecorder;
 import com.equipops.testsupport.TestTransactionRunner;
 import com.equipops.workorder.WorkOrderRepository.WorkOrderRecord;
@@ -301,8 +302,9 @@ class ManualReportHttpIntegrationTest {
         assertThat(record.endpoint()).isEqualTo("POST /api/work-orders");
         assertThat(record.idempotencyKey()).isEqualTo("create-key-0001");
         assertThat(record.responseStatus()).isEqualTo(201);
-        assertThat(record.requestHash()).isEqualTo(HashService.requestHash(
-                "POST", "/api/work-orders", null, body));
+        // Independently computed fixed expectation (reference implementation outside production HashService).
+        assertThat(record.requestHash())
+                .isEqualTo("c90ad7047fb19958c9b2a5bbf30c4278b8cdc9024117789c6a08835cac620433");
         assertThat(record.responseBody()).contains("WO-20261217-0001");
     }
 
@@ -496,6 +498,13 @@ class ManualReportHttpIntegrationTest {
                         .replaceFirst("}$", ",\"extra\":true}"),
                 "{\"equipment_id\":100,\"equipment_id\":101,\"fault_type_code\":\"overheat\","
                         + "\"description\":\"重复键\"}",
+                "{\"equipment_id\":100.75,\"fault_type_code\":\"overheat\",\"description\":\"x\"}",
+                "{\"equipment_id\":\"100\",\"fault_type_code\":\"overheat\",\"description\":\"x\"}",
+                "{\"equipment_id\":100,\"fault_type_code\":\"overheat\",\"description\":123}",
+                "{\"equipment_id\":100,\"fault_type_code\":\"overheat\",\"description\":\"x\","
+                        + "\"is_downtime\":\"false\"}",
+                "{\"equipment_id\":100,\"fault_type_code\":\"overheat\",\"description\":\"x\","
+                        + "\"occurred_at\":null}",
                 "{");
         for (String invalidBody : invalidBodies) {
             HttpResponse<String> invalid = postManual("valid-key-0003", invalidBody, operatorToken, Map.of());
@@ -551,6 +560,22 @@ class ManualReportHttpIntegrationTest {
                 operatorToken, Map.of());
         assertThat(typeErrorReplay.statusCode()).isEqualTo(400);
         assertThat(json(typeErrorReplay).get("code")).isEqualTo("VALIDATION_ERROR");
+        HttpResponse<String> coercionReplay = postManual("idem-key-0001",
+                "{\"equipment_id\":\"100\",\"fault_type_code\":\"overheat\",\"description\":\"x\"}",
+                operatorToken, Map.of());
+        assertThat(coercionReplay.statusCode()).isEqualTo(400);
+        assertThat(json(coercionReplay).get("code")).isEqualTo("VALIDATION_ERROR");
+        HttpResponse<String> duplicateKeyReplay = postManual("idem-key-0001",
+                "{\"equipment_id\":100,\"equipment_id\":100,\"fault_type_code\":\"overheat\","
+                        + "\"description\":\"x\"}",
+                operatorToken, Map.of());
+        assertThat(duplicateKeyReplay.statusCode()).isEqualTo(400);
+        assertThat(json(duplicateKeyReplay).get("code")).isEqualTo("VALIDATION_ERROR");
+        HttpResponse<String> unknownFieldReplay = postManual("idem-key-0001",
+                "{\"equipment_id\":100,\"fault_type_code\":\"overheat\",\"description\":\"x\",\"extra\":1}",
+                operatorToken, Map.of());
+        assertThat(unknownFieldReplay.statusCode()).isEqualTo(400);
+        assertThat(json(unknownFieldReplay).get("code")).isEqualTo("VALIDATION_ERROR");
         assertThat(workOrderRepository.allOrders()).hasSize(1);
         assertThat(intakeRepository.equipmentEvents()).hasSize(1);
         assertThat(intakeRepository.sourceEvents()).hasSize(1);
@@ -594,6 +619,83 @@ class ManualReportHttpIntegrationTest {
         long supervisorOrderId = ((Number) supervisorBody.get("work_order_id")).longValue();
         WorkOrderRecord supervisorOrder = workOrderRepository.findById(supervisorOrderId).orElseThrow();
         assertThat(supervisorOrder.reporterId()).isEqualTo(supervisorId);
+    }
+
+    @Test
+    void mediaTypeNegotiationRejectsBeforeClaimAndIdempotency() throws Exception {
+        String validBody = reportBody(EQUIPMENT_CP01_001, "overheat", "媒体类型测试", false, null, null, null);
+
+        HttpResponse<String> notAcceptable = sendRaw("POST", "/api/work-orders", validBody,
+                "application/json", "application/xml", "media-key-0001", operatorToken);
+        assertThat(notAcceptable.statusCode()).isEqualTo(406);
+        assertErrorEnvelope(notAcceptable, "NOT_ACCEPTABLE");
+        assertThat(idempotencyStore.allRecords()).isEmpty();
+        assertThat(workOrderRepository.allOrders()).isEmpty();
+        assertThat(auditRecorder.entries()).isEmpty();
+
+        HttpResponse<String> invalidJsonWithXmlAccept = sendRaw("POST", "/api/work-orders", "{",
+                "application/json", "application/xml", "media-key-0001", operatorToken);
+        assertThat(invalidJsonWithXmlAccept.statusCode()).isEqualTo(406);
+        assertErrorEnvelope(invalidJsonWithXmlAccept, "NOT_ACCEPTABLE");
+        assertThat(idempotencyStore.allRecords()).isEmpty();
+
+        HttpResponse<String> retried = sendRaw("POST", "/api/work-orders", validBody,
+                "application/json", "application/json", "media-key-0001", operatorToken);
+        assertThat(retried.statusCode()).isEqualTo(201);
+        assertThat(retried.headers().firstValue("Idempotent-Replay")).isEmpty();
+        long workOrderId = ((Number) json(retried).get("work_order_id")).longValue();
+        assertThat(idempotencyStore.allRecords()).hasSize(1);
+
+        String secondBody = reportBody(EQUIPMENT_CP01_002, "noise", "媒体类型第三次", false, null, null, null);
+        HttpResponse<String> unsupported = sendRaw("POST", "/api/work-orders", secondBody,
+                "application/xml", "application/json", "media-key-0002", operatorToken);
+        assertThat(unsupported.statusCode()).isEqualTo(415);
+        assertErrorEnvelope(unsupported, "UNSUPPORTED_MEDIA_TYPE");
+        assertThat(idempotencyStore.allRecords())
+                .noneMatch(record -> record.idempotencyKey().equals("media-key-0002"));
+        HttpResponse<String> retryAfter415 = sendRaw("POST", "/api/work-orders", secondBody,
+                "application/json", "application/json", "media-key-0002", operatorToken);
+        assertThat(retryAfter415.statusCode()).isEqualTo(201);
+        assertThat(retryAfter415.headers().firstValue("Idempotent-Replay")).isEmpty();
+
+        HttpResponse<String> dispatchUnsupported = sendRaw("POST",
+                "/api/work-orders/" + workOrderId + "/dispatch",
+                "{\"technician_id\":" + technicianId + "}",
+                "application/xml", "application/json", "media-dispatch-0001", supervisorToken);
+        assertThat(dispatchUnsupported.statusCode()).isEqualTo(415);
+        assertErrorEnvelope(dispatchUnsupported, "UNSUPPORTED_MEDIA_TYPE");
+        assertThat(idempotencyStore.allRecords())
+                .noneMatch(record -> record.idempotencyKey().equals("media-dispatch-0001"));
+        assertThat(workOrderRepository.findById(workOrderId).orElseThrow().status())
+                .isEqualTo("pending_dispatch");
+        HttpResponse<String> dispatchRetry = sendRaw("POST",
+                "/api/work-orders/" + workOrderId + "/dispatch",
+                "{\"technician_id\":" + technicianId + "}",
+                "application/json", "application/json", "media-dispatch-0001", supervisorToken);
+        assertThat(dispatchRetry.statusCode()).isEqualTo(200);
+        assertThat(dispatchRetry.headers().firstValue("Idempotent-Replay")).isEmpty();
+        assertThat(workOrderRepository.findById(workOrderId).orElseThrow().status())
+                .isEqualTo("assigned");
+
+        HttpResponse<String> readNotAcceptable = sendRaw("GET", "/api/equipment", null,
+                null, "application/xml", null, operatorToken);
+        assertThat(readNotAcceptable.statusCode()).isEqualTo(406);
+        assertErrorEnvelope(readNotAcceptable, "NOT_ACCEPTABLE");
+        HttpResponse<String> readAccepted = sendRaw("GET", "/api/equipment", null,
+                null, "application/json", null, operatorToken);
+        assertThat(readAccepted.statusCode()).isEqualTo(200);
+
+        HttpResponse<String> methodNotAllowed = sendRaw("DELETE", "/api/work-orders", null,
+                null, "application/json", null, operatorToken);
+        assertThat(methodNotAllowed.statusCode()).isEqualTo(405);
+        assertErrorEnvelope(methodNotAllowed, "METHOD_NOT_ALLOWED");
+
+        HttpResponse<String> unauthenticatedNotAcceptable = sendRaw("POST", "/api/work-orders", validBody,
+                "application/json", "application/xml", "media-unauth-0001", null);
+        assertThat(unauthenticatedNotAcceptable.statusCode()).isEqualTo(401);
+        assertErrorEnvelope(unauthenticatedNotAcceptable, "AUTH_INVALID_CREDENTIALS");
+        assertThat(idempotencyStore.allRecords())
+                .noneMatch(record -> record.idempotencyKey().equals("media-unauth-0001"));
     }
 
     @Test
@@ -701,6 +803,37 @@ class ManualReportHttpIntegrationTest {
         }
         headers.forEach(builder::header);
         return httpClient.send(builder.build(), HttpResponse.BodyHandlers.ofString());
+    }
+
+    private HttpResponse<String> sendRaw(String method, String path, String body,
+                                         String contentType, String accept,
+                                         String idempotencyKey, String bearerToken) throws Exception {
+        HttpRequest.Builder builder = HttpRequest.newBuilder(URI.create("http://localhost:" + port + path));
+        if (contentType != null) {
+            builder.header("Content-Type", contentType);
+        }
+        if (accept != null) {
+            builder.header("Accept", accept);
+        }
+        if (idempotencyKey != null) {
+            builder.header("Idempotency-Key", idempotencyKey);
+        }
+        if (bearerToken != null) {
+            builder.header("Authorization", "Bearer " + bearerToken);
+        }
+        builder.method(method, body == null
+                ? HttpRequest.BodyPublishers.noBody()
+                : HttpRequest.BodyPublishers.ofString(body));
+        return httpClient.send(builder.build(), HttpResponse.BodyHandlers.ofString());
+    }
+
+    private void assertErrorEnvelope(HttpResponse<String> response, String expectedCode) {
+        assertThat(response.headers().firstValue("Content-Type"))
+                .hasValueSatisfying(value -> assertThat(value).startsWith("application/json"));
+        Map<String, Object> body = json(response);
+        assertThat(body.get("code")).isEqualTo(expectedCode);
+        assertTraceEnvelope(response, body);
+        OpenApiSchemaValidator.validate("ErrorResponse", response.body());
     }
 
     private HttpResponse<String> postBytes(byte[] body, String bearerToken,

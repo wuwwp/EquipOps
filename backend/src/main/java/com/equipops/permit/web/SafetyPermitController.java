@@ -67,7 +67,7 @@ public class SafetyPermitController {
         String ip = httpRequest.getRemoteAddr();
         IdempotencyKeys.requireValid(idempotencyKey);
         String rawBody = StrictRequestBody.decode(rawBodyBytes);
-        safetyPermitService.validateConfirmationRequest(rawBody);
+        safetyPermitService.validateConfirmationRequest(workOrderId, rawBody);
         IdempotencyRequest request = new IdempotencyRequest(
                 user.id(),
                 CONFIRM_ENDPOINT,
@@ -106,7 +106,7 @@ public class SafetyPermitController {
         String ip = httpRequest.getRemoteAddr();
         IdempotencyKeys.requireValid(idempotencyKey);
         String rawBody = StrictRequestBody.decode(rawBodyBytes);
-        safetyPermitService.validateReviewRequest(rawBody);
+        safetyPermitService.validateReviewRequest(workOrderId, rawBody);
         IdempotencyRequest request = new IdempotencyRequest(
                 user.id(),
                 REVIEW_ENDPOINT,

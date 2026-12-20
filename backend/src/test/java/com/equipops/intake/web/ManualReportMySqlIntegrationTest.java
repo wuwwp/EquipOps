@@ -271,8 +271,9 @@ class ManualReportMySqlIntegrationTest {
                 "select * from idempotency_record where actor_id = ? and endpoint = 'POST /api/work-orders' "
                         + "and idempotency_key = 'mysql-create-0001'", operatorId);
         assertThat(idempotency.get("state")).isEqualTo("completed");
-        assertThat(idempotency.get("request_hash")).isEqualTo(
-                HashService.requestHash("POST", "/api/work-orders", null, body));
+        // Independently computed fixed expectation (seeded CP-01-001 id is deterministic; reference hash outside HashService).
+        assertThat(idempotency.get("request_hash"))
+                .isEqualTo("6f095c4de22945cf76f9afb68a74afb8827800f7af0bf4ea56f9673f36aff5c2");
         assertThat(((Number) idempotency.get("response_status")).intValue()).isEqualTo(201);
         assertThat(jsonText(idempotency.get("response_body"))).contains("WO-20261217-0001");
         assertThat(timestamp(idempotency.get("completed_at"))).isEqualTo(T0);

@@ -14,13 +14,18 @@ import java.time.ZoneOffset;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.boot.test.context.TestConfiguration;
 import org.springframework.boot.test.web.server.LocalServerPort;
+import org.springframework.context.annotation.Bean;
+import org.springframework.context.annotation.Import;
+import org.springframework.context.annotation.Primary;
 import org.springframework.core.env.Environment;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 
 import com.equipops.shared.security.JwtTokenService;
 import com.equipops.shared.web.TraceIdFilter;
+import com.equipops.testsupport.TestTransactionRunner;
 
 import tools.jackson.databind.json.JsonMapper;
 
@@ -44,7 +49,18 @@ import tools.jackson.databind.json.JsonMapper;
                 "ALARM_API_KEY=test-alarm-key",
                 "ALARM_API_KEY_PREVIOUS=old-alarm-key"
         })
+@Import(ApplicationContextSmokeTest.TestConfig.class)
 class ApplicationContextSmokeTest {
+
+    @TestConfiguration(proxyBeanMethods = false)
+    static class TestConfig {
+
+        @Bean
+        @Primary
+        TestTransactionRunner testTransactionRunner() {
+            return new TestTransactionRunner();
+        }
+    }
 
     record Sample(Instant occurredAt, BigDecimal quantity) {
     }

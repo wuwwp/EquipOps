@@ -26,16 +26,13 @@ import com.equipops.repair.RepairRepository.RepairRecordRecord;
 import com.equipops.shared.audit.AuditEntry;
 import com.equipops.shared.audit.AuditRecorder;
 import com.equipops.shared.web.ApiException;
+import com.equipops.shared.web.StrictJson;
 import com.equipops.shared.web.TraceIdFilter;
 import com.equipops.workorder.InvalidTransitionException;
 import com.equipops.workorder.WorkOrderActor;
 import com.equipops.workorder.WorkOrderRepository;
 import com.equipops.workorder.WorkOrderRepository.WorkOrderLifecycleState;
 import com.equipops.workorder.WorkOrderRepository.WorkOrderRecord;
-
-import tools.jackson.core.JacksonException;
-import tools.jackson.databind.JsonNode;
-import tools.jackson.databind.json.JsonMapper;
 
 /**
  * Submit-acceptance, operator acceptance and supervisor close transitions.
@@ -62,7 +59,6 @@ public class WorkOrderAcceptanceService {
 
     private static final int MAX_AUDIT_TEXT_LENGTH = 500;
     private static final int MAX_TEXT_UTF8_BYTES = 65535;
-    private static final Set<String> ACCEPTANCE_FIELDS = Set.of("result", "comment", "rework_reason");
 
     private final WorkOrderRepository workOrderRepository;
     private final CatalogRepository catalogRepository;
@@ -71,7 +67,6 @@ public class WorkOrderAcceptanceService {
     private final InventoryRepository inventoryRepository;
     private final DowntimeRepository downtimeRepository;
     private final AuditRecorder auditRecorder;
-    private final JsonMapper jsonMapper;
     private final Clock clock;
 
     public WorkOrderAcceptanceService(WorkOrderRepository workOrderRepository,
@@ -81,7 +76,6 @@ public class WorkOrderAcceptanceService {
                                       InventoryRepository inventoryRepository,
                                       DowntimeRepository downtimeRepository,
                                       AuditRecorder auditRecorder,
-                                      JsonMapper jsonMapper,
                                       Clock clock) {
         this.workOrderRepository = workOrderRepository;
         this.catalogRepository = catalogRepository;
@@ -90,7 +84,6 @@ public class WorkOrderAcceptanceService {
         this.inventoryRepository = inventoryRepository;
         this.downtimeRepository = downtimeRepository;
         this.auditRecorder = auditRecorder;
-        this.jsonMapper = jsonMapper;
         this.clock = clock;
     }
 
@@ -335,77 +328,51 @@ public class WorkOrderAcceptanceService {
         return new CloseResult(workOrderId, state.orderNo(), STATUS_COMPLETED, now, now, actor.userId());
     }
 
-    public void validateSubmitAcceptanceRequest(String rawBody) {
+    public void validateSubmitAcceptanceRequest(long workOrderId, String rawBody) {
+        requirePositiveWorkOrderId(workOrderId);
         // No request body is defined for this endpoint; strict UTF-8 decoding
         // already happens in the controller before idempotency claim/replay.
     }
 
-    public void validateAcceptanceRequest(String rawBody) {
+    public void validateAcceptanceRequest(long workOrderId, String rawBody) {
+        requirePositiveWorkOrderId(workOrderId);
         parseAcceptanceRequest(rawBody);
     }
 
-    public void validateCloseRequest(String rawBody) {
+    public void validateCloseRequest(long workOrderId, String rawBody) {
+        requirePositiveWorkOrderId(workOrderId);
         // No request body is defined for this endpoint; strict UTF-8 decoding
         // already happens in the controller before idempotency claim/replay.
     }
 
+    private static void requirePositiveWorkOrderId(long workOrderId) {
+        if (workOrderId < 1) {
+            throw ApiException.badRequest("工单 ID 不合法");
+        }
+    }
+
     private ValidatedAcceptance parseAcceptanceRequest(String rawBody) {
-        JsonNode root = parseObject(rawBody);
-        Set<String> names = fieldNames(root);
-        if (!ACCEPTANCE_FIELDS.containsAll(names) || !names.contains("result")) {
-            throw ApiException.badRequest("请求参数不合法");
-        }
-        JsonNode resultNode = root.get("result");
-        if (resultNode == null || !resultNode.isString()) {
-            throw ApiException.badRequest("result 不合法");
-        }
-        String result = resultNode.stringValue();
+        AcceptanceRequest request = StrictJson.bind(rawBody, AcceptanceRequest.class);
+        String result = request.result();
         if (!RESULT_PASSED.equals(result) && !RESULT_REJECTED.equals(result)) {
             throw ApiException.badRequest("result 不合法");
         }
-        String comment = optionalText(root.get("comment"), "comment");
-        String reworkReason = optionalText(root.get("rework_reason"), "rework_reason");
+        String comment = optionalText(request.comment(), "comment");
+        String reworkReason = optionalText(request.rework_reason(), "rework_reason");
         if (RESULT_REJECTED.equals(result) && (reworkReason == null || reworkReason.isBlank())) {
             throw ApiException.badRequest("rework_reason 必填");
         }
         return new ValidatedAcceptance(result, comment, reworkReason);
     }
 
-    private static String optionalText(JsonNode node, String fieldName) {
-        if (node == null || node.isNull()) {
+    private static String optionalText(String value, String fieldName) {
+        if (value == null) {
             return null;
         }
-        if (!node.isString()) {
-            throw ApiException.badRequest(fieldName + " 必须为字符串");
-        }
-        String value = node.stringValue();
         if (value.getBytes(StandardCharsets.UTF_8).length > MAX_TEXT_UTF8_BYTES) {
             throw ApiException.badRequest(fieldName + " 超过最大长度");
         }
         return value;
-    }
-
-    private JsonNode parseObject(String rawBody) {
-        if (rawBody == null || rawBody.isBlank()) {
-            throw ApiException.badRequest("请求参数不合法");
-        }
-        try {
-            JsonNode root = jsonMapper.readTree(rawBody);
-            if (root == null || !root.isObject()) {
-                throw ApiException.badRequest("请求参数不合法");
-            }
-            return root;
-        } catch (JacksonException exception) {
-            throw ApiException.badRequest("请求参数不合法");
-        }
-    }
-
-    private static Set<String> fieldNames(JsonNode root) {
-        Set<String> names = new HashSet<>();
-        for (String name : root.propertyNames()) {
-            names.add(name);
-        }
-        return names;
     }
 
     private void updateEquipmentStatusAfterLeavingInProgress(long equipmentId, long workOrderId,

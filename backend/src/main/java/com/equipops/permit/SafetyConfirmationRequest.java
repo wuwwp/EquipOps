@@ -2,5 +2,9 @@ package com.equipops.permit;
 
 import java.util.List;
 
-public record SafetyConfirmationRequest(Integer expected_version, List<SafetyCheckInput> checks) {
+import com.equipops.shared.web.StrictField;
+
+public record SafetyConfirmationRequest(
+        @StrictField(required = true) Integer expected_version,
+        @StrictField(required = true) List<SafetyCheckInput> checks) {
 }

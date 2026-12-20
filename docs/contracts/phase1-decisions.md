@@ -121,3 +121,14 @@
 - 已登录但接口整体不允许该角色：403（如非主管访问 `/api/audit-logs`、备件员访问 `/api/work-orders/{id}/safety-permits`）。
 - 工单不存在、超出数据范围、备件员工单没有预占/流水关联、子资源所属工单不可见：统一 404 `NOT_FOUND`。
 - 详情/子资源中因角色不可见的字段块直接不下发，不返回 403。
+
+## 6. 第一轮独立审计硬化决策（2026-12-20）
+
+来源：提交 `def4c0c` 的第一轮独立只读审计（幂等与请求预校验，10 项：P1 5 / P2 4 / P3 1），不改变既有业务规则。
+
+- **统一严格 JSON 请求解析**：所有 JSON 请求入口（含登录、人工报修、模拟/外部告警、来源事件裁决、安全许可、派发/接单/进度/维修记录/验收/关单/取消、库存预占/发料/退库/释放/入库）在 DTO 绑定前做严格原始 JSON 解析并拒绝任意层级重复键；禁止标量强转（如 `100.75`→整数、`"100"`→整数、数字→字符串、字符串→布尔）；未知字段拒绝，缺失必填/显式 `null`（非 OpenAPI nullable）分别拒绝；外部告警在原始 JSON 上先完成重复键检查再绑定 DTO 与构造 payload，禁止重复键后值覆盖。
+- **规范化与 query 硬化**：拒绝字符串、对象键、文本与 query 解码结果中的孤立 UTF-16 代理字符（错误类别 `INVALID_ENCODING`，不得替换为 `?`），合法成对代理保留；规范化/哈希统一严格 UTF-8 `REPORT`；query 百分号解码仅接受 ASCII `[0-9A-Fa-f]`，拒绝全角数字；新增 12 组独立固定硬化向量（`hardening-vectors.jsonl`）及对应黄金测试；测试中的请求哈希期望值改为独立硬编码期望或固定向量，不用生产 `HashService` 自验。
+- **媒体类型前置协商**：`/api/**` 在 Spring Security 之后（`@Order(-90)`）、进入 Controller 与幂等执行器之前完成协商；`Accept` 与 `application/json` 不兼容 → 406 `NOT_ACCEPTABLE`，带 JSON 请求体的接口 `Content-Type` 非 JSON → 415 `UNSUPPORTED_MEDIA_TYPE`；失败均输出统一 JSON 错误体，不 claim 幂等键、不写业务数据/审计，后续同键合法 JSON 重试正常执行；非法 JSON + 不兼容 Accept 返回确定的 406（非空体/500）；认证优先于媒体协商（未登录的受保护接口仍 401）。OpenAPI 外部告警补 404，并为各操作补充通用 405/406/415/500 响应定义；错误码枚举新增 `NOT_ACCEPTABLE`、`UNSUPPORTED_MEDIA_TYPE`（24→26），`tooling/contract-check` 同步。
+- **幂等键大小写敏感（V2 迁移）**：新增 `V2__idempotency_ascii_binary.sql`，不修改已执行基线 `V1__core_schema.sql`；`idempotency_record.endpoint`、`idempotency_key`、`owner_token` 改为 `ascii` 字符集 + `ascii_bin` 排序规则，长度、非空与 `(actor_id, endpoint, idempotency_key)` 唯一索引不变；`Report-0101` 与 `report-0101` 为不同作用域，大小写不同的 `owner_token` 不能完成或清理对方记录；内存实现与 MySQL 行为一致。
+- **幂等 claim 前静态校验**：全部 20 个幂等写接口在构造幂等请求与 claim 之前完成正整数路径 ID、路径参数及请求体静态格式/范围/十进制精度校验（复用 Service 校验函数）；新键非法请求 400 且不产生幂等记录，复用已完成成功键再发非法路径 ID/静态请求同样 400，不返回 409 冲突或回放旧响应。
+- **幂等执行器与事务配置**：`store.claim` 与带 `owner_token` 条件的失败清理对 MySQL 1213/1205 锁错误各做有界重试（最多重试 2 次、共 3 次尝试）；claim 耗尽返回 409 `IDEMPOTENCY_IN_PROGRESS` 并记录诊断日志；清理删除影响 0 行仍按冻结口径返回 409 `IDEMPOTENCY_OWNER_LOST`（不掩盖为原业务错误）；清理 SQL 在锁错误重试耗尽时不删除记录、保留原 `processing`/`owner_token` 供租约接管或过期清理兜底，并向调用方返回原业务异常/失败结果，同时记录 `outcome` 日志。删除生产 `IdempotencyConfig` 无事务管理器直接执行回退：生产配置缺少 `PlatformTransactionManager` 时启动/创建 bean 失败并给出明确信息，内存 HTTP 测试显式注入 `TestTransactionRunner` 等测试执行器。

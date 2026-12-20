@@ -67,7 +67,7 @@ public class WorkOrderAcceptanceController {
         String ip = httpRequest.getRemoteAddr();
         IdempotencyKeys.requireValid(idempotencyKey);
         String rawBody = StrictRequestBody.decode(rawBodyBytes);
-        workOrderAcceptanceService.validateSubmitAcceptanceRequest(rawBody);
+        workOrderAcceptanceService.validateSubmitAcceptanceRequest(workOrderId, rawBody);
         IdempotencyRequest request = new IdempotencyRequest(
                 user.id(), SUBMIT_ACCEPTANCE_ENDPOINT, idempotencyKey, "POST",
                 httpRequest.getRequestURI(), httpRequest.getQueryString(), null);
@@ -101,7 +101,7 @@ public class WorkOrderAcceptanceController {
         String ip = httpRequest.getRemoteAddr();
         IdempotencyKeys.requireValid(idempotencyKey);
         String rawBody = StrictRequestBody.decode(rawBodyBytes);
-        workOrderAcceptanceService.validateAcceptanceRequest(rawBody);
+        workOrderAcceptanceService.validateAcceptanceRequest(workOrderId, rawBody);
         IdempotencyRequest request = new IdempotencyRequest(
                 user.id(), ACCEPTANCE_ENDPOINT, idempotencyKey, "POST",
                 httpRequest.getRequestURI(), httpRequest.getQueryString(), rawBody);
@@ -134,7 +134,7 @@ public class WorkOrderAcceptanceController {
         String ip = httpRequest.getRemoteAddr();
         IdempotencyKeys.requireValid(idempotencyKey);
         String rawBody = StrictRequestBody.decode(rawBodyBytes);
-        workOrderAcceptanceService.validateCloseRequest(rawBody);
+        workOrderAcceptanceService.validateCloseRequest(workOrderId, rawBody);
         IdempotencyRequest request = new IdempotencyRequest(
                 user.id(), CLOSE_ENDPOINT, idempotencyKey, "POST",
                 httpRequest.getRequestURI(), httpRequest.getQueryString(), null);

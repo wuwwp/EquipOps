@@ -1,6 +1,7 @@
 package com.equipops.shared.canonical;
 
 import java.nio.ByteBuffer;
+import java.nio.CharBuffer;
 import java.nio.charset.CharacterCodingException;
 import java.nio.charset.CodingErrorAction;
 import java.nio.charset.StandardCharsets;
@@ -8,6 +9,7 @@ import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.HashSet;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 import java.util.TreeMap;
@@ -54,9 +56,18 @@ public final class CanonicalJson {
         } catch (CanonicalizationException exception) {
             throw exception;
         } catch (JacksonException exception) {
+            if (isLoneSurrogateFailure(exception)) {
+                throw new CanonicalizationException(CanonicalizationException.ErrorKind.INVALID_ENCODING,
+                        "lone UTF-16 surrogate is not allowed", exception);
+            }
             throw new CanonicalizationException(CanonicalizationException.ErrorKind.INVALID_JSON,
                     "invalid JSON: " + exception.getMessage(), exception);
         }
+    }
+
+    private static boolean isLoneSurrogateFailure(JacksonException exception) {
+        String message = exception.getMessage();
+        return message != null && message.toLowerCase(Locale.ROOT).contains("surrogate");
     }
 
     public static String canonicalize(byte[] utf8Json) {
@@ -91,6 +102,29 @@ public final class CanonicalJson {
         } catch (CharacterCodingException exception) {
             throw new CanonicalizationException(CanonicalizationException.ErrorKind.INVALID_ENCODING,
                     "input is not valid UTF-8", exception);
+        }
+    }
+
+    /**
+     * Encodes text as UTF-8 with REPORT error action so unpaired UTF-16
+     * surrogates are rejected instead of being silently replaced with '?'.
+     */
+    public static byte[] encodeUtf8(String text) {
+        if (text == null) {
+            throw new CanonicalizationException(CanonicalizationException.ErrorKind.INVALID_ENCODING,
+                    "UTF-8 text input is null");
+        }
+        try {
+            ByteBuffer encoded = StandardCharsets.UTF_8.newEncoder()
+                    .onMalformedInput(CodingErrorAction.REPORT)
+                    .onUnmappableCharacter(CodingErrorAction.REPORT)
+                    .encode(CharBuffer.wrap(text));
+            byte[] bytes = new byte[encoded.remaining()];
+            encoded.get(bytes);
+            return bytes;
+        } catch (CharacterCodingException exception) {
+            throw new CanonicalizationException(CanonicalizationException.ErrorKind.INVALID_ENCODING,
+                    "text cannot be encoded as UTF-8", exception);
         }
     }
 
@@ -168,6 +202,10 @@ public final class CanonicalJson {
         for (int i = 0; i < value.length(); ) {
             int codePoint = value.codePointAt(i);
             i += Character.charCount(codePoint);
+            if (codePoint >= 0xD800 && codePoint <= 0xDFFF) {
+                throw new CanonicalizationException(CanonicalizationException.ErrorKind.INVALID_ENCODING,
+                        "lone UTF-16 surrogate is not allowed");
+            }
             switch (codePoint) {
                 case '"' -> builder.append("\\\"");
                 case '\\' -> builder.append("\\\\");

@@ -1,4 +1,8 @@
 package com.equipops.identity.web;
 
-public record LoginRequest(String username, String password) {
+import com.equipops.shared.web.StrictField;
+
+public record LoginRequest(
+        @StrictField(required = true) String username,
+        @StrictField(required = true) String password) {
 }

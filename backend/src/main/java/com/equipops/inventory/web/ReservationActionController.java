@@ -59,7 +59,7 @@ public class ReservationActionController {
         String ip = httpRequest.getRemoteAddr();
         IdempotencyKeys.requireValid(idempotencyKey);
         String rawBody = StrictRequestBody.decode(rawBodyBytes);
-        inventoryService.validateQuantityRequest(rawBody);
+        inventoryService.validateQuantityRequest(reservationId, rawBody);
         IdempotencyRequest request = new IdempotencyRequest(
                 user.id(), ISSUE_ENDPOINT, idempotencyKey, "POST",
                 httpRequest.getRequestURI(), httpRequest.getQueryString(), rawBody);
@@ -87,7 +87,7 @@ public class ReservationActionController {
         String ip = httpRequest.getRemoteAddr();
         IdempotencyKeys.requireValid(idempotencyKey);
         String rawBody = StrictRequestBody.decode(rawBodyBytes);
-        inventoryService.validateQuantityRequest(rawBody);
+        inventoryService.validateQuantityRequest(reservationId, rawBody);
         IdempotencyRequest request = new IdempotencyRequest(
                 user.id(), RETURN_ENDPOINT, idempotencyKey, "POST",
                 httpRequest.getRequestURI(), httpRequest.getQueryString(), rawBody);
@@ -113,6 +113,7 @@ public class ReservationActionController {
         InventoryActor actor = new InventoryActor(user.id(), user.role(), user.workshop());
         String ip = httpRequest.getRemoteAddr();
         IdempotencyKeys.requireValid(idempotencyKey);
+        inventoryService.validateReleaseRequest(reservationId);
         IdempotencyRequest request = new IdempotencyRequest(
                 user.id(), RELEASE_ENDPOINT, idempotencyKey, "POST",
                 httpRequest.getRequestURI(), httpRequest.getQueryString(), null);

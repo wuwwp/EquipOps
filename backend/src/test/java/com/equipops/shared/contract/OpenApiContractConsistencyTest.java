@@ -15,6 +15,10 @@ import java.util.TreeSet;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.boot.test.context.TestConfiguration;
+import org.springframework.context.annotation.Bean;
+import org.springframework.context.annotation.Import;
+import org.springframework.context.annotation.Primary;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.web.bind.annotation.RequestMethod;
@@ -22,6 +26,7 @@ import org.springframework.web.servlet.mvc.method.RequestMappingInfo;
 import org.springframework.web.servlet.mvc.method.annotation.RequestMappingHandlerMapping;
 
 import com.equipops.shared.contract.ContractRouteChecker.CheckResult;
+import com.equipops.testsupport.TestTransactionRunner;
 
 import org.yaml.snakeyaml.Yaml;
 
@@ -33,7 +38,18 @@ import org.yaml.snakeyaml.Yaml;
                         + "com.baomidou.mybatisplus.autoconfigure.MybatisPlusAutoConfiguration",
                 "JWT_SECRET=test-jwt-secret-at-least-32-bytes-long"
         })
+@Import(OpenApiContractConsistencyTest.TestConfig.class)
 class OpenApiContractConsistencyTest {
+
+    @TestConfiguration(proxyBeanMethods = false)
+    static class TestConfig {
+
+        @Bean
+        @Primary
+        TestTransactionRunner testTransactionRunner() {
+            return new TestTransactionRunner();
+        }
+    }
 
     private static final Path CONTRACT_PATH = Path.of("..", "openapi", "equipops-v1.yaml");
 
@@ -97,6 +113,59 @@ class OpenApiContractConsistencyTest {
         assertThat(result.missingRoutes()).isEmpty();
         assertThatCode(() -> ContractRouteChecker.requireNoDrift(contract, contract, false))
                 .doesNotThrowAnyException();
+    }
+
+    @Test
+    @SuppressWarnings("unchecked")
+    void contractDeclaresCommonErrorResponsesAndNewErrorCodes() throws Exception {
+        Map<String, Object> document = readContractDocument();
+        Map<String, Object> components = (Map<String, Object>) document.get("components");
+        Map<String, Object> schemas = (Map<String, Object>) components.get("schemas");
+        Map<String, Object> responses = (Map<String, Object>) components.get("responses");
+        Map<String, Object> errorCode = (Map<String, Object>) schemas.get("ErrorCode");
+        List<String> codes = (List<String>) errorCode.get("enum");
+        assertThat(codes).hasSize(26)
+                .contains("NOT_ACCEPTABLE", "UNSUPPORTED_MEDIA_TYPE", "METHOD_NOT_ALLOWED", "INTERNAL_ERROR");
+
+        for (String responseName : List.of(
+                "MethodNotAllowed", "NotAcceptable", "UnsupportedMediaType", "InternalError")) {
+            assertThat(responses).containsKey(responseName);
+            Map<String, Object> response = (Map<String, Object>) responses.get(responseName);
+            Map<String, Object> jsonContent = (Map<String, Object>) ((Map<String, Object>) response.get("content"))
+                    .get("application/json");
+            Map<String, Object> schema = (Map<String, Object>) jsonContent.get("schema");
+            assertThat(schema.get("$ref")).isEqualTo("#/components/schemas/ErrorResponse");
+        }
+
+        Map<String, Object> paths = (Map<String, Object>) document.get("paths");
+        int requestBodyOperations = 0;
+        for (Map.Entry<String, Object> pathEntry : paths.entrySet()) {
+            Map<String, Object> pathItem = (Map<String, Object>) pathEntry.getValue();
+            for (String method : List.of("get", "post", "put", "patch", "delete")) {
+                if (!pathItem.containsKey(method)) {
+                    continue;
+                }
+                Map<String, Object> operation = (Map<String, Object>) pathItem.get(method);
+                Map<String, Object> responsesMap = (Map<String, Object>) operation.get("responses");
+                assertThat(responsesMap).containsKeys("405", "406", "415", "500");
+                if (operation.containsKey("requestBody")) {
+                    requestBodyOperations++;
+                }
+                if ("/api/integrations/alarms".equals(pathEntry.getKey()) && "post".equals(method)) {
+                    assertThat(responsesMap).containsKey("404");
+                }
+            }
+        }
+        assertThat(requestBodyOperations).isEqualTo(18);
+    }
+
+    @SuppressWarnings("unchecked")
+    private static Map<String, Object> readContractDocument() {
+        try {
+            return new Yaml().load(Files.readString(CONTRACT_PATH, StandardCharsets.UTF_8));
+        } catch (Exception exception) {
+            throw new IllegalStateException("Failed to read OpenAPI contract: " + CONTRACT_PATH, exception);
+        }
     }
 
     @SuppressWarnings("unchecked")

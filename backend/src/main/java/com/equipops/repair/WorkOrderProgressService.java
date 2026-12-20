@@ -31,16 +31,13 @@ import com.equipops.repair.RepairRepository.RepairRecordRecord;
 import com.equipops.shared.audit.AuditEntry;
 import com.equipops.shared.audit.AuditRecorder;
 import com.equipops.shared.web.ApiException;
+import com.equipops.shared.web.StrictJson;
 import com.equipops.shared.web.TraceIdFilter;
 import com.equipops.workorder.InvalidTransitionException;
 import com.equipops.workorder.WorkOrderActor;
 import com.equipops.workorder.WorkOrderRepository;
 import com.equipops.workorder.WorkOrderRepository.WorkOrderActionState;
 import com.equipops.workorder.WorkOrderRepository.WorkOrderRecord;
-
-import tools.jackson.core.JacksonException;
-import tools.jackson.databind.JsonNode;
-import tools.jackson.databind.json.JsonMapper;
 
 /**
  * Start/rework transitions and in-progress repair record upsert. Start locks
@@ -66,11 +63,6 @@ public class WorkOrderProgressService {
     private static final int MAX_TEXT_UTF8_BYTES = 65535;
     private static final int MAX_PAUSE_NOTE_CODE_POINTS = 200;
     private static final BigDecimal MAX_LABOR_HOURS = new BigDecimal("9999.99");
-    private static final Pattern DECIMAL_PATTERN = Pattern.compile("^-?\\d+(\\.\\d+)?$");
-    private static final Set<String> START_FIELDS = Set.of("expected_permit_version");
-    private static final Set<String> PAUSE_FIELDS = Set.of("reason", "note");
-    private static final Set<String> REPAIR_RECORD_FIELDS = Set.of(
-            "cause", "measures", "test_result", "labor_hours");
 
     private final WorkOrderRepository workOrderRepository;
     private final CatalogRepository catalogRepository;
@@ -78,7 +70,6 @@ public class WorkOrderProgressService {
     private final RepairRepository repairRepository;
     private final InventoryRepository inventoryRepository;
     private final AuditRecorder auditRecorder;
-    private final JsonMapper jsonMapper;
     private final Clock clock;
 
     public WorkOrderProgressService(WorkOrderRepository workOrderRepository,
@@ -87,7 +78,6 @@ public class WorkOrderProgressService {
                                     RepairRepository repairRepository,
                                     InventoryRepository inventoryRepository,
                                     AuditRecorder auditRecorder,
-                                    JsonMapper jsonMapper,
                                     Clock clock) {
         this.workOrderRepository = workOrderRepository;
         this.catalogRepository = catalogRepository;
@@ -95,7 +85,6 @@ public class WorkOrderProgressService {
         this.repairRepository = repairRepository;
         this.inventoryRepository = inventoryRepository;
         this.auditRecorder = auditRecorder;
-        this.jsonMapper = jsonMapper;
         this.clock = clock;
     }
 
@@ -385,32 +374,35 @@ public class WorkOrderProgressService {
                 workOrderId, state.orderNo(), STATUS_IN_PROGRESS, now, record);
     }
 
-    public void validateStartRequest(String rawBody) {
+    public void validateStartRequest(long workOrderId, String rawBody) {
+        requirePositiveWorkOrderId(workOrderId);
         parseExpectedPermitVersion(rawBody);
     }
 
-    public void validatePauseRequest(String rawBody) {
+    public void validatePauseRequest(long workOrderId, String rawBody) {
+        requirePositiveWorkOrderId(workOrderId);
         parsePauseRequest(rawBody);
     }
 
-    public void validateContinueRepairRequest(String rawBody) {
+    public void validateContinueRepairRequest(long workOrderId, String rawBody) {
+        requirePositiveWorkOrderId(workOrderId);
         parseExpectedPermitVersion(rawBody);
     }
 
-    public void validateRepairRecordRequest(String rawBody) {
+    public void validateRepairRecordRequest(long workOrderId, String rawBody) {
+        requirePositiveWorkOrderId(workOrderId);
         parseRepairRecordRequest(rawBody);
     }
 
+    private static void requirePositiveWorkOrderId(long workOrderId) {
+        if (workOrderId < 1) {
+            throw ApiException.badRequest("工单 ID 不合法");
+        }
+    }
+
     private int parseExpectedPermitVersion(String rawBody) {
-        JsonNode root = parseObject(rawBody);
-        if (root.size() != 1 || !fieldNames(root).equals(START_FIELDS)) {
-            throw ApiException.badRequest("请求参数不合法");
-        }
-        JsonNode valueNode = root.get("expected_permit_version");
-        if (valueNode == null || !valueNode.isIntegralNumber() || !valueNode.canConvertToInt()) {
-            throw ApiException.badRequest("expected_permit_version 必须为整数");
-        }
-        int value = valueNode.intValue();
+        ExpectedPermitVersionRequest request = StrictJson.bind(rawBody, ExpectedPermitVersionRequest.class);
+        int value = request.expected_permit_version();
         if (value < 0) {
             throw ApiException.badRequest("expected_permit_version 不合法");
         }
@@ -418,26 +410,13 @@ public class WorkOrderProgressService {
     }
 
     private ValidatedPause parsePauseRequest(String rawBody) {
-        JsonNode root = parseObject(rawBody);
-        Set<String> names = fieldNames(root);
-        if (!PAUSE_FIELDS.containsAll(names) || !names.contains("reason")) {
-            throw ApiException.badRequest("请求参数不合法");
-        }
-        JsonNode reasonNode = root.get("reason");
-        if (reasonNode == null || !reasonNode.isString()
-                || !PAUSE_REASON_WAITING_PARTS.equals(reasonNode.stringValue())) {
+        PauseRequest request = StrictJson.bind(rawBody, PauseRequest.class);
+        if (!PAUSE_REASON_WAITING_PARTS.equals(request.reason())) {
             throw ApiException.badRequest("reason 不合法");
         }
-        String note = null;
-        JsonNode noteNode = root.get("note");
-        if (noteNode != null && !noteNode.isNull()) {
-            if (!noteNode.isString()) {
-                throw ApiException.badRequest("note 必须为字符串");
-            }
-            note = noteNode.stringValue();
-            if (note.codePointCount(0, note.length()) > MAX_PAUSE_NOTE_CODE_POINTS) {
-                throw ApiException.badRequest("note 超过最大长度");
-            }
+        String note = request.note();
+        if (note != null && note.codePointCount(0, note.length()) > MAX_PAUSE_NOTE_CODE_POINTS) {
+            throw ApiException.badRequest("note 超过最大长度");
         }
         return new ValidatedPause(note);
     }
@@ -471,59 +450,16 @@ public class WorkOrderProgressService {
     }
 
     private ValidatedRepairRecord parseRepairRecordRequest(String rawBody) {
-        JsonNode root = parseObject(rawBody);
-        if (!fieldNames(root).equals(REPAIR_RECORD_FIELDS)) {
-            throw ApiException.badRequest("请求参数不合法");
-        }
-        String cause = requireTextField(root.get("cause"), "cause");
-        String measures = requireTextField(root.get("measures"), "measures");
-        String testResult = requireTextField(root.get("test_result"), "test_result");
-        JsonNode laborNode = root.get("labor_hours");
-        if (laborNode == null || !laborNode.isString()) {
-            throw ApiException.badRequest("labor_hours 必须为十进制字符串");
-        }
-        String laborText = laborNode.stringValue();
-        if (!DECIMAL_PATTERN.matcher(laborText).matches()) {
-            throw ApiException.badRequest("labor_hours 必须为十进制字符串");
-        }
-        BigDecimal laborHours;
-        try {
-            laborHours = normalizeLaborHours(new BigDecimal(laborText));
-        } catch (NumberFormatException exception) {
-            throw ApiException.badRequest("labor_hours 必须为十进制字符串");
-        }
+        RepairRecordRequest request = StrictJson.bind(rawBody, RepairRecordRequest.class);
+        String cause = requireTextField(request.cause(), "cause");
+        String measures = requireTextField(request.measures(), "measures");
+        String testResult = requireTextField(request.test_result(), "test_result");
+        BigDecimal laborHours = normalizeLaborHours(request.labor_hours());
         return new ValidatedRepairRecord(cause, measures, testResult, laborHours);
     }
 
-    private JsonNode parseObject(String rawBody) {
-        if (rawBody == null || rawBody.isBlank()) {
-            throw ApiException.badRequest("请求参数不合法");
-        }
-        try {
-            JsonNode root = jsonMapper.readTree(rawBody);
-            if (root == null || !root.isObject()) {
-                throw ApiException.badRequest("请求参数不合法");
-            }
-            return root;
-        } catch (JacksonException exception) {
-            throw ApiException.badRequest("请求参数不合法");
-        }
-    }
-
-    private static Set<String> fieldNames(JsonNode root) {
-        Set<String> names = new HashSet<>();
-        for (String name : root.propertyNames()) {
-            names.add(name);
-        }
-        return names;
-    }
-
-    private static String requireTextField(JsonNode node, String fieldName) {
-        if (node == null || !node.isString()) {
-            throw ApiException.badRequest(fieldName + " 必须为字符串");
-        }
-        String value = node.stringValue();
-        if (value.isBlank()) {
+    private static String requireTextField(String value, String fieldName) {
+        if (value == null || value.isBlank()) {
             throw ApiException.badRequest(fieldName + " 必填");
         }
         if (value.getBytes(StandardCharsets.UTF_8).length > MAX_TEXT_UTF8_BYTES) {

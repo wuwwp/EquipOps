@@ -39,6 +39,14 @@ paths:
             schema:
               $ref: "#/components/schemas/LoginRequest"
       responses:
+        "405":
+          $ref: "#/components/responses/MethodNotAllowed"
+        "406":
+          $ref: "#/components/responses/NotAcceptable"
+        "415":
+          $ref: "#/components/responses/UnsupportedMediaType"
+        "500":
+          $ref: "#/components/responses/InternalError"
         "200":
           description: 登录成功
           content:
@@ -58,6 +66,14 @@ paths:
       summary: 当前用户信息
       operationId: getCurrentUser
       responses:
+        "405":
+          $ref: "#/components/responses/MethodNotAllowed"
+        "406":
+          $ref: "#/components/responses/NotAcceptable"
+        "415":
+          $ref: "#/components/responses/UnsupportedMediaType"
+        "500":
+          $ref: "#/components/responses/InternalError"
         "200":
           description: 当前登录用户
           content:
@@ -80,6 +96,14 @@ paths:
             type: string
             minLength: 1
       responses:
+        "405":
+          $ref: "#/components/responses/MethodNotAllowed"
+        "406":
+          $ref: "#/components/responses/NotAcceptable"
+        "415":
+          $ref: "#/components/responses/UnsupportedMediaType"
+        "500":
+          $ref: "#/components/responses/InternalError"
         "200":
           description: 扫码解析结果
           content:
@@ -100,6 +124,14 @@ paths:
         - $ref: "#/components/parameters/Page"
         - $ref: "#/components/parameters/Size"
       responses:
+        "405":
+          $ref: "#/components/responses/MethodNotAllowed"
+        "406":
+          $ref: "#/components/responses/NotAcceptable"
+        "415":
+          $ref: "#/components/responses/UnsupportedMediaType"
+        "500":
+          $ref: "#/components/responses/InternalError"
         "200":
           description: 设备列表
           content:
@@ -117,6 +149,14 @@ paths:
       parameters:
         - $ref: "#/components/parameters/PathId"
       responses:
+        "405":
+          $ref: "#/components/responses/MethodNotAllowed"
+        "406":
+          $ref: "#/components/responses/NotAcceptable"
+        "415":
+          $ref: "#/components/responses/UnsupportedMediaType"
+        "500":
+          $ref: "#/components/responses/InternalError"
         "200":
           description: 设备档案
           content:
@@ -134,6 +174,14 @@ paths:
       summary: 标准故障类型列表
       operationId: listFaultTypes
       responses:
+        "405":
+          $ref: "#/components/responses/MethodNotAllowed"
+        "406":
+          $ref: "#/components/responses/NotAcceptable"
+        "415":
+          $ref: "#/components/responses/UnsupportedMediaType"
+        "500":
+          $ref: "#/components/responses/InternalError"
         "200":
           description: 启用的标准故障类型列表
           content:
@@ -158,6 +206,14 @@ paths:
             enum:
               - technician
       responses:
+        "405":
+          $ref: "#/components/responses/MethodNotAllowed"
+        "406":
+          $ref: "#/components/responses/NotAcceptable"
+        "415":
+          $ref: "#/components/responses/UnsupportedMediaType"
+        "500":
+          $ref: "#/components/responses/InternalError"
         "200":
           description: 启用的维修工列表
           content:
@@ -207,6 +263,14 @@ paths:
           $ref: "#/components/responses/NotFound"
         "409":
           $ref: "#/components/responses/Conflict"
+        "405":
+          $ref: "#/components/responses/MethodNotAllowed"
+        "406":
+          $ref: "#/components/responses/NotAcceptable"
+        "415":
+          $ref: "#/components/responses/UnsupportedMediaType"
+        "500":
+          $ref: "#/components/responses/InternalError"
       security:
         - bearerAuth: []
     get:
@@ -242,6 +306,14 @@ paths:
         - $ref: "#/components/parameters/Page"
         - $ref: "#/components/parameters/Size"
       responses:
+        "405":
+          $ref: "#/components/responses/MethodNotAllowed"
+        "406":
+          $ref: "#/components/responses/NotAcceptable"
+        "415":
+          $ref: "#/components/responses/UnsupportedMediaType"
+        "500":
+          $ref: "#/components/responses/InternalError"
         "200":
           description: 按角色裁剪的工单列表
           content:
@@ -261,6 +333,14 @@ paths:
       parameters:
         - $ref: "#/components/parameters/PathId"
       responses:
+        "405":
+          $ref: "#/components/responses/MethodNotAllowed"
+        "406":
+          $ref: "#/components/responses/NotAcceptable"
+        "415":
+          $ref: "#/components/responses/UnsupportedMediaType"
+        "500":
+          $ref: "#/components/responses/InternalError"
         "200":
           description: 按角色投影的工单详情
           content:
@@ -287,6 +367,14 @@ paths:
             schema:
               $ref: "#/components/schemas/DispatchRequest"
       responses:
+        "405":
+          $ref: "#/components/responses/MethodNotAllowed"
+        "406":
+          $ref: "#/components/responses/NotAcceptable"
+        "415":
+          $ref: "#/components/responses/UnsupportedMediaType"
+        "500":
+          $ref: "#/components/responses/InternalError"
         "200":
           description: 派单成功
           content:
@@ -313,6 +401,14 @@ paths:
         - $ref: "#/components/parameters/PathId"
         - $ref: "#/components/parameters/IdempotencyKey"
       responses:
+        "405":
+          $ref: "#/components/responses/MethodNotAllowed"
+        "406":
+          $ref: "#/components/responses/NotAcceptable"
+        "415":
+          $ref: "#/components/responses/UnsupportedMediaType"
+        "500":
+          $ref: "#/components/responses/InternalError"
         "200":
           description: 接单成功
           content:
@@ -345,6 +441,14 @@ paths:
             schema:
               $ref: "#/components/schemas/SafetyConfirmationRequest"
       responses:
+        "405":
+          $ref: "#/components/responses/MethodNotAllowed"
+        "406":
+          $ref: "#/components/responses/NotAcceptable"
+        "415":
+          $ref: "#/components/responses/UnsupportedMediaType"
+        "500":
+          $ref: "#/components/responses/InternalError"
         "200":
           description: 生成新安全许可版本
           content:
@@ -377,6 +481,14 @@ paths:
             schema:
               $ref: "#/components/schemas/SafetyReviewRequest"
       responses:
+        "405":
+          $ref: "#/components/responses/MethodNotAllowed"
+        "406":
+          $ref: "#/components/responses/NotAcceptable"
+        "415":
+          $ref: "#/components/responses/UnsupportedMediaType"
+        "500":
+          $ref: "#/components/responses/InternalError"
         "200":
           description: 生成新安全许可版本
           content:
@@ -402,6 +514,14 @@ paths:
       parameters:
         - $ref: "#/components/parameters/PathId"
       responses:
+        "405":
+          $ref: "#/components/responses/MethodNotAllowed"
+        "406":
+          $ref: "#/components/responses/NotAcceptable"
+        "415":
+          $ref: "#/components/responses/UnsupportedMediaType"
+        "500":
+          $ref: "#/components/responses/InternalError"
         "200":
           description: 按角色投影的安全许可版本或当前摘要
           content:
@@ -430,6 +550,14 @@ paths:
             schema:
               $ref: "#/components/schemas/StartRequest"
       responses:
+        "405":
+          $ref: "#/components/responses/MethodNotAllowed"
+        "406":
+          $ref: "#/components/responses/NotAcceptable"
+        "415":
+          $ref: "#/components/responses/UnsupportedMediaType"
+        "500":
+          $ref: "#/components/responses/InternalError"
         "200":
           description: 开工或返工重新开工成功
           content:
@@ -462,6 +590,14 @@ paths:
             schema:
               $ref: "#/components/schemas/PauseRequest"
       responses:
+        "405":
+          $ref: "#/components/responses/MethodNotAllowed"
+        "406":
+          $ref: "#/components/responses/NotAcceptable"
+        "415":
+          $ref: "#/components/responses/UnsupportedMediaType"
+        "500":
+          $ref: "#/components/responses/InternalError"
         "200":
           description: 暂停成功
           content:
@@ -494,6 +630,14 @@ paths:
             schema:
               $ref: "#/components/schemas/ContinueRepairRequest"
       responses:
+        "405":
+          $ref: "#/components/responses/MethodNotAllowed"
+        "406":
+          $ref: "#/components/responses/NotAcceptable"
+        "415":
+          $ref: "#/components/responses/UnsupportedMediaType"
+        "500":
+          $ref: "#/components/responses/InternalError"
         "200":
           description: 恢复维修成功
           content:
@@ -526,6 +670,14 @@ paths:
             schema:
               $ref: "#/components/schemas/RepairRecordRequest"
       responses:
+        "405":
+          $ref: "#/components/responses/MethodNotAllowed"
+        "406":
+          $ref: "#/components/responses/NotAcceptable"
+        "415":
+          $ref: "#/components/responses/UnsupportedMediaType"
+        "500":
+          $ref: "#/components/responses/InternalError"
         "200":
           description: 维修记录保存成功
           content:
@@ -552,6 +704,14 @@ paths:
         - $ref: "#/components/parameters/PathId"
         - $ref: "#/components/parameters/IdempotencyKey"
       responses:
+        "405":
+          $ref: "#/components/responses/MethodNotAllowed"
+        "406":
+          $ref: "#/components/responses/NotAcceptable"
+        "415":
+          $ref: "#/components/responses/UnsupportedMediaType"
+        "500":
+          $ref: "#/components/responses/InternalError"
         "200":
           description: 提交验收成功
           content:
@@ -584,6 +744,14 @@ paths:
             schema:
               $ref: "#/components/schemas/AcceptanceRequest"
       responses:
+        "405":
+          $ref: "#/components/responses/MethodNotAllowed"
+        "406":
+          $ref: "#/components/responses/NotAcceptable"
+        "415":
+          $ref: "#/components/responses/UnsupportedMediaType"
+        "500":
+          $ref: "#/components/responses/InternalError"
         "200":
           description: 验收完成
           content:
@@ -610,6 +778,14 @@ paths:
         - $ref: "#/components/parameters/PathId"
         - $ref: "#/components/parameters/IdempotencyKey"
       responses:
+        "405":
+          $ref: "#/components/responses/MethodNotAllowed"
+        "406":
+          $ref: "#/components/responses/NotAcceptable"
+        "415":
+          $ref: "#/components/responses/UnsupportedMediaType"
+        "500":
+          $ref: "#/components/responses/InternalError"
         "200":
           description: 关单成功
           content:
@@ -642,6 +818,14 @@ paths:
             schema:
               $ref: "#/components/schemas/CancelRequest"
       responses:
+        "405":
+          $ref: "#/components/responses/MethodNotAllowed"
+        "406":
+          $ref: "#/components/responses/NotAcceptable"
+        "415":
+          $ref: "#/components/responses/UnsupportedMediaType"
+        "500":
+          $ref: "#/components/responses/InternalError"
         "200":
           description: 取消成功
           content:
@@ -673,6 +857,16 @@ paths:
             schema:
               $ref: "#/components/schemas/AlarmEventRequest"
       responses:
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "405":
+          $ref: "#/components/responses/MethodNotAllowed"
+        "406":
+          $ref: "#/components/responses/NotAcceptable"
+        "415":
+          $ref: "#/components/responses/UnsupportedMediaType"
+        "500":
+          $ref: "#/components/responses/InternalError"
         "200":
           description: 并入已有开放工单或重复来源事件
           content:
@@ -709,6 +903,14 @@ paths:
             schema:
               $ref: "#/components/schemas/SimulatedAlarmRequest"
       responses:
+        "405":
+          $ref: "#/components/responses/MethodNotAllowed"
+        "406":
+          $ref: "#/components/responses/NotAcceptable"
+        "415":
+          $ref: "#/components/responses/UnsupportedMediaType"
+        "500":
+          $ref: "#/components/responses/InternalError"
         "201":
           description: 模拟告警已处理
           content:
@@ -740,6 +942,14 @@ paths:
         - $ref: "#/components/parameters/Page"
         - $ref: "#/components/parameters/Size"
       responses:
+        "405":
+          $ref: "#/components/responses/MethodNotAllowed"
+        "406":
+          $ref: "#/components/responses/NotAcceptable"
+        "415":
+          $ref: "#/components/responses/UnsupportedMediaType"
+        "500":
+          $ref: "#/components/responses/InternalError"
         "200":
           description: 疑似重复裁决队列
           content:
@@ -774,6 +984,14 @@ paths:
             schema:
               $ref: "#/components/schemas/DedupReviewRequest"
       responses:
+        "405":
+          $ref: "#/components/responses/MethodNotAllowed"
+        "406":
+          $ref: "#/components/responses/NotAcceptable"
+        "415":
+          $ref: "#/components/responses/UnsupportedMediaType"
+        "500":
+          $ref: "#/components/responses/InternalError"
         "200":
           description: 裁决成功
           content:
@@ -800,6 +1018,14 @@ paths:
         - $ref: "#/components/parameters/Page"
         - $ref: "#/components/parameters/Size"
       responses:
+        "405":
+          $ref: "#/components/responses/MethodNotAllowed"
+        "406":
+          $ref: "#/components/responses/NotAcceptable"
+        "415":
+          $ref: "#/components/responses/UnsupportedMediaType"
+        "500":
+          $ref: "#/components/responses/InternalError"
         "200":
           description: 按角色裁剪字段的备件列表
           content:
@@ -823,6 +1049,14 @@ paths:
         - $ref: "#/components/parameters/Page"
         - $ref: "#/components/parameters/Size"
       responses:
+        "405":
+          $ref: "#/components/responses/MethodNotAllowed"
+        "406":
+          $ref: "#/components/responses/NotAcceptable"
+        "415":
+          $ref: "#/components/responses/UnsupportedMediaType"
+        "500":
+          $ref: "#/components/responses/InternalError"
         "200":
           description: 备件库存流水
           content:
@@ -853,6 +1087,14 @@ paths:
             schema:
               $ref: "#/components/schemas/ReceiveRequest"
       responses:
+        "405":
+          $ref: "#/components/responses/MethodNotAllowed"
+        "406":
+          $ref: "#/components/responses/NotAcceptable"
+        "415":
+          $ref: "#/components/responses/UnsupportedMediaType"
+        "500":
+          $ref: "#/components/responses/InternalError"
         "200":
           description: 补货入库成功
           content:
@@ -885,6 +1127,14 @@ paths:
             schema:
               $ref: "#/components/schemas/ReservationCreateRequest"
       responses:
+        "405":
+          $ref: "#/components/responses/MethodNotAllowed"
+        "406":
+          $ref: "#/components/responses/NotAcceptable"
+        "415":
+          $ref: "#/components/responses/UnsupportedMediaType"
+        "500":
+          $ref: "#/components/responses/InternalError"
         "201":
           description: 预占成功
           content:
@@ -909,6 +1159,14 @@ paths:
       parameters:
         - $ref: "#/components/parameters/PathId"
       responses:
+        "405":
+          $ref: "#/components/responses/MethodNotAllowed"
+        "406":
+          $ref: "#/components/responses/NotAcceptable"
+        "415":
+          $ref: "#/components/responses/UnsupportedMediaType"
+        "500":
+          $ref: "#/components/responses/InternalError"
         "200":
           description: 按角色投影的工单预占与流水
           content:
@@ -937,6 +1195,14 @@ paths:
             schema:
               $ref: "#/components/schemas/IssueRequest"
       responses:
+        "405":
+          $ref: "#/components/responses/MethodNotAllowed"
+        "406":
+          $ref: "#/components/responses/NotAcceptable"
+        "415":
+          $ref: "#/components/responses/UnsupportedMediaType"
+        "500":
+          $ref: "#/components/responses/InternalError"
         "200":
           description: 发料成功
           content:
@@ -969,6 +1235,14 @@ paths:
             schema:
               $ref: "#/components/schemas/ReturnRequest"
       responses:
+        "405":
+          $ref: "#/components/responses/MethodNotAllowed"
+        "406":
+          $ref: "#/components/responses/NotAcceptable"
+        "415":
+          $ref: "#/components/responses/UnsupportedMediaType"
+        "500":
+          $ref: "#/components/responses/InternalError"
         "200":
           description: 退库成功
           content:
@@ -995,6 +1269,14 @@ paths:
         - $ref: "#/components/parameters/PathId"
         - $ref: "#/components/parameters/IdempotencyKey"
       responses:
+        "405":
+          $ref: "#/components/responses/MethodNotAllowed"
+        "406":
+          $ref: "#/components/responses/NotAcceptable"
+        "415":
+          $ref: "#/components/responses/UnsupportedMediaType"
+        "500":
+          $ref: "#/components/responses/InternalError"
         "200":
           description: 释放剩余预占成功
           content:
@@ -1047,6 +1329,14 @@ paths:
         - $ref: "#/components/parameters/Page"
         - $ref: "#/components/parameters/Size"
       responses:
+        "405":
+          $ref: "#/components/responses/MethodNotAllowed"
+        "406":
+          $ref: "#/components/responses/NotAcceptable"
+        "415":
+          $ref: "#/components/responses/UnsupportedMediaType"
+        "500":
+          $ref: "#/components/responses/InternalError"
         "200":
           description: 审计日志（维修主管）
           content:
@@ -1142,6 +1432,30 @@ components:
           schema:
             type: integer
             minimum: 0
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ErrorResponse"
+    MethodNotAllowed:
+      description: 请求方法不被支持
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ErrorResponse"
+    NotAcceptable:
+      description: 请求 Accept 与 application/json 不兼容
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ErrorResponse"
+    UnsupportedMediaType:
+      description: 带请求体接口的 Content-Type 非 JSON
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ErrorResponse"
+    InternalError:
+      description: 服务器内部错误
       content:
         application/json:
           schema:
@@ -1294,6 +1608,8 @@ components:
         - FORBIDDEN
         - NOT_FOUND
         - METHOD_NOT_ALLOWED
+        - NOT_ACCEPTABLE
+        - UNSUPPORTED_MEDIA_TYPE
         - VALIDATION_ERROR
         - EVENT_TIME_OUT_OF_RANGE
         - FAULT_TYPE_UNKNOWN

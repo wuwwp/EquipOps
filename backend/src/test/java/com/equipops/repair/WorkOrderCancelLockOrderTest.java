@@ -117,14 +117,14 @@ class WorkOrderCancelLockOrderTest {
         long secondReservation = inventory.insertReservation(
                 WORK_ORDER_ID, partOne, new BigDecimal("1.00"), 3L, T0, T0);
 
-        JsonMapper jsonMapper = JsonMapper.builder().build();
+        
         InventoryService inventoryService = new InventoryService(
-                inventory, workOrders, auditRecorder, jsonMapper, Clock.fixed(T0, ZoneOffset.UTC));
+                inventory, workOrders, auditRecorder, Clock.fixed(T0, ZoneOffset.UTC));
         InMemoryDowntimeRepository downtimeRepository =
                 new InMemoryDowntimeRepository(workOrders, catalog);
         WorkOrderCancelService service = new WorkOrderCancelService(
                 workOrders, catalog, downtimeRepository, repairs, inventoryService,
-                auditRecorder, jsonMapper, Clock.fixed(T0, ZoneOffset.UTC));
+                auditRecorder, Clock.fixed(T0, ZoneOffset.UTC));
 
         WorkOrderCancelService.CancelResult result = service.cancel(
                 WORK_ORDER_ID, "{\"reason\":\"锁序验证\"}",

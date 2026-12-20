@@ -1,14 +1,15 @@
 # EquipOps 规范化与哈希规范（第一阶段，门二冻结）
 
-> 状态：冻结（对应工单 #08；边界规则依据 `docs/contracts/phase1-decisions.md` §2，哈希输入定义依据 `docs/api.md` §3）。
+> 状态：冻结（对应工单 #08；边界规则依据 `docs/contracts/phase1-decisions.md` §2、§6，2026-12-20 审计硬化补充回写不改变既有向量；哈希输入定义依据 `docs/api.md` §3）。
 > 适用：`payload_hash`、`request_hash`（JSON 请求）、`text_hash`、`file_hash`、`excerpt_hash`、`prompt_hash`、`response_hash`。所有哈希统一为 UTF-8 无 BOM 输入的 SHA-256，输出 64 位小写十六进制 `[0-9a-f]{64}`。
-> 机器向量：`tests/fixtures/hash/vectors.jsonl`。Java 实现位于后端 `com.equipops.shared.canonical`；独立参考校验脚本为 `scripts/verify_hash_vectors.mjs`。
+> 机器向量：`tests/fixtures/hash/vectors.jsonl`（25 组基础向量）与 `backend/src/test/resources/canonical/hardening-vectors.jsonl`（12 组硬化向量）。Java 实现位于后端 `com.equipops.shared.canonical`；独立参考校验脚本为 `scripts/verify_hash_vectors.mjs`。
 
 ## 1. 编码与通用错误
 
 - 所有规范化 JSON / 文本输入按 UTF-8 编码，不带 BOM。
 - 输入开头出现 UTF-8 BOM 字节 `EF BB BF`（等价于解码后首字符 U+FEFF）时**拒绝**，不自动剥离；错误类别 `BOM`。字符串内部的 U+FEFF 作为普通字符保留。
 - 无法按严格 UTF-8 解码时拒绝；错误类别 `INVALID_ENCODING`。
+- 字符串、对象键、文本输入及 query 解码结果中不得出现未配对的 UTF-16 代理码位（`U+D800`–`U+DFFF`）；出现时拒绝，错误类别 `INVALID_ENCODING`（JSON 转义 `\uD800` 等同样拒绝，不得静默替换为 `?`）；合法成对代理（如 `\uD83D\uDE00`）正常保留并编码为对应 UTF-8 码点。规范化与哈希输出统一使用严格 UTF-8 编码（编码错误报告 `REPORT`）。
 - `null` 保留，未提供的字段不补，数组保持原顺序。
 - 错误类别（供向量与跨语言实现对齐）：
   `BOM`、`INVALID_ENCODING`、`DUPLICATE_KEY`、`INVALID_JSON`、`EXPONENT_NOT_ALLOWED`、`DECIMAL_PRECISION_EXCEEDED`、`INVALID_QUERY_ENCODING`、`INVALID_REQUEST_PART`。
@@ -56,7 +57,7 @@
 输入为不含前导 `?` 的原始 query 串（空串表示无 query）：
 
 1. 按 `&` 拆分，忽略空段；每段按第一个 `=` 拆成 key 与 value，缺少 `=` 时 value 为空串（裸 `key` 与 `key=` 等价）。
-2. 对 key 与 value 分别做百分号解码：`%HH` 解为一个字节（十六进制大小写均可），其余字符按 UTF-8 字节处理；`+` 按字面加号处理，不转为空格（RFC 3986，不采用 form-urlencoded 的 `+` 空格语义）。解码后必须是以严格 UTF-8 表示的有效字符串；非法 `%` 序列或非法 UTF-8 拒绝，错误类别 `INVALID_QUERY_ENCODING`。
+2. 对 key 与 value 分别做百分号解码：`%HH` 解为一个字节（`H` 仅允许 ASCII 十六进制 `[0-9A-Fa-f]`，大小写均可），其余字符按 UTF-8 字节处理；`+` 按字面加号处理，不转为空格（RFC 3986，不采用 form-urlencoded 的 `+` 空格语义）。解码后必须是以严格 UTF-8 表示的有效字符串；非法 `%` 序列（含全角数字等非 ASCII 字符）或非法 UTF-8 拒绝，错误类别 `INVALID_QUERY_ENCODING`。
 3. 按**解码后的 key** 的 Unicode 码点升序排序；同名 key 保持原出现顺序（稳定排序）。
 4. 对 key 与 value 按 RFC 3986 百分号编码（UTF-8）：`A-Za-z0-9-._~` 不编码，其余每个字节编码为大写 `%HH`（空格为 `%20`，`+` 为 `%2B`）。value 为空也必须输出 `key=`。
 5. 以 `&` 连接为 `key=value`。空 query 的结果为空串。
@@ -105,9 +106,11 @@ request_hash = sha256( UTF8( method + "\n" + path + "\n" + canonical_query + "\n
 | `expected_sha256` | 成功时的 64 位小写十六进制 SHA-256（拒绝为 `null`） |
 | `notes` | 用例说明 |
 
-当前向量集共 25 组，覆盖 7 种哈希类型、键排序、嵌套/数组保序、`null`、空白、最小转义、数字规范化、query 规范化、JSON 与文本的 BOM、重复键、指数、精度超限、尾随 token、非法 query 编码等边界。`response_hash` 按原始响应字节计算，不剥离或拒绝 BOM。
+当前基础向量集共 25 组，覆盖 7 种哈希类型、键排序、嵌套/数组保序、`null`、空白、最小转义、数字规范化、query 规范化、JSON 与文本的 BOM、重复键、指数、精度超限、尾随 token、非法 query 编码等边界。`response_hash` 按原始响应字节计算，不剥离或拒绝 BOM。
+
+另设 12 组硬化向量 `H01`–`H12`（`backend/src/test/resources/canonical/hardening-vectors.jsonl`，期望值由独立 Node 参考实现固定）：覆盖字符串与对象键中的孤立高/低代理转义、合法成对代理（emoji）、字面 `?`、转义后同名重复键、嵌套数组孤立低代理、全角百分号与非 ASCII 十六进制、合法 `%41` query 及文本规范化孤立代理拒绝。
 
 ## 8. 校验方式
 
-- Java：`cd backend && ./mvnw -B -ntp test` 中 `HashVectorTest` 读取同一份 `vectors.jsonl` 并与 Java 实现逐位比对（含非法向量错误类别）。
+- Java：`cd backend && ./mvnw -B -ntp test` 中 `HashVectorTest` 读取同一份 `vectors.jsonl` 并与 Java 实现逐位比对（含非法向量错误类别）；`HardeningVectorTest` 校验 `hardening-vectors.jsonl` 的 12 组固定硬化向量。
 - 独立参考实现（不依赖 Java）：`node scripts/verify_hash_vectors.mjs` 从同一向量文件计算并校验全部预期值；Python 阶段可直接复用该 JSONL 格式。

@@ -551,8 +551,9 @@ class AlarmIntakeMySqlIntegrationTest {
         assertThat(idem.get("endpoint")).isEqualTo("POST /api/equipment/{id}/simulated-alarms");
         assertThat(idem.get("state")).isEqualTo("completed");
         assertThat(((Number) idem.get("response_status")).intValue()).isEqualTo(201);
-        assertThat(idem.get("request_hash")).isEqualTo(HashService.requestHash(
-                "POST", "/api/equipment/" + equipmentId + "/simulated-alarms", null, body));
+        // Independently computed fixed expectation (seeded CP-01-001 id is deterministic; reference hash outside HashService).
+        assertThat(idem.get("request_hash"))
+                .isEqualTo("305c42085e48df2b7403e76b1a9d84aef546d69bbdc07affdb088ef2ed685430");
 
         HttpResponse<String> replay = postJson("/api/equipment/" + equipmentId + "/simulated-alarms",
                 "{\"temperature_c\":\"105.5\",\"alarm_code\":\"E057\","

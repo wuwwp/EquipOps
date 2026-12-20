@@ -55,7 +55,7 @@ public class SimulatedAlarmController {
         CurrentUserProfile user = authService.currentUser(jwt);
         IdempotencyKeys.requireValid(idempotencyKey);
         String rawBody = StrictRequestBody.decode(rawBodyBytes);
-        intakeService.validateSimulatedAlarmRequest(rawBody);
+        intakeService.validateSimulatedAlarmRequest(id, rawBody);
         IdempotencyRequest request = new IdempotencyRequest(
                 user.id(),
                 ENDPOINT,

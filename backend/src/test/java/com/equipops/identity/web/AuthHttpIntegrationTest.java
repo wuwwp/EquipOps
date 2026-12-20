@@ -44,6 +44,7 @@ import com.equipops.testsupport.InMemoryUserRepository;
 import com.equipops.testsupport.MutableClock;
 import com.equipops.testsupport.NoOpTransactionManager;
 import com.equipops.testsupport.RecordingAuditRecorder;
+import com.equipops.testsupport.TestTransactionRunner;
 
 import tools.jackson.databind.json.JsonMapper;
 
@@ -431,6 +432,12 @@ class AuthHttpIntegrationTest {
         @Bean
         PlatformTransactionManager platformTransactionManager() {
             return new NoOpTransactionManager();
+        }
+
+        @Bean
+        @Primary
+        TestTransactionRunner testTransactionRunner() {
+            return new TestTransactionRunner();
         }
     }
 

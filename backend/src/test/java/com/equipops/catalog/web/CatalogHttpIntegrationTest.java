@@ -32,6 +32,7 @@ import com.equipops.shared.security.Role;
 import com.equipops.shared.web.TraceIdFilter;
 import com.equipops.testsupport.InMemoryCatalogRepository;
 import com.equipops.testsupport.InMemoryUserRepository;
+import com.equipops.testsupport.TestTransactionRunner;
 
 import tools.jackson.databind.json.JsonMapper;
 
@@ -387,6 +388,12 @@ class CatalogHttpIntegrationTest {
         @Primary
         InMemoryUserRepository inMemoryUserRepository() {
             return new InMemoryUserRepository();
+        }
+
+        @Bean
+        @Primary
+        TestTransactionRunner testTransactionRunner() {
+            return new TestTransactionRunner();
         }
     }
 }

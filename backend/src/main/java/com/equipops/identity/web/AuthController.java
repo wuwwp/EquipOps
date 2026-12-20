@@ -11,7 +11,8 @@ import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 
 import com.equipops.identity.AuthService;
-import com.equipops.shared.web.ApiException;
+import com.equipops.shared.web.StrictJson;
+import com.equipops.shared.web.StrictRequestBody;
 
 @RestController
 @RequestMapping("/api/auth")
@@ -24,10 +25,10 @@ public class AuthController {
     }
 
     @PostMapping("/login")
-    public LoginResponse login(@RequestBody LoginRequest request, HttpServletRequest httpRequest) {
-        if (request == null) {
-            throw ApiException.badRequest("登录请求参数不合法");
-        }
+    public LoginResponse login(@RequestBody(required = false) byte[] rawBodyBytes,
+                               HttpServletRequest httpRequest) {
+        String rawBody = StrictRequestBody.decode(rawBodyBytes);
+        LoginRequest request = StrictJson.bind(rawBody, LoginRequest.class);
         return LoginResponse.from(authService.login(
                 request.username(), request.password(), httpRequest.getRemoteAddr()));
     }

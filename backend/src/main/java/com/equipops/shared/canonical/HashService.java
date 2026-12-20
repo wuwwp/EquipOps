@@ -24,23 +24,23 @@ public final class HashService {
     }
 
     public static String payloadHash(String payloadJson) {
-        return sha256Hex(CanonicalJson.canonicalize(payloadJson).getBytes(StandardCharsets.UTF_8));
+        return sha256Hex(CanonicalJson.encodeUtf8(CanonicalJson.canonicalize(payloadJson)));
     }
 
     public static String payloadHash(byte[] payloadUtf8Json) {
-        return sha256Hex(CanonicalJson.canonicalize(payloadUtf8Json).getBytes(StandardCharsets.UTF_8));
+        return sha256Hex(CanonicalJson.encodeUtf8(CanonicalJson.canonicalize(payloadUtf8Json)));
     }
 
     public static String promptHash(String promptJson) {
-        return sha256Hex(CanonicalJson.canonicalize(promptJson).getBytes(StandardCharsets.UTF_8));
+        return sha256Hex(CanonicalJson.encodeUtf8(CanonicalJson.canonicalize(promptJson)));
     }
 
     public static String textHash(String text) {
-        return sha256Hex(normalizeText(text).getBytes(StandardCharsets.UTF_8));
+        return sha256Hex(CanonicalJson.encodeUtf8(normalizeText(text)));
     }
 
     public static String excerptHash(String excerpt) {
-        return sha256Hex(normalizeText(excerpt).getBytes(StandardCharsets.UTF_8));
+        return sha256Hex(CanonicalJson.encodeUtf8(normalizeText(excerpt)));
     }
 
     public static String fileHash(byte[] bytes) {
@@ -48,7 +48,7 @@ public final class HashService {
     }
 
     public static String responseHash(String rawResponseBody) {
-        return sha256Hex(rawResponseBody.getBytes(StandardCharsets.UTF_8));
+        return sha256Hex(CanonicalJson.encodeUtf8(rawResponseBody));
     }
 
     public static String responseHash(byte[] rawResponseBody) {
@@ -67,7 +67,7 @@ public final class HashService {
         String canonicalQuery = canonicalizeQuery(query == null ? "" : query);
         String canonicalBody = jsonBody == null ? "" : CanonicalJson.canonicalize(jsonBody);
         String material = method + "\n" + path + "\n" + canonicalQuery + "\n" + canonicalBody;
-        return sha256Hex(material.getBytes(StandardCharsets.UTF_8));
+        return sha256Hex(CanonicalJson.encodeUtf8(material));
     }
 
     public static String normalizeText(String text) {
@@ -79,7 +79,9 @@ public final class HashService {
             throw new CanonicalizationException(CanonicalizationException.ErrorKind.BOM,
                     "text input must not start with BOM");
         }
+        requireNoLoneSurrogates(text);
         String normalized = Normalizer.normalize(text, Normalizer.Form.NFKC);
+        requireNoLoneSurrogates(normalized);
         StringBuilder builder = new StringBuilder();
         boolean started = false;
         boolean pendingSpace = false;
@@ -147,6 +149,30 @@ public final class HashService {
     private record QueryEntry(String key, String value, int index) {
     }
 
+    private static void requireNoLoneSurrogates(String text) {
+        for (int i = 0; i < text.length(); ) {
+            int codePoint = text.codePointAt(i);
+            if (codePoint >= 0xD800 && codePoint <= 0xDFFF) {
+                throw new CanonicalizationException(CanonicalizationException.ErrorKind.INVALID_ENCODING,
+                        "lone UTF-16 surrogate is not allowed");
+            }
+            i += Character.charCount(codePoint);
+        }
+    }
+
+    private static int asciiHexDigit(char value) {
+        if (value >= '0' && value <= '9') {
+            return value - '0';
+        }
+        if (value >= 'a' && value <= 'f') {
+            return value - 'a' + 10;
+        }
+        if (value >= 'A' && value <= 'F') {
+            return value - 'A' + 10;
+        }
+        return -1;
+    }
+
     private static String percentDecode(String raw) {
         ByteArrayOutputStream bytes = new ByteArrayOutputStream();
         for (int i = 0; i < raw.length(); ) {
@@ -155,14 +181,17 @@ public final class HashService {
                 if (i + 2 >= raw.length()) {
                     throw invalidQueryEncoding("truncated percent encoding");
                 }
-                int high = Character.digit(raw.charAt(i + 1), 16);
-                int low = Character.digit(raw.charAt(i + 2), 16);
+                int high = asciiHexDigit(raw.charAt(i + 1));
+                int low = asciiHexDigit(raw.charAt(i + 2));
                 if (high < 0 || low < 0) {
                     throw invalidQueryEncoding("invalid percent encoding");
                 }
                 bytes.write((high << 4) | low);
                 i += 3;
             } else {
+                if (codePoint >= 0xD800 && codePoint <= 0xDFFF) {
+                    throw invalidQueryEncoding("lone UTF-16 surrogate is not allowed");
+                }
                 byte[] encoded = new String(Character.toChars(codePoint)).getBytes(StandardCharsets.UTF_8);
                 bytes.writeBytes(encoded);
                 i += Character.charCount(codePoint);

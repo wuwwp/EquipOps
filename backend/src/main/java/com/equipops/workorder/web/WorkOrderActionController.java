@@ -59,7 +59,7 @@ public class WorkOrderActionController {
         String ip = httpRequest.getRemoteAddr();
         IdempotencyKeys.requireValid(idempotencyKey);
         String rawBody = StrictRequestBody.decode(rawBodyBytes);
-        workOrderActionService.validateDispatchRequest(rawBody);
+        workOrderActionService.validateDispatchRequest(workOrderId, rawBody);
         IdempotencyRequest request = new IdempotencyRequest(
                 user.id(),
                 DISPATCH_ENDPOINT,
@@ -99,6 +99,7 @@ public class WorkOrderActionController {
         String ip = httpRequest.getRemoteAddr();
         IdempotencyKeys.requireValid(idempotencyKey);
         String rawBody = StrictRequestBody.decode(rawBodyBytes);
+        workOrderActionService.validateAcceptRequest(workOrderId);
         String bodyForHash = rawBody == null || rawBody.isBlank() ? null : rawBody;
         IdempotencyRequest request = new IdempotencyRequest(
                 user.id(),

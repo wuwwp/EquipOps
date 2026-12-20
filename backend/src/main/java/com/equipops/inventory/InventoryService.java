@@ -23,17 +23,12 @@ import com.equipops.inventory.InventoryRepository.WorkOrderScopeRecord;
 import com.equipops.inventory.SparePartReceiveOperation.ReceiveOutcome;
 import com.equipops.shared.audit.AuditEntry;
 import com.equipops.shared.audit.AuditRecorder;
-import com.equipops.shared.canonical.CanonicalJson;
-import com.equipops.shared.canonical.CanonicalizationException;
 import com.equipops.shared.web.ApiException;
+import com.equipops.shared.web.StrictJson;
 import com.equipops.shared.web.TraceIdFilter;
 import com.equipops.workorder.InvalidTransitionException;
 import com.equipops.workorder.WorkOrderRepository;
 import com.equipops.workorder.WorkOrderRepository.WorkOrderActionState;
-
-import tools.jackson.core.JacksonException;
-import tools.jackson.databind.JsonNode;
-import tools.jackson.databind.json.JsonMapper;
 
 /**
  * Spare part catalog reads, receive/replenishment and reservation creation.
@@ -58,15 +53,10 @@ public class InventoryService {
     private static final int MAX_NOTE_CODE_POINTS = 255;
     private static final BigDecimal MAX_QUANTITY = SparePartReceiveOperation.MAX_QUANTITY;
     private static final BigDecimal ZERO_QUANTITY = new BigDecimal("0.00");
-    private static final Pattern DECIMAL_PATTERN = Pattern.compile("^-?\\d+(\\.\\d+)?$");
-    private static final Set<String> RECEIVE_FIELDS = Set.of("quantity", "note");
-    private static final Set<String> RESERVATION_FIELDS = Set.of("part_id", "quantity");
-    private static final Set<String> QUANTITY_FIELDS = Set.of("quantity");
 
     private final InventoryRepository inventoryRepository;
     private final WorkOrderRepository workOrderRepository;
     private final AuditRecorder auditRecorder;
-    private final JsonMapper jsonMapper;
     private final Clock clock;
     private final SparePartReceiveOperation receiveOperation;
     private final ReservationStockOperation reservationStockOperation;
@@ -74,12 +64,10 @@ public class InventoryService {
     public InventoryService(InventoryRepository inventoryRepository,
                             WorkOrderRepository workOrderRepository,
                             AuditRecorder auditRecorder,
-                            JsonMapper jsonMapper,
                             Clock clock) {
         this.inventoryRepository = inventoryRepository;
         this.workOrderRepository = workOrderRepository;
         this.auditRecorder = auditRecorder;
-        this.jsonMapper = jsonMapper;
         this.clock = clock;
         this.receiveOperation = new SparePartReceiveOperation(inventoryRepository, auditRecorder);
         this.reservationStockOperation = new ReservationStockOperation(
@@ -214,16 +202,31 @@ public class InventoryService {
         return ReservationMutationResult.from(outcome);
     }
 
-    public void validateReceiveRequest(String rawBody) {
+    public void validateReceiveRequest(long partId, String rawBody) {
+        if (partId < 1) {
+            throw ApiException.badRequest("备件 ID 不合法");
+        }
         parseReceiveRequest(rawBody);
     }
 
-    public void validateReservationRequest(String rawBody) {
+    public void validateReservationRequest(long workOrderId, String rawBody) {
+        if (workOrderId < 1) {
+            throw ApiException.badRequest("工单 ID 不合法");
+        }
         parseReservationRequest(rawBody);
     }
 
-    public void validateQuantityRequest(String rawBody) {
+    public void validateQuantityRequest(long reservationId, String rawBody) {
+        if (reservationId < 1) {
+            throw ApiException.badRequest("预占 ID 不合法");
+        }
         parseQuantityRequest(rawBody);
+    }
+
+    public void validateReleaseRequest(long reservationId) {
+        if (reservationId < 1) {
+            throw ApiException.badRequest("预占 ID 不合法");
+        }
     }
 
     /**
@@ -336,63 +339,32 @@ public class InventoryService {
     }
 
     private ReceiveCommand parseReceiveRequest(String rawBody) {
-        JsonNode root = parseObject(rawBody);
-        Set<String> names = fieldNames(root);
-        if (!RECEIVE_FIELDS.containsAll(names) || !names.contains("quantity")) {
-            throw ApiException.badRequest("请求参数不合法");
-        }
-        BigDecimal quantity = parseQuantity(root.get("quantity"), "quantity");
-        String note = null;
-        JsonNode noteNode = root.get("note");
-        if (noteNode != null && !noteNode.isNull()) {
-            if (!noteNode.isString()) {
-                throw ApiException.badRequest("note 必须为字符串");
-            }
-            note = noteNode.stringValue();
-            if (note.codePointCount(0, note.length()) > MAX_NOTE_CODE_POINTS) {
-                throw ApiException.badRequest("note 超过最大长度");
-            }
+        ReceiveRequest request = StrictJson.bind(rawBody, ReceiveRequest.class);
+        BigDecimal quantity = normalizeQuantity(request.quantity(), "quantity");
+        String note = request.note();
+        if (note != null && note.codePointCount(0, note.length()) > MAX_NOTE_CODE_POINTS) {
+            throw ApiException.badRequest("note 超过最大长度");
         }
         return new ReceiveCommand(quantity, note);
     }
 
     private ReservationCommand parseReservationRequest(String rawBody) {
-        JsonNode root = parseObject(rawBody);
-        if (!fieldNames(root).equals(RESERVATION_FIELDS)) {
-            throw ApiException.badRequest("请求参数不合法");
-        }
-        JsonNode partNode = root.get("part_id");
-        if (partNode == null || !partNode.isIntegralNumber() || !partNode.canConvertToLong()) {
-            throw ApiException.badRequest("part_id 必须为整数");
-        }
-        long partId = partNode.longValue();
+        ReservationCreateRequest request = StrictJson.bind(rawBody, ReservationCreateRequest.class);
+        long partId = request.part_id();
         if (partId < 1) {
             throw ApiException.badRequest("part_id 不合法");
         }
-        BigDecimal quantity = parseQuantity(root.get("quantity"), "quantity");
+        BigDecimal quantity = normalizeQuantity(request.quantity(), "quantity");
         return new ReservationCommand(partId, quantity);
     }
 
     private BigDecimal parseQuantityRequest(String rawBody) {
-        JsonNode root = parseObject(rawBody);
-        if (!fieldNames(root).equals(QUANTITY_FIELDS)) {
-            throw ApiException.badRequest("请求参数不合法");
-        }
-        return parseQuantity(root.get("quantity"), "quantity");
+        QuantityRequest request = StrictJson.bind(rawBody, QuantityRequest.class);
+        return normalizeQuantity(request.quantity(), "quantity");
     }
 
-    private static BigDecimal parseQuantity(JsonNode node, String fieldName) {
-        if (node == null || !node.isString()) {
-            throw ApiException.badRequest(fieldName + " 必须为十进制字符串");
-        }
-        String text = node.stringValue();
-        if (!DECIMAL_PATTERN.matcher(text).matches()) {
-            throw ApiException.badRequest(fieldName + " 必须为十进制字符串");
-        }
-        BigDecimal value;
-        try {
-            value = new BigDecimal(text);
-        } catch (NumberFormatException exception) {
+    private static BigDecimal normalizeQuantity(BigDecimal value, String fieldName) {
+        if (value == null) {
             throw ApiException.badRequest(fieldName + " 必须为十进制字符串");
         }
         if (value.signum() <= 0) {
@@ -405,30 +377,6 @@ public class InventoryService {
             throw ApiException.badRequest(fieldName + " 最多两位小数");
         }
         return value.setScale(2, RoundingMode.UNNECESSARY);
-    }
-
-    private JsonNode parseObject(String rawBody) {
-        if (rawBody == null || rawBody.isBlank()) {
-            throw ApiException.badRequest("请求参数不合法");
-        }
-        try {
-            CanonicalJson.canonicalize(rawBody);
-            JsonNode root = jsonMapper.readTree(rawBody);
-            if (root == null || !root.isObject()) {
-                throw ApiException.badRequest("请求参数不合法");
-            }
-            return root;
-        } catch (CanonicalizationException | JacksonException exception) {
-            throw ApiException.badRequest("请求参数不合法");
-        }
-    }
-
-    private static Set<String> fieldNames(JsonNode root) {
-        Set<String> names = new HashSet<>();
-        for (String name : root.propertyNames()) {
-            names.add(name);
-        }
-        return names;
     }
 
     private static void requireRole(InventoryActor actor, Set<String> roles) {

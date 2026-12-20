@@ -70,7 +70,7 @@ public class WorkOrderProgressController {
         String ip = httpRequest.getRemoteAddr();
         IdempotencyKeys.requireValid(idempotencyKey);
         String rawBody = StrictRequestBody.decode(rawBodyBytes);
-        workOrderProgressService.validateStartRequest(rawBody);
+        workOrderProgressService.validateStartRequest(workOrderId, rawBody);
         IdempotencyRequest request = new IdempotencyRequest(
                 user.id(), START_ENDPOINT, idempotencyKey, "POST",
                 httpRequest.getRequestURI(), httpRequest.getQueryString(), rawBody);
@@ -105,7 +105,7 @@ public class WorkOrderProgressController {
         String ip = httpRequest.getRemoteAddr();
         IdempotencyKeys.requireValid(idempotencyKey);
         String rawBody = StrictRequestBody.decode(rawBodyBytes);
-        workOrderProgressService.validatePauseRequest(rawBody);
+        workOrderProgressService.validatePauseRequest(workOrderId, rawBody);
         IdempotencyRequest request = new IdempotencyRequest(
                 user.id(), PAUSE_ENDPOINT, idempotencyKey, "POST",
                 httpRequest.getRequestURI(), httpRequest.getQueryString(), rawBody);
@@ -137,7 +137,7 @@ public class WorkOrderProgressController {
         String ip = httpRequest.getRemoteAddr();
         IdempotencyKeys.requireValid(idempotencyKey);
         String rawBody = StrictRequestBody.decode(rawBodyBytes);
-        workOrderProgressService.validateContinueRepairRequest(rawBody);
+        workOrderProgressService.validateContinueRepairRequest(workOrderId, rawBody);
         IdempotencyRequest request = new IdempotencyRequest(
                 user.id(), CONTINUE_REPAIR_ENDPOINT, idempotencyKey, "POST",
                 httpRequest.getRequestURI(), httpRequest.getQueryString(), rawBody);
@@ -170,7 +170,7 @@ public class WorkOrderProgressController {
         String ip = httpRequest.getRemoteAddr();
         IdempotencyKeys.requireValid(idempotencyKey);
         String rawBody = StrictRequestBody.decode(rawBodyBytes);
-        workOrderProgressService.validateRepairRecordRequest(rawBody);
+        workOrderProgressService.validateRepairRecordRequest(workOrderId, rawBody);
         IdempotencyRequest request = new IdempotencyRequest(
                 user.id(), REPAIR_RECORD_ENDPOINT, idempotencyKey, "PUT",
                 httpRequest.getRequestURI(), httpRequest.getQueryString(), rawBody);

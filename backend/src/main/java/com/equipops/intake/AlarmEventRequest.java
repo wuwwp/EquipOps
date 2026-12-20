@@ -2,10 +2,12 @@ package com.equipops.intake;
 
 import java.math.BigDecimal;
 
+import com.equipops.shared.web.StrictField;
+
 public record AlarmEventRequest(
-        String equipment_code,
-        String source_event_id,
-        String occurred_at,
+        @StrictField(required = true) String equipment_code,
+        @StrictField(required = true) String source_event_id,
+        @StrictField(required = true) String occurred_at,
         String alarm_code,
         String fault_type_code,
         String raw_fault_text,

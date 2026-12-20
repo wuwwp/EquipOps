@@ -46,6 +46,7 @@ import com.equipops.testsupport.InMemoryIntakeRepository;
 import com.equipops.testsupport.InMemoryUserRepository;
 import com.equipops.testsupport.InMemoryWorkOrderRepository;
 import com.equipops.testsupport.MutableClock;
+import com.equipops.testsupport.OpenApiSchemaValidator;
 import com.equipops.testsupport.RecordingAuditRecorder;
 import com.equipops.testsupport.TestTransactionRunner;
 import com.equipops.workorder.WorkOrderRepository.WorkOrderRecord;
@@ -641,6 +642,149 @@ class AlarmIntakeHttpIntegrationTest {
     }
 
     @Test
+    void alarmDuplicateKeysStrictTypesAndMediaTypesRejectedWithoutPersistence() throws Exception {
+        int ordersBefore = workOrderRepository.allOrders().size();
+        int eventsBefore = intakeRepository.equipmentEvents().size();
+        int sourceEventsBefore = intakeRepository.sourceEvents().size();
+        int auditsBefore = auditRecorder.entries().size();
+        String body = alarmBody("CP-01-001", "00000000-0000-4000-8000-000000000701",
+                "2026-12-17T09:00:00+08:00", "overheat", "E057", "正常高温",
+                "105.5", null, null, false, null, null);
+
+        HttpResponse<String> duplicateAlarmCode = postAlarm(CURRENT_KEY,
+                "{\"equipment_code\":\"CP-01-001\","
+                        + "\"source_event_id\":\"00000000-0000-4000-8000-000000000702\","
+                        + "\"occurred_at\":\"2026-12-17T09:00:00+08:00\","
+                        + "\"alarm_code\":\"E057\",\"alarm_code\":\"E057\"}",
+                Map.of());
+        assertThat(duplicateAlarmCode.statusCode()).isEqualTo(400);
+        assertThat(json(duplicateAlarmCode).get("code")).isEqualTo("VALIDATION_ERROR");
+
+        HttpResponse<String> duplicateSourceEventIdInvalidThenValid = postAlarm(CURRENT_KEY,
+                "{\"equipment_code\":\"CP-01-001\","
+                        + "\"source_event_id\":\"not-a-uuid\","
+                        + "\"source_event_id\":\"00000000-0000-4000-8000-000000000703\","
+                        + "\"occurred_at\":\"2026-12-17T09:00:00+08:00\","
+                        + "\"fault_type_code\":\"overheat\",\"alarm_code\":\"E057\"}",
+                Map.of());
+        assertThat(duplicateSourceEventIdInvalidThenValid.statusCode()).isEqualTo(400);
+        assertThat(json(duplicateSourceEventIdInvalidThenValid).get("code")).isEqualTo("VALIDATION_ERROR");
+        assertThat(intakeRepository.findSourceEvent("alarm", "00000000-0000-4000-8000-000000000703"))
+                .isEmpty();
+
+        for (String coercion : List.of(
+                "{\"equipment_code\":\"CP-01-001\","
+                        + "\"source_event_id\":\"00000000-0000-4000-8000-000000000704\","
+                        + "\"occurred_at\":\"2026-12-17T09:00:00+08:00\",\"alarm_code\":123}",
+                "{\"equipment_code\":\"CP-01-001\","
+                        + "\"source_event_id\":\"00000000-0000-4000-8000-000000000705\","
+                        + "\"occurred_at\":\"2026-12-17T09:00:00+08:00\",\"is_downtime\":\"true\"}",
+                "{\"equipment_code\":\"CP-01-001\","
+                        + "\"source_event_id\":\"00000000-0000-4000-8000-000000000706\","
+                        + "\"occurred_at\":\"2026-12-17T09:00:00+08:00\",\"temperature_c\":105.5}")) {
+            HttpResponse<String> response = postAlarm(CURRENT_KEY, coercion, Map.of());
+            assertThat(response.statusCode()).as(coercion).isEqualTo(400);
+            assertThat(json(response).get("code")).isEqualTo("VALIDATION_ERROR");
+        }
+
+        HttpResponse<String> notAcceptable = sendRaw("POST", "/api/integrations/alarms", body,
+                "application/json", "application/xml", Map.of("X-Alarm-Key", CURRENT_KEY));
+        assertThat(notAcceptable.statusCode()).isEqualTo(406);
+        assertErrorEnvelope(notAcceptable, "NOT_ACCEPTABLE");
+        HttpResponse<String> unsupported = sendRaw("POST", "/api/integrations/alarms", body,
+                "application/xml", "application/json", Map.of("X-Alarm-Key", CURRENT_KEY));
+        assertThat(unsupported.statusCode()).isEqualTo(415);
+        assertErrorEnvelope(unsupported, "UNSUPPORTED_MEDIA_TYPE");
+
+        HttpResponse<String> missingEquipment = postAlarm(CURRENT_KEY,
+                alarmBody("NO-SUCH-EQUIPMENT", "00000000-0000-4000-8000-000000000707",
+                        "2026-12-17T09:00:00+08:00", "overheat", "E057", "正常高温",
+                        "105.5", null, null, false, null, null),
+                Map.of());
+        assertThat(missingEquipment.statusCode()).isEqualTo(404);
+        assertErrorEnvelope(missingEquipment, "NOT_FOUND");
+
+        assertThat(workOrderRepository.allOrders()).hasSize(ordersBefore);
+        assertThat(intakeRepository.equipmentEvents()).hasSize(eventsBefore);
+        assertThat(intakeRepository.sourceEvents()).hasSize(sourceEventsBefore);
+        assertThat(auditRecorder.entries()).hasSize(auditsBefore);
+    }
+
+    @Test
+    void simulatedAlarmMediaTypesAndPreClaimStaticValidationWithReusedKey() throws Exception {
+        String body = simulatedBody("2026-12-17T09:00:00+08:00", "E057", "105.5");
+
+        HttpResponse<String> notAcceptable = sendRaw("POST", "/api/equipment/100/simulated-alarms",
+                body, "application/json", "application/xml",
+                Map.of("Idempotency-Key", "sim-media-0001", "Authorization", "Bearer " + supervisorToken));
+        assertThat(notAcceptable.statusCode()).isEqualTo(406);
+        assertErrorEnvelope(notAcceptable, "NOT_ACCEPTABLE");
+        assertThat(idempotencyStore.allRecords()).isEmpty();
+        assertThat(workOrderRepository.allOrders()).isEmpty();
+        assertThat(intakeRepository.equipmentEvents()).isEmpty();
+
+        HttpResponse<String> retried = sendRaw("POST", "/api/equipment/100/simulated-alarms",
+                body, "application/json", "application/json",
+                Map.of("Idempotency-Key", "sim-media-0001", "Authorization", "Bearer " + supervisorToken));
+        assertThat(retried.statusCode()).isEqualTo(201);
+        assertThat(retried.headers().firstValue("Idempotent-Replay")).isEmpty();
+        long workOrderId = ((Number) json(retried).get("work_order_id")).longValue();
+
+        HttpResponse<String> unsupported = sendRaw("POST", "/api/equipment/100/simulated-alarms",
+                body, "application/xml", "application/json",
+                Map.of("Idempotency-Key", "sim-media-0002", "Authorization", "Bearer " + supervisorToken));
+        assertThat(unsupported.statusCode()).isEqualTo(415);
+        assertErrorEnvelope(unsupported, "UNSUPPORTED_MEDIA_TYPE");
+        assertThat(idempotencyStore.allRecords())
+                .noneMatch(record -> record.idempotencyKey().equals("sim-media-0002"));
+        HttpResponse<String> retryAfter415 = sendRaw("POST", "/api/equipment/100/simulated-alarms",
+                body, "application/json", "application/json",
+                Map.of("Idempotency-Key", "sim-media-0002", "Authorization", "Bearer " + supervisorToken));
+        assertThat(retryAfter415.statusCode()).isEqualTo(201);
+        assertThat(retryAfter415.headers().firstValue("Idempotent-Replay")).isEmpty();
+
+        int eventsAfterSuccess = intakeRepository.equipmentEvents().size();
+        int sourceEventsAfterSuccess = intakeRepository.sourceEvents().size();
+
+        for (String path : List.of("/api/equipment/0/simulated-alarms",
+                "/api/equipment/-1/simulated-alarms")) {
+            HttpResponse<String> invalidPath = sendRaw("POST", path, body,
+                    "application/json", "application/json",
+                    Map.of("Idempotency-Key", "sim-media-0001",
+                            "Authorization", "Bearer " + supervisorToken));
+            assertThat(invalidPath.statusCode()).as(path).isEqualTo(400);
+            assertThat(json(invalidPath).get("code")).isEqualTo("VALIDATION_ERROR");
+        }
+        HttpResponse<String> invalidTemperature = sendRaw("POST", "/api/equipment/100/simulated-alarms",
+                "{\"occurred_at\":\"2026-12-17T09:00:00+08:00\",\"alarm_code\":\"E057\","
+                        + "\"temperature_c\":\"1.234\"}",
+                "application/json", "application/json",
+                Map.of("Idempotency-Key", "sim-media-0001", "Authorization", "Bearer " + supervisorToken));
+        assertThat(invalidTemperature.statusCode()).isEqualTo(400);
+        assertThat(json(invalidTemperature).get("code")).isEqualTo("VALIDATION_ERROR");
+        HttpResponse<String> duplicateKey = sendRaw("POST", "/api/equipment/100/simulated-alarms",
+                "{\"occurred_at\":\"2026-12-17T09:00:00+08:00\","
+                        + "\"occurred_at\":\"2026-12-17T09:00:00+08:00\",\"alarm_code\":\"E057\"}",
+                "application/json", "application/json",
+                Map.of("Idempotency-Key", "sim-media-0001", "Authorization", "Bearer " + supervisorToken));
+        assertThat(duplicateKey.statusCode()).isEqualTo(400);
+        assertThat(json(duplicateKey).get("code")).isEqualTo("VALIDATION_ERROR");
+        HttpResponse<String> newKeyInvalidTemperature = sendRaw("POST", "/api/equipment/100/simulated-alarms",
+                "{\"occurred_at\":\"2026-12-17T09:00:00+08:00\",\"alarm_code\":\"E057\","
+                        + "\"temperature_c\":\"1.234\"}",
+                "application/json", "application/json",
+                Map.of("Idempotency-Key", "sim-preclaim-temp",
+                        "Authorization", "Bearer " + supervisorToken));
+        assertThat(newKeyInvalidTemperature.statusCode()).isEqualTo(400);
+        assertThat(idempotencyStore.allRecords())
+                .noneMatch(record -> record.idempotencyKey().equals("sim-preclaim-temp"));
+        assertThat(intakeRepository.equipmentEvents()).hasSize(eventsAfterSuccess);
+        assertThat(intakeRepository.sourceEvents()).hasSize(sourceEventsAfterSuccess);
+        assertThat(workOrderRepository.findById(workOrderId).orElseThrow().status())
+                .isEqualTo("pending_dispatch");
+    }
+
+    @Test
     void sourceEventQueueAndDedupReviewSemanticsIncludingResolvedSeparate() throws Exception {
         String orderUrl = "/api/work-orders";
 
@@ -778,6 +922,8 @@ class AlarmIntakeHttpIntegrationTest {
                 Map.of("Idempotency-Key", "review-zero-0001"), supervisorToken);
         assertThat(zeroRow.statusCode()).isEqualTo(400);
         assertThat(json(zeroRow).get("code")).isEqualTo("VALIDATION_ERROR");
+        assertThat(idempotencyStore.allRecords())
+                .noneMatch(record -> record.idempotencyKey().equals("review-zero-0001"));
         HttpResponse<String> badPath = postJson("/api/source-events/abc/dedup-review",
                 "{\"decision\":\"resolved_merged\",\"comment\":\"确认并入\"}",
                 Map.of("Idempotency-Key", "review-path-0001"), supervisorToken);
@@ -875,6 +1021,12 @@ class AlarmIntakeHttpIntegrationTest {
                 .orElseThrow().dedupReviewStatus()).isEqualTo("resolved_merged");
         assertThat(auditRecorder.entries().stream()
                 .filter(entry -> entry.action().equals("work_order.dedup_reviewed"))).hasSize(1);
+
+        HttpResponse<String> zeroRowReusedKey = postJson("/api/source-events/0/dedup-review",
+                "{\"decision\":\"resolved_merged\",\"comment\":\"确认并入\"}",
+                Map.of("Idempotency-Key", "review-key-0001"), supervisorToken);
+        assertThat(zeroRowReusedKey.statusCode()).isEqualTo(400);
+        assertThat(json(zeroRowReusedKey).get("code")).isEqualTo("VALIDATION_ERROR");
 
         HttpResponse<String> secondReview = postJson(reviewPath,
                 "{\"decision\":\"resolved_merged\",\"comment\":\"再次裁决\"}",
@@ -1088,6 +1240,32 @@ class AlarmIntakeHttpIntegrationTest {
         result[prefixBytes.length] = (byte) 0xFF;
         System.arraycopy(suffixBytes, 0, result, prefixBytes.length + 1, suffixBytes.length);
         return result;
+    }
+
+    private HttpResponse<String> sendRaw(String method, String path, String body,
+                                         String contentType, String accept,
+                                         Map<String, String> headers) throws Exception {
+        HttpRequest.Builder builder = HttpRequest.newBuilder(URI.create("http://localhost:" + port + path));
+        if (contentType != null) {
+            builder.header("Content-Type", contentType);
+        }
+        if (accept != null) {
+            builder.header("Accept", accept);
+        }
+        headers.forEach(builder::header);
+        builder.method(method, body == null
+                ? HttpRequest.BodyPublishers.noBody()
+                : HttpRequest.BodyPublishers.ofString(body));
+        return httpClient.send(builder.build(), HttpResponse.BodyHandlers.ofString());
+    }
+
+    private void assertErrorEnvelope(HttpResponse<String> response, String expectedCode) {
+        assertThat(response.headers().firstValue("Content-Type"))
+                .hasValueSatisfying(value -> assertThat(value).startsWith("application/json"));
+        Map<String, Object> body = json(response);
+        assertThat(body.get("code")).isEqualTo(expectedCode);
+        assertTraceEnvelope(response, body);
+        OpenApiSchemaValidator.validate("ErrorResponse", response.body());
     }
 
     private HttpResponse<String> postJson(String path, String body, Map<String, String> headers,

@@ -35,6 +35,7 @@ import com.equipops.shared.audit.AuditRecorder;
 import com.equipops.shared.canonical.CanonicalizationException;
 import com.equipops.shared.canonical.HashService;
 import com.equipops.shared.web.ApiException;
+import com.equipops.shared.web.StrictJson;
 import com.equipops.shared.web.TraceIdFilter;
 import com.equipops.workorder.DuplicateDedupKeyException;
 import com.equipops.workorder.OrderNoAllocator;
@@ -42,7 +43,6 @@ import com.equipops.workorder.WorkOrderRepository;
 import com.equipops.workorder.WorkOrderRepository.NewWorkOrder;
 import com.equipops.workorder.WorkOrderRepository.WorkOrderRecord;
 
-import tools.jackson.core.JacksonException;
 import tools.jackson.databind.json.JsonMapper;
 
 /**
@@ -165,6 +165,13 @@ public class IntakeService {
 
     public void validateManualReportRequest(String rawBody) {
         validateReport(parseRaw(rawBody, CreateWorkOrderRequest.class));
+    }
+
+    public void validateSimulatedAlarmRequest(long equipmentId, String rawBody) {
+        if (equipmentId < 1) {
+            throw ApiException.badRequest("设备 ID 不合法");
+        }
+        validateSimulatedAlarmRequest(rawBody);
     }
 
     public void validateSimulatedAlarmRequest(String rawBody) {
@@ -602,18 +609,7 @@ public class IntakeService {
     }
 
     private <T> T parseRaw(String rawBody, Class<T> type) {
-        if (rawBody == null || rawBody.isBlank()) {
-            throw ApiException.badRequest("请求参数不合法");
-        }
-        try {
-            T parsed = jsonMapper.readValue(rawBody, type);
-            if (parsed == null) {
-                throw ApiException.badRequest("请求参数不合法");
-            }
-            return parsed;
-        } catch (JacksonException exception) {
-            throw ApiException.badRequest("请求参数不合法");
-        }
+        return StrictJson.bind(rawBody, type);
     }
 
     private static ValidatedReport validateReport(CreateWorkOrderRequest request) {

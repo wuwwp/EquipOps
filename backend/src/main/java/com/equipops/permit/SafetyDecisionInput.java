@@ -1,4 +1,9 @@
 package com.equipops.permit;
 
-public record SafetyDecisionInput(String check_code, String decision, String comment) {
+import com.equipops.shared.web.StrictField;
+
+public record SafetyDecisionInput(
+        @StrictField(required = true) String check_code,
+        @StrictField(required = true) String decision,
+        @StrictField(nullable = true) String comment) {
 }

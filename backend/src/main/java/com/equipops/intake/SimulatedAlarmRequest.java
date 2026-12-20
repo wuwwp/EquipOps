@@ -2,8 +2,10 @@ package com.equipops.intake;
 
 import java.math.BigDecimal;
 
+import com.equipops.shared.web.StrictField;
+
 public record SimulatedAlarmRequest(
-        String occurred_at,
+        @StrictField(required = true) String occurred_at,
         String alarm_code,
         String fault_type_code,
         String raw_fault_text,

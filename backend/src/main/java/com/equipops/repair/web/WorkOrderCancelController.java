@@ -62,7 +62,7 @@ public class WorkOrderCancelController {
         String ip = httpRequest.getRemoteAddr();
         IdempotencyKeys.requireValid(idempotencyKey);
         String rawBody = StrictRequestBody.decode(rawBodyBytes);
-        workOrderCancelService.validateCancelRequest(rawBody);
+        workOrderCancelService.validateCancelRequest(workOrderId, rawBody);
         IdempotencyRequest request = new IdempotencyRequest(
                 user.id(), CANCEL_ENDPOINT, idempotencyKey, "POST",
                 httpRequest.getRequestURI(), httpRequest.getQueryString(), rawBody);

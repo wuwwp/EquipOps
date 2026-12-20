@@ -1165,6 +1165,7 @@ class SparePartsHttpIntegrationTest {
                 "{\"quantity\":\"2.00\"}", storekeeperToken, "rollback-receive-0001", Map.of());
         assertThat(receiveResponse.statusCode()).isEqualTo(500);
         assertThat(json(receiveResponse).get("code")).isEqualTo("INTERNAL_ERROR");
+        OpenApiSchemaValidator.validate("ErrorResponse", receiveResponse.body());
         assertThat(inventoryRepository.findSparePartById(filterPartId).orElseThrow().onHandQuantity())
                 .isEqualByComparingTo("0.00");
         assertThat(inventoryRepository.countMovementsByPartId(filterPartId)).isEqualTo(1);
@@ -1182,6 +1183,7 @@ class SparePartsHttpIntegrationTest {
                 "rollback-reserve-0001", Map.of());
         assertThat(reserveResponse.statusCode()).isEqualTo(500);
         assertThat(json(reserveResponse).get("code")).isEqualTo("INTERNAL_ERROR");
+        OpenApiSchemaValidator.validate("ErrorResponse", reserveResponse.body());
         assertThat(inventoryRepository.allReservations()).hasSize(1);
         assertThat(inventoryRepository.findSparePartById(oilPartId).orElseThrow().reservedQuantity())
                 .isEqualByComparingTo("0.00");

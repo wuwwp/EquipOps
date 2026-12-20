@@ -8,7 +8,9 @@ import java.sql.SQLException;
 import java.time.Duration;
 import java.time.Instant;
 import java.time.ZoneOffset;
+import java.util.ArrayDeque;
 import java.util.Base64;
+import java.util.Deque;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.CopyOnWriteArrayList;
@@ -432,6 +434,164 @@ class IdempotentCommandExecutorTest {
                         "/api/test", "a=%ZZ", "{}")));
         assertThat(badQuery.code()).isEqualTo("VALIDATION_ERROR");
         assertThat(handler.executions()).isZero();
+    }
+
+    @Test
+    void claimRetriesMysqlLockFailuresAndSucceedsOnThirdAttempt() {
+        FaultInjectingIdempotencyStore faultStore = useFaultInjectingStore();
+        faultStore.claimFailures.add(deadlock());
+        faultStore.claimFailures.add(lockWaitTimeout());
+
+        IdempotencyResult<Map<String, Object>> result = execute(request("claim-retry-ok", "{\"a\":1}"));
+
+        assertThat(result.status()).isEqualTo(200);
+        assertThat(result.body()).isEqualTo(Map.of("ok", true, "endpoint", "POST /api/test-commands/{id}"));
+        assertThat(result.replayed()).isFalse();
+        assertThat(faultStore.claimCalls).isEqualTo(3);
+        assertThat(handler.executions()).isEqualTo(1);
+        assertThat(store.findByScope(1L, "POST /api/test-commands/{id}", "claim-retry-ok")
+                .orElseThrow().state()).isEqualTo("completed");
+    }
+
+    @Test
+    void claimRetriesExhaustedReturns409IdempotencyInProgressWithoutExecutingCommand() {
+        FaultInjectingIdempotencyStore faultStore = useFaultInjectingStore();
+        faultStore.claimFailures.add(deadlock());
+        faultStore.claimFailures.add(deadlock());
+        faultStore.claimFailures.add(lockWaitTimeout());
+
+        ApiException error = assertThrowsApi(() -> execute(request("claim-retry-fail", "{\"a\":1}")));
+
+        assertThat(error.status()).isEqualTo(HttpStatus.CONFLICT);
+        assertThat(error.code()).isEqualTo("IDEMPOTENCY_IN_PROGRESS");
+        assertThat(faultStore.claimCalls).isEqualTo(3);
+        assertThat(handler.executions()).isZero();
+        assertThat(store.allRecords()).isEmpty();
+    }
+
+    @Test
+    void cleanupRetriesMysqlLockFailuresOnNonSuccessAndDeletesOnThirdAttempt() {
+        FaultInjectingIdempotencyStore faultStore = useFaultInjectingStore();
+        faultStore.cleanupFailures.add(deadlock());
+        faultStore.cleanupFailures.add(lockWaitTimeout());
+        handler.enqueueFailure(409, Map.of("error", "business_conflict"));
+
+        IdempotencyResult<Map<String, Object>> result = execute(request("cleanup-retry-ok", "{\"a\":1}"));
+
+        assertThat(result.status()).isEqualTo(409);
+        assertThat(result.body()).isEqualTo(Map.of("error", "business_conflict"));
+        assertThat(faultStore.cleanupCalls).isEqualTo(3);
+        assertThat(handler.executions()).isEqualTo(1);
+        assertThat(store.findByScope(1L, "POST /api/test-commands/{id}", "cleanup-retry-ok")).isEmpty();
+    }
+
+    @Test
+    void cleanupRetriesExhaustedKeepsOriginalBusinessExceptionAndLeavesProcessingRecord() {
+        FaultInjectingIdempotencyStore faultStore = useFaultInjectingStore();
+        faultStore.cleanupFailures.add(deadlock());
+        faultStore.cleanupFailures.add(deadlock());
+        faultStore.cleanupFailures.add(lockWaitTimeout());
+        handler.enqueueThrow(new IllegalStateException("boom"));
+
+        assertThatThrownBy(() -> execute(request("cleanup-retry-fail", "{\"a\":1}")))
+                .isInstanceOf(IllegalStateException.class)
+                .hasMessage("boom");
+
+        assertThat(faultStore.cleanupCalls).isEqualTo(3);
+        assertThat(handler.executions()).isEqualTo(1);
+        IdempotencyRecord record = store.findByScope(
+                1L, "POST /api/test-commands/{id}", "cleanup-retry-fail").orElseThrow();
+        assertThat(record.state()).isEqualTo("processing");
+        assertThat(record.ownerToken()).matches("[A-Za-z0-9_-]{22}");
+        assertThat(transactions.committedCount("command")).isZero();
+    }
+
+    @Test
+    void cleanupOwnerLostReturnsOwnerLostEvenAfterBusinessException() {
+        FaultInjectingIdempotencyStore faultStore = useFaultInjectingStore();
+        faultStore.cleanupReturnsFalse = true;
+        handler.enqueueThrow(new IllegalStateException("business failure"));
+
+        ApiException error = assertThrowsApi(
+                () -> execute(request("cleanup-owner-lost-exception", "{\"a\":1}")));
+        assertThat(error.status()).isEqualTo(HttpStatus.CONFLICT);
+        assertThat(error.code()).isEqualTo("IDEMPOTENCY_OWNER_LOST");
+
+        assertThat(faultStore.cleanupCalls).isEqualTo(1);
+        assertThat(store.findByScope(1L, "POST /api/test-commands/{id}", "cleanup-owner-lost-exception")
+                .orElseThrow().state()).isEqualTo("processing");
+    }
+
+    @Test
+    void cleanupRetriesExhaustedOnNonSuccessReturnsOriginalFailureResultAndLeavesProcessingRecord() {
+        FaultInjectingIdempotencyStore faultStore = useFaultInjectingStore();
+        faultStore.cleanupFailures.add(deadlock());
+        faultStore.cleanupFailures.add(lockWaitTimeout());
+        faultStore.cleanupFailures.add(deadlock());
+        handler.enqueueFailure(409, Map.of("error", "business_conflict"));
+
+        IdempotencyResult<Map<String, Object>> result = execute(request("cleanup-nonsuccess-fail", "{\"a\":1}"));
+
+        assertThat(result.status()).isEqualTo(409);
+        assertThat(result.body()).isEqualTo(Map.of("error", "business_conflict"));
+        assertThat(faultStore.cleanupCalls).isEqualTo(3);
+        assertThat(store.findByScope(1L, "POST /api/test-commands/{id}", "cleanup-nonsuccess-fail")
+                .orElseThrow().state()).isEqualTo("processing");
+    }
+
+    private FaultInjectingIdempotencyStore useFaultInjectingStore() {
+        FaultInjectingIdempotencyStore faultStore = new FaultInjectingIdempotencyStore();
+        store = faultStore;
+        executor = new IdempotentCommandExecutor(
+                store,
+                transactions,
+                JsonMapper.builder().build(),
+                clock,
+                new SequentialTokenSupplier());
+        return faultStore;
+    }
+
+    private static DeadlockLoserDataAccessException deadlock() {
+        return new DeadlockLoserDataAccessException("deadlock",
+                new SQLException("deadlock", "40001", 1213));
+    }
+
+    private static CannotAcquireLockException lockWaitTimeout() {
+        return new CannotAcquireLockException("lock wait timeout",
+                new SQLException("lock wait timeout", "HY000", 1205));
+    }
+
+    private static final class FaultInjectingIdempotencyStore extends InMemoryIdempotencyStore {
+
+        private final Deque<RuntimeException> claimFailures = new ArrayDeque<>();
+        private final Deque<RuntimeException> cleanupFailures = new ArrayDeque<>();
+        private int claimCalls;
+        private int cleanupCalls;
+        private boolean cleanupReturnsFalse;
+
+        @Override
+        public synchronized IdempotencyClaimResult claim(IdempotencyClaimRequest request) {
+            claimCalls++;
+            RuntimeException failure = claimFailures.poll();
+            if (failure != null) {
+                throw failure;
+            }
+            return super.claim(request);
+        }
+
+        @Override
+        public synchronized boolean deleteProcessing(long actorId, String endpoint,
+                                                      String idempotencyKey, String ownerToken) {
+            cleanupCalls++;
+            RuntimeException failure = cleanupFailures.poll();
+            if (failure != null) {
+                throw failure;
+            }
+            if (cleanupReturnsFalse) {
+                return false;
+            }
+            return super.deleteProcessing(actorId, endpoint, idempotencyKey, ownerToken);
+        }
     }
 
     @SuppressWarnings("unchecked")

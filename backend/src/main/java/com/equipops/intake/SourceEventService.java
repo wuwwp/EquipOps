@@ -15,10 +15,8 @@ import com.equipops.intake.IntakeRepository.SourceEventReviewState;
 import com.equipops.shared.audit.AuditEntry;
 import com.equipops.shared.audit.AuditRecorder;
 import com.equipops.shared.web.ApiException;
+import com.equipops.shared.web.StrictJson;
 import com.equipops.shared.web.TraceIdFilter;
-
-import tools.jackson.core.JacksonException;
-import tools.jackson.databind.json.JsonMapper;
 
 /**
  * Suspicious duplicate queue and supervisor dedup review.
@@ -38,16 +36,13 @@ public class SourceEventService {
 
     private final IntakeRepository intakeRepository;
     private final AuditRecorder auditRecorder;
-    private final JsonMapper jsonMapper;
     private final Clock clock;
 
     public SourceEventService(IntakeRepository intakeRepository,
                               AuditRecorder auditRecorder,
-                              JsonMapper jsonMapper,
                               Clock clock) {
         this.intakeRepository = intakeRepository;
         this.auditRecorder = auditRecorder;
-        this.jsonMapper = jsonMapper;
         this.clock = clock;
     }
 
@@ -107,6 +102,13 @@ public class SourceEventService {
                 request.comment());
     }
 
+    public void validateReviewRequest(long eventRowId, String rawBody) {
+        if (eventRowId < 1) {
+            throw ApiException.badRequest("event_row_id 不合法");
+        }
+        parseAndValidateReviewRequest(rawBody);
+    }
+
     public void validateReviewRequest(String rawBody) {
         parseAndValidateReviewRequest(rawBody);
     }
@@ -126,18 +128,7 @@ public class SourceEventService {
     }
 
     private DedupReviewRequest parseReviewRequest(String rawBody) {
-        if (rawBody == null || rawBody.isBlank()) {
-            throw ApiException.badRequest("请求参数不合法");
-        }
-        try {
-            DedupReviewRequest parsed = jsonMapper.readValue(rawBody, DedupReviewRequest.class);
-            if (parsed == null) {
-                throw ApiException.badRequest("请求参数不合法");
-            }
-            return parsed;
-        } catch (JacksonException exception) {
-            throw ApiException.badRequest("请求参数不合法");
-        }
+        return StrictJson.bind(rawBody, DedupReviewRequest.class);
     }
 
     private static ApiException invalidTransition() {

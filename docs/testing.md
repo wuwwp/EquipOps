@@ -137,7 +137,7 @@
 ### 6.5 维修记录、验收、附件、更正
 - 维修记录：`in_progress` 时维修工 upsert；非本人或非 `in_progress` 403/409；提交验收前缺任一必填项 → 400/409。
 - 提交验收后本周期维修记录不可改（409）。
-- 验收：`POST /acceptance` **不接收附件**（携带 multipart/附件字段按 400 或忽略并在测试中确认契约不接收）；passed → `pending_close`；rejected 缺 `rework_reason` → 400；非本车间/非自己报的工单 → 404；rejected 同事务生成新许可版本 HOLD。
+- 验收：`POST /acceptance` **不接收附件**（携带 multipart/附件字段 → 415 `UNSUPPORTED_MEDIA_TYPE`，与全局媒体类型前置协商一致）；passed → `pending_close`；rejected 缺 `rework_reason` → 400；非本车间/非自己报的工单 → 404；rejected 同事务生成新许可版本 HOLD。
 - **验收附件（P0-02）**：`acceptance_record` 上传仅在验收记录生成后允许——passed 进入 `pending_close` 后或 rejected 进入 `returned` 后，操作工以 `owner_type=acceptance_record`、`owner_id=本次 acceptance_record.id` 上传成功（201）；验收前或验收记录尚未生成时上传 → 400 `ATTACHMENT_OWNER_MISMATCH` 或 409；`POST /acceptance` 本身无 `owner_type=acceptance_record` 附件参数；附件幂等、失败补偿、缺失返回 409 `ATTACHMENT_NOT_AVAILABLE`、重复提交按通用附件规则。
 - 附件：允许 jpeg/png/webp ≤5MB；超限/类型不符（含伪造扩展名）→ 400；每个归属对象 >5 张 → 409（上传事务先锁 `work_order` 行后计数，计数含 `pending`+`stored`、不含 `missing`；并发上传使占用达 5 张后其余请求 409）；`owner_type=report` 且 `owner_id != work_order_id` → 400 `ATTACHMENT_OWNER_MISMATCH`；`repair_record`/`acceptance_record` 的 `owner_id` 不属于该工单 → 400；越权下载 → 404；`GET /api/attachments/{id}` 不需要 `Idempotency-Key`。
 - **附件 multipart 幂等与崩溃窗口**：同 `Idempotency-Key` + 同 `owner_type/owner_id` + 同文件字节（同 sha256/MIME/大小）重放 → 返回第一次响应（`Idempotent-Replay: true`），只一条 `attachment` 行、一个最终文件；同 key 换文件或换 owner → 409 `IDEMPOTENCY_KEY_CONFLICT`；租约接管后旧请求写元数据失败（`IDEMPOTENCY_OWNER_LOST`）时临时/已移动文件被清理，无孤儿；手工在最终目录放一个未被 `attachment` 引用的文件并快进 24 小时 → 清理任务删除。
@@ -173,7 +173,8 @@
   3. 缺 `Idempotency-Key` → 400；
   4. 处理失败（4xx）后同 key 可用新 body 重试（记录已删除）；
   5. 24 小时后同 key 视为新请求；
-  6. 失败清理仅删除 `state='processing' and owner_token=:my_token` 的记录：接管后的旧请求返回 409 `IDEMPOTENCY_OWNER_LOST` 时不删除接管者的记录（影响 0 行即返回 OWNER_LOST），接管者仍可正常完成。
+  6. 失败清理仅删除 `state='processing' and owner_token=:my_token` 的记录：接管后的旧请求返回 409 `IDEMPOTENCY_OWNER_LOST` 时不删除接管者的记录（影响 0 行即返回 OWNER_LOST），接管者仍可正常完成；占位/清理 SQL 遇 MySQL 1213/1205 最多重试 2 次（共 3 次尝试），占位耗尽返回 409 `IDEMPOTENCY_IN_PROGRESS`，清理 SQL 重试耗尽保留原 `processing` 记录/owner_token 并向调用方返回原业务错误/失败结果（记录 outcome 日志），由租约接管/过期清理兜底；生产 `IdempotencyConfig` 缺 `PlatformTransactionManager` 必须启动失败（无 Direct 回退），测试配置显式提供 `TestTransactionRunner`。
+- **严格 JSON 与媒体类型前置回归（第一轮独立审计硬化）**：标量强转（如 `equipment_id:100.75`/`"100"`、数字 `description`、字符串 `is_downtime`、数字裁决 `comment`）→ 400 且无幂等记录/业务/审计副作用；人工报修、外部告警（重复 `alarm_code`/`source_event_id`）、来源事件裁决、登录及各写接口任意层级重复键在 DTO 绑定前拒绝；字符串/对象键孤立 UTF-16 代理字符、全角百分号 `%４１` 均拒绝，合法成对代理保留；新键或复用已完成成功键提交非法路径 ID（负数/零）或静态非法体（如 `temperature_c:"1.234"`）均 400（不返回 409 冲突/不回放）；`Accept: application/xml` → 406 `NOT_ACCEPTABLE`、JSON 接口 `Content-Type` 非 JSON → 415 `UNSUPPORTED_MEDIA_TYPE`，均输出统一 JSON 错误体、在 Spring Security 认证之后且 Controller/claim 之前返回、不写入任何业务/幂等记录，后续同键合法 JSON 重试真正执行；未登录受保护接口带不兼容 Accept 仍 401；外部告警 404、通用 405/406/415/500 与 OpenAPI 一致（错误码 26 个）。
 - **慢请求/租约 fencing 测试**：请求 A 以 key K 进入 processing（如 mock 慢响应 > 5 分钟租约）；TestClock 快进超过租约；请求 B 同 key K 接管（新 `owner_token`）并完成业务事务；A 随后返回并尝试提交 → 同事务校验 owner 失败 → 业务事务整体回滚，返回 409 `IDEMPOTENCY_OWNER_LOST`；最终业务副作用只有 B 的一次；若 B 还在处理，A 完成失败后 B 正常提交。另测租约内同 key 并发 → 409 `IDEMPOTENCY_IN_PROGRESS`。
 - 重点清单：创建工单、上传附件（multipart 规则见 §6.5）、派单、接单、转单申请、转单审批、安全确认、安全审批、开始、暂停、恢复维修、保存维修记录、提交验收、操作工验收、关单、取消、更正、来源事件裁决、预占、发料、退库、释放、补货 receive、触发 AI 建议（可选 query）、AI 复核、AI 复核重开（`reopen`）、后台模拟告警。
 - 安全许可额外验证 `expected_version`；开工/恢复验证 `expected_permit_version`；库存写操作验证锁顺序 + 条件原子更新。
@@ -289,7 +290,7 @@
 
 ## 9. 总体通过标准（验收门槛，待执行）
 
-> 以下是冻结的验收门槛。**第一阶段核心闭环状态（2026-12-20）**：已由 #25 验收通过，本机 239 tests（0 failures / 0 errors / 66 个 Testcontainers 跳过）并在外部 Linux VM + Docker + 真实 MySQL 8.4 复测 `239 tests / 0 failures / 0 errors / 0 skipped`；E2E-01~05、A-01、C-01~C-19、I-01~I-06 与固定种子随机库存属性测试通过。本文件仍保留完整产品验收口径，其中转单、附件、SLA/通知/报表、C-20、Agent/RAG、50 题评测等后置项待后续阶段执行；阶段结果见 [验收报告](../.scratch/equipops-core/phase1-core-loop-acceptance-report.md)。
+> 以下是冻结的验收门槛。**第一阶段核心闭环状态（2026-12-20）**：已由 #25 验收通过，第一轮独立审计 10 项硬化修复完成；本机 267 tests（0 failures / 0 errors / 67 个 Testcontainers 跳过）并在外部 Linux VM + Docker + 真实 MySQL 8.4 复测 `267 tests / 0 failures / 0 errors / 0 skipped`；E2E-01~05、A-01、C-01~C-19、I-01~I-06 与固定种子随机库存属性测试通过。本文件仍保留完整产品验收口径，其中转单、附件、SLA/通知/报表、C-20、Agent/RAG、50 题评测等后置项待后续阶段执行；阶段结果见 [验收报告](../.scratch/equipops-core/phase1-core-loop-acceptance-report.md)。
 
 - Java 规则测试 100% 通过（含 C-01~C-20、权限与工单详情投影/附件权限矩阵、基础接口权限、登录锁定第 5/6 次边界与 JWT 单数 `role`/iss/aud/轮换、SLA、通知、报表、库存不变量 I-01~I-06、预占工单状态限制、期初库存由 receive 建立、退库上限/释放后退库、取消自动退库覆盖 issued/released、暂停闭合且保留快照、全写操作幂等 + 租约 fencing + 失败清理 owner_token 约束 + multipart 对账/缺失、补货、安全许可初始 version=0/逐项审批/状态限制/版本、返工重新开工、转单（含遗留预占保留与继续发料）、歧义故障类型拒绝/疑似重复裁决、取消状态限制与终态停机约束、停机 primary 提升/停机结束语义/设备状态、维修周期方案 B 与周期 started_at、操作工查预占、人工报修事件落库、Agent 复核状态机/重开/并发、evidence_label→复核原因唯一映射、AI 前置与后置 allowlist 校验 fail closed（含摘录子串、normalized_text 复验、citations ⊆ sent_chunks）、excerpt_hash 完整性）。输入防泄漏启发式测试为可选增强，不计入验收门槛。
 - 5 个 E2E 场景 + 单独待审批测试 A-01 100% 通过（固定数据、最终状态/库存/审计/通知断言）。

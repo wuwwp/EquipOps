@@ -181,9 +181,11 @@ check(JSON.stringify(enumValues('ReservationStatus')) === JSON.stringify(['activ
 check(JSON.stringify(enumValues('StockMovementType')) === JSON.stringify(['receive', 'issue', 'return']), 'StockMovementType enum mismatch');
 check(JSON.stringify(enumValues('DedupReviewStatus')) === JSON.stringify(['none', 'pending', 'resolved_merged', 'resolved_separate']), 'DedupReviewStatus enum mismatch');
 const errorCodes = enumValues('ErrorCode');
+check(errorCodes.length === 26, `expected 26 error codes, got ${errorCodes.length}`);
 for (const code of [
   'AUTH_INVALID_CREDENTIALS', 'AUTH_ACCOUNT_LOCKED', 'AUTH_RATE_LIMITED', 'FORBIDDEN', 'NOT_FOUND',
-  'METHOD_NOT_ALLOWED', 'VALIDATION_ERROR', 'EVENT_TIME_OUT_OF_RANGE', 'FAULT_TYPE_UNKNOWN', 'FAULT_TYPE_AMBIGUOUS',
+  'METHOD_NOT_ALLOWED', 'NOT_ACCEPTABLE', 'UNSUPPORTED_MEDIA_TYPE', 'VALIDATION_ERROR',
+  'EVENT_TIME_OUT_OF_RANGE', 'FAULT_TYPE_UNKNOWN', 'FAULT_TYPE_AMBIGUOUS',
   'IDEMPOTENCY_KEY_REQUIRED', 'IDEMPOTENCY_KEY_CONFLICT', 'IDEMPOTENCY_IN_PROGRESS', 'IDEMPOTENCY_OWNER_LOST',
   'INVALID_TRANSITION', 'SAFETY_PERMIT_NOT_RELEASED', 'PERMIT_VERSION_CONFLICT', 'INSUFFICIENT_STOCK',
   'RESERVATION_EXCEEDED', 'RETURN_EXCEEDED', 'ACTIVE_RESERVATION_ON_CLOSE', 'CONTINUE_CONDITION_NOT_MET',
@@ -196,6 +198,30 @@ for (const deferredCode of ['ATTACHMENT_OWNER_MISMATCH', 'ATTACHMENT_NOT_AVAILAB
 }
 for (const field of ['code', 'message', 'details', 'trace_id']) {
   check((doc.components.schemas.ErrorResponse.required || []).includes(field), `ErrorResponse must require ${field}`);
+}
+for (const [responseName, status] of [
+  ['MethodNotAllowed', '405'], ['NotAcceptable', '406'], ['InternalError', '500']
+]) {
+  const response = doc.components.responses?.[responseName];
+  check(refName(response?.content?.['application/json']?.schema) === 'ErrorResponse',
+    `${responseName} must return ErrorResponse as application/json`);
+  for (const key of contractOps) {
+    check((opByKey.get(key).responses || {})[status] !== undefined,
+      `${key} must declare ${status} ${responseName}`);
+  }
+}
+{
+  const response = doc.components.responses?.UnsupportedMediaType;
+  check(refName(response?.content?.['application/json']?.schema) === 'ErrorResponse',
+    'UnsupportedMediaType must return ErrorResponse as application/json');
+}
+check((opByKey.get('POST /api/integrations/alarms').responses || {})['404'] !== undefined,
+  'POST /api/integrations/alarms must declare 404');
+for (const key of contractOps) {
+  if (opByKey.get(key).requestBody) {
+    check((opByKey.get(key).responses || {})['415'] !== undefined,
+      `${key} with requestBody must declare 415`);
+  }
 }
 check(doc.components.schemas.DecimalString?.type === 'string' && doc.components.schemas.DecimalString?.pattern,
   'DecimalString must be a string schema with pattern');

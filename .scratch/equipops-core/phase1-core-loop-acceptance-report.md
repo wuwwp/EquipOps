@@ -240,7 +240,7 @@ cd backend && ./mvnw -B -ntp test
 
 | 项目 | 命令/测试 | 结果 |
 |---|---|---|
-| OpenAPI 3.1 契约结构检查 | `node tooling/contract-check/check.mjs --contract openapi/equipops-v1.yaml` | 通过：36 operations、20 idempotent writes、4 role projections、22 error codes |
+| OpenAPI 3.1 契约结构检查 | `node tooling/contract-check/check.mjs --contract openapi/equipops-v1.yaml` | 通过：36 operations、20 idempotent writes、4 role projections、26 error codes（第一轮审计后更新） |
 | OpenAPI lint | `cd tooling/contract-check && npm run lint` | 通过：`equipops-v1.yaml` valid |
 | 实现路由与契约一致性 | `OpenApiContractConsistencyTest`（4 个测试通过，含 strict 模式单独执行通过） | 通过 |
 | 冻结 DDL / 迁移静态检查 | `CoreSchemaMigrationTest`（2 通过）、`FlywayMigrationResourceTest`（1 通过） | 通过：24 核心表、生成列/唯一/check 约束、无延迟表；但未在真实空 MySQL 执行 |
@@ -283,3 +283,36 @@ cd backend && ./mvnw -B -ntp test
    - 后续阶段：附件、转单、更正、通知、Agent/AI 复核、SLA 计算与报表接口、Python/RAG 部分（本单已确认未建表、未暴露接口）。
 3. 真实 MySQL 集成测试已在具备 Docker 的外部 VM 重新执行 `mvn -B -ntp -o test` 并全量通过（见 3.1.1）。
 4. 验收提交时同步更新 issue #25：`Status: resolved`、7 项验收勾选、追加 `## Decision`，并将本报告随提交入库。
+
+## 12. 第一轮独立审计修复与复测（2026-12-20，基于 `def4c0c` 之后工作树）
+
+独立只读审计发现 10 项问题（P1 5 / P2 4 / P3 1），已全部修复并追加两处验收补丁，尚未提交。
+
+### 12.1 审计修复清单
+
+| 审计项 | 修复结果 |
+|---|---|
+| P1-1/2/3、P3-10 严格 JSON 解析与规范化 | 新增 `StrictJson`/`StrictField` 统一替换所有请求 DTO 与手写树解析入口：任意层级重复键 400；禁止数字/字符串布尔/数字描述等标量强转；未知字段、缺失必填、非 nullable 显式 null、类型错误分别拒绝；非法 UTF-8 400；外部告警重复 `alarm_code`/`source_event_id` 在绑定前拒绝且不落库。`CanonicalJson`/`HashService` 递归拒绝字符串与对象键中的孤立 UTF-16 代理（成对保留），规范化与哈希统一严格 UTF-8，文本规范化不再把孤立代理替换为 `?`，百分号解码仅接受 ASCII `[0-9A-Fa-f]`；新增 12 条独立 Node crypto 硬编码期望硬化向量（H01–H12）。 |
+| P1-4 媒体类型前置协商 | `/api/**` 新增 `ApiMediaTypeFilter`：不兼容 `Accept` → 406 `NOT_ACCEPTABLE`，带请求体接口非 JSON `Content-Type` → 415 `UNSUPPORTED_MEDIA_TYPE`，均输出 JSON 错误体；失败不 claim 幂等键、不写业务数据，同键合法 JSON 重试会真正执行。GlobalExceptionHandler 补 406/415 处理。本助手补丁将 Filter `@Order` 调整为 `-90`（位于 Spring Security `-100` 之后、MVC/幂等执行器之前），并新增“未认证 + 坏 Accept 仍先返回 401”断言。 |
+| P1-5 幂等键大小写敏感 | 新增 `V2__idempotency_ascii_binary.sql`，将 `idempotency_record.endpoint/idempotency_key/owner_token` 改为 `ascii + ascii_bin`，长度、非空与 `(actor_id, endpoint, idempotency_key)` 唯一索引不变；内存实现与 MySQL 语义一致。 |
+| P2-6 claim 前静态校验 | 20 个幂等写接口均在构造幂等请求和 claim 前完成正整数路径 ID、静态请求体格式/范围/十进制精度校验；复用已完成成功键再发非法请求也返回 400，不返回 409 或回放旧响应。 |
+| P2-7/8 幂等执行器与事务配置 | `claim` 与带 `owner_token` 条件的清理增加独立有界 1213/1205 锁错误重试（最多重试 2 次，共 3 次）；claim 耗尽返回 409 `IDEMPOTENCY_IN_PROGRESS`；清理失败不掩盖原始业务异常，异常清理保留原 owner_token 由租约接管兜底。本助手补丁恢复冻结语义：清理返回 `IDEMPOTENCY_OWNER_LOST` 时优先返回 409 `IDEMPOTENCY_OWNER_LOST`，仅清理 SQL 重试耗尽（FAILED）时记录诊断日志并重抛原业务异常。`IdempotencyConfig` 删除生产 Direct 执行回退，缺事务管理器启动 fail-fast；仅测试配置显式提供 `TestTransactionRunner`。 |
+| P2-9 / 406 / 415 契约与检查 | 外部告警接口补 404，通用响应补 405/406/415/500；`ErrorCode` 由 24 增至 26；`tooling/contract-check/check.mjs` 同步并校验数量；新增契约结构一致性与实际 HTTP 状态码/错误码测试；验收 multipart 越界探针期望由 400 改为 415。 |
+
+### 12.2 补丁后验证结果
+
+- 本地定向测试（`IdempotentCommandExecutorTest,ManualReportHttpIntegrationTest,IdempotencyConfigTest`）：32 tests，0 failures，0 errors，通过。
+- 本地全量 `mvnw test`（补丁后）：`Tests run: 267, Failures: 0, Errors: 0, Skipped: 67`，BUILD SUCCESS（67 skipped 为 Testcontainers/MySQL 用例，本机无 Docker）。
+- 外部 Linux VM + Docker + Testcontainers `mysql:8.4` 全量 `mvn -B -ntp -o test`（补丁后）：见下节 12.3。
+- `node tooling/context-check/check.mjs`：通过（226 个 INDEX 锚点 + 28 个 AGENTS 锚点，6 个工单 Context Pack）。
+- `node tooling/contract-check/check.mjs --contract openapi/equipops-v1.yaml`：通过（36 operations、20 idempotent writes、4 role projections、26 error codes）。
+- `cd tooling/contract-check && npm run lint`：通过（OpenAPI description valid）。
+- `OpenApiContractConsistencyTest -Dcontract.strict=true`：通过。
+
+### 12.3 真实 MySQL 复测（补丁后）
+
+外部 Linux VM（192.168.216.130，Docker + Testcontainers `mysql:8.4`、离线 Maven 仓库）对补丁后代码执行 `mvn -B -ntp -o test`：
+
+- `Tests run: 267, Failures: 0, Errors: 0, Skipped: 0`，`BUILD SUCCESS`，`[EXIT=0]`。
+- 覆盖 V2 幂等排序规则迁移、全部 `*MySqlIntegrationTest`、真实 MySQL 并发/锁顺序/租约 fencing，以及本助手补丁涉及的媒体类型 Filter 顺序、幂等清理 `OWNER_LOST` 语义与锁重试路径。
+- 结论：第一轮审计 10 项修复 + 验收补丁在本地与真实 MySQL 8.4 均通过，可提交归档。

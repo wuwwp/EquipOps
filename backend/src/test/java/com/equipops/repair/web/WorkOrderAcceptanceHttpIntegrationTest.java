@@ -877,8 +877,8 @@ class WorkOrderAcceptanceHttpIntegrationTest {
         assertThat(invalidUtf8ReworkResponse.statusCode()).isEqualTo(400);
         assertThat(json(invalidUtf8ReworkResponse).get("code")).isEqualTo("VALIDATION_ERROR");
         HttpResponse<String> multipart = postMultipart(acceptancePath, operatorToken, "acc-multi-0001");
-        assertThat(multipart.statusCode()).isEqualTo(400);
-        assertThat(json(multipart).get("code")).isEqualTo("VALIDATION_ERROR");
+        assertThat(multipart.statusCode()).isEqualTo(415);
+        assertThat(json(multipart).get("code")).isEqualTo("UNSUPPORTED_MEDIA_TYPE");
 
         assertThat(repairRepository.allAcceptanceRecords()).isEmpty();
         assertThat(workOrderRepository.findLifecycleForUpdate(workOrderId).orElseThrow().status())

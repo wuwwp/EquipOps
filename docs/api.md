@@ -14,10 +14,12 @@
 ```json
 { "code": "INVALID_TRANSITION", "message": "工单当前状态不允许该操作", "details": {}, "trace_id": "..." }
 ```
-- HTTP 状态码：未登录/token 无效 401；无权限 403；不存在/越界 404；参数校验 400；状态/并发/幂等/版本冲突 409；登录失败或限流 429；成功 200，创建 201。
+- HTTP 状态码：未登录/token 无效 401；无权限 403；不存在/越界 404；参数校验 400；状态/并发/幂等/版本冲突 409；媒体类型不兼容 406/415；登录失败或限流 429；成功 200，创建 201。
+- 严格请求体：所有 JSON 请求体在 DTO 绑定前经统一严格解析（任意层级重复键拒绝、禁止标量强转、未知字段拒绝、拒绝孤立 UTF-16 代理字符；缺失必填/显式 `null` 按 OpenAPI required/nullable 判定）；外部告警同样在绑定 DTO 前校验原始 JSON，禁止重复键后值覆盖。
+- 媒体类型（2026-12-20 审计硬化）：`/api/**` 仅返回 `application/json`；在 Spring Security 认证之后、进入 Controller/幂等执行器之前完成协商——`Accept` 与 `application/json` 不兼容（含非法 Accept）→ 406 `NOT_ACCEPTABLE`，JSON 请求体接口 `Content-Type` 非 JSON → 415 `UNSUPPORTED_MEDIA_TYPE`，均为统一 JSON 错误体且不 claim 幂等键、不写业务数据；认证失败仍优先返回 401。
 
 ### 1.1 Java HTTP/API 错误码清单（响应体 `code`，仅列实际使用）
-`AUTH_INVALID_CREDENTIALS`(401)、`AUTH_ACCOUNT_LOCKED`(429)、`AUTH_RATE_LIMITED`(429：按用户名+IP 限流超限，带 `Retry-After`)、`FORBIDDEN`(403)、`NOT_FOUND`(404)、`METHOD_NOT_ALLOWED`(405：请求方法不被支持)、`VALIDATION_ERROR`(400)、`EVENT_TIME_OUT_OF_RANGE`(400：`occurred_at` 不在 `[now-24h, now+5min]`)、`FAULT_TYPE_UNKNOWN`(400)、`FAULT_TYPE_AMBIGUOUS`(400)、`IDEMPOTENCY_KEY_REQUIRED`(400)、`IDEMPOTENCY_KEY_CONFLICT`(409)、`IDEMPOTENCY_IN_PROGRESS`(409)、`IDEMPOTENCY_OWNER_LOST`(409)、`INVALID_TRANSITION`(409)、`SAFETY_PERMIT_NOT_RELEASED`(409)、`PERMIT_VERSION_CONFLICT`(409)、`INSUFFICIENT_STOCK`(409)、`RESERVATION_EXCEEDED`(409)、`RETURN_EXCEEDED`(409)、`ACTIVE_RESERVATION_ON_CLOSE`(409)、`CONTINUE_CONDITION_NOT_MET`(409)、`SOURCE_EVENT_CONFLICT`(409)、`INTERNAL_ERROR`(500：未预期服务器错误)。`ATTACHMENT_OWNER_MISMATCH`、`ATTACHMENT_NOT_AVAILABLE`、`REVIEW_VERSION_CONFLICT` 属附件/Agent 后置阶段，第一阶段不返回也不纳入 OpenAPI 枚举。
+`AUTH_INVALID_CREDENTIALS`(401)、`AUTH_ACCOUNT_LOCKED`(429)、`AUTH_RATE_LIMITED`(429：按用户名+IP 限流超限，带 `Retry-After`)、`FORBIDDEN`(403)、`NOT_FOUND`(404)、`METHOD_NOT_ALLOWED`(405：请求方法不被支持)、`NOT_ACCEPTABLE`(406：`Accept` 不兼容 `application/json`)、`UNSUPPORTED_MEDIA_TYPE`(415：请求 `Content-Type` 非 JSON)、`VALIDATION_ERROR`(400)、`EVENT_TIME_OUT_OF_RANGE`(400：`occurred_at` 不在 `[now-24h, now+5min]`)、`FAULT_TYPE_UNKNOWN`(400)、`FAULT_TYPE_AMBIGUOUS`(400)、`IDEMPOTENCY_KEY_REQUIRED`(400)、`IDEMPOTENCY_KEY_CONFLICT`(409)、`IDEMPOTENCY_IN_PROGRESS`(409)、`IDEMPOTENCY_OWNER_LOST`(409)、`INVALID_TRANSITION`(409)、`SAFETY_PERMIT_NOT_RELEASED`(409)、`PERMIT_VERSION_CONFLICT`(409)、`INSUFFICIENT_STOCK`(409)、`RESERVATION_EXCEEDED`(409)、`RETURN_EXCEEDED`(409)、`ACTIVE_RESERVATION_ON_CLOSE`(409)、`CONTINUE_CONDITION_NOT_MET`(409)、`SOURCE_EVENT_CONFLICT`(409)、`INTERNAL_ERROR`(500：未预期服务器错误)。共 26 个第一阶段错误码。`ATTACHMENT_OWNER_MISMATCH`、`ATTACHMENT_NOT_AVAILABLE`、`REVIEW_VERSION_CONFLICT` 属附件/Agent 后置阶段，第一阶段不返回也不纳入 OpenAPI 枚举。
 
 ### 1.2 Agent 响应体 `error_code` 清单（非 HTTP 错误码，写入 `agent_run.error_code`）
 `MODEL_TIMEOUT`、`MODEL_RATE_LIMITED`、`MODEL_5XX`、`MODEL_BAD_REQUEST`、`MODEL_UNPARSEABLE`、`MODEL_OUTPUT_UNSAFE`（Java 结构化输出校验命中危险操作词表：丢弃全部 AI 建议、保留 `local_excerpts`，按 `tool_failure` 复核并写审计）、`LICENSE_ALLOWLIST_GATE_FAILED`（Python 调用模型前 allowlist 门禁失败，未调用模型）、`LICENSE_VALIDATION_FAILED`（Java 响应后 allowlist/摘录校验失败）、`OUTPUT_UNVERIFIED`（Python 生成引用时摘录不是 chunk 原文子串或 `excerpt_hash` 自检失败）。
@@ -47,7 +49,7 @@
   - `POST /api/integrations/alarms`（以 `(source_type, source_event_id)` 天然幂等）；
   - `POST /api/notifications/{id}/read`、`POST /api/notifications/read-all`（天然幂等）。
 - 请求头 `Idempotency-Key`：`[A-Za-z0-9_-]{8,64}`；缺失/格式错 → 400 `IDEMPOTENCY_KEY_REQUIRED`。
-- 作用域：`(actor_id, endpoint, Idempotency-Key)`；endpoint = `METHOD + 路由模板`（如 `POST /api/work-orders/{id}/accept`）。
+- 作用域：`(actor_id, endpoint, Idempotency-Key)`；endpoint = `METHOD + 路由模板`（如 `POST /api/work-orders/{id}/accept`）。MySQL 中 `idempotency_record.endpoint`、`idempotency_key`、`owner_token` 由 `V2__idempotency_ascii_binary.sql` 改为 `ascii` + `ascii_bin` 排序规则，按字节大小写敏感比较（例如 `Report-0101` 与 `report-0101` 为不同作用域）；内存实现保持同一语义。
   - JSON 请求：`request_hash = sha256(method + path + 规范化 query + 规范化 JSON body)`（各段按固定顺序用 `\n` 连接）。其中 `path` 是**实际请求路径**（含具体资源 id、不含 query 串）；幂等作用域的 `endpoint` 仍是 `METHOD + 路由模板`。所有哈希统一 64 位**小写**十六进制 `[0-9a-f]{64}`，输入按 UTF-8 无 BOM 编码。
   - **规范化 JSON（`request_hash` 与 `equipment_event.payload_hash` 共用同一实现）**：UTF-8 无 BOM；对象键按 Unicode 码点升序递归排序；无多余空白；整数十进制无前导零；小数去尾随零、整数值写整数形式（`1.0`→`1`）；不使用指数表示；禁止超出列精度；禁止 `-0`（`-0`/`-0.0` 归一为 `0`）；字符串按 RFC 8259 最小转义；数组保序、`null` 保留，未提供的字段不补。**规范化 query**：按 key 升序（同名 key 保留原顺序）以 `k=v` 用 `&` 连接，value 按 RFC 3986 百分号编码（空格为 `%20`，UTF-8）。**哈希输入字节汇总**：`payload_hash = sha256(规范化 JSON(payload))`；`text_hash = sha256(切片文本规范化后 UTF-8)`；`file_hash/file_sha256 = sha256(原始文件字节流)`；`excerpt_hash = sha256(规范化 excerpt 的 UTF-8)`；`prompt_hash = sha256(prompt 规范化消息 JSON 的 UTF-8)`；`response_hash = sha256(模型原始响应体 UTF-8)`。编码前须发布 canonicalization 规范与 ≥20 组跨语言 golden vectors（[设计基线](design.md) §9 放行门）。
   - **multipart 附件上传**：`request_hash = sha256(method + path + owner_type + owner_id + file_sha256 + mime_type + size_bytes)`（原始文件名不参与哈希；`file_sha256` 为上传字节的 SHA-256）。流程：
@@ -63,7 +65,7 @@
   - 同 key 不同 hash → 409 `IDEMPOTENCY_KEY_CONFLICT`。
   - 同 key 并发且首个仍在租约内 → 409 `IDEMPOTENCY_IN_PROGRESS`。
   - 租约到期后允许接管（条件更新替换 `owner_token`）；原请求即使仍在执行，在提交业务事务时因为 `owner_token` 不匹配而**整体回滚**并返回 409 `IDEMPOTENCY_OWNER_LOST`（fencing），不会双写；接管后的新请求正常完成。租约默认 5 分钟，必须**大于 `/advice` 最坏预算**（Java 外层超时 120 秒）并留余量。
-  - 失败清理：请求以 4xx/5xx 结束时，删除语句必须是 `delete from idempotency_record where actor_id=? and endpoint=? and idempotency_key=? and state='processing' and owner_token=:my_token`；仅当 `state='processing' and owner_token=:my_token` 成立才删除，影响 0 行则**不删除**并返回 409 `IDEMPOTENCY_OWNER_LOST`；被接管后的旧请求不得删除新所有者的记录；删除成功后允许同 key 重试。
+  - 失败清理：请求以 4xx/5xx 结束时，删除语句必须是 `delete from idempotency_record where actor_id=? and endpoint=? and idempotency_key=? and state='processing' and owner_token=:my_token`；仅当 `state='processing' and owner_token=:my_token` 成立才删除，影响 0 行则**不删除**并返回 409 `IDEMPOTENCY_OWNER_LOST`；被接管后的旧请求不得删除新所有者的记录；删除成功后允许同 key 重试。占位与失败清理 SQL 遇 MySQL 1213/1205 锁错误分别有界重试最多 2 次（共 3 次尝试）；占位重试耗尽返回 409 `IDEMPOTENCY_IN_PROGRESS` 并记录诊断日志。清理 SQL 重试耗尽时不删除记录、保留 `processing` 状态与当前 `owner_token`，由租约到期接管或过期清理兜底，并向调用方返回原业务错误/响应（不掩盖原错误，同时记录清理 `outcome` 诊断日志）。
   - 保留 24 小时（过期后同 key 视为新请求）。
 - 涉及库存的写操作（`receive`、`issue`、`return`、`release`、预占）必须同时满足幂等、行锁顺序与数据库条件原子更新，三者缺一不可（见 §6）。
 - 安全许可的提交/审批在幂等之外还要求 body 带 `expected_version`（见 4.4）；`/start`、`/continue-repair` 要求 `expected_permit_version`。

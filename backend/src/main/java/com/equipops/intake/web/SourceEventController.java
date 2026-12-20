@@ -66,7 +66,7 @@ public class SourceEventController {
         CurrentUserProfile user = authService.currentUser(jwt);
         IdempotencyKeys.requireValid(idempotencyKey);
         String rawBody = StrictRequestBody.decode(rawBodyBytes);
-        sourceEventService.validateReviewRequest(rawBody);
+        sourceEventService.validateReviewRequest(eventRowId, rawBody);
         IdempotencyRequest request = new IdempotencyRequest(
                 user.id(),
                 REVIEW_ENDPOINT,

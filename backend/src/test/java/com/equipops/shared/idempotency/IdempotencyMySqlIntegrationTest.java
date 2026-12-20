@@ -272,6 +272,54 @@ class IdempotencyMySqlIntegrationTest {
     }
 
     @Test
+    void keysAndOwnerTokensAreCaseSensitiveInMysql() {
+        handler.enqueueSuccess(201, Map.of("key", "Report-0101"));
+        handler.enqueueSuccess(201, Map.of("key", "report-0101"));
+
+        IdempotencyResult<Map<String, Object>> upper = execute(request("Report-0101", "{\"a\":1}"));
+        IdempotencyResult<Map<String, Object>> lower = execute(request("report-0101", "{\"a\":1}"));
+
+        assertThat(upper.status()).isEqualTo(201);
+        assertThat(upper.body()).isEqualTo(Map.of("key", "Report-0101"));
+        assertThat(lower.status()).isEqualTo(201);
+        assertThat(lower.body()).isEqualTo(Map.of("key", "report-0101"));
+        assertThat(handler.executions()).isEqualTo(2);
+        assertThat(effectCount()).isEqualTo(2);
+        assertThat(store.findByScope(actorId, ENDPOINT, "Report-0101")).isPresent();
+        assertThat(store.findByScope(actorId, ENDPOINT, "report-0101")).isPresent();
+
+        IdempotencyResult<Map<String, Object>> upperReplay = execute(request("Report-0101", "{\"a\":1}"));
+        assertThat(upperReplay.replayed()).isTrue();
+        assertThat(upperReplay.body()).isEqualTo(Map.of("key", "Report-0101"));
+
+        String key = "owner-case-key-0001";
+        String ownerToken = "OwnerTokenAbCdEf12345";
+        Instant now = clock.instant();
+        IdempotencyClaimResult claimed = store.claim(new IdempotencyClaimRequest(
+                actorId, ENDPOINT, key, "b".repeat(64), ownerToken, now,
+                now.plus(IdempotencyConstants.LEASE_DURATION),
+                now.plus(IdempotencyConstants.RETENTION_DURATION)));
+        assertThat(claimed.status()).isEqualTo(IdempotencyClaimResult.Status.OWNED);
+
+        String differentCaseOwner = ownerToken.toLowerCase();
+        assertThat(store.complete(actorId, ENDPOINT, key, differentCaseOwner, 200, "{}", now)).isFalse();
+        assertThat(store.deleteProcessing(actorId, ENDPOINT, key, differentCaseOwner)).isFalse();
+        IdempotencyRecord stillProcessing = store.findByScope(actorId, ENDPOINT, key).orElseThrow();
+        assertThat(stillProcessing.state()).isEqualTo("processing");
+        assertThat(stillProcessing.ownerToken()).isEqualTo(ownerToken);
+
+        assertThat(store.complete(actorId, ENDPOINT, key, ownerToken, 200, "{}", now)).isTrue();
+        assertThat(store.findByScope(actorId, ENDPOINT, key).orElseThrow().state()).isEqualTo("completed");
+
+        java.util.List<String> collations = jdbcTemplate.queryForList(
+                "select collation_name from information_schema.columns "
+                        + "where table_schema = database() and table_name = 'idempotency_record' "
+                        + "and column_name in ('endpoint', 'idempotency_key', 'owner_token')",
+                String.class);
+        assertThat(collations).containsOnly("ascii_bin");
+    }
+
+    @Test
     void mysqlDeadlockRetriesRollbackAndExhaustedRetriesCleanProcessingRecord() {
         handler.enqueueThrow(new DeadlockLoserDataAccessException("deadlock",
                 new SQLException("deadlock", "40001", 1213)));

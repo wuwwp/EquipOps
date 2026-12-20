@@ -23,11 +23,9 @@ import com.equipops.permit.PermitRepository.WorkOrderScopeRecord;
 import com.equipops.shared.audit.AuditEntry;
 import com.equipops.shared.audit.AuditRecorder;
 import com.equipops.shared.web.ApiException;
+import com.equipops.shared.web.StrictJson;
 import com.equipops.shared.web.TraceIdFilter;
 import com.equipops.workorder.InvalidTransitionException;
-
-import tools.jackson.core.JacksonException;
-import tools.jackson.databind.json.JsonMapper;
 
 /**
  * Safety permit lifecycle: versioned snapshots, blocking/approval check
@@ -67,16 +65,13 @@ public class SafetyPermitService {
 
     private final PermitRepository permitRepository;
     private final AuditRecorder auditRecorder;
-    private final JsonMapper jsonMapper;
     private final Clock clock;
 
     public SafetyPermitService(PermitRepository permitRepository,
                                AuditRecorder auditRecorder,
-                               JsonMapper jsonMapper,
                                Clock clock) {
         this.permitRepository = permitRepository;
         this.auditRecorder = auditRecorder;
-        this.jsonMapper = jsonMapper;
         this.clock = clock;
     }
 
@@ -385,11 +380,17 @@ public class SafetyPermitService {
         return new PermitHistory(latestVersion, permits);
     }
 
-    public void validateConfirmationRequest(String rawBody) {
+    public void validateConfirmationRequest(long workOrderId, String rawBody) {
+        if (workOrderId < 1) {
+            throw ApiException.badRequest("工单 ID 不合法");
+        }
         validateConfirmationStructure(parseRaw(rawBody, SafetyConfirmationRequest.class));
     }
 
-    public void validateReviewRequest(String rawBody) {
+    public void validateReviewRequest(long workOrderId, String rawBody) {
+        if (workOrderId < 1) {
+            throw ApiException.badRequest("工单 ID 不合法");
+        }
         validateReviewStructure(parseRaw(rawBody, SafetyReviewRequest.class));
     }
 
@@ -473,18 +474,7 @@ public class SafetyPermitService {
     }
 
     private <T> T parseRaw(String rawBody, Class<T> type) {
-        if (rawBody == null || rawBody.isBlank()) {
-            throw ApiException.badRequest("请求参数不合法");
-        }
-        try {
-            T parsed = jsonMapper.readValue(rawBody, type);
-            if (parsed == null) {
-                throw ApiException.badRequest("请求参数不合法");
-            }
-            return parsed;
-        } catch (JacksonException exception) {
-            throw ApiException.badRequest("请求参数不合法");
-        }
+        return StrictJson.bind(rawBody, type);
     }
 
     private static String evaluate(List<NewPermitCheck> checks) {

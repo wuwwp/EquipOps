@@ -89,7 +89,7 @@ public class SparePartController {
         String ip = httpRequest.getRemoteAddr();
         IdempotencyKeys.requireValid(idempotencyKey);
         String rawBody = StrictRequestBody.decode(rawBodyBytes);
-        inventoryService.validateReceiveRequest(rawBody);
+        inventoryService.validateReceiveRequest(partId, rawBody);
         IdempotencyRequest request = new IdempotencyRequest(
                 user.id(), RECEIVE_ENDPOINT, idempotencyKey, "POST",
                 httpRequest.getRequestURI(), httpRequest.getQueryString(), rawBody);
