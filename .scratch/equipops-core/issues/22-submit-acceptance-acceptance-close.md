@@ -12,3 +12,27 @@
 - [ ] 关单校验活跃未发预占 409，`issued`/`released` 不强制退库；并发关单（C-12）唯一成功
 - [ ] E2E-01 正常闭环、E2E-03 返工闭环中本切片相关断言通过
 - [ ] 角色数据范围、幂等、状态历史与审计（按 #3）测试通过
+
+## Context Pack
+
+**必读**
+
+- `docs/api.md#4.2 工单` — `submit-acceptance`、`acceptance`、`close` 端点与 passed/rejected 分支规则。
+- `docs/design.md#4.4 停机与验收` — 验收通过结束停机并回 `running`、验收不通过重置许可为 `HOLD`。
+- `docs/contracts/phase1-decisions.md#3.2 action 与字段集合` — 提交验收、验收通过/不通过、关单的审计前后字段。
+- `docs/contracts/phase1-decisions.md#4. 时间戳更新语义（#04）` — 提交验收、验收与返工路径的周期和时间字段更新。
+- `docs/permissions.md#2. 权限矩阵` — 维修工提交验收、操作工验收、维修主管关单的角色边界。
+- `docs/permissions.md#5. 数据范围` — 操作工本车间/自己报的范围与越界 404 口径。
+- `docs/testing.md#6.5 维修记录、验收、附件、更正` — 维修记录完整性、验收通过/不通过、不接收附件等用例。
+- `docs/testing.md#5. 端到端场景（固定数据）` — E2E-01 正常闭环与 E2E-03 返工闭环的相关断言。
+
+**按需**
+
+- `docs/testing.md#4. 并发测试（唯一预期）` — 编写 C-12 并发关单测试时读。
+- `docs/domain-model.md#2.2 工单与维修` — 核对 `acceptance_record`、`repair_cycle` 字段与唯一约束时读。
+
+**明确不读**
+
+- `docs/operations-rules.md` — SLA、通知、报表为后置口径，本单不涉及。
+- `docs/data-license.md`、`docs/contracts/canonicalization.md`、`docs/archive/pre-coding-audit.md`、`docs/research/core-architecture.md` — 与验收/关单实现无关。
+- `docs/design.md` 的 AI 助手与放行门章节 — 后置能力，本单不读。

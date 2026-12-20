@@ -12,3 +12,26 @@
 - [ ] 释放只释放剩余预占，已发料不退；再次释放 409
 - [ ] 库存不变量 I-03~I-06 在每个测试后成立；流水与审计按 #3 落库
 - [ ] 角色权限（备件员发料/退库、主管释放）与幂等测试通过
+
+## Context Pack
+
+**必读**
+
+- `docs/api.md#4.3 备件` — 发料、退库、释放三个端点的请求体、状态门槛、409 错误码与部分发料/退库语义。
+- `docs/domain-model.md#2.4 备件` — 预占、流水字段、条件原子更新与库存不变量口径，写事务前先对齐。
+- `docs/contracts/phase1-decisions.md#3.2 action 与字段集合` — `spare_part.issued`、`spare_part.returned`、`spare_part.released` 审计前后固定字段。
+- `docs/permissions.md#2. 权限矩阵` — 备件员可发料/退库、仅维修主管可释放的角色边界。
+- `docs/permissions.md#5. 数据范围` — 备件员与维修主管的数据范围及越界返回口径。
+- `docs/testing.md#4. 并发测试（唯一预期）` — C-03、C-05、C-15、C-16 的唯一预期结果。
+- `docs/testing.md#6.4 备件、库存不变量与并发` — 发料/退库/释放规则与 I-03~I-06 断言。
+
+**按需**
+
+- `docs/api.md#6. 事务与并发约定（实现约束）` — 实现加锁顺序（工单→备件→预占）或排查并发 409/死锁时读。
+- `docs/testing.md#6.8 幂等（全写操作，租约 + fencing）` — 接入幂等执行器或补幂等回放/冲突测试时读。
+
+**明确不读**
+
+- `docs/design.md#4.6 SLA、通知与报表（冻结）` — SLA、通知、报表后置，本单不涉及。
+- `docs/operations-rules.md` — 同上，后置口径。
+- `docs/data-license.md`、`docs/contracts/canonicalization.md`、`docs/archive/pre-coding-audit.md`、`docs/research/core-architecture.md` — 与备件发料/退库/释放实现无关。

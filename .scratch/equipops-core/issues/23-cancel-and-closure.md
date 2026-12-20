@@ -11,3 +11,27 @@
 - [ ] 全部预占取消闭包用例 A~D 通过：释放剩余 + 已发未退自动 `return`，无活跃预占/未退发料残留，库存不变量成立
 - [ ] 停机 `primary` 改派/结束、设备状态、`active_dedup_key` 释放、状态历史与审计正确；`ended` 停机不可改
 - [ ] C-08、C-18、C-19 并发断言通过；幂等与锁顺序测试通过
+
+## Context Pack
+
+**必读**
+
+- `docs/api.md#4.2 工单` — `/cancel` 的状态门槛、无条件先锁设备、同一事务释放+自动退库+停机重算。
+- `docs/design.md#4.3 备件` — 取消时覆盖全部预占状态的释放/退库闭包规则。
+- `docs/contracts/phase1-decisions.md#3.2 action 与字段集合` — `work_order.cancelled` 及自动释放/退库的联动审计字段。
+- `docs/contracts/phase1-decisions.md#4. 时间戳更新语义（#04）` — `paused → cancelled` 的暂停区间闭合与快照保留。
+- `docs/permissions.md#2. 权限矩阵` — 仅维修主管可取消，其他角色 403。
+- `docs/permissions.md#5. 数据范围` — 维修主管全量数据范围与越界返回口径。
+- `docs/testing.md#4. 并发测试（唯一预期）` — C-08、C-18、C-19 的唯一预期结果。
+- `docs/testing.md#6.4 备件、库存不变量与并发` — 取消闭包用例 A~D 与 I-01~I-06 断言。
+- `docs/testing.md#6.11 人工报修事件与取消闭环` — 取消状态限制、暂停快照保留与停机 primary 提升用例。
+
+**按需**
+
+- `docs/api.md#6. 事务与并发约定（实现约束）` — 落地条件前缀锁顺序与取消锁序时读。
+
+**明确不读**
+
+- `docs/operations-rules.md` — SLA、通知、报表为后置口径，本单不涉及。
+- `docs/data-license.md`、`docs/contracts/canonicalization.md`、`docs/archive/pre-coding-audit.md`、`docs/research/core-architecture.md` — 与取消工单实现无关。
+- `docs/design.md` 的 AI 助手与放行门章节 — 后置能力，本单不读。

@@ -82,6 +82,7 @@ equipops/
 - [测试设计](docs/testing.md)
 - [数据与许可](docs/data-license.md)
 - [外部编码前审计（原始副本，v13 修订依据）](docs/archive/pre-coding-audit.md)
+- 文档地图与按需阅读协议：[docs/INDEX.md](docs/INDEX.md)、[docs/agents/progressive-disclosure.md](docs/agents/progressive-disclosure.md)
 
 全部文档当前版本：v14（设计基线、领域数据模型、API 契约、角色权限矩阵、SLA/通知/报表口径、测试设计、数据与许可）。许可证据 manifest：`docs/licenses/manifest.jsonl`。
 

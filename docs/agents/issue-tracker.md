@@ -9,6 +9,7 @@
 - 实现类工单每个一个文件：`.scratch/<feature-slug>/issues/<NN>-<slug>.md`，从 `01` 开始编号，不合并成单个 tickets 文件
 - 分诊状态记作每个 issue 文件顶部的 `Status:` 行（角色字符串见 `triage-labels.md`）
 - 评论与讨论历史追加到文件底部的 `## Comments` 标题下
+- 实现类工单必须包含 `## Context Pack`，引用格式为反引号包裹的 `path#Heading`
 
 ## 技能要求“发布到 issue tracker”时
 

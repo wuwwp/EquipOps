@@ -12,3 +12,27 @@
 - [ ] 无周期恢复创建 `cycle_no=1`；有周期恢复累加 `pause_seconds` 且不新建周期；暂停区间闭合与 `duration_seconds` 正确（§6.1）
 - [ ] E2E-02 暂停—补货—预占—发料—恢复路径通过；设备状态联动与 #4 时间戳语义正确
 - [ ] 幂等、权限与并发测试通过
+
+## Context Pack
+
+**必读**
+
+- `docs/api.md#4.2 工单` — `/pause` 与 `/continue-repair` 的请求体、状态门槛、409 错误码与通知。
+- `docs/design.md#3. 工单状态机` — `accepted`/`in_progress → paused → in_progress` 的暂停与周期语义。
+- `docs/contracts/phase1-decisions.md#4. 时间戳更新语义（#04）` — 暂停、恢复路径的时间戳与暂停快照更新表。
+- `docs/contracts/phase1-decisions.md#3.2 action 与字段集合` — `work_order.paused`、`work_order.resumed` 审计前后字段。
+- `docs/permissions.md#2. 权限矩阵` — 维修工 own 与维修主管可暂停/恢复的角色边界。
+- `docs/permissions.md#5. 数据范围` — 维修工 own 数据范围与越界 404 口径。
+- `docs/testing.md#6.1 状态机、维修周期与返工` — 暂停/恢复周期创建、`pause_seconds` 与许可闸门用例。
+
+**按需**
+
+- `docs/api.md#6. 事务与并发约定（实现约束）` — 实现锁工单行、许可版本校验与设备状态联动时读。
+- `docs/domain-model.md#2.2 工单与维修` — 核对 `work_order_pause`、`repair_cycle` 字段与暂停快照约束时读。
+- `docs/testing.md#5. 端到端场景（固定数据）` — 运行 E2E-02 暂停—补货—预占—发料—恢复路径时读。
+
+**明确不读**
+
+- `docs/operations-rules.md` — SLA、通知、报表为后置口径，本单不涉及。
+- `docs/data-license.md`、`docs/contracts/canonicalization.md`、`docs/archive/pre-coding-audit.md`、`docs/research/core-architecture.md` — 与暂停/恢复实现无关。
+- `docs/design.md` 的 AI 助手与放行门章节 — 后置能力，本单不读。
