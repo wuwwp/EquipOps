@@ -43,6 +43,13 @@ public class JdbcIntakeRepository implements IntakeRepository {
             + "join equipment_event ee on ee.id = wose.equipment_event_id "
             + "where wose.dedup_review_status = ? "
             + "order by wose.created_at desc, wose.id desc limit ? offset ?";
+    private static final String SELECT_SOURCE_EVENTS_BY_WORK_ORDER = "select wose.id, wose.work_order_id, "
+            + "wose.source_type, wose.source_event_id, wose.event_type, wose.event_time, "
+            + "wose.dedup_review_status, wose.dedup_review_reason, wose.reviewed_by, wose.reviewed_at, "
+            + "wose.review_comment, ee.payload "
+            + "from work_order_source_event wose "
+            + "join equipment_event ee on ee.id = wose.equipment_event_id "
+            + "where wose.work_order_id = ? order by wose.id asc";
     private static final String LOCK_SOURCE_EVENT_FOR_REVIEW = "select id, work_order_id, dedup_review_status "
             + "from work_order_source_event where id = ? for update";
     private static final String MARK_SOURCE_EVENT_REVIEWED = "update work_order_source_event "
@@ -148,6 +155,12 @@ public class JdbcIntakeRepository implements IntakeRepository {
         List<SourceEventView> items = jdbcTemplate.query(SELECT_SOURCE_EVENT_PAGE,
                 this::mapSourceEventView, dedupReviewStatus, size, offset);
         return new SourceEventPage(items, total == null ? 0L : total);
+    }
+
+    @Override
+    public List<SourceEventView> findSourceEventsByWorkOrderId(long workOrderId) {
+        return jdbcTemplate.query(SELECT_SOURCE_EVENTS_BY_WORK_ORDER,
+                this::mapSourceEventView, workOrderId);
     }
 
     @Override

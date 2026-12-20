@@ -42,6 +42,23 @@ public class InMemoryRepairRepository implements RepairRepository {
     }
 
     @Override
+    public synchronized List<RepairCycleRecord> findCyclesByWorkOrderId(long workOrderId) {
+        return cycles.values().stream()
+                .filter(cycle -> cycle.workOrderId() == workOrderId)
+                .sorted(Comparator.comparingInt(RepairCycleRecord::cycleNo)
+                        .thenComparingLong(RepairCycleRecord::id))
+                .toList();
+    }
+
+    @Override
+    public synchronized List<AcceptanceRecordRecord> findAcceptanceRecordsByWorkOrderId(long workOrderId) {
+        return acceptanceRecords.values().stream()
+                .filter(record -> record.workOrderId() == workOrderId)
+                .sorted(Comparator.comparingLong(AcceptanceRecordRecord::id))
+                .toList();
+    }
+
+    @Override
     public synchronized long insertCycle(long workOrderId, int cycleNo, Instant startedAt,
                                          boolean isRework, Instant createdAt) {
         long id = cycleIds.getAndIncrement();

@@ -6,6 +6,7 @@ import java.sql.Statement;
 import java.time.Instant;
 import java.time.LocalDateTime;
 import java.time.ZoneOffset;
+import java.util.List;
 import java.util.Optional;
 
 import org.springframework.jdbc.core.JdbcTemplate;
@@ -16,9 +17,16 @@ import org.springframework.stereotype.Repository;
 @Repository
 public class JdbcRepairRepository implements RepairRepository {
 
-    private static final String SELECT_LATEST_CYCLE = "select id, work_order_id, cycle_no, started_at, ended_at, "
-            + "pause_seconds, is_rework, created_at from repair_cycle "
+    private static final String CYCLE_COLUMNS = "id, work_order_id, cycle_no, started_at, ended_at, "
+            + "pause_seconds, is_rework, created_at";
+    private static final String SELECT_LATEST_CYCLE = "select " + CYCLE_COLUMNS + " from repair_cycle "
             + "where work_order_id = ? order by cycle_no desc limit 1";
+    private static final String SELECT_CYCLES_BY_WORK_ORDER = "select " + CYCLE_COLUMNS
+            + " from repair_cycle where work_order_id = ? order by cycle_no asc, id asc";
+    private static final String ACCEPTANCE_RECORD_COLUMNS = "id, work_order_id, repair_cycle_id, result, "
+            + "comment, rework_reason, accepted_by, accepted_at, created_at";
+    private static final String SELECT_ACCEPTANCE_RECORDS_BY_WORK_ORDER = "select "
+            + ACCEPTANCE_RECORD_COLUMNS + " from acceptance_record where work_order_id = ? order by id asc";
     private static final String INSERT_CYCLE = "insert into repair_cycle "
             + "(work_order_id, cycle_no, started_at, ended_at, pause_seconds, is_rework, created_at) "
             + "values (?, ?, ?, null, 0, ?, ?)";
@@ -60,17 +68,44 @@ public class JdbcRepairRepository implements RepairRepository {
 
     @Override
     public Optional<RepairCycleRecord> findLatestCycle(long workOrderId) {
-        return jdbcTemplate.query(SELECT_LATEST_CYCLE, (resultSet, rowNumber) ->
-                new RepairCycleRecord(
-                        resultSet.getLong("id"),
-                        resultSet.getLong("work_order_id"),
-                        resultSet.getInt("cycle_no"),
-                        toInstant(resultSet.getObject("started_at", LocalDateTime.class)),
-                        toInstant(resultSet.getObject("ended_at", LocalDateTime.class)),
-                        resultSet.getLong("pause_seconds"),
-                        resultSet.getBoolean("is_rework"),
-                        toInstant(resultSet.getObject("created_at", LocalDateTime.class))), workOrderId)
+        return jdbcTemplate.query(SELECT_LATEST_CYCLE, this::mapCycle, workOrderId)
                 .stream().findFirst();
+    }
+
+    @Override
+    public List<RepairCycleRecord> findCyclesByWorkOrderId(long workOrderId) {
+        return jdbcTemplate.query(SELECT_CYCLES_BY_WORK_ORDER, this::mapCycle, workOrderId);
+    }
+
+    @Override
+    public List<AcceptanceRecordRecord> findAcceptanceRecordsByWorkOrderId(long workOrderId) {
+        return jdbcTemplate.query(SELECT_ACCEPTANCE_RECORDS_BY_WORK_ORDER, this::mapAcceptanceRecord, workOrderId);
+    }
+
+    private RepairCycleRecord mapCycle(java.sql.ResultSet resultSet, int rowNumber) throws java.sql.SQLException {
+        return new RepairCycleRecord(
+                resultSet.getLong("id"),
+                resultSet.getLong("work_order_id"),
+                resultSet.getInt("cycle_no"),
+                toInstant(resultSet.getObject("started_at", LocalDateTime.class)),
+                toInstant(resultSet.getObject("ended_at", LocalDateTime.class)),
+                resultSet.getLong("pause_seconds"),
+                resultSet.getBoolean("is_rework"),
+                toInstant(resultSet.getObject("created_at", LocalDateTime.class)));
+    }
+
+    private AcceptanceRecordRecord mapAcceptanceRecord(java.sql.ResultSet resultSet, int rowNumber)
+            throws java.sql.SQLException {
+        return new AcceptanceRecordRecord(
+                resultSet.getLong("id"),
+                resultSet.getLong("work_order_id"),
+                resultSet.getLong("repair_cycle_id"),
+                resultSet.getString("result"),
+                resultSet.getString("comment"),
+                resultSet.getString("rework_reason"),
+                resultSet.getLong("accepted_by"),
+                toInstant(resultSet.getObject("accepted_at", LocalDateTime.class)),
+                toInstant(resultSet.getObject("created_at", LocalDateTime.class)));
     }
 
     @Override

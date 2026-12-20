@@ -125,6 +125,13 @@ public class InMemoryCatalogRepository implements CatalogRepository {
                 .findFirst();
     }
 
+    public synchronized Optional<FaultTypeDetailRecord> findFaultTypeByCode(String code) {
+        return faultTypes.stream()
+                .map(FaultTypeState::faultType)
+                .filter(faultType -> faultType.code().equals(code))
+                .findFirst();
+    }
+
     @Override
     public synchronized List<FaultTypeDetailRecord> findActiveFaultTypeDetails() {
         return faultTypes.stream()

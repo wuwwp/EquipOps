@@ -60,6 +60,8 @@ public interface IntakeRepository {
 
     SourceEventPage findSourceEvents(String dedupReviewStatus, int page, int size);
 
+    List<SourceEventView> findSourceEventsByWorkOrderId(long workOrderId);
+
     Optional<SourceEventReviewState> lockSourceEventForReview(long eventRowId);
 
     boolean markSourceEventReviewed(long eventRowId, String dedupReviewStatus, long reviewedBy,

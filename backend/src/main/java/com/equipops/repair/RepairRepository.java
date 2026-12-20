@@ -2,6 +2,7 @@ package com.equipops.repair;
 
 import java.math.BigDecimal;
 import java.time.Instant;
+import java.util.List;
 import java.util.Optional;
 
 /**
@@ -60,6 +61,10 @@ public interface RepairRepository {
     }
 
     Optional<RepairCycleRecord> findLatestCycle(long workOrderId);
+
+    List<RepairCycleRecord> findCyclesByWorkOrderId(long workOrderId);
+
+    List<AcceptanceRecordRecord> findAcceptanceRecordsByWorkOrderId(long workOrderId);
 
     long insertCycle(long workOrderId, int cycleNo, Instant startedAt, boolean isRework, Instant createdAt);
 

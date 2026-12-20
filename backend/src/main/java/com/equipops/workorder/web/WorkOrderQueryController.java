@@ -1,0 +1,78 @@
+package com.equipops.workorder.web;
+
+import java.util.Set;
+
+import jakarta.servlet.http.HttpServletRequest;
+
+import org.springframework.security.core.annotation.AuthenticationPrincipal;
+import org.springframework.security.oauth2.jwt.Jwt;
+import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PathVariable;
+import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RestController;
+
+import com.equipops.identity.AuthService;
+import com.equipops.identity.CurrentUserProfile;
+import com.equipops.shared.web.ApiException;
+import com.equipops.shared.web.StrictQueryParams;
+import com.equipops.workorder.query.WorkOrderQueryService;
+import com.equipops.workorder.query.WorkOrderQueryService.WorkOrderDetailData;
+import com.equipops.workorder.query.WorkOrderQueryService.WorkOrderPage;
+
+@RestController
+@RequestMapping("/api/work-orders")
+public class WorkOrderQueryController {
+
+    private static final Set<String> LIST_PARAMS = Set.of(
+            "status", "equipment_id", "assigned_to", "fault_type_code", "sla_class", "page", "size");
+    private static final Set<String> DETAIL_PARAMS = Set.of();
+    private static final Set<String> STATUSES = Set.of(
+            "pending_dispatch", "assigned", "accepted", "in_progress", "paused",
+            "pending_acceptance", "returned", "pending_close", "completed", "cancelled");
+    private static final Set<String> SLA_CLASSES = Set.of("A", "B", "C");
+
+    private final WorkOrderQueryService workOrderQueryService;
+    private final AuthService authService;
+
+    public WorkOrderQueryController(WorkOrderQueryService workOrderQueryService, AuthService authService) {
+        this.workOrderQueryService = workOrderQueryService;
+        this.authService = authService;
+    }
+
+    @GetMapping
+    public Object listWorkOrders(@AuthenticationPrincipal Jwt jwt, HttpServletRequest request) {
+        CurrentUserProfile user = authService.currentUser(jwt);
+        StrictQueryParams params = StrictQueryParams.parse(request, LIST_PARAMS);
+        String status = params.enumValue("status", STATUSES);
+        Long equipmentId = params.longValue("equipment_id", 1L);
+        Long assignedTo = params.longValue("assigned_to", 1L);
+        String faultTypeCode = params.stringValue("fault_type_code");
+        String slaClass = params.enumValue("sla_class", SLA_CLASSES);
+        int page = params.intValue("page", 1, 1, Integer.MAX_VALUE);
+        int size = params.intValue("size", 20, 1, 100);
+        WorkOrderPage result = workOrderQueryService.list(
+                status, equipmentId, assignedTo, faultTypeCode, slaClass,
+                user.role(), user.id(), user.workshop(), page, size);
+        if ("storekeeper".equals(user.role())) {
+            return WorkOrderListStorekeeperResponse.from(result);
+        }
+        return WorkOrderListFullResponse.from(result);
+    }
+
+    @GetMapping("/{id}")
+    public Object getWorkOrder(@PathVariable("id") long workOrderId,
+                               @AuthenticationPrincipal Jwt jwt,
+                               HttpServletRequest request) {
+        CurrentUserProfile user = authService.currentUser(jwt);
+        StrictQueryParams.parse(request, DETAIL_PARAMS);
+        WorkOrderDetailData data = workOrderQueryService.detail(
+                workOrderId, user.role(), user.id(), user.workshop());
+        return switch (user.role()) {
+            case "supervisor" -> WorkOrderDetailSupervisorResponse.from(data);
+            case "operator" -> WorkOrderDetailOperatorResponse.from(data);
+            case "technician" -> WorkOrderDetailTechnicianResponse.from(data);
+            case "storekeeper" -> WorkOrderDetailStorekeeperResponse.from(data);
+            default -> throw ApiException.forbidden("无权限执行该操作");
+        };
+    }
+}

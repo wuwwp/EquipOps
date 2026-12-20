@@ -104,6 +104,15 @@ public class InMemoryIntakeRepository implements IntakeRepository {
     }
 
     @Override
+    public synchronized List<SourceEventView> findSourceEventsByWorkOrderId(long workOrderId) {
+        return sourceEventsById.values().stream()
+                .filter(event -> event.workOrderId() == workOrderId)
+                .sorted(Comparator.comparingLong(StoredSourceEvent::id))
+                .map(this::toView)
+                .toList();
+    }
+
+    @Override
     public synchronized Optional<SourceEventReviewState> lockSourceEventForReview(long eventRowId) {
         StoredSourceEvent stored = sourceEventsById.get(eventRowId);
         if (stored == null) {

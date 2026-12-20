@@ -378,6 +378,21 @@ public class InMemoryWorkOrderRepository implements WorkOrderRepository {
                 null, null, null, null, null, null, null, null, null, null));
     }
 
+    public synchronized void seedFullActionState(long workOrderId, Long assignedTo, Long assignedBy,
+                                                 Instant assignedAt, Instant acceptedAt,
+                                                 Instant startRepairAt, Instant submitAcceptanceAt,
+                                                 Instant firstSubmittedAt, Instant acceptedAcceptanceAt,
+                                                 Instant closedAt, Long closedBy, Instant updatedAt) {
+        assignments.put(workOrderId, new AssignmentState(
+                assignedTo, assignedBy, assignedAt, acceptedAt, startRepairAt, updatedAt,
+                null, null, null, null, null,
+                submitAcceptanceAt, firstSubmittedAt, acceptedAcceptanceAt, closedAt, closedBy));
+    }
+
+    public synchronized void seedCancelReason(long workOrderId, String cancelReason) {
+        cancelReasons.put(workOrderId, cancelReason);
+    }
+
     private static AssignmentState defaultAssignment(Instant updatedAt) {
         return new AssignmentState(null, null, null, null, null, updatedAt,
                 null, null, null, null, null, null, null, null, null, null);
