@@ -316,3 +316,42 @@ cd backend && ./mvnw -B -ntp test
 - `Tests run: 267, Failures: 0, Errors: 0, Skipped: 0`，`BUILD SUCCESS`，`[EXIT=0]`。
 - 覆盖 V2 幂等排序规则迁移、全部 `*MySqlIntegrationTest`、真实 MySQL 并发/锁顺序/租约 fencing，以及本助手补丁涉及的媒体类型 Filter 顺序、幂等清理 `OWNER_LOST` 语义与锁重试路径。
 - 结论：第一轮审计 10 项修复 + 验收补丁在本地与真实 MySQL 8.4 均通过，可提交归档。
+
+## 13. 第二轮独立审计修复与复测（2026-12-21，基于 `d4cf14b`）
+
+第二轮独立只读审计发现 11 项问题（P1 3 / P2 7 / P3 1）并冻结 R-01/R-02/R-03 口径；全部修复、回归测试与同步文档提交于 `1af02e7`（父提交 `d4cf14b`），本节验收报告随下一提交入库。
+
+### 13.1 修复结果
+
+| 审计项 | 修复结果 |
+|---|---|
+| F-01 暂停恢复发料判定 | `work_order_pause` 新增 `issue_baseline_movement_id`（V3 迁移并回填历史暂停）；`/pause` 锁工单行后记录当时最大 `issue` 流水 ID；恢复要求当前最大 `issue` 流水 ID 严格大于基线，不再按时间戳比较。 |
+| F-02 / R-02 设备状态重算 | 新增 `EquipmentStatusRules`：设备状态只按“活跃停机关联的 `in_progress` 工单”重算（有活跃停机且存在 → `maintenance`，有停机无 → `down`，无停机 → `running`）；新关联已 `in_progress` 工单立即重算；未关联停机的工单不改变设备状态；`retired` 永不被覆盖。 |
+| F-03 锁后取时与时间顺序 | 各写路径（工单进度/验收/取消、许可、库存、建单/告警、来源事件、登录）在取得行锁后读取 `now`；暂停/状态区间由 `TimeIntervals` 拒绝负区间，不再用 `Math.max(0, ...)` 掩盖。 |
+| R-01 停机有效开始时间 | 新停机与活跃停机回拨统一 `effectiveStart = min(occurred_at, 锁后 now)`，不写未来 `started_at`，保留 `[now-24h, now+5min]` 事件窗口与 24h 回拨上限。 |
+| F-04 预占并发快照 | 发料/退库/释放加锁前读取预占快照，锁后不一致按操作返回 409（`RESERVATION_EXCEEDED` / `RETURN_EXCEEDED` / `INVALID_TRANSITION`）；并发部分发料仅一次成功且只生成一条流水。 |
+| F-05 取消锁定 SQL | 取消选择开放预占的加锁 SQL 仅锁预占行（`FOR UPDATE OF r`），不锁不参与取消的已退预占对应备件；保持备件 id 升序 → 预占 id 升序锁顺序。 |
+| F-06 库存扩容与上限 | V3 将 `spare_part` 累计列扩为 `DECIMAL(20,2)` 并重建 `available_quantity`；单笔仍 `DECIMAL(12,2)`；新增累计上限 `999999999999999999.99`，超限 409 `STOCK_LIMIT_EXCEEDED`；错误码 26→27，OpenAPI/contract-check 同步。 |
+| F-07 审计字段去重 | 库存前后值固定 `on_hand_quantity/reserved_quantity/available_quantity/issued_quantity/returned_quantity`；预占侧改名 `reservation_issued_quantity`、`reservation_returned_quantity`、`reservation_released_quantity`（及 `reservation_status`），不再互相覆盖。 |
+| F-08 安全许可静态校验 | 确认/审批未知 `check_code`、审批项进入确认或阻断项进入审批等错位项在 claim 前拒绝 400；复用已完成成功键提交非法 code 同样 400。 |
+| F-09 无 body 接口严格空体 | `accept`/`submit-acceptance`/`close`/`release` 仅接受空 body；任何非空 rawBody（非法 JSON、重复键、未知字段、`{}`、`null`、空白等）在 claim 前 400，幂等请求体固定 `null`。 |
+| F-10 整事务锁重试 | 抽取共享 `TransactionLockRetry`（1213/1205 整事务回滚后最多重试 2 次、共 3 次尝试）；外部告警接口复用；耗尽返回 409 `IDEMPOTENCY_IN_PROGRESS`。 |
+| F-11 真实 MySQL 回滚测试 | 新增 3 个真实 MySQL 跨表回滚故障注入测试：取消自动退库后停机主工单提升失败、验收拒绝写新许可后幂等完成所有权丢失、开工建周期后幂等所有权丢失。 |
+| R-03 契约外决策 | `primary` 仅在原 `primary` 取消时提升/改派，验收通过不改关联；价格/币种不做预占/流水快照，读取 `spare_part` 主表当前值；仅文档记录。 |
+
+### 13.2 本地与静态校验
+
+- 本地全量 `mvnw.cmd -B -ntp test`（修正 MySQL 测试期望后）：`Tests run: 301, Failures: 0, Errors: 0, Skipped: 71`，`BUILD SUCCESS`（71 个 Testcontainers MySQL 测试在本机跳过，已在 13.3 真实 MySQL 复测）。
+- `OpenApiContractConsistencyTest -Dcontract.strict=true`：`Tests run: 5, Failures: 0, Errors: 0, Skipped: 0`，通过。
+- `node tooling/context-check/check.mjs`：通过（227 个 INDEX 锚点 + 28 个 AGENTS 锚点，6 个工单 Context Pack）。
+- `node tooling/contract-check/check.mjs --contract openapi/equipops-v1.yaml`：通过（36 operations、20 idempotent writes、4 role projections、27 error codes）。
+- `cd tooling/contract-check && npm run lint --silent`：通过（OpenAPI description valid）。
+
+### 13.3 真实 MySQL 8.4.13 复测与临时环境说明
+
+- **环境透明披露**：复测时本机 Docker 不可用、原 F 盘 VM 不可用；云主机 Docker 又受权限限制无法创建容器（原 netns 缺 `CAP_NET_ADMIN`，私有 netns 内 runc cgroup 只读）。因此改用官方 `mysql:8.4` 镜像（MySQL Community Server **8.4.13**）内提取的 `mysqld` rootfs 在云主机 Linux 以真实外部实例运行于 `127.0.0.1:3307`（非 Docker/Testcontainers 容器），设置 `time_zone='+00:00'`。
+- 为把仓库的 71 个 Testcontainers MySQL 测试接到该外部真实实例，**仅云主机临时副本** `/home/user/equipops-round2` 新增 `LocalMySql84Container extends MySQLContainer`（每个测试重建唯一空库并授权，`start/stop` 空实现，`getJdbcUrl` 指向 `127.0.0.1:3307`），并移除 13 个 MySQL 测试类的 `@Testcontainers(disabledWithoutDocker = true)` / `@Container` 及替换容器构造。**这些临时适配未提交**，仓库测试源码仍为标准 Testcontainers 配置，有 Docker 时可直接运行。
+- 空库 Flyway `V1`–`V3` 迁移、约束、seed 幂等：`CoreDatabaseIntegrationTest` 6 tests / 0 failures / 0 errors / 0 skipped，通过；全量中包含真实 MySQL 并发、锁顺序、幂等 fencing、启动/取消/验收/库存/许可与 F-11 跨表回滚故障注入。
+- **首次云全量发现 1 个本地被跳过的过期测试期望**：`ManualReportMySqlIntegrationTest.timeWindowRolesScopeFaultTypeValidationAndRetryCleanupInMysql:522` 断言未来 5 分钟事件把 `downtime.started_at` 写成未来时间 `2026-12-17T01:05:00Z`，实际按 R-01 冻结口径钳制为锁后操作时间 `2026-12-17T01:00:00Z`。已修正该断言并补充 `equipment_event.occurred_at == 01:05:00Z` 断言（纳入 `1af02e7`），定向重跑 `ManualReportMySqlIntegrationTest` 5/0/0/0；随后云全量重跑：
+  - `mvn -B -ntp -Dtest='!OpenApiContractConsistencyTest' test`：`Tests run: 296, Failures: 0, Errors: 0, Skipped: 0`，`BUILD SUCCESS`，`rc=0`（排除的 5 个 `OpenApiContractConsistencyTest` 已在本机 strict 模式通过；两环境合并覆盖全部 301 个测试，其中 71 个 MySQL 测试全部在真实 MySQL 8.4.13 上通过）。
+- 结论：第二轮审计 F-01～F-11 与 R-01/R-02/R-03 冻结口径在代码、测试、OpenAPI 契约、真实 MySQL 8.4.13 与同步文档中闭环，修复与文档提交 `1af02e7`。
