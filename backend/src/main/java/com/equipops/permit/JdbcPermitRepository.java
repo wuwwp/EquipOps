@@ -25,6 +25,7 @@ public class JdbcPermitRepository implements PermitRepository {
             + "join equipment e on e.id = w.equipment_id where w.id = ?";
     private static final String PERMIT_COLUMNS = "id, work_order_id, version, risk_level, result, "
             + "evaluated_at, created_by, created_at";
+    private static final String FIND_WORK_ORDER_SLA_CLASS = "select sla_class from work_order where id = ?";
     private static final String SELECT_LATEST_PERMIT = "select " + PERMIT_COLUMNS + " from safety_permit "
             + "where work_order_id = ? order by version desc limit 1";
     private static final String SELECT_PERMITS = "select " + PERMIT_COLUMNS + " from safety_permit "
@@ -70,6 +71,13 @@ public class JdbcPermitRepository implements PermitRepository {
                         resultSet.getObject("reporter_id", Long.class),
                         resultSet.getString("sla_class"),
                         resultSet.getString("workshop")), workOrderId).stream().findFirst();
+    }
+
+    @Override
+    public Optional<String> findWorkOrderSlaClass(long workOrderId) {
+        return jdbcTemplate.query(FIND_WORK_ORDER_SLA_CLASS,
+                (resultSet, rowNumber) -> resultSet.getString("sla_class"), workOrderId)
+                .stream().findFirst();
     }
 
     @Override

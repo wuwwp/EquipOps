@@ -153,3 +153,19 @@
 - **F-11 跨表回滚真实 MySQL 测试**：新增 3 个真实 MySQL 故障注入测试：取消自动退库后停机主工单提升失败、验收拒绝写新许可后幂等完成所有权丢失、开工建周期后幂等所有权丢失；断言业务表、预占/流水、许可/周期/审计跨表整体回滚。
 - **R-01 停机开始时间非负口径**：停机有效开始时间 = `min(occurred_at, 加锁后的操作时间 now)`；创建停机与活跃停机回拨均使用该值，禁止写入未来 `started_at`，保留 `[now-24h, ...]` 下限校验，立即取消/验收不会形成负区间。
 - **R-03 契约外决策记录**：`primary` 仅在原 `primary` 工单被取消时提升/改派，验收通过不改变 `primary`/`linked` 关系；预占/流水不保存价格或币种快照，报表/响应中的价格与币种读取 `spare_part` 主表当前值。
+
+## 8. 第三轮独立审计决策（2026-12-21，基于 `709406e`）
+
+来源：提交 `709406e` 的第三轮独立只读审计（11 项：P1 3 / P2 6 / P3 2）。不改变冻结口径 R-01/R-02/R-03，不修改 V1/V2/V3 迁移；历史数据修复新增 V4/V5/V6 迁移；对外 operation 数量（36）与幂等写接口数量（20）不变，错误码仍为 27 个。
+
+- **P1-01 媒体协商合并解析与 JSON 输出**：`ApiMediaTypeFilter` 合并解析全部 `Accept` 头（`getHeaders`，非单个 `getHeader`），按 RFC 9110 媒体范围优先级（精确 `application/json` > `application/*` > `*/*`）确定质量值；非法媒体范围/非法 q 值、`application/json;q=0, */*;q=1`、重复头中任一非法值均 406 `NOT_ACCEPTABLE`；q=0 的精确范围压过通配符。协商通过后在下游请求包装中把 `Accept` 固定为 `application/json`，保证 `/api/**` 写响应明确以 `application/json` 输出，不会在事务提交后才由 MVC 产生 406。
+- **P1-02 整事务重试复用首次预占快照**：发料/退库/释放的首次无锁预占快照属于单次逻辑命令（请求内 `ReservationSnapshotHolder`，无跨请求共享状态），在 MySQL 1213/1205 整事务回滚重试间复用而不每轮重读；每轮重试仍重新获取 `work_order → spare_part → reservation` 锁并与首次快照比对，保持 owner token fencing 与整事务回滚。并发同预占操作只允许一个成功，顺序两次部分发料仍均成功。
+- **P1-03 暂停基线审计证据重建（V4）**：新增 `V4__phase1_third_audit_pause_baseline.sql`，不再依赖 `started_at`/`created_at` 时间比较：优先使用 `audit_log` 中 `work_order.paused` 的 `after.pause_id`、`spare_part.issued` 的 `after.movement_id` 及 `audit_log.id` 顺序重建历史 `work_order_pause.issue_baseline_movement_id`。可靠条件为暂停审计行唯一且该工单全部 `issue` 流水各匹配唯一一条审计行；不依赖时间戳可正确处理锁等待导致的时间倒序与同毫秒暂停后发料。无法可靠还原时（含开放暂停）保守回退为该工单当前最大 `issue` 流水 ID（无流水为 0），开放暂停必须等待新的更大 ID 发料才能恢复，不得静默放行。
+- **P2-01 取消锁阶段与锁后取时**：`/cancel` 拆分锁定阶段与执行阶段，锁顺序保持 `设备 → work_order → spare_part（id 升序）→ spare_part_reservation（id 升序）→ 打开的暂停 → 活跃停机`，取得全部相关备件/预占/停机锁后再统一读取 `now`；取消闭包通过 prepare/execute 两段使用同一锁后时间。
+- **P2-02 状态历史负区间约束（V5）**：关闭状态历史 SQL 增加 `entered_at <= now` 条件并断言恰好更新 1 行，否则抛错回滚整个状态迁移事务；`V5__phase1_third_audit_status_history_interval.sql` 先将存量 `left_at < entered_at` 修正为 `left_at = entered_at`，再增加 `chk_wo_status_history_non_negative` 约束（`left_at is null or left_at >= entered_at`）；同毫秒零时长区间合法。
+- **P2-03 事件窗口锁后复核**：人工报修、外部告警、模拟告警在取得设备行锁后用最终操作时间 `now` 重新校验事件窗口 `[now-24h, now+5min]`；人工报修缺省 `occurred_at` 统一采用锁后最终 `now`；等待后超窗返回 400 `EVENT_TIME_OUT_OF_RANGE`，不写业务表/来源事件/停机/审计/幂等记录（失败清理）。
+- **P2-04 旧版未来停机升级（V6）**：新增 `V6__phase1_third_audit_downtime_interval.sql`，将 `started_at > created_at` 的存量未来停机校正为 `started_at = created_at`，对已结束异常区间校正 `ended_at = greatest(ended_at, started_at)`；不改写 `equipment_event` / `work_order_source_event` 中来源事件的 `occurred_at`。升级后立即取消或验收通过可正常结束停机且区间非负。
+- **P2-05 验收设备状态边界（R-02 补充）**：验收通过仅在当前工单确实关联该设备活跃停机时才重算 `equipment.status`；未关联时 `equipment.status` 与 `updated_at` 均保持不变（`down`/`maintenance`/`running`/`retired` 四态均如此）。
+- **P2-06 安全许可 claim 前预检与输入枚举拆分**：安全确认在 claim 前按工单 `sla_class` 校验阻断项集合完整性（A/B 五项完整集合，C 仅 `loto`，且不含审批项）；主管审批在 claim 前对 `latest.version == expected_version` 且 `risk_level=full` 的最新版本中已批准/已拒绝项重复审批返回 400 `VALIDATION_ERROR`，保留原成功请求的精确幂等重放（版本已变化时跳过无锁预检）与锁内权威复核。OpenAPI 将输入枚举拆分为 `SafetyBlockingCheckCode`（5 个阻断项）与 `SafetyApprovalCheckCode`（2 个审批项），`PermitCheckCode` 仍用于输出/历史；无锁预检仅作快速拒绝，锁内校验为最终权威。
+- **P3-01 无 body 接口原始空体**：`accept`/`submit-acceptance`/`close`/`release` 四个接口在媒体过滤器中跳过 415 Content-Type 校验，在 Controller 中按原始字节判空：无论缺失 Content-Type、`text/plain` 或 `application/json`，任何非空字节（含空白字节）在 claim 前返回 400 `VALIDATION_ERROR`，不产生幂等记录/业务副作用；合法空体幂等请求体保持 `null`。JSON-body 接口的 415 规则不变。
+- **P3-02 库存累计上限判定顺序**：预占先校验目标 `reserved_quantity` 是否超过累计上限，再检查可用库存：合法最大库存值下再增加 0.01 返回 409 `STOCK_LIMIT_EXCEEDED`；普通库存不足仍返回 409 `INSUFFICIENT_STOCK`；测试夹具全部替换为 `DECIMAL(20,2)` 合法值。

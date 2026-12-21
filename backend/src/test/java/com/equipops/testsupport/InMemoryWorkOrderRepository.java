@@ -317,15 +317,24 @@ public class InMemoryWorkOrderRepository implements WorkOrderRepository, TestTra
 
     @Override
     public synchronized void closeCurrentStatusHistory(long workOrderId, Instant leftAt) {
-        for (int i = histories.size() - 1; i >= 0; i--) {
+        List<Integer> matching = new ArrayList<>();
+        for (int i = 0; i < histories.size(); i++) {
             StatusHistoryEntry entry = histories.get(i);
-            if (entry.workOrderId() == workOrderId && entry.leftAt() == null) {
-                histories.set(i, new StatusHistoryEntry(
-                        entry.workOrderId(), entry.fromStatus(), entry.toStatus(),
-                        entry.operatorId(), entry.enteredAt(), leftAt));
-                return;
+            if (entry.workOrderId() == workOrderId
+                    && entry.leftAt() == null
+                    && !entry.enteredAt().isAfter(leftAt)) {
+                matching.add(i);
             }
         }
+        if (matching.size() != 1) {
+            throw new IllegalStateException("关闭状态历史必须恰好更新 1 行: work_order_id="
+                    + workOrderId + ", updated=" + matching.size() + ", left_at=" + leftAt);
+        }
+        int i = matching.getFirst();
+        StatusHistoryEntry entry = histories.get(i);
+        histories.set(i, new StatusHistoryEntry(
+                entry.workOrderId(), entry.fromStatus(), entry.toStatus(),
+                entry.operatorId(), entry.enteredAt(), leftAt));
     }
 
     @Override

@@ -7,6 +7,7 @@ import java.net.URI;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
+import java.sql.SQLException;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.time.ZoneOffset;
@@ -15,16 +16,20 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
 import java.util.concurrent.Callable;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
 
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.context.TestConfiguration;
@@ -32,6 +37,7 @@ import org.springframework.boot.test.web.server.LocalServerPort;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Import;
 import org.springframework.context.annotation.Primary;
+import org.springframework.dao.DeadlockLoserDataAccessException;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 
@@ -204,6 +210,171 @@ class ReservationConflictHttpIntegrationTest {
         assertThat(auditsWithAction("spare_part.issued")).hasSize(2);
     }
 
+    @ParameterizedTest
+    @ValueSource(ints = {1205, 1213})
+    void issueRetryAfterLockFailureReusesFirstSnapshotAndRejectsSecondKey(int lockErrorCode)
+            throws Exception {
+        long orderId = seedOrder(935L, "accepted", technicianId, operatorId, "overheat");
+        long reservationId = reserve(orderId, oilPartId, "2.00",
+                "retry-issue-reserve-" + lockErrorCode);
+        inventoryRepository.armConcurrentSnapshotBarrier(
+                2, true, Set.of("active"), lockErrorCode);
+        String path = "/api/reservations/" + reservationId + "/issue";
+
+        List<HttpResponse<String>> responses = runConcurrently(2, index ->
+                () -> postJson(path, "{\"quantity\":\"1.00\"}", storekeeperToken,
+                        "retry-issue-key-" + lockErrorCode + "-" + index, Map.of()));
+
+        assertThat(responses.stream().filter(response -> response.statusCode() == 200).count())
+                .isEqualTo(1);
+        List<HttpResponse<String>> conflicts = responses.stream()
+                .filter(response -> response.statusCode() == 409).toList();
+        assertThat(conflicts).hasSize(1);
+        assertThat(json(conflicts.getFirst()).get("code")).isEqualTo("RESERVATION_EXCEEDED");
+        ReservationRecord reservation = inventoryRepository.findReservationById(reservationId).orElseThrow();
+        assertThat(reservation.status()).isEqualTo("partially_issued");
+        assertThat(reservation.issuedQuantity()).isEqualByComparingTo("1.00");
+        assertThat(inventoryRepository.findSparePartById(oilPartId).orElseThrow().issuedQuantity())
+                .isEqualByComparingTo("1.00");
+        assertThat(inventoryRepository.allMovements().stream()
+                .filter(movement -> "issue".equals(movement.type())).count()).isEqualTo(1);
+        assertThat(auditsWithAction("spare_part.issued")).hasSize(1);
+    }
+
+    @ParameterizedTest
+    @ValueSource(ints = {1205, 1213})
+    void returnRetryAfterLockFailureReusesFirstSnapshotAndRejectsSecondKey(int lockErrorCode)
+            throws Exception {
+        long orderId = seedOrder(936L, "accepted", technicianId, operatorId, "overheat");
+        long reservationId = reserve(orderId, oilPartId, "2.00",
+                "retry-return-reserve-" + lockErrorCode);
+        assertThat(postJson("/api/reservations/" + reservationId + "/issue",
+                "{\"quantity\":\"2.00\"}", storekeeperToken,
+                "retry-return-setup-issue-" + lockErrorCode, Map.of()).statusCode()).isEqualTo(200);
+        inventoryRepository.armConcurrentSnapshotBarrier(
+                2, true, Set.of("issued"), lockErrorCode);
+        String path = "/api/reservations/" + reservationId + "/return";
+
+        List<HttpResponse<String>> responses = runConcurrently(2, index ->
+                () -> postJson(path, "{\"quantity\":\"1.00\"}", storekeeperToken,
+                        "retry-return-key-" + lockErrorCode + "-" + index, Map.of()));
+
+        assertThat(responses.stream().filter(response -> response.statusCode() == 200).count())
+                .isEqualTo(1);
+        List<HttpResponse<String>> conflicts = responses.stream()
+                .filter(response -> response.statusCode() == 409).toList();
+        assertThat(conflicts).hasSize(1);
+        assertThat(json(conflicts.getFirst()).get("code")).isEqualTo("RETURN_EXCEEDED");
+        ReservationRecord reservation = inventoryRepository.findReservationById(reservationId).orElseThrow();
+        assertThat(reservation.returnedQuantity()).isEqualByComparingTo("1.00");
+        assertThat(inventoryRepository.allMovements().stream()
+                .filter(movement -> "return".equals(movement.type())).count()).isEqualTo(1);
+        assertThat(auditsWithAction("spare_part.returned")).hasSize(1);
+    }
+
+    @ParameterizedTest
+    @ValueSource(ints = {1205, 1213})
+    void releaseRetryAfterLockFailureReusesFirstSnapshotAndRejectsSecondKey(int lockErrorCode)
+            throws Exception {
+        long orderId = seedOrder(937L, "accepted", technicianId, operatorId, "overheat");
+        long reservationId = reserve(orderId, oilPartId, "2.00",
+                "retry-release-reserve-" + lockErrorCode);
+        inventoryRepository.armConcurrentSnapshotBarrier(
+                2, true, Set.of("active"), lockErrorCode);
+        String path = "/api/reservations/" + reservationId + "/release";
+
+        List<HttpResponse<String>> responses = runConcurrently(2, index ->
+                () -> postJson(path, null, supervisorToken,
+                        "retry-release-key-" + lockErrorCode + "-" + index, Map.of()));
+
+        assertThat(responses.stream().filter(response -> response.statusCode() == 200).count())
+                .isEqualTo(1);
+        List<HttpResponse<String>> conflicts = responses.stream()
+                .filter(response -> response.statusCode() == 409).toList();
+        assertThat(conflicts).hasSize(1);
+        assertThat(json(conflicts.getFirst()).get("code")).isEqualTo("INVALID_TRANSITION");
+        ReservationRecord reservation = inventoryRepository.findReservationById(reservationId).orElseThrow();
+        assertThat(reservation.status()).isEqualTo("released");
+        assertThat(inventoryRepository.findSparePartById(oilPartId).orElseThrow().reservedQuantity())
+                .isEqualByComparingTo("0.00");
+        assertThat(auditsWithAction("spare_part.released")).hasSize(1);
+    }
+
+    @Test
+    void issueAndReleaseInterleavedWithLockRetryReuseSnapshotsAndOnlyOneWins() throws Exception {
+        long orderId = seedOrder(938L, "accepted", technicianId, operatorId, "overheat");
+        long reservationId = reserve(orderId, oilPartId, "2.00", "interleave-issue-release-reserve");
+        inventoryRepository.armConcurrentSnapshotBarrier(2, true, Set.of("active"), 1205);
+        String issuePath = "/api/reservations/" + reservationId + "/issue";
+        String releasePath = "/api/reservations/" + reservationId + "/release";
+
+        List<HttpResponse<String>> responses = runConcurrently(2, index -> index == 0
+                ? () -> postJson(issuePath, "{\"quantity\":\"1.00\"}", storekeeperToken,
+                        "interleave-issue-release-issue", Map.of())
+                : () -> postJson(releasePath, null, supervisorToken,
+                        "interleave-issue-release-release", Map.of()));
+
+        HttpResponse<String> issueResponse = responses.getFirst();
+        HttpResponse<String> releaseResponse = responses.get(1);
+        assertThat(List.of(issueResponse.statusCode(), releaseResponse.statusCode()))
+                .containsExactlyInAnyOrder(200, 409);
+        ReservationRecord reservation = inventoryRepository.findReservationById(reservationId).orElseThrow();
+        if (issueResponse.statusCode() == 200) {
+            assertThat(json(releaseResponse).get("code")).isEqualTo("INVALID_TRANSITION");
+            assertThat(reservation.status()).isEqualTo("partially_issued");
+            assertThat(reservation.issuedQuantity()).isEqualByComparingTo("1.00");
+            assertThat(auditsWithAction("spare_part.issued")).hasSize(1);
+            assertThat(auditsWithAction("spare_part.released")).isEmpty();
+        } else {
+            assertThat(json(issueResponse).get("code")).isEqualTo("RESERVATION_EXCEEDED");
+            assertThat(reservation.status()).isEqualTo("released");
+            assertThat(reservation.issuedQuantity()).isEqualByComparingTo("0.00");
+            assertThat(auditsWithAction("spare_part.issued")).isEmpty();
+            assertThat(auditsWithAction("spare_part.released")).hasSize(1);
+        }
+        assertThat(inventoryRepository.allMovements().stream()
+                .filter(movement -> "issue".equals(movement.type())).count())
+                .isEqualTo(issueResponse.statusCode() == 200 ? 1 : 0);
+    }
+
+    @Test
+    void returnAndReleaseInterleavedWithLockRetryReuseSnapshotsAndOnlyOneWins() throws Exception {
+        long orderId = seedOrder(939L, "accepted", technicianId, operatorId, "overheat");
+        long reservationId = reserve(orderId, oilPartId, "2.00", "interleave-return-release-reserve");
+        assertThat(postJson("/api/reservations/" + reservationId + "/issue",
+                "{\"quantity\":\"1.00\"}", storekeeperToken,
+                "interleave-return-release-setup", Map.of()).statusCode()).isEqualTo(200);
+        inventoryRepository.armConcurrentSnapshotBarrier(
+                2, true, Set.of("partially_issued"), 1213);
+        String returnPath = "/api/reservations/" + reservationId + "/return";
+        String releasePath = "/api/reservations/" + reservationId + "/release";
+
+        List<HttpResponse<String>> responses = runConcurrently(2, index -> index == 0
+                ? () -> postJson(returnPath, "{\"quantity\":\"1.00\"}", storekeeperToken,
+                        "interleave-return-release-return", Map.of())
+                : () -> postJson(releasePath, null, supervisorToken,
+                        "interleave-return-release-release", Map.of()));
+
+        HttpResponse<String> returnResponse = responses.getFirst();
+        HttpResponse<String> releaseResponse = responses.get(1);
+        assertThat(List.of(returnResponse.statusCode(), releaseResponse.statusCode()))
+                .containsExactlyInAnyOrder(200, 409);
+        ReservationRecord reservation = inventoryRepository.findReservationById(reservationId).orElseThrow();
+        if (returnResponse.statusCode() == 200) {
+            assertThat(json(releaseResponse).get("code")).isEqualTo("INVALID_TRANSITION");
+            assertThat(reservation.status()).isEqualTo("returned");
+            assertThat(reservation.returnedQuantity()).isEqualByComparingTo("1.00");
+            assertThat(auditsWithAction("spare_part.returned")).hasSize(1);
+            assertThat(auditsWithAction("spare_part.released")).isEmpty();
+        } else {
+            assertThat(json(returnResponse).get("code")).isEqualTo("RETURN_EXCEEDED");
+            assertThat(reservation.status()).isEqualTo("released");
+            assertThat(reservation.returnedQuantity()).isEqualByComparingTo("0.00");
+            assertThat(auditsWithAction("spare_part.returned")).isEmpty();
+            assertThat(auditsWithAction("spare_part.released")).hasSize(1);
+        }
+    }
+
     @Test
     void issueFirstThenReleaseReturns409ForC15() throws Exception {
         long orderId = seedOrder(933L, "accepted", technicianId, operatorId, "overheat");
@@ -326,12 +497,23 @@ class ReservationConflictHttpIntegrationTest {
 
         private volatile CountDownLatch snapshotBarrier;
         private volatile boolean serializeFirstWriter;
+        private volatile Set<String> barrierStatuses = Set.of("active");
+        private volatile int injectedLockErrorCode;
+        private final AtomicBoolean injectedFailureConsumed = new AtomicBoolean();
         private final AtomicInteger lockEntries = new AtomicInteger();
         private volatile CountDownLatch firstWriteDone = new CountDownLatch(1);
 
         void armConcurrentSnapshotBarrier(int parties, boolean serializeWriter) {
+            armConcurrentSnapshotBarrier(parties, serializeWriter, Set.of("active"), 0);
+        }
+
+        void armConcurrentSnapshotBarrier(int parties, boolean serializeWriter,
+                                          Set<String> statuses, int lockErrorCode) {
             snapshotBarrier = new CountDownLatch(parties);
             serializeFirstWriter = serializeWriter;
+            barrierStatuses = Set.copyOf(statuses);
+            injectedLockErrorCode = lockErrorCode;
+            injectedFailureConsumed.set(false);
             lockEntries.set(0);
             firstWriteDone = new CountDownLatch(1);
         }
@@ -341,7 +523,7 @@ class ReservationConflictHttpIntegrationTest {
             Optional<ReservationRecord> snapshot = super.findReservationById(id);
             CountDownLatch barrier = snapshotBarrier;
             if (barrier != null && snapshot.isPresent()
-                    && "active".equals(snapshot.get().status())) {
+                    && barrierStatuses.contains(snapshot.get().status())) {
                 barrier.countDown();
                 try {
                     if (!barrier.await(5, TimeUnit.SECONDS)) {
@@ -366,8 +548,17 @@ class ReservationConflictHttpIntegrationTest {
                     Thread.currentThread().interrupt();
                     throw new IllegalStateException("interrupted at reservation row lock", exception);
                 }
+                if (injectedLockErrorCode > 0 && injectedFailureConsumed.compareAndSet(false, true)) {
+                    throw injectedLockFailure(injectedLockErrorCode);
+                }
             }
             return super.lockReservationById(id);
+        }
+
+        private static DeadlockLoserDataAccessException injectedLockFailure(int errorCode) {
+            String sqlState = errorCode == 1213 ? "40001" : "HY000";
+            return new DeadlockLoserDataAccessException("injected lock failure",
+                    new SQLException("injected lock failure", sqlState, errorCode));
         }
 
         @Override

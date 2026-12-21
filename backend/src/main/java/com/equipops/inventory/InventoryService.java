@@ -127,10 +127,10 @@ public class InventoryService {
         }
         SparePartRecord before = inventoryRepository.lockSparePartById(command.partId())
                 .orElseThrow(() -> ApiException.notFound("备件不存在"));
+        StockLimits.requireWithinCumulativeLimit(before.reservedQuantity().add(command.quantity()));
         if (before.availableQuantity().compareTo(command.quantity()) < 0) {
             throw insufficientStock();
         }
-        StockLimits.requireWithinCumulativeLimit(before.reservedQuantity().add(command.quantity()));
         Instant now = clock.instant().truncatedTo(ChronoUnit.MILLIS);
         int updated = inventoryRepository.reserveQuantity(command.partId(), command.quantity(), now);
         if (updated != 1) {
@@ -165,6 +165,12 @@ public class InventoryService {
 
     public ReservationMutationResult issue(long reservationId, String rawBody,
                                            InventoryActor actor, String ip) {
+        return issue(reservationId, rawBody, actor, ip, new ReservationSnapshotHolder());
+    }
+
+    public ReservationMutationResult issue(long reservationId, String rawBody,
+                                           InventoryActor actor, String ip,
+                                           ReservationSnapshotHolder snapshotHolder) {
         requireRole(actor, Set.of("storekeeper"));
         if (reservationId < 1) {
             throw ApiException.badRequest("预占 ID 不合法");
@@ -172,12 +178,18 @@ public class InventoryService {
         BigDecimal quantity = parseQuantityRequest(rawBody);
         ReservationStockOperation.MutationOutcome outcome = reservationStockOperation.issue(
                 reservationId, quantity, actor.userId(), actor.role(),
-                TraceIdFilter.currentTraceId(), ip, clock);
+                TraceIdFilter.currentTraceId(), ip, clock, snapshotHolder);
         return ReservationMutationResult.from(outcome);
     }
 
     public ReservationMutationResult returnStock(long reservationId, String rawBody,
                                                  InventoryActor actor, String ip) {
+        return returnStock(reservationId, rawBody, actor, ip, new ReservationSnapshotHolder());
+    }
+
+    public ReservationMutationResult returnStock(long reservationId, String rawBody,
+                                                 InventoryActor actor, String ip,
+                                                 ReservationSnapshotHolder snapshotHolder) {
         requireRole(actor, Set.of("storekeeper"));
         if (reservationId < 1) {
             throw ApiException.badRequest("预占 ID 不合法");
@@ -185,18 +197,23 @@ public class InventoryService {
         BigDecimal quantity = parseQuantityRequest(rawBody);
         ReservationStockOperation.MutationOutcome outcome = reservationStockOperation.returnStock(
                 reservationId, quantity, actor.userId(), actor.role(),
-                TraceIdFilter.currentTraceId(), ip, clock);
+                TraceIdFilter.currentTraceId(), ip, clock, snapshotHolder);
         return ReservationMutationResult.from(outcome);
     }
 
     public ReservationMutationResult release(long reservationId, InventoryActor actor, String ip) {
+        return release(reservationId, actor, ip, new ReservationSnapshotHolder());
+    }
+
+    public ReservationMutationResult release(long reservationId, InventoryActor actor, String ip,
+                                             ReservationSnapshotHolder snapshotHolder) {
         requireRole(actor, Set.of("supervisor"));
         if (reservationId < 1) {
             throw ApiException.badRequest("预占 ID 不合法");
         }
         ReservationStockOperation.MutationOutcome outcome = reservationStockOperation.release(
                 reservationId, actor.userId(), actor.role(),
-                TraceIdFilter.currentTraceId(), ip, clock);
+                TraceIdFilter.currentTraceId(), ip, clock, snapshotHolder);
         return ReservationMutationResult.from(outcome);
     }
 
@@ -229,15 +246,12 @@ public class InventoryService {
     }
 
     /**
-     * Closes every open reservation of a work order during cancellation. The
-     * caller already holds the equipment and work_order row locks; this method
-     * locks spare_part rows by id ascending, then reservation rows by id
-     * ascending, releases remaining quantities first and auto-returns every
-     * issued-but-unreturned quantity through the shared stock operation.
+     * Lock phase for cancellation: the caller already holds the equipment and
+     * work_order row locks; this method locks spare_part rows by id ascending
+     * and then reservation rows by id ascending, returning the locked rows for
+     * the execution phase after the caller has taken its operation time.
      */
-    public CancelClosureResult closeReservationsForCancelledWorkOrder(
-            long workOrderId, long operatorId, String operatorRole,
-            String traceId, String ip, Instant now) {
+    public CancelClosurePlan prepareCancelClosure(long workOrderId) {
         List<ReservationRecord> candidates = inventoryRepository.findReservationsByWorkOrderId(workOrderId);
         List<Long> partIds = candidates.stream()
                 .filter(reservation -> isOpenReservationStatus(reservation.status()))
@@ -252,6 +266,20 @@ public class InventoryService {
             lockedParts.put(partId, part);
         }
         List<ReservationRecord> locked = inventoryRepository.lockReservationsByWorkOrderId(workOrderId);
+        return new CancelClosurePlan(lockedParts, locked);
+    }
+
+    /**
+     * Execution phase for cancellation: releases remaining quantities first and
+     * auto-returns every issued-but-unreturned quantity using the rows already
+     * locked by {@link #prepareCancelClosure(long)} and the unified lock-phase
+     * operation time.
+     */
+    public CancelClosureResult executeCancelClosure(
+            CancelClosurePlan plan, long operatorId, String operatorRole,
+            String traceId, String ip, Instant now) {
+        Map<Long, SparePartRecord> lockedParts = new LinkedHashMap<>(plan.lockedParts());
+        List<ReservationRecord> locked = plan.lockedReservations();
         List<Long> releasedIds = new ArrayList<>();
         List<AutoReturned> autoReturned = new ArrayList<>();
         for (ReservationRecord reservation : locked) {
@@ -408,6 +436,10 @@ public class InventoryService {
 
     public record ReservationView(List<ReservationRecord> reservations,
                                   List<StockMovementRecord> movements) {
+    }
+
+    public record CancelClosurePlan(Map<Long, SparePartRecord> lockedParts,
+                                    List<ReservationRecord> lockedReservations) {
     }
 
     public record CancelClosureResult(List<Long> releasedReservationIds,

@@ -110,24 +110,33 @@ public class WorkOrderCancelService {
                 || repairRepository.findLatestCycle(workOrderId).isPresent()) {
             throw invalidTransition(workOrderId, state.status());
         }
-        Instant now = clock.instant().truncatedTo(ChronoUnit.MILLIS);
         String fromStatus = state.status();
         boolean paused = STATUS_PAUSED.equals(fromStatus);
 
-        CancelClosureResult closure = inventoryService.closeReservationsForCancelledWorkOrder(
-                workOrderId, actor.userId(), actor.role(), TraceIdFilter.currentTraceId(), ip, now);
+        // Lock phase: equipment -> work_order are already locked; acquire all
+        // relevant spare_part -> reservation -> open pause -> active downtime
+        // locks before reading the single operation time.
+        InventoryService.CancelClosurePlan closurePlan = inventoryService.prepareCancelClosure(workOrderId);
+        Optional<PauseRecord> openPause = paused
+                ? repairRepository.findOpenPauseForUpdate(workOrderId)
+                : Optional.empty();
+        Optional<DowntimeRecord> activeDowntime =
+                downtimeRepository.findActiveByEquipmentIdForUpdate(lockedEquipment.id());
 
-        if (paused) {
-            Optional<PauseRecord> openPause = repairRepository.findOpenPauseForUpdate(workOrderId);
-            if (openPause.isPresent()) {
-                long durationSeconds = TimeIntervals.durationSeconds(
-                        openPause.get().startedAt(), now,
-                        "work_order_pause id=" + openPause.get().id() + " work_order_id=" + workOrderId);
-                int closed = repairRepository.closePause(openPause.get().id(), now, durationSeconds);
-                if (closed != 1) {
-                    throw new ApiException(HttpStatus.CONFLICT, "INVALID_TRANSITION",
-                            "暂停区间已闭合", Map.of(), null);
-                }
+        // Execution phase: one unified lock-phase time for pause closure,
+        // reservation closure, status history, cancellation and downtime.
+        Instant now = clock.instant().truncatedTo(ChronoUnit.MILLIS);
+        CancelClosureResult closure = inventoryService.executeCancelClosure(
+                closurePlan, actor.userId(), actor.role(), TraceIdFilter.currentTraceId(), ip, now);
+
+        if (openPause.isPresent()) {
+            long durationSeconds = TimeIntervals.durationSeconds(
+                    openPause.get().startedAt(), now,
+                    "work_order_pause id=" + openPause.get().id() + " work_order_id=" + workOrderId);
+            int closed = repairRepository.closePause(openPause.get().id(), now, durationSeconds);
+            if (closed != 1) {
+                throw new ApiException(HttpStatus.CONFLICT, "INVALID_TRANSITION",
+                        "暂停区间已闭合", Map.of(), null);
             }
         }
         int updated = workOrderRepository.updateCancelled(
@@ -140,7 +149,7 @@ public class WorkOrderCancelService {
                 workOrderId, fromStatus, STATUS_CANCELLED, actor.userId(), now);
 
         DowntimeOutcome downtimeOutcome = handleDowntime(
-                workOrderId, lockedEquipment.id(), lockedEquipment.status(), now);
+                workOrderId, lockedEquipment.id(), lockedEquipment.status(), activeDowntime, now);
 
         Map<String, Object> before = new LinkedHashMap<>();
         before.put("status", fromStatus);
@@ -167,8 +176,8 @@ public class WorkOrderCancelService {
     }
 
     private DowntimeOutcome handleDowntime(long workOrderId, long equipmentId,
-                                           String currentEquipmentStatus, Instant now) {
-        Optional<DowntimeRecord> activeDowntime = downtimeRepository.findActiveByEquipmentIdForUpdate(equipmentId);
+                                           String currentEquipmentStatus,
+                                           Optional<DowntimeRecord> activeDowntime, Instant now) {
         if (activeDowntime.isEmpty()) {
             return new DowntimeOutcome(DOWNTIME_RESULT_NONE, currentEquipmentStatus);
         }

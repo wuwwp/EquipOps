@@ -99,7 +99,7 @@ public class SafetyPermitService {
                     "工单当前状态不允许提交安全确认");
         }
         String riskLevel = riskLevelFor(workOrder.slaClass());
-        List<String> requiredBlocking = RISK_FULL.equals(riskLevel) ? FULL_BLOCKING : SIMPLIFIED_BLOCKING;
+        List<String> requiredBlocking = requiredBlockingFor(riskLevel);
         Set<String> submittedCodes = new HashSet<>();
         confirmation.checks().forEach(check -> submittedCodes.add(check.code()));
         if (!submittedCodes.equals(new HashSet<>(requiredBlocking))) {
@@ -386,14 +386,48 @@ public class SafetyPermitService {
         if (workOrderId < 1) {
             throw ApiException.badRequest("工单 ID 不合法");
         }
-        validateConfirmationStructure(parseRaw(rawBody, SafetyConfirmationRequest.class));
+        ValidatedConfirmation confirmation = validateConfirmationStructure(
+                parseRaw(rawBody, SafetyConfirmationRequest.class));
+        permitRepository.findWorkOrderSlaClass(workOrderId).ifPresent(slaClass -> {
+            String riskLevel = riskLevelFor(slaClass);
+            Set<String> required = new HashSet<>(requiredBlockingFor(riskLevel));
+            Set<String> submitted = new HashSet<>();
+            confirmation.checks().forEach(check -> submitted.add(check.code()));
+            if (!submitted.equals(required)) {
+                throw ApiException.badRequest("checks 必须严格等于设备等级要求的检查项集合");
+            }
+        });
     }
 
     public void validateReviewRequest(long workOrderId, String rawBody) {
         if (workOrderId < 1) {
             throw ApiException.badRequest("工单 ID 不合法");
         }
-        validateReviewStructure(parseRaw(rawBody, SafetyReviewRequest.class));
+        ValidatedReview review = validateReviewStructure(
+                parseRaw(rawBody, SafetyReviewRequest.class));
+        PermitRecord latest = permitRepository.findLatestPermit(workOrderId).orElse(null);
+        // Unlocked pre-check: only reject a decision that is already decided in
+        // the exact latest version (safe under concurrency; the locked path
+        // remains authoritative). Version conflicts and simplified permits keep
+        // their existing locked-path 409 semantics.
+        if (latest != null
+                && latest.version() == review.expectedVersion()
+                && !RISK_SIMPLIFIED.equals(latest.riskLevel())) {
+            Map<String, PermitCheckRecord> latestByCode = new LinkedHashMap<>();
+            latest.checks().forEach(check -> latestByCode.put(check.checkCode(), check));
+            for (ValidatedDecision decision : review.decisions()) {
+                PermitCheckRecord target = latestByCode.get(decision.code());
+                if (target == null
+                        || !CHECK_TYPE_APPROVAL.equals(target.checkType())
+                        || !CHECK_PENDING.equals(target.status())) {
+                    throw ApiException.badRequest("decisions 必须仅针对最新版本待审批项");
+                }
+            }
+        }
+    }
+
+    private static List<String> requiredBlockingFor(String riskLevel) {
+        return RISK_FULL.equals(riskLevel) ? FULL_BLOCKING : SIMPLIFIED_BLOCKING;
     }
 
     private PermitRecord persist(long workOrderId, int version, String riskLevel, String result,

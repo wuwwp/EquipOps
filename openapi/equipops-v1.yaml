@@ -2928,6 +2928,19 @@ components:
           type: integer
           format: int64
           minimum: 1
+    SafetyBlockingCheckCode:
+      type: string
+      enum:
+        - loto
+        - energy_isolation
+        - technician_qualified
+        - work_instruction_approved
+        - key_equipment_permit
+    SafetyApprovalCheckCode:
+      type: string
+      enum:
+        - shutdown_window
+        - emergency_work_escalation
     SafetyCheckInput:
       type: object
       additionalProperties: false
@@ -2936,7 +2949,7 @@ components:
         - satisfied
       properties:
         check_code:
-          $ref: "#/components/schemas/PermitCheckCode"
+          $ref: "#/components/schemas/SafetyBlockingCheckCode"
         satisfied:
           type: boolean
         evidence:
@@ -2966,7 +2979,7 @@ components:
         - decision
       properties:
         check_code:
-          $ref: "#/components/schemas/PermitCheckCode"
+          $ref: "#/components/schemas/SafetyApprovalCheckCode"
         decision:
           $ref: "#/components/schemas/SafetyCheckDecision"
         comment:

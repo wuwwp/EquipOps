@@ -18,6 +18,7 @@ import com.equipops.identity.CurrentUserProfile;
 import com.equipops.inventory.InventoryActor;
 import com.equipops.inventory.InventoryService;
 import com.equipops.inventory.InventoryService.ReservationMutationResult;
+import com.equipops.inventory.ReservationSnapshotHolder;
 import com.equipops.shared.idempotency.CommandResult;
 import com.equipops.shared.idempotency.IdempotencyConstants;
 import com.equipops.shared.idempotency.IdempotencyKeys;
@@ -63,12 +64,13 @@ public class ReservationActionController {
         IdempotencyRequest request = new IdempotencyRequest(
                 user.id(), ISSUE_ENDPOINT, idempotencyKey, "POST",
                 httpRequest.getRequestURI(), httpRequest.getQueryString(), rawBody);
+        ReservationSnapshotHolder snapshotHolder = new ReservationSnapshotHolder();
         IdempotencyResult<ReservationMutationResponse> result = idempotentCommandExecutor.execute(
                 request,
                 ReservationMutationResponse.class,
                 context -> {
                     ReservationMutationResult outcome =
-                            inventoryService.issue(reservationId, rawBody, actor, ip);
+                            inventoryService.issue(reservationId, rawBody, actor, ip, snapshotHolder);
                     return new CommandResult<>(200, ReservationMutationResponse.from(outcome));
                 });
         return respond(result);
@@ -91,12 +93,13 @@ public class ReservationActionController {
         IdempotencyRequest request = new IdempotencyRequest(
                 user.id(), RETURN_ENDPOINT, idempotencyKey, "POST",
                 httpRequest.getRequestURI(), httpRequest.getQueryString(), rawBody);
+        ReservationSnapshotHolder snapshotHolder = new ReservationSnapshotHolder();
         IdempotencyResult<ReservationMutationResponse> result = idempotentCommandExecutor.execute(
                 request,
                 ReservationMutationResponse.class,
                 context -> {
                     ReservationMutationResult outcome =
-                            inventoryService.returnStock(reservationId, rawBody, actor, ip);
+                            inventoryService.returnStock(reservationId, rawBody, actor, ip, snapshotHolder);
                     return new CommandResult<>(200, ReservationMutationResponse.from(outcome));
                 });
         return respond(result);
@@ -119,12 +122,13 @@ public class ReservationActionController {
         IdempotencyRequest request = new IdempotencyRequest(
                 user.id(), RELEASE_ENDPOINT, idempotencyKey, "POST",
                 httpRequest.getRequestURI(), httpRequest.getQueryString(), null);
+        ReservationSnapshotHolder snapshotHolder = new ReservationSnapshotHolder();
         IdempotencyResult<ReservationMutationResponse> result = idempotentCommandExecutor.execute(
                 request,
                 ReservationMutationResponse.class,
                 context -> {
                     ReservationMutationResult outcome =
-                            inventoryService.release(reservationId, actor, ip);
+                            inventoryService.release(reservationId, actor, ip, snapshotHolder);
                     return new CommandResult<>(200, ReservationMutationResponse.from(outcome));
                 });
         return respond(result);

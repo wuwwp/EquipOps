@@ -699,6 +699,90 @@ class ManualReportHttpIntegrationTest {
     }
 
     @Test
+    void mediaNegotiationMergesAllAcceptHeadersHandlesInvalidAndQualityPrecedenceBeforeClaim()
+            throws Exception {
+        String validBody = reportBody(EQUIPMENT_CP01_001, "overheat", "重复Accept头", false, null, null, null);
+        HttpResponse<String> duplicateHeaders = postWithAcceptHeaders(
+                "/api/work-orders", validBody, operatorToken, "media-dup-key-0001",
+                List.of("application/xml", "application/json"));
+        assertThat(duplicateHeaders.statusCode()).isEqualTo(201);
+        assertThat(duplicateHeaders.headers().firstValue("Content-Type"))
+                .hasValueSatisfying(value -> assertThat(value).startsWith("application/json"));
+        assertThat(duplicateHeaders.headers().firstValue("Idempotent-Replay")).isEmpty();
+        assertThat(idempotencyStore.allRecords()).anyMatch(record ->
+                record.idempotencyKey().equals("media-dup-key-0001"));
+
+        String qBody = reportBody(EQUIPMENT_CP01_002, "noise", "q=0精确匹配压过通配符",
+                false, null, null, null);
+        int ordersBefore = workOrderRepository.allOrders().size();
+        int eventsBefore = intakeRepository.equipmentEvents().size();
+        int sourceEventsBefore = intakeRepository.sourceEvents().size();
+        int auditsBefore = auditRecorder.entries().size();
+        int claimsBefore = idempotencyStore.claimCalls();
+        HttpResponse<String> exactQZero = postWithAcceptHeaders(
+                "/api/work-orders", qBody, operatorToken, "media-q0-key-0001",
+                List.of("application/json;q=0, */*;q=1"));
+        assertThat(exactQZero.statusCode()).isEqualTo(406);
+        assertErrorEnvelope(exactQZero, "NOT_ACCEPTABLE");
+        assertThat(workOrderRepository.allOrders()).hasSize(ordersBefore);
+        assertThat(intakeRepository.equipmentEvents()).hasSize(eventsBefore);
+        assertThat(intakeRepository.sourceEvents()).hasSize(sourceEventsBefore);
+        assertThat(auditRecorder.entries()).hasSize(auditsBefore);
+        assertThat(idempotencyStore.claimCalls()).isEqualTo(claimsBefore);
+        assertThat(idempotencyStore.allRecords()).noneMatch(record ->
+                record.idempotencyKey().equals("media-q0-key-0001"));
+        HttpResponse<String> retryAfterQZero = postWithAcceptHeaders(
+                "/api/work-orders", qBody, operatorToken, "media-q0-key-0001",
+                List.of("application/json"));
+        assertThat(retryAfterQZero.statusCode()).isEqualTo(201);
+        assertThat(retryAfterQZero.headers().firstValue("Idempotent-Replay")).isEmpty();
+        assertThat(retryAfterQZero.headers().firstValue("Content-Type"))
+                .hasValueSatisfying(value -> assertThat(value).startsWith("application/json"));
+
+        String invalidSecondBody = reportBody(EQUIPMENT_CP01_003, "vibration",
+                "第二个Accept头非法", false, null, null, null);
+        ordersBefore = workOrderRepository.allOrders().size();
+        eventsBefore = intakeRepository.equipmentEvents().size();
+        sourceEventsBefore = intakeRepository.sourceEvents().size();
+        auditsBefore = auditRecorder.entries().size();
+        claimsBefore = idempotencyStore.claimCalls();
+        HttpResponse<String> invalidSecondHeader = postWithAcceptHeaders(
+                "/api/work-orders", invalidSecondBody, operatorToken, "media-bad-key-0002",
+                List.of("application/json", "not-a-media-type"));
+        assertThat(invalidSecondHeader.statusCode()).isEqualTo(406);
+        assertErrorEnvelope(invalidSecondHeader, "NOT_ACCEPTABLE");
+        assertThat(workOrderRepository.allOrders()).hasSize(ordersBefore);
+        assertThat(intakeRepository.equipmentEvents()).hasSize(eventsBefore);
+        assertThat(intakeRepository.sourceEvents()).hasSize(sourceEventsBefore);
+        assertThat(auditRecorder.entries()).hasSize(auditsBefore);
+        assertThat(idempotencyStore.claimCalls()).isEqualTo(claimsBefore);
+        assertThat(idempotencyStore.allRecords()).noneMatch(record ->
+                record.idempotencyKey().equals("media-bad-key-0002"));
+        HttpResponse<String> retryAfterInvalid = postWithAcceptHeaders(
+                "/api/work-orders", invalidSecondBody, operatorToken, "media-bad-key-0002",
+                List.of("application/json"));
+        assertThat(retryAfterInvalid.statusCode()).isEqualTo(201);
+        assertThat(retryAfterInvalid.headers().firstValue("Idempotent-Replay")).isEmpty();
+
+        String qZeroBody = reportBody(EQUIPMENT_CP01_003, "other", "重复头精确q=0加通配符",
+                false, null, null, null);
+        HttpResponse<String> qZeroDuplicate = postWithAcceptHeaders(
+                "/api/work-orders", qZeroBody, operatorToken, "media-q0-dup-key-0003",
+                List.of("application/json;q=0", "*/*;q=1"));
+        assertThat(qZeroDuplicate.statusCode()).isEqualTo(406);
+        assertErrorEnvelope(qZeroDuplicate, "NOT_ACCEPTABLE");
+        assertThat(idempotencyStore.allRecords()).noneMatch(record ->
+                record.idempotencyKey().equals("media-q0-dup-key-0003"));
+        HttpResponse<String> qZeroDuplicateRetry = postWithAcceptHeaders(
+                "/api/work-orders", qZeroBody, operatorToken, "media-q0-dup-key-0003",
+                List.of("application/json;q=0.5", "*/*;q=0.1"));
+        assertThat(qZeroDuplicateRetry.statusCode()).isEqualTo(201);
+        assertThat(qZeroDuplicateRetry.headers().firstValue("Idempotent-Replay")).isEmpty();
+        assertThat(qZeroDuplicateRetry.headers().firstValue("Content-Type"))
+                .hasValueSatisfying(value -> assertThat(value).startsWith("application/json"));
+    }
+
+    @Test
     void completedAndCancelledOrdersDoNotBlockNewReportCreationC07C08() throws Exception {
         workOrderRepository.seedExistingOrder(new WorkOrderRecord(
                 501L, "WO-20261216-0501", EQUIPMENT_CP01_001, "air_compressor", "A",
@@ -802,6 +886,21 @@ class ManualReportHttpIntegrationTest {
             builder.header("Authorization", "Bearer " + bearerToken);
         }
         headers.forEach(builder::header);
+        return httpClient.send(builder.build(), HttpResponse.BodyHandlers.ofString());
+    }
+
+    private HttpResponse<String> postWithAcceptHeaders(String path, String body, String bearerToken,
+                                                       String idempotencyKey, List<String> accepts)
+            throws Exception {
+        HttpRequest.Builder builder = HttpRequest.newBuilder(
+                        URI.create("http://localhost:" + port + path))
+                .header("Content-Type", "application/json")
+                .POST(HttpRequest.BodyPublishers.ofString(body));
+        builder.header("Idempotency-Key", idempotencyKey);
+        builder.header("Authorization", "Bearer " + bearerToken);
+        for (String accept : accepts) {
+            builder.header("Accept", accept);
+        }
         return httpClient.send(builder.build(), HttpResponse.BodyHandlers.ofString());
     }
 

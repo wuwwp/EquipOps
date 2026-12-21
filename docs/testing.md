@@ -241,6 +241,18 @@
   - `part_suggestions` 项缺 `citation_id`/悬空 → 该项被丢弃并写审计（其余合法项保留）；结构与类型/数量/超限违规 → `MODEL_UNPARSEABLE`；
   - `causes[].text`、`steps[].text` 或 `part_suggestions[].note` 命中危险操作词表（如“短接联锁”“屏蔽保护”“带电拆装”“强制启动”“绕过安全许可”）→ 丢弃全部 AI 建议、保留 `local_excerpts`、`error_code=MODEL_OUTPUT_UNSAFE`、本地有结果 `degraded` / 无结果 `failed`、`evidence_label=manual_review_required`、复核 `tool_failure`、写审计；mock 词表可配置且断言至少覆盖上述词类。
 
+### 6.13 第三轮审计回归（P1-01～P3-02）
+
+- **P1-01 媒体协商**：合并解析多个 `Accept` 头（重复头一个合法一个不合法、第二个头非法、精确 `application/json;q=0` 压过 `*/*;q=1` 等）；406 返回前不写业务表/流水/审计/幂等记录，同键合法重试真正执行；通过协商的写响应 `Content-Type` 为 `application/json`（含通配符/q 组合，不出现事务提交后 MVC 406）。
+- **P1-02 整事务重试预占快照**：预占 2.00 后两个不同幂等键并发各发 1.00，在等待/重试间另一请求先提交，分别注入 MySQL 1205/1213 → 仅一个 200、另一个 409 `RESERVATION_EXCEEDED`、仅一条 `issue` 流水；退库/释放及发料-释放、退库-释放交错重试同样只有首次快照生效；顺序两次部分发料均成功的用例保留。
+- **P1-03 / P2-04 真实 MySQL V2→最新升级**：V2 写入锁等待导致时间倒序的暂停/发料、同毫秒暂停后发料、无历史发料、多次暂停、缺少可靠审计的开放暂停 → 升级后基线按 `audit_log.id` 顺序与 `pause_id`/`movement_id` 重建（不可靠开放暂停保守回退最大 issue id）；V2 写入未来 5 分钟事件与未来 `started_at` 停机（含已结束负区间）→ 升级后来源事件 `occurred_at` 保留、停机 `started_at = created_at`、`ended_at >= started_at`，立即取消或验收通过返回 200、停机正常结束且区间非负；V5 负状态历史被修正且新增约束拒绝负区间。
+- **P2-01 / P2-02 锁后取时与状态历史**：取消阻塞在首个备件锁期间另一备件入库提交，取消时间不早于入库提交时间；所有状态迁移（派单/接单/开工/暂停/恢复/提交验收/验收通过/验收拒绝/关单/取消）时钟回拨时整个迁移回滚、状态历史/审计/关联写入均不变，相同毫秒迁移成功且旧行 `left_at == entered_at`（零时长）。
+- **P2-03 事件窗口锁后复核**：人工报修/外部告警/模拟告警分别覆盖新建停机与并入已有停机分支；事件时间恰好 24h 允许；取得设备锁前等待使最终操作时间超过 24h 后返回 400 `EVENT_TIME_OUT_OF_RANGE`，业务表/停机/关联/审计/幂等记录均无变化。
+- **P2-05 验收边界**：未关联活跃停机的工单验收通过时，设备状态为 `down`/`maintenance`/`running`/`retired` 四种情况 `equipment.status` 与 `updated_at` 均不变。
+- **P2-06 安全许可 claim 前预检**：缺少合法阻断项、二/三项不完整集合、C 类非 `loto`/多余项、完整集合含审批项，及最新版本已批准/已拒绝项重复审批，用新键与已完成成功键均返回 400 且 claim 次数不增加、许可版本与审计不变；原成功请求仍精确幂等重放；OpenAPI 输入枚举拆分为 `SafetyBlockingCheckCode` / `SafetyApprovalCheckCode`。
+- **P3-01 无 body 接口**：`accept`/`submit-acceptance`/`close`/`release` 缺失 `Content-Type`、`text/plain`、`application/json`、空白字节、非空 JSON 均返回 400 `VALIDATION_ERROR` 且不 claim；空请求体成功且幂等请求体哈希等于 `null` body；JSON-body 接口 415 规则回归不变。
+- **P3-02 库存累计上限**：预占在合法最大累计值（`DECIMAL(20,2)` 内）再增加 0.01 返回 409 `STOCK_LIMIT_EXCEEDED`，普通库存不足仍返回 409 `INSUFFICIENT_STOCK`；测试夹具不再构造超出 `DECIMAL(20,2)` 的值。
+
 ## 7. 故障注入（Agent/工具）与状态唯一断言
 
 > 注：输入防泄漏启发式（最长公共子串/shingle/标题指纹）为**可选增强**，不计入一期验收门槛（见设计基线 §11）；未实现时下表涉及 `input_redaction` 的行不适用，`input_redacted` 恒为 false，其余行与复核原因映射仍为验收门槛。
@@ -302,7 +314,7 @@
 
 ## 9. 总体通过标准（验收门槛，待执行）
 
-> 以下是冻结的验收门槛。**第一阶段核心闭环状态（2026-12-21）**：已由 #25 验收通过，第一轮独立审计 10 项与第二轮独立审计 11 项（F-01～F-11）及 R-01/R-02/R-03 冻结口径已硬化；本机 301 tests（0 failures / 0 errors / 71 个 MySQL 集成测试跳过；含 5 个 OpenAPI strict 测试通过），71 个 MySQL 集成测试在独立 Linux 环境以真实 MySQL 8.4.13 全部通过（该环境运行 296 tests / 0 failures / 0 errors / 0 skipped，排除仅本机执行的 OpenApiContractConsistencyTest；见 [验收报告](../.scratch/equipops-core/phase1-core-loop-acceptance-report.md) §13）；E2E-01~05、A-01、C-01~C-19、I-01~I-06、F-11 跨表回滚故障注入与固定种子随机库存属性测试通过。本文件仍保留完整产品验收口径，其中转单、附件、SLA/通知/报表、C-20、Agent/RAG、50 题评测等后置项待后续阶段执行；阶段结果见 [验收报告](../.scratch/equipops-core/phase1-core-loop-acceptance-report.md)。
+> 以下是冻结的验收门槛。**第一阶段核心闭环状态（2026-12-21）**：已由 #25 验收通过，第一轮独立审计 10 项与第二轮独立审计 11 项（F-01～F-11）及 R-01/R-02/R-03 冻结口径已硬化；第三轮独立审计 11 项（P1-01～P3-02）已完成修复与回归测试提交，待验收方复测后在验收报告追加 §14。本机 331 tests（0 failures / 0 errors / 73 个 MySQL 集成测试跳过；含 5 个 OpenAPI strict 测试通过），前两轮 71 个 MySQL 集成测试在独立 Linux 环境以真实 MySQL 8.4.13 全部通过（该环境运行 296 tests / 0 failures / 0 errors / 0 skipped，排除仅本机执行的 OpenApiContractConsistencyTest；见 [验收报告](../.scratch/equipops-core/phase1-core-loop-acceptance-report.md) §13）；第三轮新增 2 个真实 MySQL 升级测试（`PauseBaselineMigrationUpgradeTest`、`LegacyFutureDowntimeUpgradeMySqlIntegrationTest`）本机无 Docker 跳过，待真实 MySQL 复测。E2E-01~05、A-01、C-01~C-19、I-01~I-06、F-11 跨表回滚故障注入与固定种子随机库存属性测试通过。本文件仍保留完整产品验收口径，其中转单、附件、SLA/通知/报表、C-20、Agent/RAG、50 题评测等后置项待后续阶段执行；阶段结果见 [验收报告](../.scratch/equipops-core/phase1-core-loop-acceptance-report.md)。
 
 - Java 规则测试 100% 通过（含 C-01~C-20、权限与工单详情投影/附件权限矩阵、基础接口权限、登录锁定第 5/6 次边界与 JWT 单数 `role`/iss/aud/轮换、SLA、通知、报表、库存不变量 I-01~I-06、预占工单状态限制、期初库存由 receive 建立、退库上限/释放后退库、取消自动退库覆盖 issued/released、暂停闭合且保留快照、全写操作幂等 + 租约 fencing + 失败清理 owner_token 约束 + multipart 对账/缺失、补货、安全许可初始 version=0/逐项审批/状态限制/版本、返工重新开工、转单（含遗留预占保留与继续发料）、歧义故障类型拒绝/疑似重复裁决、取消状态限制与终态停机约束、停机 primary 提升/停机结束语义/设备状态、维修周期方案 B 与周期 started_at、操作工查预占、人工报修事件落库、Agent 复核状态机/重开/并发、evidence_label→复核原因唯一映射、AI 前置与后置 allowlist 校验 fail closed（含摘录子串、normalized_text 复验、citations ⊆ sent_chunks）、excerpt_hash 完整性）。输入防泄漏启发式测试为可选增强，不计入验收门槛。
 - 5 个 E2E 场景 + 单独待审批测试 A-01 100% 通过（固定数据、最终状态/库存/审计/通知断言）。

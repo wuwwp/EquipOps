@@ -15,7 +15,7 @@ import com.equipops.permit.PermitRepository;
 import com.equipops.workorder.WorkOrderRepository.WorkOrderActionState;
 import com.equipops.workorder.WorkOrderRepository.WorkOrderRecord;
 
-public class InMemoryPermitRepository implements PermitRepository {
+public class InMemoryPermitRepository implements PermitRepository, TestTransactionalResource {
 
     private final InMemoryWorkOrderRepository workOrderRepository;
     private final InMemoryCatalogRepository catalogRepository;
@@ -61,6 +61,11 @@ public class InMemoryPermitRepository implements PermitRepository {
         return Optional.of(new WorkOrderScopeRecord(
                 order.id(), order.orderNo(), order.status(), state.assignedTo(),
                 order.reporterId(), order.slaClass(), workshop));
+    }
+
+    @Override
+    public synchronized Optional<String> findWorkOrderSlaClass(long workOrderId) {
+        return workOrderRepository.findById(workOrderId).map(WorkOrderRecord::slaClass);
     }
 
     @Override
@@ -113,5 +118,36 @@ public class InMemoryPermitRepository implements PermitRepository {
         return new PermitRecord(
                 permit.id(), permit.workOrderId(), permit.version(), permit.riskLevel(),
                 permit.result(), permit.evaluatedAt(), permit.createdBy(), permit.createdAt(), checks);
+    }
+
+    @Override
+    public synchronized Object snapshot() {
+        Map<Long, List<PermitCheckRecord>> checkCopy = new LinkedHashMap<>();
+        for (Map.Entry<Long, List<PermitCheckRecord>> entry : checksByPermit.entrySet()) {
+            checkCopy.put(entry.getKey(), new ArrayList<>(entry.getValue()));
+        }
+        return new Snapshot(permitIds.get(), checkIds.get(),
+                new LinkedHashMap<>(permits), checkCopy);
+    }
+
+    @Override
+    @SuppressWarnings("unchecked")
+    public synchronized void restore(Object snapshotState) {
+        Snapshot snapshot = (Snapshot) snapshotState;
+        permitIds.set(snapshot.permitIds());
+        checkIds.set(snapshot.checkIds());
+        permits.clear();
+        permits.putAll(snapshot.permits());
+        checksByPermit.clear();
+        for (Map.Entry<Long, List<PermitCheckRecord>> entry : snapshot.checksByPermit().entrySet()) {
+            checksByPermit.put(entry.getKey(), new ArrayList<>(entry.getValue()));
+        }
+    }
+
+    private record Snapshot(
+            long permitIds,
+            long checkIds,
+            Map<Long, PermitRecord> permits,
+            Map<Long, List<PermitCheckRecord>> checksByPermit) {
     }
 }

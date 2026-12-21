@@ -508,6 +508,7 @@ class WorkOrderDispatchAcceptHttpIntegrationTest {
                 "CP-01-003 排气温度高", "转单后的工单", false, operatorId, previousAcceptedAt));
         workOrderRepository.seedActionState(
                 seededOrderId, technicianId, supervisorId, reassignedAt, previousAcceptedAt, reassignedAt);
+        workOrderRepository.insertInitialStatusHistory(seededOrderId, "assigned", null, previousAcceptedAt);
 
         HttpResponse<String> response = postJson(
                 "/api/work-orders/" + seededOrderId + "/accept",

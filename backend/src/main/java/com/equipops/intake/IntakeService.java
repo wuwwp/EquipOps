@@ -111,14 +111,17 @@ public class IntakeService {
         CreateWorkOrderRequest request = parseRaw(rawBody, CreateWorkOrderRequest.class);
         ValidatedReport report = validateReport(request);
         Instant requestReceivedAt = clock.instant().truncatedTo(ChronoUnit.MILLIS);
-        Instant rawOccurredAt = report.occurredAt() == null ? requestReceivedAt : report.occurredAt();
-        validateEventTimeWindow(requestReceivedAt, rawOccurredAt);
-        Instant occurredAt = rawOccurredAt.truncatedTo(ChronoUnit.MILLIS);
+        if (report.occurredAt() != null) {
+            validateEventTimeWindow(requestReceivedAt, report.occurredAt());
+        }
 
         EquipmentRecord equipment = catalogRepository.lockEquipmentById(report.equipmentId())
                 .orElseThrow(() -> ApiException.notFound("设备不存在"));
         requireEquipmentScope(actor, equipment);
         Instant now = clock.instant().truncatedTo(ChronoUnit.MILLIS);
+        Instant rawOccurredAt = report.occurredAt() == null ? now : report.occurredAt();
+        validateEventTimeWindow(now, rawOccurredAt);
+        Instant occurredAt = rawOccurredAt.truncatedTo(ChronoUnit.MILLIS);
 
         List<FaultTypeDetailRecord> activeFaultTypes = catalogRepository.findActiveFaultTypeDetails();
         FaultTypeDetailRecord faultType = activeFaultTypes.stream()
@@ -214,6 +217,7 @@ public class IntakeService {
         EquipmentRecord equipment = catalogRepository.lockEquipmentByAssetCode(request.equipment_code())
                 .orElseThrow(() -> ApiException.notFound("设备不存在"));
         Instant now = clock.instant().truncatedTo(ChronoUnit.MILLIS);
+        validateEventTimeWindow(now, alarm.occurredAt());
         String payloadJson = buildAlarmPayloadJson(equipment.assetCode(), alarm);
         String payloadHash = hashPayload(payloadJson);
 
@@ -279,6 +283,7 @@ public class IntakeService {
         EquipmentRecord equipment = catalogRepository.lockEquipmentById(equipmentId)
                 .orElseThrow(() -> ApiException.notFound("设备不存在"));
         Instant now = clock.instant().truncatedTo(ChronoUnit.MILLIS);
+        validateEventTimeWindow(now, alarm.occurredAt());
         String payloadJson = buildAlarmPayloadJson(equipment.assetCode(), alarm);
         String payloadHash = hashPayload(payloadJson);
         String sourceEventId = UUID.randomUUID().toString();

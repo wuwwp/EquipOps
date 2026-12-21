@@ -40,6 +40,7 @@ import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import com.equipops.catalog.CatalogRepository.ActiveDowntimeRecord;
 import com.equipops.catalog.CatalogRepository.EquipmentRecord;
 import com.equipops.catalog.CatalogRepository.FaultTypeDetailRecord;
+import com.equipops.downtime.DowntimeRepository;
 import com.equipops.downtime.DowntimeRepository.DowntimeRecord;
 import com.equipops.inventory.InventoryRepository.ReservationRecord;
 import com.equipops.inventory.InventoryRepository.SparePartRecord;
@@ -1260,6 +1261,52 @@ class WorkOrderAcceptanceHttpIntegrationTest {
                 .orElseThrow();
         assertThat(stored.comment()).isEqualTo(longComment);
         assertThat(stored.reworkReason()).isEqualTo(longReason);
+    }
+
+    @Test
+    void acceptancePassedWithoutLinkedActiveDowntimeLeavesEquipmentStatusAndUpdatedAtUnchanged()
+            throws Exception {
+        Instant pinned = T0.minusSeconds(300);
+        List<EquipmentAcceptanceCase> cases = List.of(
+                new EquipmentAcceptanceCase(EQUIPMENT_A, "running", true, operatorToken, "overheat"),
+                new EquipmentAcceptanceCase(EQUIPMENT_B, "down", false, operatorToken, "noise"),
+                new EquipmentAcceptanceCase(EQUIPMENT_C, "maintenance", true, operatorToken, "noise"),
+                new EquipmentAcceptanceCase(EQUIPMENT_W2, "retired", true, operator2Token, "noise"));
+        long cycleId = 300L;
+        for (int index = 0; index < cases.size(); index++) {
+            EquipmentAcceptanceCase item = cases.get(index);
+            catalogRepository.updateEquipmentStatus(item.equipmentId(), item.status(), pinned);
+            if (item.withUnlinkedDowntime()) {
+                long downtimeId = downtimeRepository.create(new DowntimeRepository.NewDowntime(
+                        item.equipmentId(), T0.minusSeconds(60), "其他工单停机",
+                        "manual_report", "active", T0));
+                downtimeRepository.linkWorkOrder(downtimeId, 9999L, "primary", T0);
+            }
+            long workOrderId = seedPendingAcceptanceOrder(
+                    2000L + index, "WO-20261217-" + String.format("%04d", 2000 + index),
+                    item.equipmentId(), item.faultTypeCode(), "A", operatorId, technicianId, cycleId);
+            seedEndedCycleAndRecord(workOrderId, cycleId);
+            HttpResponse<String> passed = postJson(
+                    "/api/work-orders/" + workOrderId + "/acceptance",
+                    acceptanceBody("passed", "未关联停机验收通过", null),
+                    item.operatorToken(), nextKey("unlinked-acceptance"), Map.of());
+            assertThat(passed.statusCode()).as(item.status()).isEqualTo(200);
+            var equipment = catalogRepository.findEquipmentById(item.equipmentId()).orElseThrow();
+            assertThat(equipment.status()).as(item.status()).isEqualTo(item.status());
+            assertThat(equipment.updatedAt()).as(item.status()).isEqualTo(pinned);
+            if (item.withUnlinkedDowntime()) {
+                assertThat(downtimeRepository.downtimes().stream()
+                        .filter(downtime -> downtime.equipmentId() == item.equipmentId()))
+                        .isNotEmpty()
+                        .allSatisfy(downtime -> assertThat(downtime.status()).isEqualTo("active"));
+            }
+            cycleId++;
+        }
+    }
+
+    private record EquipmentAcceptanceCase(long equipmentId, String status,
+                                           boolean withUnlinkedDowntime, String operatorToken,
+                                           String faultTypeCode) {
     }
 
     private HttpResponse<String> postJson(String path, String body, String bearerToken,

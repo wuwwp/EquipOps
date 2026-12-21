@@ -2498,6 +2498,11 @@ class SparePartsHttpIntegrationTest {
                         || "paused".equals(status) || "returned".equals(status) ? T0 : null,
                 T0);
         inventoryRepository.addWorkOrderScope(id, assignedTo, reporterId, equipmentId, workshop);
+        boolean hasHistory = workOrderRepository.statusHistory().stream()
+                .anyMatch(entry -> entry.workOrderId() == id);
+        if (!hasHistory) {
+            workOrderRepository.insertInitialStatusHistory(id, status, reporterId, T0);
+        }
         return id;
     }
 

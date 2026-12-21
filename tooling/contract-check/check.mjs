@@ -177,6 +177,16 @@ check(enumValues('WorkOrderStatus').length === 10, 'WorkOrderStatus enum should 
 check(JSON.stringify(enumValues('SlaClass')) === JSON.stringify(['A', 'B', 'C']), 'SlaClass enum mismatch');
 check(JSON.stringify(enumValues('PermitResult')) === JSON.stringify(['HOLD', 'APPROVAL_REQUIRED', 'RELEASE']), 'PermitResult enum mismatch');
 check(enumValues('PermitCheckCode').length === 7, 'PermitCheckCode enum should have 7 values');
+check(JSON.stringify(enumValues('SafetyBlockingCheckCode')) === JSON.stringify([
+  'loto', 'energy_isolation', 'technician_qualified', 'work_instruction_approved', 'key_equipment_permit'
+]), 'SafetyBlockingCheckCode enum mismatch');
+check(JSON.stringify(enumValues('SafetyApprovalCheckCode')) === JSON.stringify([
+  'shutdown_window', 'emergency_work_escalation'
+]), 'SafetyApprovalCheckCode enum mismatch');
+check(refName(doc.components.schemas.SafetyCheckInput?.properties?.check_code) === 'SafetyBlockingCheckCode',
+  'SafetyCheckInput.check_code must reference SafetyBlockingCheckCode');
+check(refName(doc.components.schemas.SafetyDecisionInput?.properties?.check_code) === 'SafetyApprovalCheckCode',
+  'SafetyDecisionInput.check_code must reference SafetyApprovalCheckCode');
 check(JSON.stringify(enumValues('ReservationStatus')) === JSON.stringify(['active', 'partially_issued', 'issued', 'released', 'returned']), 'ReservationStatus enum mismatch');
 check(JSON.stringify(enumValues('StockMovementType')) === JSON.stringify(['receive', 'issue', 'return']), 'StockMovementType enum mismatch');
 check(JSON.stringify(enumValues('DedupReviewStatus')) === JSON.stringify(['none', 'pending', 'resolved_merged', 'resolved_separate']), 'DedupReviewStatus enum mismatch');

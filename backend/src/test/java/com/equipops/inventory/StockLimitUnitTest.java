@@ -88,7 +88,9 @@ class StockLimitUnitTest {
         assertThat(inventory.findReservationById(successReservation).orElseThrow().status())
                 .isEqualTo("returned");
 
-        long overflowPart = seedIssuedPart("SP-MAX-T2", MAX, new BigDecimal("0.01"), null);
+        long overflowPart = inventory.addSparePart("SP-MAX-T2", "退库上限件", null, "个", "备件库",
+                MAX, BigDecimal.ZERO, new BigDecimal("0.01"), BigDecimal.ZERO,
+                BigDecimal.ZERO, "CNY", BigDecimal.ONE, T0, T0);
         long overflowReservation = seedIssuedReservation(overflowPart, new BigDecimal("0.01"));
         long movementsBefore = inventory.countMovementsByPartId(overflowPart);
         int auditsBefore = audit.entries().size();
@@ -110,42 +112,55 @@ class StockLimitUnitTest {
     }
 
     @Test
-    void returnCheckedAgainstCumulativeReturnedQuantity() {
-        BigDecimal issued = MAX.add(new BigDecimal("0.01"));
-        BigDecimal returned = MAX.subtract(new BigDecimal("0.01"));
+    void returnAtValidDecimalMaximumRejectsCumulativeOverflowWithoutPartialWrite() {
         long partId = inventory.addSparePart("SP-MAX-RT", "退库累计件", null, "个", "备件库",
-                new BigDecimal("0.00"), BigDecimal.ZERO, issued, returned, BigDecimal.ZERO,
+                MAX, BigDecimal.ZERO, MAX, BigDecimal.ZERO, BigDecimal.ZERO,
                 "CNY", BigDecimal.ONE, T0, T0);
-        inventory.insertStockMovement(partId, null, null, "issue", issued, 4L, null, T0);
-        inventory.insertStockMovement(partId, null, null, "return", returned, 4L, null, T0);
-        long reservationId = seedIssuedReservation(partId, new BigDecimal("0.02"));
+        long reservationId = seedIssuedReservation(partId, new BigDecimal("0.01"));
 
         ApiException error = assertApi(() ->
-                service.returnStock(reservationId, "{\"quantity\":\"0.02\"}",
+                service.returnStock(reservationId, "{\"quantity\":\"0.01\"}",
                         storekeeper, "127.0.0.1"));
         assertThat(error.status()).isEqualTo(HttpStatus.CONFLICT);
         assertThat(error.code()).isEqualTo("STOCK_LIMIT_EXCEEDED");
+        assertThat(inventory.findSparePartById(partId).orElseThrow().onHandQuantity())
+                .isEqualByComparingTo(MAX);
         assertThat(inventory.findSparePartById(partId).orElseThrow().returnedQuantity())
-                .isEqualByComparingTo(returned);
+                .isEqualByComparingTo("0.00");
         assertThat(inventory.findReservationById(reservationId).orElseThrow().returnedQuantity())
                 .isEqualByComparingTo("0.00");
     }
 
     @Test
     void reserveCheckedAgainstCumulativeReservedQuantity() {
-        BigDecimal onHand = MAX.add(new BigDecimal("0.01"));
-        BigDecimal reserved = MAX.subtract(new BigDecimal("0.01"));
         long partId = inventory.addSparePart("SP-MAX-RV", "预占上限件", null, "个", "备件库",
-                onHand, reserved, BigDecimal.ZERO, BigDecimal.ZERO, BigDecimal.ZERO,
+                MAX, MAX, BigDecimal.ZERO, BigDecimal.ZERO, BigDecimal.ZERO,
                 "CNY", BigDecimal.ONE, T0, T0);
 
         ApiException error = assertApi(() -> service.reserve(ORDER_ID,
-                "{\"part_id\":" + partId + ",\"quantity\":\"0.02\"}",
+                "{\"part_id\":" + partId + ",\"quantity\":\"0.01\"}",
                 technician, "127.0.0.1"));
         assertThat(error.status()).isEqualTo(HttpStatus.CONFLICT);
         assertThat(error.code()).isEqualTo("STOCK_LIMIT_EXCEEDED");
         assertThat(inventory.findSparePartById(partId).orElseThrow().reservedQuantity())
-                .isEqualByComparingTo(reserved);
+                .isEqualByComparingTo(MAX);
+        assertThat(inventory.allReservations()).isEmpty();
+        assertThat(audit.entries()).isEmpty();
+    }
+
+    @Test
+    void reserveInsufficientStockStillReturnsInsufficientStock() {
+        long partId = inventory.addSparePart("SP-LOW-RV", "库存不足件", null, "个", "备件库",
+                new BigDecimal("1.00"), BigDecimal.ZERO, BigDecimal.ZERO, BigDecimal.ZERO,
+                BigDecimal.ZERO, "CNY", BigDecimal.ONE, T0, T0);
+
+        ApiException error = assertApi(() -> service.reserve(ORDER_ID,
+                "{\"part_id\":" + partId + ",\"quantity\":\"2.00\"}",
+                technician, "127.0.0.1"));
+        assertThat(error.status()).isEqualTo(HttpStatus.CONFLICT);
+        assertThat(error.code()).isEqualTo("INSUFFICIENT_STOCK");
+        assertThat(inventory.findSparePartById(partId).orElseThrow().reservedQuantity())
+                .isEqualByComparingTo("0.00");
         assertThat(inventory.allReservations()).isEmpty();
         assertThat(audit.entries()).isEmpty();
     }

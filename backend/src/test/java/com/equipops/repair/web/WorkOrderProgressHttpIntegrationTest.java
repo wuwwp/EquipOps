@@ -399,6 +399,7 @@ class WorkOrderProgressHttpIntegrationTest {
                 "CP-01-001 排气温度高", "返工工单", false, operatorId, earlier));
         workOrderRepository.seedActionState(
                 returnedOrderId, technicianId, supervisorId, earlier, earlier, earlier, earlier);
+        workOrderRepository.insertInitialStatusHistory(returnedOrderId, "returned", null, earlier);
         repairRepository.seedCycle(1L, returnedOrderId, 1, earlier, earlier.plusSeconds(600),
                 0L, false, earlier);
 
@@ -432,6 +433,7 @@ class WorkOrderProgressHttpIntegrationTest {
                 .containsEntry("is_rework", true)
                 .containsEntry("permit_version", 2);
         assertThat(historyFor(returnedOrderId)).containsExactly(
+                new StatusHistoryEntry(returnedOrderId, null, "returned", null, earlier, T0),
                 new StatusHistoryEntry(returnedOrderId, "returned", "in_progress", technicianId, T0, null));
 
         long noPermitOrderId = prepareAcceptedOrder(EQUIPMENT_B, "noise", "无许可",
@@ -2055,6 +2057,7 @@ class WorkOrderProgressHttpIntegrationTest {
                 "退役设备工单", "种子", false, operatorId, T0));
         workOrderRepository.seedActionState(
                 retiredOrderId, technicianId, supervisorId, T0, T0, T0);
+        workOrderRepository.insertInitialStatusHistory(retiredOrderId, "accepted", null, T0);
         catalogRepository.linkActiveDowntimeWorkOrder(EQUIPMENT_B, retiredOrderId);
         permitRepository.insertPermit(retiredOrderId, 1, "full", "RELEASE", T0, supervisorId, T0);
         HttpResponse<String> retiredStart = postJson(
@@ -2074,6 +2077,7 @@ class WorkOrderProgressHttpIntegrationTest {
                 "未关联工单", "种子", false, operatorId, T0));
         workOrderRepository.seedActionState(
                 unlinkedOrderId, technicianId, supervisorId, T0, T0, T0);
+        workOrderRepository.insertInitialStatusHistory(unlinkedOrderId, "accepted", null, T0);
         permitRepository.insertPermit(unlinkedOrderId, 1, "full", "RELEASE", T0, supervisorId, T0);
         catalogRepository.updateEquipmentStatus(EQUIPMENT_B, "running", T0);
         catalogRepository.addActiveDowntime(EQUIPMENT_B,

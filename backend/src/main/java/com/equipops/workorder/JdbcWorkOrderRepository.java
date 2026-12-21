@@ -69,7 +69,7 @@ public class JdbcWorkOrderRepository implements WorkOrderRepository {
             + "accepted_at = coalesce(accepted_at, ?), updated_at = ? "
             + "where id = ? and status = 'assigned' and assigned_to = ?";
     private static final String CLOSE_CURRENT_HISTORY = "update work_order_status_history set left_at = ? "
-            + "where work_order_id = ? and left_at is null";
+            + "where work_order_id = ? and left_at is null and entered_at <= ?";
     private static final String INSERT_STATUS_HISTORY = "insert into work_order_status_history "
             + "(work_order_id, from_status, to_status, operator_id, reason, entered_at, left_at) "
             + "values (?, ?, ?, ?, null, ?, null)";
@@ -294,7 +294,13 @@ public class JdbcWorkOrderRepository implements WorkOrderRepository {
 
     @Override
     public void closeCurrentStatusHistory(long workOrderId, Instant leftAt) {
-        jdbcTemplate.update(CLOSE_CURRENT_HISTORY, toLocalDateTime(leftAt), workOrderId);
+        LocalDateTime leftAtValue = toLocalDateTime(leftAt);
+        int updated = jdbcTemplate.update(CLOSE_CURRENT_HISTORY,
+                leftAtValue, workOrderId, leftAtValue);
+        if (updated != 1) {
+            throw new IllegalStateException("关闭状态历史必须恰好更新 1 行: work_order_id="
+                    + workOrderId + ", updated=" + updated + ", left_at=" + leftAt);
+        }
     }
 
     @Override

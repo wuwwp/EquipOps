@@ -22,8 +22,10 @@ import com.equipops.workorder.WorkOrderRepository;
  * In-transaction issue, return and release operations on reservations. Every
  * standalone path locks work_order -> spare_part -> spare_part_reservation
  * before applying the conditional stock updates, writing the movement and the
- * audit row. The *Locked variants reuse the exact same update rules when the
- * caller already holds those locks in the frozen order (for example /cancel).
+ * audit row. The first unlocked reservation snapshot belongs to the single
+ * logical command and is reused across 1213/1205 whole-transaction retries.
+ * The *Locked variants reuse the exact same update rules when the caller
+ * already holds those locks in the frozen order (for example /cancel).
  */
 final class ReservationStockOperation {
 
@@ -57,8 +59,9 @@ final class ReservationStockOperation {
 
     MutationOutcome issue(long reservationId, BigDecimal quantity,
                           long operatorId, String operatorRole,
-                          String traceId, String ip, Clock clock) {
-        LockedContext locked = lockInOrder(reservationId, Operation.ISSUE);
+                          String traceId, String ip, Clock clock,
+                          ReservationSnapshotHolder snapshotHolder) {
+        LockedContext locked = lockInOrder(reservationId, Operation.ISSUE, snapshotHolder);
         Instant now = clock.instant().truncatedTo(ChronoUnit.MILLIS);
         return issueLocked(locked.reservation(), locked.part(), quantity,
                 operatorId, operatorRole, traceId, ip, now);
@@ -112,8 +115,9 @@ final class ReservationStockOperation {
 
     MutationOutcome returnStock(long reservationId, BigDecimal quantity,
                                 long operatorId, String operatorRole,
-                                String traceId, String ip, Clock clock) {
-        LockedContext locked = lockInOrder(reservationId, Operation.RETURN);
+                                String traceId, String ip, Clock clock,
+                                ReservationSnapshotHolder snapshotHolder) {
+        LockedContext locked = lockInOrder(reservationId, Operation.RETURN, snapshotHolder);
         Instant now = clock.instant().truncatedTo(ChronoUnit.MILLIS);
         return returnStockLocked(locked.reservation(), locked.part(), quantity,
                 operatorId, operatorRole, traceId, ip, now);
@@ -175,8 +179,9 @@ final class ReservationStockOperation {
 
     MutationOutcome release(long reservationId,
                             long operatorId, String operatorRole,
-                            String traceId, String ip, Clock clock) {
-        LockedContext locked = lockInOrder(reservationId, Operation.RELEASE);
+                            String traceId, String ip, Clock clock,
+                            ReservationSnapshotHolder snapshotHolder) {
+        LockedContext locked = lockInOrder(reservationId, Operation.RELEASE, snapshotHolder);
         Instant now = clock.instant().truncatedTo(ChronoUnit.MILLIS);
         return releaseLocked(locked.reservation(), locked.part(),
                 operatorId, operatorRole, traceId, ip, now);
@@ -223,9 +228,11 @@ final class ReservationStockOperation {
         return new MutationOutcome(afterReservation, afterPart, null);
     }
 
-    private LockedContext lockInOrder(long reservationId, Operation operation) {
-        ReservationRecord snapshot = inventoryRepository.findReservationById(reservationId)
-                .orElseThrow(() -> ApiException.notFound("预占不存在"));
+    private LockedContext lockInOrder(long reservationId, Operation operation,
+                                      ReservationSnapshotHolder snapshotHolder) {
+        ReservationRecord snapshot = snapshotHolder.getOrCapture(() ->
+                inventoryRepository.findReservationById(reservationId)
+                        .orElseThrow(() -> ApiException.notFound("预占不存在")));
         workOrderRepository.findByIdForUpdate(snapshot.workOrderId())
                 .orElseThrow(() -> ApiException.notFound("工单不存在"));
         SparePartRecord part = inventoryRepository.lockSparePartById(snapshot.partId())

@@ -12,7 +12,7 @@ import java.util.concurrent.atomic.AtomicLong;
 
 import com.equipops.repair.RepairRepository;
 
-public class InMemoryRepairRepository implements RepairRepository {
+public class InMemoryRepairRepository implements RepairRepository, TestTransactionalResource {
 
     private final AtomicLong cycleIds = new AtomicLong(1);
     private final AtomicLong recordIds = new AtomicLong(1);
@@ -195,5 +195,42 @@ public class InMemoryRepairRepository implements RepairRepository {
 
     public synchronized List<AcceptanceRecordRecord> allAcceptanceRecords() {
         return new ArrayList<>(acceptanceRecords.values());
+    }
+
+    @Override
+    public synchronized Object snapshot() {
+        return new Snapshot(
+                cycleIds.get(), recordIds.get(), pauseIds.get(), acceptanceIds.get(),
+                new LinkedHashMap<>(cycles), new LinkedHashMap<>(records),
+                new LinkedHashMap<>(pauses), new LinkedHashMap<>(acceptanceRecords));
+    }
+
+    @Override
+    @SuppressWarnings("unchecked")
+    public synchronized void restore(Object snapshotState) {
+        Snapshot snapshot = (Snapshot) snapshotState;
+        cycleIds.set(snapshot.cycleIds());
+        recordIds.set(snapshot.recordIds());
+        pauseIds.set(snapshot.pauseIds());
+        acceptanceIds.set(snapshot.acceptanceIds());
+        cycles.clear();
+        cycles.putAll(snapshot.cycles());
+        records.clear();
+        records.putAll(snapshot.records());
+        pauses.clear();
+        pauses.putAll(snapshot.pauses());
+        acceptanceRecords.clear();
+        acceptanceRecords.putAll(snapshot.acceptanceRecords());
+    }
+
+    private record Snapshot(
+            long cycleIds,
+            long recordIds,
+            long pauseIds,
+            long acceptanceIds,
+            Map<Long, RepairCycleRecord> cycles,
+            Map<Long, RepairRecordRecord> records,
+            Map<Long, PauseRecord> pauses,
+            Map<Long, AcceptanceRecordRecord> acceptanceRecords) {
     }
 }

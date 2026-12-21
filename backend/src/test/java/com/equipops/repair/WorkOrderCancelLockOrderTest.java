@@ -10,11 +10,17 @@ import java.time.ZoneOffset;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
+import java.util.concurrent.TimeUnit;
 
 import org.junit.jupiter.api.Test;
 
 import com.equipops.catalog.CatalogRepository.EquipmentRecord;
 import com.equipops.downtime.DowntimeRepository;
+import com.equipops.inventory.InventoryActor;
 import com.equipops.inventory.InventoryService;
 import com.equipops.shared.audit.AuditEntry;
 import com.equipops.testsupport.InMemoryCatalogRepository;
@@ -22,6 +28,7 @@ import com.equipops.testsupport.InMemoryDowntimeRepository;
 import com.equipops.testsupport.InMemoryInventoryRepository;
 import com.equipops.testsupport.InMemoryRepairRepository;
 import com.equipops.testsupport.InMemoryWorkOrderRepository;
+import com.equipops.testsupport.MutableClock;
 import com.equipops.testsupport.RecordingAuditRecorder;
 import com.equipops.workorder.WorkOrderActor;
 import com.equipops.workorder.WorkOrderRepository.WorkOrderActionState;
@@ -101,6 +108,7 @@ class WorkOrderCancelLockOrderTest {
                 WORK_ORDER_ID, "WO-20261217-0001", EQUIPMENT_ID, "air_compressor", "C",
                 "manual_report", "noise", null, "medium", "accepted", "CP-01-002 异常噪声",
                 "锁序测试", false, null, T0));
+        workOrders.insertInitialStatusHistory(WORK_ORDER_ID, "accepted", null, T0);
 
         long partOne = inventory.addSparePart("SP-A", "备件A", null, "个", "备件库",
                 new BigDecimal("5.00"), new BigDecimal("1.00"), new BigDecimal("0.00"),
@@ -162,6 +170,94 @@ class WorkOrderCancelLockOrderTest {
     }
 
     @Test
+    void cancelReadsNowOnlyAfterAllSparePartLocksAreAcquired() throws Exception {
+        Instant t1 = T0.plusSeconds(120);
+        MutableClock clock = new MutableClock(T0, ZoneOffset.UTC);
+        CountDownLatch firstPartLockEntered = new CountDownLatch(1);
+        CountDownLatch releaseFirstPartLock = new CountDownLatch(1);
+        InMemoryWorkOrderRepository workOrders = new InMemoryWorkOrderRepository();
+        InMemoryCatalogRepository catalog = new InMemoryCatalogRepository();
+        long blockerPartId = 1L;
+        InMemoryInventoryRepository inventory = new InMemoryInventoryRepository() {
+            @Override
+            public Optional<SparePartRecord> lockSparePartById(long id) {
+                if (id == blockerPartId) {
+                    firstPartLockEntered.countDown();
+                    try {
+                        if (!releaseFirstPartLock.await(5, TimeUnit.SECONDS)) {
+                            throw new IllegalStateException("first part lock gate timeout");
+                        }
+                    } catch (InterruptedException exception) {
+                        Thread.currentThread().interrupt();
+                        throw new IllegalStateException("interrupted at first part lock gate", exception);
+                    }
+                }
+                return super.lockSparePartById(id);
+            }
+        };
+        InMemoryRepairRepository repairs = new InMemoryRepairRepository();
+        RecordingAuditRecorder auditRecorder = new RecordingAuditRecorder();
+
+        catalog.addEquipment(new EquipmentRecord(
+                EQUIPMENT_ID, "CP-01-002", "2号空压机", "air_compressor", "workshop_1",
+                "动力站房", "C", "running", LocalDate.of(2024, 3, 10), T0, T0));
+        workOrders.seedExistingOrder(new WorkOrderRecord(
+                WORK_ORDER_ID, "WO-20261217-0001", EQUIPMENT_ID, "air_compressor", "C",
+                "manual_report", "noise", null, "medium", "accepted", "CP-01-002 异常噪声",
+                "锁后取时测试", false, null, T0));
+        workOrders.insertInitialStatusHistory(WORK_ORDER_ID, "accepted", null, T0);
+        long partOne = inventory.addSparePart("SP-LOCK-1", "先锁备件", null, "个", "备件库",
+                new BigDecimal("5.00"), new BigDecimal("1.00"), new BigDecimal("0.00"),
+                new BigDecimal("0.00"), new BigDecimal("0.00"), "CNY", new BigDecimal("10.00"), T0, T0);
+        long partTwo = inventory.addSparePart("SP-LOCK-2", "后锁备件", null, "个", "备件库",
+                new BigDecimal("5.00"), new BigDecimal("1.00"), new BigDecimal("0.00"),
+                new BigDecimal("0.00"), new BigDecimal("0.00"), "CNY", new BigDecimal("10.00"), T0, T0);
+        assertThat(partOne).isEqualTo(blockerPartId);
+        inventory.insertStockMovement(partOne, null, null, "receive",
+                new BigDecimal("5.00"), SUPERVISOR_ID, "期初库存", T0);
+        inventory.insertStockMovement(partTwo, null, null, "receive",
+                new BigDecimal("5.00"), SUPERVISOR_ID, "期初库存", T0);
+        inventory.insertReservation(WORK_ORDER_ID, partOne, new BigDecimal("1.00"), 3L, T0, T0);
+        inventory.insertReservation(WORK_ORDER_ID, partTwo, new BigDecimal("1.00"), 3L, T0, T0);
+
+        InventoryService inventoryService = new InventoryService(
+                inventory, workOrders, auditRecorder, clock);
+        InMemoryDowntimeRepository downtimeRepository =
+                new InMemoryDowntimeRepository(workOrders, catalog);
+        WorkOrderCancelService service = new WorkOrderCancelService(
+                workOrders, catalog, downtimeRepository, repairs, inventoryService,
+                auditRecorder, clock);
+
+        ExecutorService pool = Executors.newSingleThreadExecutor();
+        try {
+            Future<WorkOrderCancelService.CancelResult> cancelFuture = pool.submit(() -> service.cancel(
+                    WORK_ORDER_ID, "{\"reason\":\"锁后取时\"}",
+                    new WorkOrderActor(SUPERVISOR_ID, "supervisor"), "127.0.0.1"));
+            assertThat(firstPartLockEntered.await(5, TimeUnit.SECONDS)).isTrue();
+            clock.setInstant(t1);
+            InventoryActor storekeeper = new InventoryActor(4L, "storekeeper", null);
+            InventoryService.ReceiveResult received = inventoryService.receive(
+                    partTwo, "{\"quantity\":\"1.00\"}", storekeeper, "127.0.0.1");
+            assertThat(received.movement().createdAt()).isEqualTo(t1);
+            releaseFirstPartLock.countDown();
+            WorkOrderCancelService.CancelResult result = cancelFuture.get(5, TimeUnit.SECONDS);
+
+            assertThat(result.updatedAt()).isAfterOrEqualTo(received.movement().createdAt());
+            assertThat(result.updatedAt()).isEqualTo(t1);
+            AuditEntry cancelAudit = auditRecorder.entries().stream()
+                    .filter(entry -> entry.action().equals("work_order.cancelled"))
+                    .findFirst().orElseThrow();
+            assertThat(cancelAudit.createdAt()).isAfterOrEqualTo(received.movement().createdAt());
+            assertThat(inventory.findReservationById(1L).orElseThrow().updatedAt())
+                    .isEqualTo(t1);
+            assertThat(inventory.findSparePartById(partTwo).orElseThrow().updatedAt())
+                    .isEqualTo(t1);
+        } finally {
+            pool.shutdownNow();
+        }
+    }
+
+    @Test
     void cancelLocksOnlyOpenReservationPartsAndSkipsReturnedReservationPart() {
         List<String> events = new ArrayList<>();
         InMemoryWorkOrderRepository workOrders = new InMemoryWorkOrderRepository();
@@ -192,6 +288,7 @@ class WorkOrderCancelLockOrderTest {
                 WORK_ORDER_ID, "WO-20261217-0001", EQUIPMENT_ID, "air_compressor", "C",
                 "manual_report", "noise", null, "medium", "accepted", "CP-01-002 异常噪声",
                 "锁范围测试", false, null, T0));
+        workOrders.insertInitialStatusHistory(WORK_ORDER_ID, "accepted", null, T0);
 
         long returnedPart = inventory.addSparePart("SP-RETURNED", "已退备件", null, "个", "备件库",
                 new BigDecimal("5.00"), new BigDecimal("0.00"), new BigDecimal("1.00"),

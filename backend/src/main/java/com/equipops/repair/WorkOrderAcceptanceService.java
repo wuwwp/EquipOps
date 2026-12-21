@@ -217,10 +217,12 @@ public class WorkOrderAcceptanceService {
                     workOrderId, STATUS_PENDING_ACCEPTANCE, STATUS_PENDING_CLOSE, actor.userId(), now);
 
             boolean downtimeEnded = false;
+            boolean linkedToActiveDowntime = false;
             var activeDowntime = downtimeRepository.findActiveByEquipmentIdForUpdate(state.equipmentId());
             if (activeDowntime.isPresent()) {
                 DowntimeRecord downtime = activeDowntime.get();
                 boolean linked = downtimeRepository.existsLink(downtime.id(), workOrderId);
+                linkedToActiveDowntime = linked;
                 if (linked && !downtimeRepository.hasOtherActiveWorkOrder(downtime.id(), workOrderId)) {
                     TimeIntervals.requireOrdered(downtime.startedAt(), now,
                             "downtime id=" + downtime.id() + " work_order_id=" + workOrderId);
@@ -230,9 +232,11 @@ public class WorkOrderAcceptanceService {
                     }
                 }
             }
-            String equipmentStatus = EquipmentStatusRules.recalculate(
-                    catalogRepository, downtimeRepository, equipment.id(), equipment.status(),
-                    workOrderId, now);
+            String equipmentStatus = linkedToActiveDowntime
+                    ? EquipmentStatusRules.recalculate(
+                            catalogRepository, downtimeRepository, equipment.id(), equipment.status(),
+                            workOrderId, now)
+                    : equipment.status();
 
             Map<String, Object> before = new LinkedHashMap<>();
             before.put("status", STATUS_PENDING_ACCEPTANCE);

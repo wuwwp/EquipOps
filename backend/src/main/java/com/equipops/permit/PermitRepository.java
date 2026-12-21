@@ -76,6 +76,8 @@ public interface PermitRepository {
 
     Optional<WorkOrderScopeRecord> findWorkOrderScope(long workOrderId);
 
+    Optional<String> findWorkOrderSlaClass(long workOrderId);
+
     Optional<PermitRecord> findLatestPermit(long workOrderId);
 
     List<PermitRecord> findAllPermits(long workOrderId);
