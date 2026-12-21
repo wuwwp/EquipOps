@@ -355,3 +355,39 @@ cd backend && ./mvnw -B -ntp test
 - **首次云全量发现 1 个本地被跳过的过期测试期望**：`ManualReportMySqlIntegrationTest.timeWindowRolesScopeFaultTypeValidationAndRetryCleanupInMysql:522` 断言未来 5 分钟事件把 `downtime.started_at` 写成未来时间 `2026-12-17T01:05:00Z`，实际按 R-01 冻结口径钳制为锁后操作时间 `2026-12-17T01:00:00Z`。已修正该断言并补充 `equipment_event.occurred_at == 01:05:00Z` 断言（纳入 `1af02e7`），定向重跑 `ManualReportMySqlIntegrationTest` 5/0/0/0；随后云全量重跑：
   - `mvn -B -ntp -Dtest='!OpenApiContractConsistencyTest' test`：`Tests run: 296, Failures: 0, Errors: 0, Skipped: 0`，`BUILD SUCCESS`，`rc=0`（排除的 5 个 `OpenApiContractConsistencyTest` 已在本机 strict 模式通过；两环境合并覆盖全部 301 个测试，其中 71 个 MySQL 测试全部在真实 MySQL 8.4.13 上通过）。
 - 结论：第二轮审计 F-01～F-11 与 R-01/R-02/R-03 冻结口径在代码、测试、OpenAPI 契约、真实 MySQL 8.4.13 与同步文档中闭环，修复与文档提交 `1af02e7`。
+
+## 14. 第三轮独立审计修复与复测（2026-12-21，基于 `709406e`）
+
+GPT 第三轮独立只读审计结论为**不通过**：P1 3 项、P2 6 项、P3 2 项（无 P0）。Claude Code 完成 11 项修复、回归测试与文档同步并提交 `e87185e`（父提交 `709406e`，未修改 V1/V2/V3，新增 V4/V5/V6，未 push）。本节由验收方独立复测后追加，不采信 Claude 自报结论。
+
+### 14.1 审计项核对结果
+
+| 审计项 | 验收核对结果 |
+|---|---|
+| P1-01 媒体协商 | `ApiMediaTypeFilter` 合并解析全部 `Accept` 头并按媒体范围优先级处理 `q=0`/非法值，协商通过后包装 `Accept=application/json`；回归覆盖重复头、非法第二头、精确 `q=0`+通配符、406 无副作用与同键重试，通过。 |
+| P1-02 整事务重试快照 | 请求级 `ReservationSnapshotHolder` 跨 1213/1205 整事务重试复用首次快照；每轮仍重新加锁并比对快照；并发部分发料仅一次成功、顺序两次部分发料均成功，通过。 |
+| P1-03 暂停基线重建 | 新增 V4 以 `audit_log` 的 `pause_id`/`movement_id` 与审计顺序重建历史基线，不可靠时保守回退最大 issue 流水；真实 MySQL V2→最新升级测试覆盖锁等待倒序、同毫秒、无流水、多暂停与回退，通过。 |
+| P2-01 取消取时 | `/cancel` 拆分锁定/执行阶段，取得备件、预占、暂停、停机全部锁后统一取 `now`；备件锁阻塞期间另一备件入库的回归测试通过。 |
+| P2-02 状态历史 | 关闭当前历史增加 `entered_at <= now` 且要求恰好更新 1 行；V5 清理负区间并新增 `chk_wo_status_history_non_negative` 约束；10 类状态迁移时钟回拨/零时长测试与 MySQL 约束验证通过。 |
+| P2-03 事件窗口 | 人工报修、外部告警、模拟告警取得设备锁后按最终 `now` 复核 `[now-24h, now+5min]`；三种入口×新建/并入×边界/等待超窗测试通过且超窗无业务变化。 |
+| P2-04 旧版未来停机 | 新增 V6 将 `started_at > created_at` 校正为 `created_at`，修正 `ended_at < started_at`，保留来源事件 `occurred_at`；真实 MySQL V2→最新升级后立即取消/验收通过，通过。 |
+| P2-05 验收边界 | 验收通过仅在当前工单关联活跃停机时重算设备状态，未关联时 `down/maintenance/running/retired` 的 `status` 与 `updated_at` 均不变，通过。 |
+| P2-06 许可 claim 预检 | 确认请求阻断项集合完整性、主管审批对最新版本已决项的重复决策在 claim 前 400，不增加 claim 调用；原成功请求仍可重放；OpenAPI 拆分 `SafetyBlockingCheckCode`/`SafetyApprovalCheckCode`，通过。 |
+| P3-01 无 body 接口 | 四个无 body 接口对缺失/`text/plain`/`application/json` 及空白字节均返回 400 `VALIDATION_ERROR`，合法空体幂等请求体为 `null`，通过。 |
+| P3-02 库存累计上限 | 预占先判目标累计上限再判可用库存；合法 `DECIMAL(20,2)` 最大夹具 +0.01 返回 `STOCK_LIMIT_EXCEEDED`，普通不足返回 `INSUFFICIENT_STOCK`，通过。 |
+
+### 14.2 本地与静态校验
+
+- 本地 Windows `mvnw.cmd -q test`：`Tests run: 331, Failures: 0, Errors: 0, Skipped: 73`（73 个 Testcontainers MySQL 用例因本机无 Docker 跳过）；`OpenApiContractConsistencyTest -Dcontract.strict=true`：`5/0/0/0`。
+- `node tooling/context-check/check.mjs`：通过（229 个 INDEX 锚点 + 28 个 AGENTS 锚点 + 6 个 Context Pack）；`node tooling/contract-check/check.mjs`：通过（36 operations、20 idempotent writes、4 role projections、27 error codes）；OpenAPI lint 与 `git diff --check` 通过。
+
+### 14.3 真实 MySQL 8.4.13 复测
+
+- **本地 D 盘 Ubuntu VM（主证据，无任何测试源码适配）**：`D:\Virtual Machines\Ubuntu 24.04.5\Ubuntu 24.04.5.vmx`，运行中，DHCP 地址 `192.168.216.128`，2 vCPU/4 GB；Docker 29.9.2、`mysql:8.4` 镜像实际为 MySQL Community Server **8.4.13**（`mysql@sha256:a0225d1ea6631c8bc2385dc4c2faba17bbf1834ecf369e1659a9a382bd8d5dd7`）。使用 `git archive e87185e` 原始快照解压至 `/home/wwp/equipops-round3`，确认不存在 `LocalMySql84Container` 等临时适配后执行 `mvn -q test`：Surefire 报告 **58 个测试类、331 tests、0 failures、0 errors、0 skipped**；73 个 MySQL/Testcontainers 用例（含新增 2 个 V2→最新升级迁移测试）全部在真实 MySQL 8.4.13 容器中通过。说明：全量结束时日志出现 1 条 Surefire fork 退出等待 30 秒警告，线程 dump 指向 `testcontainers-ryuk` 关闭钩子；全部用例报告成功，单独复跑 `CoreDatabaseIntegrationTest` 的 Maven 退出码为 0。
+- **云主机交叉复测**：仍以外部真实 `mysqld 8.4.13` + 仓库外临时 `LocalMySql84Container` 适配副本 `/home/user/equipops-round3` 运行全量 `mvn -q test`：**331/0/0/0，0 skipped**，与本地 VM 原始 Testcontainers 结果一致；临时适配未提交。此结果仅作交叉验证，主证据为上一项未改写的原始快照测试。
+- **上一轮遗漏纠正**：第二轮复测时本地 D 盘 VM 尚未恢复、SSH 配置仍指向旧地址 `192.168.216.130`，故临时改用云主机外部 MySQL；本轮已通过 VMware 租约找到新地址 `192.168.216.128` 并在本地 VM 完成原版 Testcontainers 全量复测，弥补 §13.3 的环境限制。
+
+### 14.4 结论与后续
+
+- 第三轮独立审计 3 项 P1、6 项 P2、2 项 P3 均已关闭，提交 `e87185e` 通过验收方本地与真实 MySQL 8.4.13（原版 Testcontainers）复测。
+- 按四轮约定，目前仅完成前三轮；**第四轮 GPT 独立复审尚未执行**，四轮闭环前不推送远端、不结项。
