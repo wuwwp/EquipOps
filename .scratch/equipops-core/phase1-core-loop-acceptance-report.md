@@ -410,7 +410,7 @@ GPT 第四轮独立只读审计结论为**不通过**：第四轮新发现 9 项
 | P3-01 V6 结束时间校正 | 真实 MySQL 升级测试新增 703（仅 `ended_at < started_at`）与 704（未来 `started_at` 校正后仍区间为负），断言 `ended_at` 精确等于校正后的 `started_at`；`LegacyFutureDowntimeUpgradeMySqlIntegrationTest` 1 用例通过，第二条校正 SQL 已被独立验证。 |
 | P3-02 许可测试矩阵 | `SafetyPermitHttpIntegrationTest` 补齐 C 类非法/多余集合与已拒绝审批项重复审批分别使用新键和已完成成功键，断言 400、claim 次数不增、原成功记录/许可版本/审计不变且原请求精确重放，通过。 |
 
-- 第三轮遗留：按第四轮判定，4 项部分关闭（P1-02、P1-03、P2-03、P2-06）与 2 项未关闭（P1-01、P3-01）经本轮修复及验收方上述测试后均达到关闭条件，待 GPT 最终确认；此前 5 项已关闭项未发现回归。
+- 第三轮遗留与第四轮关闭状态曾在本节由验收方判为全部达到关闭条件，但 GPT 第四轮关闭确认未通过：第四轮 9 项中 P1-01、P1-03、P2-01、P2-03 仍仅部分关闭；第三轮遗留 6 项中 P1-01、P2-03、P3-01 仍仅部分关闭（详见 §16）。
 
 ### 15.2 本地静态与 Windows 校验
 
@@ -422,10 +422,50 @@ GPT 第四轮独立只读审计结论为**不通过**：第四轮新发现 9 项
 
 - **环境**：本地 D 盘 Ubuntu VM（`Ubuntu 24.04.5.vmx`，2 vCPU/4 GB，未调整配置），DHCP `192.168.216.128`，Docker 29.9.2，`mysql:8.4` 镜像为 MySQL Community Server **8.4.13**（`mysql@sha256:a0225d1ea6631c8bc2385dc4c2faba17bbf1834ecf369e1659a9a382bd8d5dd7`）。
 - **无改写快照**：`git archive e53b7e6` 生成快照解压至 VM `/home/wwp/equipops-round4`，未做任何测试源码适配；执行 `/opt/maven/bin/mvn -B test`（依赖仓库已预热）。
-- **结果**：`tests 358 / failures 0 / errors 0 / skipped 0`，**61 个测试类**，`BUILD SUCCESS`，总耗时 **5:24**；80 个真实 MySQL/Testcontainers 用例全部通过，包括 `PauseBaselineMigrationUpgradeTest` 7、`LegacyFutureDowntimeUpgradeMySqlIntegrationTest` 1、`PauseBaselineFallbackMySqlIntegrationTest` 1、`ReservationConflictHttpIntegrationTest` 20、`EventTimeWindowRecheckHttpIntegrationTest` 5、`SafetyPermitHttpIntegrationTest` 9、`ApiMediaPathIntegrationTest` 2、`ApiMediaContextPathIntegrationTest` 3、`NoBodyEndpointsHttpIntegrationTest` 4、`ManualReportHttpIntegrationTest` 9。
+- **结果**：`tests 358 / failures 0 / errors 0 / skipped 0`，**61 个测试类**，`BUILD SUCCESS`，总耗时 **5:24**。
+- **证据分类更正（关闭确认 P3-03）**：本节原先把下列内存 HTTP 集成测试列入“真实 MySQL/Testcontainers 用例”，表述错误。358 个用例实际为：① 真实 MySQL/Testcontainers **16 个测试类 / 80 用例**（`CoreDatabaseIntegrationTest` 6、`PauseBaselineMigrationUpgradeTest` 7、`PauseBaselineFallbackMySqlIntegrationTest` 1、`LegacyFutureDowntimeUpgradeMySqlIntegrationTest` 1、`AuthMySqlIntegrationTest` 4、`CatalogMySqlIntegrationTest` 3、`ManualReportMySqlIntegrationTest` 5、`AlarmIntakeMySqlIntegrationTest` 7、`SafetyPermitMySqlIntegrationTest` 3、`SparePartsMySqlIntegrationTest` 12、`WorkOrderAcceptanceMySqlIntegrationTest` 4、`WorkOrderCancelMySqlIntegrationTest` 8、`WorkOrderDispatchAcceptMySqlIntegrationTest` 3、`WorkOrderProgressMySqlIntegrationTest` 8、`WorkOrderQueryMySqlIntegrationTest` 2、`IdempotencyMySqlIntegrationTest` 6）；② 其余 45 个测试类 / 278 个 JVM 用例，包含 18 个内存仓储 HTTP/过滤器测试类及单元/契约测试。原先被误列的 `ReservationConflictHttpIntegrationTest` 20、`EventTimeWindowRecheckHttpIntegrationTest` 5、`SafetyPermitHttpIntegrationTest` 9、`ApiMediaPathIntegrationTest` 2、`ApiMediaContextPathIntegrationTest` 3、`NoBodyEndpointsHttpIntegrationTest` 4、`ManualReportHttpIntegrationTest` 9（共 52 用例）均使用内存仓储，不是真实 MySQL 验证；真实 MySQL 结果仅来自上述 16 类 80 用例。
 - **V4 checksum 说明**：V4 属未推送版本的第三轮新增迁移，本轮按决策直接修正其异常 JSON ID 校验（不新增无法在 V4 失败后执行的 V7）。仓库尚未推送、无生产数据库使用旧 V4 checksum；V2→最新、V3→最新升级均在真实 MySQL 8.4.13 新建库/重建至 V2/V3 后执行并全部通过。若本地或云主机存在执行过 `e87185e` 旧 V4 的临时测试库，仅属可丢弃数据，应重建或丢弃，不用于本轮验收。
 
-### 15.4 结论与后续
+### 15.4 结论与后续（关闭确认后修订）
 
-- 第四轮 9 项问题均已实现并有对应回归测试；验收方在 Windows static/strict 与本地 VM 未改写快照原版 Testcontainers 全量（358/0/0/0）上复测通过，第三轮 6 项遗留达到关闭条件。
-- 下一步：由 GPT 对提交 `e53b7e6` 与本报告 §15 做第四轮关闭确认；确认通过前维持不 push、不结项。若复审再发现问题，继续修复并复测后追加 §16。
+- 本节原结论“第四轮 9 项问题均已实现并复测通过，第三轮 6 项遗留达到关闭条件”未获 GPT 第四轮关闭确认通过：第四轮 9 项中 5 项已关闭、4 项部分关闭，第三轮遗留 6 项中 3 项已关闭、3 项部分关闭，并新发现 P2 4 项 / P3 3 项（无 P0/P1），详见 §16。该事实证明“全量测试通过”不能替代逐项关闭确认，本报告不再沿用原全部关闭结论。
+- 第五轮修复提交 `b33b0be` 后的验收方复测与修订见 §16；在 GPT 再次完成关闭确认前维持不 push、不结项。
+
+## 16. 第四轮修复关闭确认发现问题（第五轮）修复与复测（2026-12-21，基于 `f0f4a39`）
+
+GPT 对 `d712c76..f0f4a39` 的独立只读关闭确认结论为**不通过**：第四轮 9 项中 5 项已关闭、4 项部分关闭；第三轮遗留 6 项中 3 项已关闭、3 项部分关闭；新发现 P2 4 项、P3 3 项，无 P0/P1；该轮基于源码、依赖源码、契约与既有 Surefire 报告分析，未动态执行测试。Claude Code 修复并提交 `b33b0be`（父提交 `f0f4a39`，22 个文件，未改 V1～V6、未改 R-01/R-02/R-03、未改本验收报告，未 push）。本节由验收方独立复测后追加，并同时更正 §15.1/§15.3/§15.4 的过早或分类错误结论。
+
+### 16.1 关闭确认问题核对结果
+
+| 审计项 | 验收核对结果 |
+|---|---|
+| P2-01 非法 Accept 语法 | `ApiMediaTypeFilter` 在 Spring 归一化前逐头执行原始 RFC 9110 语法校验：q 必须为无引号 qvalue token，拒绝引号包裹/引号内空白/反斜杠转义/非法精度与数值、裸 `*`，任一非法范围（含与合法 JSON 混合）均 406；保留逐头解析、重复 q、参数范围、50 上限与精确 q=0 规则。`ManualReportHttpIntegrationTest` 新增带引号 q、引号内空白、转义 q、裸 `*`、非法与合法混合等用例，断言 406、零 claim、业务/审计/幂等无变化及同键合法头重试成功，通过。 |
+| P2-02 维修记录 PUT 路由 | `ApiMediaTypeFilter` 已将 `repair-record` 登记改为 `PUT /api/work-orders/{id}/repair-record`，并同步 `source-events/{event_row_id}/dedup-review` 变量名；新增 `OpenApiContractConsistencyTest` 用例从 OpenAPI 提取全部 18 个 JSON 请求体路由与过滤器登记集合逐项比对，strict `6/0/0/0` 通过。`ApiMediaPathIntegrationTest` 3 用例与 `ApiMediaContextPathIntegrationTest` 4 用例覆盖根路径、非根 context-path、编码 ID 的 PUT 空体+非 JSON 415、零 claim 与同键合法 JSON 重试，通过。 |
+| P2-03 预占缺失与幂等优先级 | `ReservationSnapshotHolder` 显式区分 `NOT_CAPTURED`/`MISSING`/`PRESENT`；claim 前 `captureReservationSnapshot` 对不存在预占只记录缺失状态，不提前 404；获得幂等执行权后在 `ReservationStockOperation.lockInOrder` 才转 404。`ReservationConflictHttpIntegrationTest` 23 用例通过：issue/return/release 均验证成功键改不存在预占 ID → 409 `IDEMPOTENCY_KEY_CONFLICT`、新键 → 404 `NOT_FOUND` 无残留记录、原成功请求精确重放；既有 C-03 并发、1205/1213 重试与顺序部分发料用例保持通过。 |
+| P2-04 零字节 Content-Type 隔离 | `EmptyBodyRequestWrapper` 在确认零字节后同时屏蔽 `Content-Type`（`getContentType()`、`getHeader("Content-Type")` 返回 null，`getHeaders("Content-Type")` 为空枚举）。`NoBodyEndpointsHttpIntegrationTest` 5 用例通过：四个无 body 接口 × `Content-Length: 0`/chunked 零字节 × 无 boundary multipart、非法 Content-Type、非法 charset 全部按合法空体成功、幂等请求体哈希为 null 且同键精确重放；原有非空表单/multipart/chunked 拒绝测试保持通过。 |
+| P3-01 唯一键冲突分支单套时间 | `IntakeService` 在唯一键冲突回查并锁定开放工单后按最终 `now` 复核事件窗口，并调用 `IntakeRepository.updateEquipmentEventTimes` 将此前写入 `equipment_event` 的 `occurred_at`（缺省时间场景）/`received_at`/`created_at` 对齐为同一最终时间，再写来源事件、停机/关联与合并审计。`IntakeServiceTest` 4 用例通过，含唯一键冲突模拟中推进时钟并断言全部时间一致为最终时间，以及真正并入已有开放工单时缺省 `occurred_at` 采用工单锁后最终时间。 |
+| P3-02 重复发料审计测试区分度 | `PauseBaselineMigrationUpgradeTest` 重复发料审计场景改为先暂停审计、后两条 `movement_id=2001` 发料审计，使错误正常重建得到 0、正确保守回退得到 2001；真实 MySQL 8.4.13 上该测试类 `7/0/0/0` 通过。 |
+| P3-03 验收证据分类纠正 | §15.3 与 §16.3 已按测试层级分别列出真实 MySQL/Testcontainers、内存 HTTP 集成测试及单元测试；`docs/testing.md` §1/§6.15/§9/§10 同步明确 16 个 `@Testcontainers` + `MySQLContainer("mysql:8.4")` 测试类才属于真实 MySQL 验证，`*HttpIntegrationTest` 使用内存仓储。 |
+
+### 16.2 本地静态与 Windows 校验
+
+- 验收方独立执行 `OpenApiContractConsistencyTest`（strict）：`Tests run: 6, Failures: 0, Errors: 0, Skipped: 0`，通过。
+- `node tooling/context-check/check.mjs`：通过（233 个 INDEX 锚点 + 28 个 AGENTS 锚点 + 6 个 Context Pack）；`node tooling/contract-check/check.mjs`：通过（36 operations、20 idempotent writes、4 role projections、27 error codes）；`tooling/contract-check` 的 `npm run lint --silent` 通过；`git diff --check` 通过。
+- 按 2026-12-21 优化流程，验收方未在 Windows 重复跑全量（Claude 自报本机 367 tests / 287 通过 / 0 failures / 0 errors / 80 skipped；主证据为下一节本地 VM 原版全量）。
+
+### 16.3 真实 MySQL 8.4.13 原版 Testcontainers 全量复测
+
+- **环境**：本地 D 盘 Ubuntu VM（`Ubuntu 24.04.5.vmx`，2 vCPU/4 GB，未调整配置），DHCP `192.168.216.128`，Docker 29.9.2，`mysql:8.4` 镜像为 MySQL Community Server **8.4.13**（`mysql@sha256:a0225d1ea6631c8bc2385dc4c2faba17bbf1834ecf369e1659a9a382bd8d5dd7`）。
+- **无改写快照**：`git archive b33b0be` 生成快照解压至 VM `/home/wwp/equipops-round5`，未做任何测试源码修改或适配；执行 `/opt/maven/bin/mvn -B test`（依赖仓库已预热）。
+- **结果**：`tests 367 / failures 0 / errors 0 / skipped 0`，**61 个测试类**，`BUILD SUCCESS`，总耗时 **6:48**。
+- **测试层级实证分类**：
+  - 真实 MySQL / Testcontainers：**16 个测试类 / 80 用例**全部通过（类及用例数：`CoreDatabaseIntegrationTest` 6、`PauseBaselineMigrationUpgradeTest` 7、`PauseBaselineFallbackMySqlIntegrationTest` 1、`LegacyFutureDowntimeUpgradeMySqlIntegrationTest` 1、`AuthMySqlIntegrationTest` 4、`CatalogMySqlIntegrationTest` 3、`ManualReportMySqlIntegrationTest` 5、`AlarmIntakeMySqlIntegrationTest` 7、`SafetyPermitMySqlIntegrationTest` 3、`SparePartsMySqlIntegrationTest` 12、`WorkOrderAcceptanceMySqlIntegrationTest` 4、`WorkOrderCancelMySqlIntegrationTest` 8、`WorkOrderDispatchAcceptMySqlIntegrationTest` 3、`WorkOrderProgressMySqlIntegrationTest` 8、`WorkOrderQueryMySqlIntegrationTest` 2、`IdempotencyMySqlIntegrationTest` 6）。
+  - 内存仓储 HTTP / 过滤器测试：**18 个测试类 / 157 用例**全部通过，包括 `ReservationConflictHttpIntegrationTest` 23、`EventTimeWindowRecheckHttpIntegrationTest` 5、`SafetyPermitHttpIntegrationTest` 9、`ApiMediaPathIntegrationTest` 3、`ApiMediaContextPathIntegrationTest` 4、`NoBodyEndpointsHttpIntegrationTest` 5、`ManualReportHttpIntegrationTest` 10 等；这些不是真实 MySQL 验证。
+  - 其余单元 / 契约 / 静态测试：**27 个测试类 / 130 用例**全部通过。
+- **迁移与冻结口径**：`f0f4a39..b33b0be` 未修改任何迁移文件（V1～V6 保持与 `f0f4a39` 一致）；未修改 R-01/R-02/R-03 相关实现。
+- **验证限制**：`P3-01` 的 `JdbcIntakeRepository.updateEquipmentEventTimes` 只在 `active_dedup_key` 唯一键冲突 catch 分支执行；真实 MySQL 全量中并发受理经设备行锁串行化后走正常并入路径，未触发该异常分支，因此该单条 SQL 未在 MySQL 8.4.13 实库动态执行（`IntakeServiceTest` 以内存仓储模拟验证；已静态核对 `equipment_event` 三列均为 `datetime(3) not null`，与 SQL 参数列一致）。
+
+### 16.4 结论与后续
+
+- 关闭确认发现的 4 项 P2、3 项 P3 均已实现并有对应回归测试；验收方在 Windows static/strict 与本地 VM 未改写快照原版 Testcontainers 全量（61 类 / 367 用例 / 0 failures / 0 errors / 0 skipped）上复测通过。
+- 下一步：由 GPT 对提交 `b33b0be` 与本报告 §16（含 §15.3/§15.4 更正）再次做只读关闭确认；确认通过前维持不 push、不结项。若再发现问题，继续修复并复测后追加 §17。
