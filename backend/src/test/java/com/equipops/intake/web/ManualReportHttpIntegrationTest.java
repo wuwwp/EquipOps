@@ -783,6 +783,66 @@ class ManualReportHttpIntegrationTest {
     }
 
     @Test
+    void acceptHeaderStrictPerHeaderParsingParametersAndRangeLimitRejectBeforeClaim() throws Exception {
+        String validBody = reportBody(EQUIPMENT_CP01_001, "overheat", "Accept 严格解析",
+                false, null, null, null);
+        int claimsBefore = idempotencyStore.claimCalls();
+        int auditsBefore = auditRecorder.entries().size();
+        List<AcceptHeaderCase> cases = List.of(
+                new AcceptHeaderCase("cross-header-unclosed-quote",
+                        List.of("application/json;foo=\"x", "y\"")),
+                new AcceptHeaderCase("duplicate-q",
+                        List.of("application/json;q=0.5;q=1")),
+                new AcceptHeaderCase("invalid-q-precision",
+                        List.of("application/json;q=0.1234")),
+                new AcceptHeaderCase("invalid-q-value",
+                        List.of("application/json;q=banana")),
+                new AcceptHeaderCase("parameterized-json-over-plain-q0",
+                        List.of("application/json;profile=exp;q=1, application/json;q=0")),
+                new AcceptHeaderCase("parameterized-json-only",
+                        List.of("application/json;profile=exp;q=1")),
+                new AcceptHeaderCase("too-many-media-ranges",
+                        List.of(overLimitAccept())));
+        int sequence = 0;
+        for (AcceptHeaderCase acceptCase : cases) {
+            String key = "accept-strict-key-" + (++sequence);
+            HttpResponse<String> response = postWithAcceptHeaders(
+                    "/api/work-orders", validBody, operatorToken, key, acceptCase.headers());
+            assertThat(response.statusCode()).as(acceptCase.name()).isEqualTo(406);
+            assertErrorEnvelope(response, "NOT_ACCEPTABLE");
+            assertThat(workOrderRepository.allOrders()).isEmpty();
+            assertThat(intakeRepository.equipmentEvents()).isEmpty();
+            assertThat(intakeRepository.sourceEvents()).isEmpty();
+            assertThat(auditRecorder.entries()).hasSize(auditsBefore);
+            assertThat(idempotencyStore.claimCalls()).as(acceptCase.name()).isEqualTo(claimsBefore);
+            assertThat(idempotencyStore.allRecords()).noneMatch(record ->
+                    record.idempotencyKey().equals(key));
+        }
+        HttpResponse<String> retried = postWithAcceptHeaders(
+                "/api/work-orders", validBody, operatorToken, "accept-strict-key-1",
+                List.of("application/json"));
+        assertThat(retried.statusCode()).isEqualTo(201);
+        assertThat(retried.headers().firstValue("Idempotent-Replay")).isEmpty();
+        assertThat(retried.headers().firstValue("Content-Type"))
+                .hasValueSatisfying(value -> assertThat(value).startsWith("application/json"));
+        assertThat(idempotencyStore.allRecords()).anyMatch(record ->
+                record.idempotencyKey().equals("accept-strict-key-1"));
+        assertThat(workOrderRepository.allOrders()).hasSize(1);
+    }
+
+    private static String overLimitAccept() {
+        StringBuilder header = new StringBuilder();
+        for (int index = 0; index < 50; index++) {
+            header.append("text/plain;q=0.1, ");
+        }
+        header.append("application/json;q=1");
+        return header.toString();
+    }
+
+    private record AcceptHeaderCase(String name, List<String> headers) {
+    }
+
+    @Test
     void completedAndCancelledOrdersDoNotBlockNewReportCreationC07C08() throws Exception {
         workOrderRepository.seedExistingOrder(new WorkOrderRecord(
                 501L, "WO-20261216-0501", EQUIPMENT_CP01_001, "air_compressor", "A",

@@ -118,10 +118,10 @@ public class IntakeService {
         EquipmentRecord equipment = catalogRepository.lockEquipmentById(report.equipmentId())
                 .orElseThrow(() -> ApiException.notFound("设备不存在"));
         requireEquipmentScope(actor, equipment);
-        Instant now = clock.instant().truncatedTo(ChronoUnit.MILLIS);
-        Instant rawOccurredAt = report.occurredAt() == null ? now : report.occurredAt();
-        validateEventTimeWindow(now, rawOccurredAt);
-        Instant occurredAt = rawOccurredAt.truncatedTo(ChronoUnit.MILLIS);
+        Instant lockNow = clock.instant().truncatedTo(ChronoUnit.MILLIS);
+        if (report.occurredAt() != null) {
+            validateEventTimeWindow(lockNow, report.occurredAt());
+        }
 
         List<FaultTypeDetailRecord> activeFaultTypes = catalogRepository.findActiveFaultTypeDetails();
         FaultTypeDetailRecord faultType = activeFaultTypes.stream()
@@ -158,8 +158,9 @@ public class IntakeService {
                 isDowntime,
                 true,
                 List.of(report.description()),
-                occurredAt,
-                now,
+                report.occurredAt(),
+                null,
+                null,
                 payloadJson,
                 payloadHash,
                 actor,
@@ -212,12 +213,11 @@ public class IntakeService {
                 request.title());
         Instant requestReceivedAt = clock.instant().truncatedTo(ChronoUnit.MILLIS);
         validateEventTimeWindow(requestReceivedAt, alarm.occurredAt());
-        Instant occurredAt = alarm.occurredAt().truncatedTo(ChronoUnit.MILLIS);
 
         EquipmentRecord equipment = catalogRepository.lockEquipmentByAssetCode(request.equipment_code())
                 .orElseThrow(() -> ApiException.notFound("设备不存在"));
-        Instant now = clock.instant().truncatedTo(ChronoUnit.MILLIS);
-        validateEventTimeWindow(now, alarm.occurredAt());
+        Instant lockNow = clock.instant().truncatedTo(ChronoUnit.MILLIS);
+        validateEventTimeWindow(lockNow, alarm.occurredAt());
         String payloadJson = buildAlarmPayloadJson(equipment.assetCode(), alarm);
         String payloadHash = hashPayload(payloadJson);
 
@@ -248,8 +248,9 @@ public class IntakeService {
                 alarm.isDowntime(),
                 alarm.faultTypeCode() != null,
                 conflictTexts(alarm.rawFaultText(), alarm.alarmCode()),
-                occurredAt,
-                now,
+                alarm.occurredAt(),
+                null,
+                null,
                 payloadJson,
                 payloadHash,
                 null,
@@ -278,12 +279,11 @@ public class IntakeService {
                 request.title());
         Instant requestReceivedAt = clock.instant().truncatedTo(ChronoUnit.MILLIS);
         validateEventTimeWindow(requestReceivedAt, alarm.occurredAt());
-        Instant occurredAt = alarm.occurredAt().truncatedTo(ChronoUnit.MILLIS);
 
         EquipmentRecord equipment = catalogRepository.lockEquipmentById(equipmentId)
                 .orElseThrow(() -> ApiException.notFound("设备不存在"));
-        Instant now = clock.instant().truncatedTo(ChronoUnit.MILLIS);
-        validateEventTimeWindow(now, alarm.occurredAt());
+        Instant lockNow = clock.instant().truncatedTo(ChronoUnit.MILLIS);
+        validateEventTimeWindow(lockNow, alarm.occurredAt());
         String payloadJson = buildAlarmPayloadJson(equipment.assetCode(), alarm);
         String payloadHash = hashPayload(payloadJson);
         String sourceEventId = UUID.randomUUID().toString();
@@ -309,8 +309,9 @@ public class IntakeService {
                 alarm.isDowntime(),
                 alarm.faultTypeCode() != null,
                 conflictTexts(alarm.rawFaultText(), alarm.alarmCode()),
-                occurredAt,
-                now,
+                alarm.occurredAt(),
+                null,
+                null,
                 payloadJson,
                 payloadHash,
                 actor,
@@ -326,32 +327,46 @@ public class IntakeService {
                     context.sourceType(), existing.get(), context.payloadHash(), context.sourceEventId());
         }
 
+        // Lock order stays equipment -> work_order: the open work order row lock
+        // (when present) is the last relevant lock before the final operation time
+        // is taken and the event window is rechecked.
+        Optional<WorkOrderRecord> open = workOrderRepository.findOpenByDedupKeyForUpdate(
+                context.equipment().id(), context.faultType().code());
+        EventContext finalized = finalizeAfterLocks(context);
+
         long equipmentEventId;
         try {
             equipmentEventId = intakeRepository.insertEquipmentEvent(new NewEquipmentEvent(
-                    context.equipment().id(),
-                    context.sourceType(),
-                    context.sourceEventId(),
-                    context.eventType(),
-                    context.occurredAt(),
-                    context.payloadJson(),
-                    context.payloadHash(),
-                    context.now(),
-                    context.now()));
+                    finalized.equipment().id(),
+                    finalized.sourceType(),
+                    finalized.sourceEventId(),
+                    finalized.eventType(),
+                    finalized.occurredAt(),
+                    finalized.payloadJson(),
+                    finalized.payloadHash(),
+                    finalized.now(),
+                    finalized.now()));
         } catch (DuplicateSourceEventException exception) {
             ExistingEquipmentEvent raced = intakeRepository
-                    .findEquipmentEvent(context.sourceType(), context.sourceEventId())
+                    .findEquipmentEvent(finalized.sourceType(), finalized.sourceEventId())
                     .orElseThrow(() -> new IllegalStateException("Existing source event disappeared", exception));
             return resolveDuplicateSourceEvent(
-                    context.sourceType(), raced, context.payloadHash(), context.sourceEventId());
+                    finalized.sourceType(), raced, finalized.payloadHash(), finalized.sourceEventId());
         }
 
-        Optional<WorkOrderRecord> open = workOrderRepository.findOpenByDedupKeyForUpdate(
-                context.equipment().id(), context.faultType().code());
         if (open.isPresent()) {
-            return mergeInto(context, open.get(), equipmentEventId);
+            return mergeInto(finalized, open.get(), equipmentEventId);
         }
-        return createNew(context, equipmentEventId);
+        return createNew(finalized, equipmentEventId);
+    }
+
+    private EventContext finalizeAfterLocks(EventContext context) {
+        Instant finalNow = clock.instant().truncatedTo(ChronoUnit.MILLIS);
+        Instant effectiveOccurredAt = context.rawOccurredAt() == null
+                ? finalNow
+                : context.rawOccurredAt().truncatedTo(ChronoUnit.MILLIS);
+        validateEventTimeWindow(finalNow, effectiveOccurredAt);
+        return context.withFinalTime(effectiveOccurredAt, finalNow);
     }
 
     private IntakeResult createNew(EventContext context, long equipmentEventId) {
@@ -381,7 +396,8 @@ public class IntakeService {
                     .findOpenByDedupKeyForUpdate(context.equipment().id(), context.faultType().code())
                     .orElseThrow(() -> new IllegalStateException(
                             "Open work order not found after active_dedup_key conflict", exception));
-            return mergeInto(context, existing, equipmentEventId);
+            EventContext rechecked = finalizeAfterLocks(context);
+            return mergeInto(rechecked, existing, equipmentEventId);
         }
 
         workOrderRepository.insertInitialStatusHistory(
@@ -822,11 +838,20 @@ public class IntakeService {
             boolean isDowntime,
             boolean explicitFaultTypeCode,
             List<String> conflictTexts,
+            Instant rawOccurredAt,
             Instant occurredAt,
             Instant now,
             String payloadJson,
             String payloadHash,
             IntakeActor actor,
             String ip) {
+
+        EventContext withFinalTime(Instant finalizedOccurredAt, Instant finalizedNow) {
+            return new EventContext(
+                    sourceType, eventType, sourceEventId, equipment, faultType, activeFaultTypes,
+                    priority, title, description, sourceFaultCode, reporterId, isDowntime,
+                    explicitFaultTypeCode, conflictTexts, rawOccurredAt,
+                    finalizedOccurredAt, finalizedNow, payloadJson, payloadHash, actor, ip);
+        }
     }
 }

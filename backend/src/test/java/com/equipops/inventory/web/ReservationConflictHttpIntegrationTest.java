@@ -45,6 +45,8 @@ import com.equipops.catalog.CatalogRepository.EquipmentRecord;
 import com.equipops.catalog.CatalogRepository.FaultTypeDetailRecord;
 import com.equipops.inventory.InventoryRepository.ReservationRecord;
 import com.equipops.shared.audit.AuditEntry;
+import com.equipops.shared.idempotency.IdempotencyClaimRequest;
+import com.equipops.shared.idempotency.IdempotencyClaimResult;
 import com.equipops.shared.security.JwtTokenService;
 import com.equipops.shared.security.Role;
 import com.equipops.testsupport.InMemoryCatalogRepository;
@@ -102,7 +104,7 @@ class ReservationConflictHttpIntegrationTest {
     private RecordingAuditRecorder auditRecorder;
 
     @Autowired
-    private InMemoryIdempotencyStore idempotencyStore;
+    private GatedIdempotencyStore idempotencyStore;
 
     @Autowired
     private JwtTokenService jwtTokenService;
@@ -191,6 +193,200 @@ class ReservationConflictHttpIntegrationTest {
         assertThat(inventoryRepository.allMovements().stream()
                 .filter(movement -> "issue".equals(movement.type())).count()).isEqualTo(1);
         assertThat(auditsWithAction("spare_part.issued")).hasSize(1);
+    }
+
+    @Test
+    void issueBlockedAtClaimAfterFirstSnapshotOnlyOneConcurrentPartialIssueWins() throws Exception {
+        long orderId = seedOrder(940L, "accepted", technicianId, operatorId, "overheat");
+        long reservationId = reserve(orderId, oilPartId, "2.00", "claim-gate-reserve");
+        String path = "/api/reservations/" + reservationId + "/issue";
+        idempotencyStore.armClaimGate("claim-gate-issue-B", 0);
+        ExecutorService pool = Executors.newSingleThreadExecutor();
+        try {
+            Future<HttpResponse<String>> blocked = pool.submit(() -> postJson(
+                    path, "{\"quantity\":\"1.00\"}", storekeeperToken,
+                    "claim-gate-issue-B", Map.of()));
+            assertThat(idempotencyStore.awaitGateEntered()).isTrue();
+            HttpResponse<String> first = postJson(
+                    path, "{\"quantity\":\"1.00\"}", storekeeperToken,
+                    "claim-gate-issue-A", Map.of());
+            assertThat(first.statusCode()).isEqualTo(200);
+            idempotencyStore.releaseGate();
+            HttpResponse<String> second = blocked.get(10, TimeUnit.SECONDS);
+            assertThat(second.statusCode()).isEqualTo(409);
+            assertThat(json(second).get("code")).isEqualTo("RESERVATION_EXCEEDED");
+        } finally {
+            pool.shutdownNow();
+            idempotencyStore.disarm();
+        }
+        assertSinglePartialIssueCommitted(reservationId);
+        assertThat(idempotencyStore.allRecords())
+                .noneMatch(record -> record.idempotencyKey().equals("claim-gate-issue-B"));
+        assertThat(idempotencyStore.allRecords())
+                .anyMatch(record -> record.idempotencyKey().equals("claim-gate-issue-A")
+                        && "completed".equals(record.state()));
+    }
+
+    @ParameterizedTest
+    @ValueSource(ints = {1205, 1213})
+    void issueBlockedAtClaimDuringLockRetryAfterFirstSnapshotOnlyOneWins(int lockErrorCode)
+            throws Exception {
+        long orderId = seedOrder(941L, "accepted", technicianId, operatorId, "overheat");
+        long reservationId = reserve(orderId, oilPartId, "2.00",
+                "claim-lock-failure-reserve-" + lockErrorCode);
+        String path = "/api/reservations/" + reservationId + "/issue";
+        String blockedKey = "claim-lock-failure-B-" + lockErrorCode;
+        idempotencyStore.armClaimGate(blockedKey, lockErrorCode);
+        ExecutorService pool = Executors.newSingleThreadExecutor();
+        try {
+            Future<HttpResponse<String>> blocked = pool.submit(() -> postJson(
+                    path, "{\"quantity\":\"1.00\"}", storekeeperToken, blockedKey, Map.of()));
+            assertThat(idempotencyStore.awaitGateEntered()).isTrue();
+            HttpResponse<String> first = postJson(
+                    path, "{\"quantity\":\"1.00\"}", storekeeperToken,
+                    "claim-lock-failure-A-" + lockErrorCode, Map.of());
+            assertThat(first.statusCode()).isEqualTo(200);
+            idempotencyStore.releaseGate();
+            HttpResponse<String> second = blocked.get(10, TimeUnit.SECONDS);
+            assertThat(second.statusCode()).isEqualTo(409);
+            assertThat(json(second).get("code")).isEqualTo("RESERVATION_EXCEEDED");
+        } finally {
+            pool.shutdownNow();
+            idempotencyStore.disarm();
+        }
+        assertSinglePartialIssueCommitted(reservationId);
+        assertThat(idempotencyStore.allRecords())
+                .noneMatch(record -> record.idempotencyKey().equals(blockedKey));
+    }
+
+    @ParameterizedTest
+    @ValueSource(ints = {1205, 1213})
+    void issueBlockedAtBusinessLockDuringRetryAfterFirstSnapshotOnlyOneWins(int lockErrorCode)
+            throws Exception {
+        long orderId = seedOrder(942L, "accepted", technicianId, operatorId, "overheat");
+        long reservationId = reserve(orderId, oilPartId, "2.00",
+                "business-lock-failure-reserve-" + lockErrorCode);
+        String path = "/api/reservations/" + reservationId + "/issue";
+        String blockedKey = "business-lock-failure-B-" + lockErrorCode;
+        inventoryRepository.armLockGate(lockErrorCode);
+        ExecutorService pool = Executors.newSingleThreadExecutor();
+        try {
+            Future<HttpResponse<String>> blocked = pool.submit(() -> postJson(
+                    path, "{\"quantity\":\"1.00\"}", storekeeperToken, blockedKey, Map.of()));
+            assertThat(inventoryRepository.awaitLockGateEntered()).isTrue();
+            HttpResponse<String> first = postJson(
+                    path, "{\"quantity\":\"1.00\"}", storekeeperToken,
+                    "business-lock-failure-A-" + lockErrorCode, Map.of());
+            assertThat(first.statusCode()).isEqualTo(200);
+            inventoryRepository.releaseLockGate();
+            HttpResponse<String> second = blocked.get(10, TimeUnit.SECONDS);
+            assertThat(second.statusCode()).isEqualTo(409);
+            assertThat(json(second).get("code")).isEqualTo("RESERVATION_EXCEEDED");
+        } finally {
+            pool.shutdownNow();
+            inventoryRepository.disarmLockGate();
+        }
+        assertSinglePartialIssueCommitted(reservationId);
+        assertThat(idempotencyStore.allRecords())
+                .noneMatch(record -> record.idempotencyKey().equals(blockedKey));
+    }
+
+    @Test
+    void returnBlockedAtClaimAfterReleaseCommitsConflictsOnFixedSnapshot() throws Exception {
+        long orderId = seedOrder(943L, "accepted", technicianId, operatorId, "overheat");
+        long reservationId = reserve(orderId, oilPartId, "2.00", "return-release-reserve");
+        String issuePath = "/api/reservations/" + reservationId + "/issue";
+        String returnPath = "/api/reservations/" + reservationId + "/return";
+        String releasePath = "/api/reservations/" + reservationId + "/release";
+        assertThat(postJson(issuePath, "{\"quantity\":\"1.00\"}", storekeeperToken,
+                "return-release-setup-issue", Map.of()).statusCode()).isEqualTo(200);
+        idempotencyStore.armClaimGate("return-release-blocked-return", 0);
+        ExecutorService pool = Executors.newSingleThreadExecutor();
+        try {
+            Future<HttpResponse<String>> blockedReturn = pool.submit(() -> postJson(
+                    returnPath, "{\"quantity\":\"1.00\"}", storekeeperToken,
+                    "return-release-blocked-return", Map.of()));
+            assertThat(idempotencyStore.awaitGateEntered()).isTrue();
+            HttpResponse<String> released = postJson(releasePath, null, supervisorToken,
+                    "return-release-wins-release", Map.of());
+            assertThat(released.statusCode()).isEqualTo(200);
+            idempotencyStore.releaseGate();
+            HttpResponse<String> returnResponse = blockedReturn.get(10, TimeUnit.SECONDS);
+            assertThat(returnResponse.statusCode()).isEqualTo(409);
+            assertThat(json(returnResponse).get("code")).isEqualTo("RETURN_EXCEEDED");
+        } finally {
+            pool.shutdownNow();
+            idempotencyStore.disarm();
+        }
+        ReservationRecord reservation = inventoryRepository.findReservationById(reservationId).orElseThrow();
+        assertThat(reservation.status()).isEqualTo("released");
+        assertThat(reservation.issuedQuantity()).isEqualByComparingTo("1.00");
+        assertThat(reservation.returnedQuantity()).isEqualByComparingTo("0.00");
+        assertThat(inventoryRepository.allMovements().stream()
+                .filter(movement -> "return".equals(movement.type())).count()).isZero();
+        assertThat(auditsWithAction("spare_part.released")).hasSize(1);
+        assertThat(auditsWithAction("spare_part.returned")).isEmpty();
+    }
+
+    @Test
+    void releaseBlockedAtClaimAfterIssueCommitsConflictsOnFixedSnapshot() throws Exception {
+        long orderId = seedOrder(944L, "accepted", technicianId, operatorId, "overheat");
+        long reservationId = reserve(orderId, oilPartId, "2.00", "release-issue-reserve");
+        String issuePath = "/api/reservations/" + reservationId + "/issue";
+        String releasePath = "/api/reservations/" + reservationId + "/release";
+        idempotencyStore.armClaimGate("release-issue-blocked-release", 0);
+        ExecutorService pool = Executors.newSingleThreadExecutor();
+        try {
+            Future<HttpResponse<String>> blockedRelease = pool.submit(() -> postJson(
+                    releasePath, null, supervisorToken,
+                    "release-issue-blocked-release", Map.of()));
+            assertThat(idempotencyStore.awaitGateEntered()).isTrue();
+            HttpResponse<String> issued = postJson(issuePath, "{\"quantity\":\"1.00\"}", storekeeperToken,
+                    "release-issue-wins-issue", Map.of());
+            assertThat(issued.statusCode()).isEqualTo(200);
+            idempotencyStore.releaseGate();
+            HttpResponse<String> releaseResponse = blockedRelease.get(10, TimeUnit.SECONDS);
+            assertThat(releaseResponse.statusCode()).isEqualTo(409);
+            assertThat(json(releaseResponse).get("code")).isEqualTo("INVALID_TRANSITION");
+        } finally {
+            pool.shutdownNow();
+            idempotencyStore.disarm();
+        }
+        assertSinglePartialIssueCommitted(reservationId);
+        assertThat(auditsWithAction("spare_part.released")).isEmpty();
+    }
+
+    private void assertSinglePartialIssueCommitted(long reservationId) {
+        ReservationRecord reservation = inventoryRepository.findReservationById(reservationId).orElseThrow();
+        assertThat(reservation.status()).isEqualTo("partially_issued");
+        assertThat(reservation.issuedQuantity()).isEqualByComparingTo("1.00");
+        assertThat(inventoryRepository.allMovements().stream()
+                .filter(movement -> "issue".equals(movement.type())).count()).isEqualTo(1);
+        assertThat(auditsWithAction("spare_part.issued")).hasSize(1);
+    }
+
+    @Test
+    void completedKeyReplayKeepsPriorityAfterLaterProgressChanges() throws Exception {
+        long orderId = seedOrder(945L, "accepted", technicianId, operatorId, "overheat");
+        long reservationId = reserve(orderId, oilPartId, "2.00", "replay-progress-reserve");
+        String path = "/api/reservations/" + reservationId + "/issue";
+        HttpResponse<String> first = postJson(path, "{\"quantity\":\"1.00\"}", storekeeperToken,
+                "replay-progress-key-0001", Map.of());
+        assertThat(first.statusCode()).isEqualTo(200);
+        assertThat(postJson(path, "{\"quantity\":\"1.00\"}", storekeeperToken,
+                "replay-progress-key-0002", Map.of()).statusCode()).isEqualTo(200);
+        ReservationRecord issued = inventoryRepository.findReservationById(reservationId).orElseThrow();
+        assertThat(issued.status()).isEqualTo("issued");
+        assertThat(issued.issuedQuantity()).isEqualByComparingTo("2.00");
+
+        HttpResponse<String> replay = postJson(path, "{\"quantity\":\"1.00\"}", storekeeperToken,
+                "replay-progress-key-0001", Map.of());
+        assertThat(replay.statusCode()).isEqualTo(200);
+        assertThat(replay.headers().firstValue("Idempotent-Replay")).contains("true");
+        assertThat(json(replay)).isEqualTo(json(first));
+        assertThat(inventoryRepository.allMovements().stream()
+                .filter(movement -> "issue".equals(movement.type())).count()).isEqualTo(2);
+        assertThat(auditsWithAction("spare_part.issued")).hasSize(2);
     }
 
     @Test
@@ -493,6 +689,64 @@ class ReservationConflictHttpIntegrationTest {
         return jsonMapper.readValue(response.body(), Map.class);
     }
 
+    static final class GatedIdempotencyStore extends InMemoryIdempotencyStore {
+
+        private volatile String gatedKey;
+        private volatile int gateLockErrorCode;
+        private volatile CountDownLatch gateEntered = new CountDownLatch(1);
+        private volatile CountDownLatch gateRelease = new CountDownLatch(1);
+        private final AtomicBoolean gateConsumed = new AtomicBoolean();
+
+        void armClaimGate(String idempotencyKey, int lockErrorCode) {
+            gatedKey = idempotencyKey;
+            gateLockErrorCode = lockErrorCode;
+            gateEntered = new CountDownLatch(1);
+            gateRelease = new CountDownLatch(1);
+            gateConsumed.set(false);
+        }
+
+        void disarm() {
+            gatedKey = null;
+            gateLockErrorCode = 0;
+            gateRelease.countDown();
+        }
+
+        boolean awaitGateEntered() throws InterruptedException {
+            return gateEntered.await(5, TimeUnit.SECONDS);
+        }
+
+        void releaseGate() {
+            gateRelease.countDown();
+        }
+
+        @Override
+        public IdempotencyClaimResult claim(IdempotencyClaimRequest request) {
+            String key = gatedKey;
+            if (key != null && key.equals(request.idempotencyKey())
+                    && gateConsumed.compareAndSet(false, true)) {
+                gateEntered.countDown();
+                try {
+                    if (!gateRelease.await(10, TimeUnit.SECONDS)) {
+                        throw new IllegalStateException("idempotency claim gate timeout");
+                    }
+                } catch (InterruptedException exception) {
+                    Thread.currentThread().interrupt();
+                    throw new IllegalStateException("interrupted at idempotency claim gate", exception);
+                }
+                if (gateLockErrorCode > 0) {
+                    throw injectedLockFailure(gateLockErrorCode);
+                }
+            }
+            return super.claim(request);
+        }
+
+        private static DeadlockLoserDataAccessException injectedLockFailure(int errorCode) {
+            String sqlState = errorCode == 1213 ? "40001" : "HY000";
+            return new DeadlockLoserDataAccessException("injected claim lock failure",
+                    new SQLException("injected claim lock failure", sqlState, errorCode));
+        }
+    }
+
     static final class BarrierInventoryRepository extends InMemoryInventoryRepository {
 
         private volatile CountDownLatch snapshotBarrier;
@@ -502,6 +756,47 @@ class ReservationConflictHttpIntegrationTest {
         private final AtomicBoolean injectedFailureConsumed = new AtomicBoolean();
         private final AtomicInteger lockEntries = new AtomicInteger();
         private volatile CountDownLatch firstWriteDone = new CountDownLatch(1);
+        private final AtomicBoolean lockGateArmed = new AtomicBoolean();
+        private volatile int lockGateErrorCode;
+        private volatile CountDownLatch lockGateEntered = new CountDownLatch(1);
+        private volatile CountDownLatch lockGateRelease = new CountDownLatch(1);
+
+        @Override
+        public void clear() {
+            super.clear();
+            snapshotBarrier = null;
+            serializeFirstWriter = false;
+            barrierStatuses = Set.of("active");
+            injectedLockErrorCode = 0;
+            injectedFailureConsumed.set(false);
+            lockEntries.set(0);
+            firstWriteDone = new CountDownLatch(1);
+            lockGateArmed.set(false);
+            lockGateErrorCode = 0;
+            lockGateEntered = new CountDownLatch(1);
+            lockGateRelease = new CountDownLatch(1);
+        }
+
+        void armLockGate(int lockErrorCode) {
+            lockGateErrorCode = lockErrorCode;
+            lockGateEntered = new CountDownLatch(1);
+            lockGateRelease = new CountDownLatch(1);
+            lockGateArmed.set(true);
+        }
+
+        void disarmLockGate() {
+            lockGateArmed.set(false);
+            lockGateErrorCode = 0;
+            lockGateRelease.countDown();
+        }
+
+        boolean awaitLockGateEntered() throws InterruptedException {
+            return lockGateEntered.await(5, TimeUnit.SECONDS);
+        }
+
+        void releaseLockGate() {
+            lockGateRelease.countDown();
+        }
 
         void armConcurrentSnapshotBarrier(int parties, boolean serializeWriter) {
             armConcurrentSnapshotBarrier(parties, serializeWriter, Set.of("active"), 0);
@@ -539,6 +834,20 @@ class ReservationConflictHttpIntegrationTest {
 
         @Override
         public Optional<ReservationRecord> lockReservationById(long id) {
+            if (lockGateArmed.compareAndSet(true, false)) {
+                lockGateEntered.countDown();
+                try {
+                    if (!lockGateRelease.await(10, TimeUnit.SECONDS)) {
+                        throw new IllegalStateException("reservation lock gate timeout");
+                    }
+                } catch (InterruptedException exception) {
+                    Thread.currentThread().interrupt();
+                    throw new IllegalStateException("interrupted at reservation lock gate", exception);
+                }
+                if (lockGateErrorCode > 0) {
+                    throw injectedLockFailure(lockGateErrorCode);
+                }
+            }
             if (serializeFirstWriter && lockEntries.incrementAndGet() == 2) {
                 try {
                     if (!firstWriteDone.await(5, TimeUnit.SECONDS)) {
@@ -658,8 +967,8 @@ class ReservationConflictHttpIntegrationTest {
 
         @Bean
         @Primary
-        InMemoryIdempotencyStore inMemoryIdempotencyStore() {
-            return new InMemoryIdempotencyStore();
+        GatedIdempotencyStore gatedIdempotencyStore() {
+            return new GatedIdempotencyStore();
         }
 
         @Bean

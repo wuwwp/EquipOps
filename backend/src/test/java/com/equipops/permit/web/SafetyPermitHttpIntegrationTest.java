@@ -947,6 +947,147 @@ class SafetyPermitHttpIntegrationTest {
     }
 
     @Test
+    void confirmationPrecheckDoesNotLeakOutOfScopeOrMissingWorkOrdersAndKeepsOwnReplay()
+            throws Exception {
+        long ownOrderId = prepareAcceptedOrder(EQUIPMENT_A, "overheat", "本人 A 类",
+                operatorToken, technicianId, technicianToken);
+        String ownPath = "/api/work-orders/" + ownOrderId + "/safety-confirmations";
+
+        String lotoOnlyBody = fullConfirmBody(0, List.of(check("loto", true, "e")));
+        int claimsBeforeOwnInvalid = idempotencyStore.claimCalls();
+        HttpResponse ownInvalid = postJson(ownPath, lotoOnlyBody, technicianToken,
+                "scope-own-invalid-0001", Map.of());
+        assertThat(ownInvalid.statusCode()).isEqualTo(400);
+        assertThat(json(ownInvalid).get("code")).isEqualTo("VALIDATION_ERROR");
+        assertThat(idempotencyStore.claimCalls()).isEqualTo(claimsBeforeOwnInvalid);
+        assertThat(permitRepository.allPermits()).isEmpty();
+        assertThat(auditsWithAction("work_order.safety_confirmed")).isEmpty();
+
+        String ownSuccessBody = fullConfirmBody(0, fullSatisfiedChecks());
+        String ownSuccessKey = "scope-own-success-0001";
+        HttpResponse ownSuccess = postJson(ownPath, ownSuccessBody, technicianToken,
+                ownSuccessKey, Map.of());
+        assertThat(ownSuccess.statusCode()).isEqualTo(200);
+        IdempotencyRecord completedOwn = findRecord(ownSuccessKey);
+        int permitsAfterOwnSuccess = permitRepository.allPermits().size();
+        int auditsAfterOwnSuccess = auditsWithAction("work_order.safety_confirmed").size();
+
+        long otherA = prepareAcceptedOrder(EQUIPMENT_A, "noise", "他人 A 类",
+                operatorToken, otherTechnicianId, otherTechnicianToken);
+        long otherB = prepareAcceptedOrder(EQUIPMENT_B, "overheat", "他人 B 类",
+                operatorToken, otherTechnicianId, otherTechnicianToken);
+        long otherC = prepareAcceptedOrder(EQUIPMENT_C, "overheat", "他人 C 类",
+                operatorToken, otherTechnicianId, otherTechnicianToken);
+        List<String> outOfScopePaths = List.of(
+                "/api/work-orders/99999/safety-confirmations",
+                "/api/work-orders/" + otherA + "/safety-confirmations",
+                "/api/work-orders/" + otherB + "/safety-confirmations",
+                "/api/work-orders/" + otherC + "/safety-confirmations");
+        List<String> bodies = List.of(lotoOnlyBody, fullConfirmBody(0, fullSatisfiedChecks()));
+        int sequence = 0;
+        for (String path : outOfScopePaths) {
+            for (String body : bodies) {
+                String key = "scope-out-of-range-" + (++sequence);
+                HttpResponse response = postJson(path, body, technicianToken, key, Map.of());
+                assertThat(response.statusCode()).as(path + " " + body).isEqualTo(404);
+                assertThat(json(response).get("code")).isEqualTo("NOT_FOUND");
+                assertThat(permitRepository.allPermits()).hasSize(permitsAfterOwnSuccess);
+                assertThat(auditsWithAction("work_order.safety_confirmed"))
+                        .hasSize(auditsAfterOwnSuccess);
+                assertThat(idempotencyStore.allRecords())
+                        .noneMatch(record -> record.idempotencyKey().equals(key));
+            }
+        }
+        assertThat(findRecord(ownSuccessKey)).isEqualTo(completedOwn);
+        HttpResponse replay = postJson(ownPath, ownSuccessBody, technicianToken,
+                ownSuccessKey, Map.of());
+        assertThat(replay.statusCode()).isEqualTo(200);
+        assertThat(replay.headers().firstValue("Idempotent-Replay")).contains("true");
+        assertThat(json(replay)).isEqualTo(json(ownSuccess));
+        assertThat(findRecord(ownSuccessKey)).isEqualTo(completedOwn);
+        assertThat(permitRepository.allPermits()).hasSize(permitsAfterOwnSuccess);
+        assertThat(auditsWithAction("work_order.safety_confirmed"))
+                .hasSize(auditsAfterOwnSuccess);
+    }
+
+    @Test
+    void cClassInvalidSetsAndRejectedDecisionCompletedSuccessKeysRejectBeforeClaimAndReplay()
+            throws Exception {
+        long cOrderId = prepareAcceptedOrder(EQUIPMENT_C, "overheat", "C 类成功键",
+                operatorToken, technicianId, technicianToken);
+        String cConfirmPath = "/api/work-orders/" + cOrderId + "/safety-confirmations";
+        String cBody = cConfirmBody(0, true, "已挂牌");
+        String cKey = "c-replay-success-0001";
+        HttpResponse created = postJson(cConfirmPath, cBody, technicianToken, cKey, Map.of());
+        assertThat(created.statusCode()).isEqualTo(200);
+        IdempotencyRecord completedC = findRecord(cKey);
+        int permitsAfterC = permitRepository.allPermits().size();
+        int auditsAfterC = auditsWithAction("work_order.safety_confirmed").size();
+        int claimsBeforeCInvalid = idempotencyStore.claimCalls();
+        List<String> invalidC = List.of(
+                fullConfirmBody(0, fullSatisfiedChecks()),
+                fullConfirmBody(0, List.of(
+                        check("loto", true, "e"), check("energy_isolation", true, "e"))),
+                fullConfirmBody(0, List.of(check("energy_isolation", true, "e"))));
+        int sequence = 0;
+        for (String body : invalidC) {
+            HttpResponse fresh = postJson(cConfirmPath, body, technicianToken,
+                    "c-invalid-fresh-" + (++sequence), Map.of());
+            assertThat(fresh.statusCode()).as(body).isEqualTo(400);
+            assertThat(json(fresh).get("code")).as(body).isEqualTo("VALIDATION_ERROR");
+            HttpResponse reused = postJson(cConfirmPath, body, technicianToken, cKey, Map.of());
+            assertThat(reused.statusCode()).as(body).isEqualTo(400);
+            assertThat(json(reused).get("code")).as(body).isEqualTo("VALIDATION_ERROR");
+        }
+        assertThat(idempotencyStore.claimCalls()).isEqualTo(claimsBeforeCInvalid);
+        assertThat(findRecord(cKey)).isEqualTo(completedC);
+        assertThat(permitRepository.allPermits()).hasSize(permitsAfterC);
+        assertThat(auditsWithAction("work_order.safety_confirmed")).hasSize(auditsAfterC);
+        HttpResponse replayC = postJson(cConfirmPath, cBody, technicianToken, cKey, Map.of());
+        assertThat(replayC.statusCode()).isEqualTo(200);
+        assertThat(replayC.headers().firstValue("Idempotent-Replay")).contains("true");
+        assertThat(json(replayC)).isEqualTo(json(created));
+
+        long rejectedOrderId = prepareAcceptedOrder(EQUIPMENT_B, "noise", "已拒绝重复审批成功键",
+                operatorToken, technicianId, technicianToken);
+        String rejectedConfirmPath = "/api/work-orders/" + rejectedOrderId + "/safety-confirmations";
+        String rejectedReviewPath = "/api/work-orders/" + rejectedOrderId + "/safety-permits/review";
+        assertThat(postJson(rejectedConfirmPath, fullConfirmBody(0, fullSatisfiedChecks()),
+                technicianToken, "rejected-key-confirm-0001", Map.of()).statusCode()).isEqualTo(200);
+        String rejectedReviewBody = reviewBody(1,
+                List.of(decision("shutdown_window", "reject", "缺少审批")));
+        String rejectedReviewKey = "rejected-key-review-success";
+        HttpResponse rejectedReview = postJson(rejectedReviewPath, rejectedReviewBody,
+                supervisorToken, rejectedReviewKey, Map.of());
+        assertThat(rejectedReview.statusCode()).isEqualTo(200);
+        IdempotencyRecord completedRejectedReview = findRecord(rejectedReviewKey);
+        int permitsAfterRejectedReview = permitRepository.allPermits().size();
+        int reviewAuditsAfter = auditsWithAction("work_order.safety_reviewed").size();
+        int claimsBeforeRejectedReuse = idempotencyStore.claimCalls();
+        String duplicateRejectedBody = reviewBody(2,
+                List.of(decision("shutdown_window", "reject", "再次拒绝")));
+        HttpResponse freshDuplicate = postJson(rejectedReviewPath, duplicateRejectedBody,
+                supervisorToken, "decided-rejected-fresh-0001", Map.of());
+        assertThat(freshDuplicate.statusCode()).isEqualTo(400);
+        assertThat(json(freshDuplicate).get("code")).isEqualTo("VALIDATION_ERROR");
+        HttpResponse reusedDuplicate = postJson(rejectedReviewPath, duplicateRejectedBody,
+                supervisorToken, rejectedReviewKey, Map.of());
+        assertThat(reusedDuplicate.statusCode()).isEqualTo(400);
+        assertThat(json(reusedDuplicate).get("code")).isEqualTo("VALIDATION_ERROR");
+        assertThat(idempotencyStore.claimCalls()).isEqualTo(claimsBeforeRejectedReuse);
+        assertThat(findRecord(rejectedReviewKey)).isEqualTo(completedRejectedReview);
+        assertThat(permitRepository.allPermits()).hasSize(permitsAfterRejectedReview);
+        assertThat(permitRepository.findLatestPermit(rejectedOrderId).orElseThrow().version())
+                .isEqualTo(2);
+        assertThat(auditsWithAction("work_order.safety_reviewed")).hasSize(reviewAuditsAfter);
+        HttpResponse replayRejectedReview = postJson(rejectedReviewPath, rejectedReviewBody,
+                supervisorToken, rejectedReviewKey, Map.of());
+        assertThat(replayRejectedReview.statusCode()).isEqualTo(200);
+        assertThat(replayRejectedReview.headers().firstValue("Idempotent-Replay")).contains("true");
+        assertThat(json(replayRejectedReview)).isEqualTo(json(rejectedReview));
+    }
+
+    @Test
     void longReviewCommentsAreTruncatedInAuditAfterButKeptVerbatimOnChecks() throws Exception {
         long workOrderId = prepareAcceptedOrder(EQUIPMENT_A, "overheat", "长审批意见",
                 operatorToken, technicianId, technicianToken);

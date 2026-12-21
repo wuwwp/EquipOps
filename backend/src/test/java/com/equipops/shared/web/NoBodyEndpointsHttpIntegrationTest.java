@@ -2,6 +2,7 @@ package com.equipops.shared.web;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import java.io.ByteArrayInputStream;
 import java.math.BigDecimal;
 import java.net.URI;
 import java.net.http.HttpClient;
@@ -185,6 +186,97 @@ class NoBodyEndpointsHttpIntegrationTest {
     }
 
     @Test
+    void formMultipartChunkedAndMalformedBodiesOnAllFourNoBodyEndpointsReturn400BeforeClaim()
+            throws Exception {
+        List<NoBodyEndpoint> endpoints = List.of(
+                new NoBodyEndpoint("accept", "/api/work-orders/500/accept", technicianToken),
+                new NoBodyEndpoint("submit", "/api/work-orders/501/submit-acceptance", technicianToken),
+                new NoBodyEndpoint("close", "/api/work-orders/502/close", supervisorToken),
+                new NoBodyEndpoint("release", "/api/reservations/" + reservationId + "/release",
+                        supervisorToken));
+        String multipartEmptyFile = "--EquipOpsBoundary\r\n"
+                + "Content-Disposition: form-data; name=\"file\"; filename=\"empty.txt\"\r\n"
+                + "Content-Type: text/plain\r\n\r\n\r\n"
+                + "--EquipOpsBoundary--\r\n";
+        List<RawBodyCase> cases = List.of(
+                new RawBodyCase("form-empty-pair", "application/x-www-form-urlencoded", "&", false),
+                new RawBodyCase("form-equals", "application/x-www-form-urlencoded", "=", false),
+                new RawBodyCase("form-key-value", "application/x-www-form-urlencoded", "a=1", false),
+                new RawBodyCase("form-empty-pairs", "application/x-www-form-urlencoded", "&&=&", false),
+                new RawBodyCase("multipart-empty-file",
+                        "multipart/form-data; boundary=EquipOpsBoundary", multipartEmptyFile, false),
+                new RawBodyCase("multipart-illegal",
+                        "multipart/form-data; boundary=EquipOpsBoundary", "not a multipart body", false),
+                new RawBodyCase("multipart-missing-boundary",
+                        "multipart/form-data", "anything", false),
+                new RawBodyCase("invalid-content-type-charset",
+                        "application/x-www-form-urlencoded; charset=no-such-charset", "a=1", false),
+                new RawBodyCase("chunked-form-non-empty",
+                        "application/x-www-form-urlencoded", "&", true));
+        int sequence = 0;
+        List<String> orderStatusesBefore = orderStatuses();
+        for (NoBodyEndpoint endpoint : endpoints) {
+            for (RawBodyCase variant : cases) {
+                String key = "nobody-raw-" + endpoint.name() + "-" + variant.name() + "-" + (++sequence);
+                int claimsBefore = idempotencyStore.claimCalls();
+                int auditsBefore = auditLogSize();
+                HttpResponse<String> response = sendStreamBody(
+                        endpoint.path(), variant.body(), variant.contentType(),
+                        endpoint.token(), key, variant.chunked());
+                assertThat(response.statusCode())
+                        .as("%s %s", endpoint.name(), variant.name())
+                        .isEqualTo(400);
+                assertThat(json(response).get("code"))
+                        .as("%s %s", endpoint.name(), variant.name())
+                        .isEqualTo("VALIDATION_ERROR");
+                assertThat(idempotencyStore.claimCalls())
+                        .as("%s %s", endpoint.name(), variant.name())
+                        .isEqualTo(claimsBefore);
+                assertThat(idempotencyStore.allRecords())
+                        .noneMatch(record -> record.idempotencyKey().equals(key));
+                assertThat(orderStatuses()).isEqualTo(orderStatusesBefore);
+                assertThat(inventoryRepository.findReservationById(reservationId).orElseThrow().status())
+                        .isEqualTo("active");
+                assertThat(auditLogSize()).isEqualTo(auditsBefore);
+            }
+        }
+    }
+
+    @Test
+    void chunkedZeroByteBodyOnAllFourNoBodyEndpointsIsAcceptedAsEmpty() throws Exception {
+        assertChunkedEmptySuccess("POST /api/work-orders/{id}/accept",
+                "/api/work-orders/500/accept", technicianToken, "chunked-accept-empty-0001");
+        resetData();
+        assertChunkedEmptySuccess("POST /api/work-orders/{id}/submit-acceptance",
+                "/api/work-orders/501/submit-acceptance", technicianToken,
+                "chunked-submit-empty-0001");
+        resetData();
+        assertChunkedEmptySuccess("POST /api/work-orders/{id}/close",
+                "/api/work-orders/502/close", supervisorToken, "chunked-close-empty-0001");
+        resetData();
+        assertChunkedEmptySuccess("POST /api/reservations/{id}/release",
+                "/api/reservations/" + reservationId + "/release", supervisorToken,
+                "chunked-release-empty-0001");
+    }
+
+    private void assertChunkedEmptySuccess(String endpoint, String path, String token, String key)
+            throws Exception {
+        HttpResponse<String> response = sendStreamBody(
+                path, "", "application/x-www-form-urlencoded", token, key, true);
+        assertThat(response.statusCode()).as(endpoint).isEqualTo(200);
+        IdempotencyRecord record = idempotencyStore.allRecords().stream()
+                .filter(item -> item.idempotencyKey().equals(key))
+                .findFirst().orElseThrow();
+        assertThat(record.requestHash()).isEqualTo(HashService.requestHash("POST", path, null, null));
+    }
+
+    private List<String> orderStatuses() {
+        return workOrderRepository.allOrders().stream()
+                .map(order -> order.id() + ":" + order.status())
+                .toList();
+    }
+
+    @Test
     void emptyBodySuccessKeepsIdempotencyRequestBodyNullForAllFourNoBodyEndpoints()
             throws Exception {
         assertEmptyBodySuccess("POST /api/work-orders/{id}/accept",
@@ -256,6 +348,23 @@ class NoBodyEndpointsHttpIntegrationTest {
         return httpClient.send(builder.build(), HttpResponse.BodyHandlers.ofString());
     }
 
+    private HttpResponse<String> sendStreamBody(String path, String body, String contentType,
+                                                String token, String key, boolean chunked) throws Exception {
+        byte[] bytes = body.getBytes(StandardCharsets.UTF_8);
+        HttpRequest.BodyPublisher publisher = chunked
+                ? HttpRequest.BodyPublishers.ofInputStream(() -> new ByteArrayInputStream(bytes))
+                : HttpRequest.BodyPublishers.ofByteArray(bytes);
+        HttpRequest.Builder builder = HttpRequest.newBuilder(
+                        URI.create("http://localhost:" + port + path))
+                .header("Idempotency-Key", key)
+                .header("Authorization", "Bearer " + token)
+                .POST(publisher);
+        if (contentType != null) {
+            builder.header("Content-Type", contentType);
+        }
+        return httpClient.send(builder.build(), HttpResponse.BodyHandlers.ofString());
+    }
+
     private HttpResponse<String> sendNoBody(String path, String token, String key) throws Exception {
         HttpRequest.Builder builder = HttpRequest.newBuilder(
                         URI.create("http://localhost:" + port + path))
@@ -274,6 +383,9 @@ class NoBodyEndpointsHttpIntegrationTest {
     }
 
     private record BodyVariant(String name, String contentType, String body) {
+    }
+
+    private record RawBodyCase(String name, String contentType, String body, boolean chunked) {
     }
 
     @TestConfiguration(proxyBeanMethods = false)

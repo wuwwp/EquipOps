@@ -104,6 +104,23 @@ class LegacyFutureDowntimeUpgradeMySqlIntegrationTest {
         assertThat(toInstant(jdbcTemplate.queryForObject(
                 "select ended_at from downtime where id = 702", LocalDateTime.class)))
                 .isAfterOrEqualTo(T0);
+        // 703: started_at is normal, only ended_at precedes started_at -> second
+        // V6 update must clamp ended_at exactly to started_at.
+        assertThat(toInstant(jdbcTemplate.queryForObject(
+                "select started_at from downtime where id = 703", LocalDateTime.class)))
+                .isEqualTo(T0);
+        assertThat(toInstant(jdbcTemplate.queryForObject(
+                "select ended_at from downtime where id = 703", LocalDateTime.class)))
+                .isEqualTo(T0);
+        // 704: first V6 update moves future started_at back to created_at; its
+        // original ended_at still precedes the corrected start, so the second
+        // update must clamp ended_at exactly to the corrected started_at.
+        assertThat(toInstant(jdbcTemplate.queryForObject(
+                "select started_at from downtime where id = 704", LocalDateTime.class)))
+                .isEqualTo(T0);
+        assertThat(toInstant(jdbcTemplate.queryForObject(
+                "select ended_at from downtime where id = 704", LocalDateTime.class)))
+                .isEqualTo(T0);
 
         String supervisorToken = jwtTokenService.issue(
                 7L, "supervisor_upgrade", Role.SUPERVISOR.code(), null).value();
@@ -246,6 +263,10 @@ class LegacyFutureDowntimeUpgradeMySqlIntegrationTest {
                 + "(701, 200, '" + FUTURE_EVENT + "', null, '未来停机', 'manual_report', 'active', "
                 + "'2026-12-17 01:00:00.000'), "
                 + "(702, 300, '" + FUTURE_EVENT + "', '2026-12-17 01:02:00.000', '已结束异常', "
+                + "'manual_report', 'ended', '2026-12-17 01:00:00.000'), "
+                + "(703, 300, '2026-12-17 01:00:00.000', '2026-12-17 00:59:00.000', '仅结束时间异常', "
+                + "'manual_report', 'ended', '2026-12-17 01:00:00.000'), "
+                + "(704, 300, '" + FUTURE_EVENT + "', '2026-12-17 00:58:00.000', '校正后仍为负区间', "
                 + "'manual_report', 'ended', '2026-12-17 01:00:00.000')");
         execute(connection, "insert into downtime_work_order (downtime_id, work_order_id, "
                 + "relation_type, created_at) values "

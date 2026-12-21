@@ -65,6 +65,7 @@ public class ReservationActionController {
                 user.id(), ISSUE_ENDPOINT, idempotencyKey, "POST",
                 httpRequest.getRequestURI(), httpRequest.getQueryString(), rawBody);
         ReservationSnapshotHolder snapshotHolder = new ReservationSnapshotHolder();
+        inventoryService.captureReservationSnapshot(reservationId, snapshotHolder);
         IdempotencyResult<ReservationMutationResponse> result = idempotentCommandExecutor.execute(
                 request,
                 ReservationMutationResponse.class,
@@ -94,6 +95,7 @@ public class ReservationActionController {
                 user.id(), RETURN_ENDPOINT, idempotencyKey, "POST",
                 httpRequest.getRequestURI(), httpRequest.getQueryString(), rawBody);
         ReservationSnapshotHolder snapshotHolder = new ReservationSnapshotHolder();
+        inventoryService.captureReservationSnapshot(reservationId, snapshotHolder);
         IdempotencyResult<ReservationMutationResponse> result = idempotentCommandExecutor.execute(
                 request,
                 ReservationMutationResponse.class,
@@ -123,6 +125,7 @@ public class ReservationActionController {
                 user.id(), RELEASE_ENDPOINT, idempotencyKey, "POST",
                 httpRequest.getRequestURI(), httpRequest.getQueryString(), null);
         ReservationSnapshotHolder snapshotHolder = new ReservationSnapshotHolder();
+        inventoryService.captureReservationSnapshot(reservationId, snapshotHolder);
         IdempotencyResult<ReservationMutationResponse> result = idempotentCommandExecutor.execute(
                 request,
                 ReservationMutationResponse.class,

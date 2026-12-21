@@ -31,7 +31,7 @@
 | C-01 | **同一被派维修工**同时对同一张“已派单”工单发 10 个接单请求（不同幂等 key） | 10 | 1 个 200 成功；9 个 409 `INVALID_TRANSITION`（工单已非 `assigned`）；最终 `accepted`，`assigned_to` 唯一 |
 | C-01b | 非被派维修工（另一维修工）调用同一张“已派单”工单的 `/accept`（另一个 key） | 1 | 404（不在其数据范围；不是 409/403）；工单仍 `assigned` 且 `assigned_to` 不变 |
 | C-02 | 10 个请求同时预占仅剩 1 件的备件（不同幂等 key） | 10 | 1 个 201 成功；9 个 409；`reserved=1`、`available=0`、`on_hand=1` |
-| C-03 | 两个请求同时发料同一预占（数量都 ≤ 剩余） | 2 | 1 个成功；另 1 个 409；`reserved_quantity` 不为负；`stock_movement` 只有 1 条 issue 成功记录 |
+| C-03 | 两个请求同时发料同一预占（数量都 ≤ 剩余；首次预占快照在静态校验后、幂等 claim 前固化，阻塞在 claim/业务锁与 1205/1213 重试期间另一请求先提交时仍唯一成功） | 2 | 1 个成功；另 1 个 409；`reserved_quantity` 不为负；`stock_movement` 只有 1 条 issue 成功记录 |
 | C-04 | 同一设备同故障 10 个并发告警（不同 `source_event_id`，300 秒内） | 10 | 只建 1 张开放工单：首个 201，其余 9 个 200 返回原工单；`work_order_source_event` 有 10 行关联（唯一 `(source_type, source_event_id)`） |
 | C-04b | 同一 `(source_type, source_event_id)` 重复到达 10 次（同 payload_hash） | 10 | 只建 1 张工单、1 行来源事件；重复请求返回原工单，状态码 200，`duplicate=true` |
 | C-04c | 同一 `(source_type, source_event_id)` 但 payload_hash 不同 | 2 | 1 个成功；另 1 个 409 `SOURCE_EVENT_CONFLICT` |
@@ -252,6 +252,18 @@
 - **P2-06 安全许可 claim 前预检**：缺少合法阻断项、二/三项不完整集合、C 类非 `loto`/多余项、完整集合含审批项，及最新版本已批准/已拒绝项重复审批，用新键与已完成成功键均返回 400 且 claim 次数不增加、许可版本与审计不变；原成功请求仍精确幂等重放；OpenAPI 输入枚举拆分为 `SafetyBlockingCheckCode` / `SafetyApprovalCheckCode`。
 - **P3-01 无 body 接口**：`accept`/`submit-acceptance`/`close`/`release` 缺失 `Content-Type`、`text/plain`、`application/json`、空白字节、非空 JSON 均返回 400 `VALIDATION_ERROR` 且不 claim；空请求体成功且幂等请求体哈希等于 `null` body；JSON-body 接口 415 规则回归不变。
 - **P3-02 库存累计上限**：预占在合法最大累计值（`DECIMAL(20,2)` 内）再增加 0.01 返回 409 `STOCK_LIMIT_EXCEEDED`，普通库存不足仍返回 409 `INSUFFICIENT_STOCK`；测试夹具不再构造超出 `DECIMAL(20,2)` 的值。
+
+### 6.14 第四轮审计回归（P1-01～P3-02）
+
+- **P1-01 媒体过滤路径与 MVC 一致**：根路径与 `server.servlet.context-path=/equipops` 下的写请求、含合法百分号编码路径段（编码 id/动作，如 `/api/work-orders/%35%30%30/%64ispatch`、`%61ccept`）的 JSON 与无 body 路由均与 MVC 一致受检；不兼容 `Accept` 返回 406、非 JSON `Content-Type` 返回 415 且 claim 次数、业务表、审计、幂等记录无变化，同键合法重试真正执行；成功 JSON 响应 `Content-Type` 为 `application/json`。
+- **P1-02 首次预占快照前置**：预占 2.00 时两个不同幂等键并发各发 1.00；后到请求在 claim 前已固化首次快照，分别阻塞在 claim（正常等待）、claim 阶段注入 1205/1213、业务锁阶段注入 1205/1213，先到请求完整提交后放行 → 仅一个 200、另一个 409 `RESERVATION_EXCEEDED`，仅一条 `issue` 流水和一条成功审计；已完成成功键在后续进度变化后仍精确重放；退库/释放与发料/释放交错阻塞时同样冲突；顺序两次部分发料均成功保持。
+- **P1-03 无 body 接口原始流前置判空**：四接口在控制器绑定/multipart 解析前由过滤器检查原始流；`application/x-www-form-urlencoded`（含解析为空参数集合的 `&`/`=`/`&&=&`）、合法 multipart 与空文件 part、非法 multipart、非法 `Content-Type`、chunked 非空均返回 400 `VALIDATION_ERROR`，claim 次数为 0，业务/审计/幂等无变化；chunked 真正零字节体成功且幂等请求体哈希等于 `null` body。
+- **P2-01 Accept 逐头严格解析**：跨头未闭合引号（不因逗号拼接变成合法）、重复 q、非法 q（四位小数/非数字）、`application/json;profile=exp;q=1, application/json;q=0`、仅带媒体参数的 JSON 范围、超过 50 个媒体范围均返回 406 `NOT_ACCEPTABLE` 且零 claim/零业务副作用；精确 `q=0` 压过通配符保持；失败后用同键合法请求真正执行。
+- **P2-02 V4 异常审计 ID 与开放暂停回退**：真实 MySQL 升级测试拆分验证仅缺暂停审计、仅缺发料审计、重复暂停审计、重复发料审计、`pause_id`/`movement_id` 的 JSON null/非数字/带数字前缀/浮点/超范围 ID、V3→最新与 V2→最新升级；严格模式下升级不报错且非法证据不参与匹配、统一保守回退；开放暂停回退后新发料前 `/continue-repair` 返回 409 `CONTINUE_CONDITION_NOT_MET`，新发料（更大 issue 流水 ID）后可恢复。
+- **P2-03 事件窗口最终取时**：人工报修/外部告警/模拟告警分别构造设备锁不阻塞、已有开放工单行锁阻塞使 `occurred_at` 从恰好 24h 变为超窗 → 400 `EVENT_TIME_OUT_OF_RANGE`，业务表/停机/关联/审计/幂等记录均无变化；人工报修缺省 `occurred_at` 在工单锁等待后采用最终 `now`（事件、来源事件、停机、审计同用最终时间）。
+- **P2-04 许可预检数据范围**：不存在、他人 A/B、他人 C 工单分别提交合法 `loto` 单项与完整五项均统一 404 `NOT_FOUND`，无许可/审计副作用；本人（受派人）错误集合仍 claim 前 400 且 claim 次数不增；原成功请求精确幂等重放。
+- **P3-01 V6 结束时间校正**：真实 MySQL V2→最新升级新增仅 `ended_at < started_at`（开始正常）与第一次校正后仍 `ended_at < started_at` 的停机记录，断言升级后 `ended_at` 精确等于校正后 `started_at`、区间非负。
+- **P3-02 许可测试矩阵补齐**：C 类非法/多余检查项分别用新键与已完成成功键返回 400、claim 次数不增、原成功记录/许可版本/审计不变且原请求精确重放；已拒绝审批项重复审批用新键与已完成成功键同样 400、claim 次数不增、最新版本与审计不变且原请求精确重放。
 
 ## 7. 故障注入（Agent/工具）与状态唯一断言
 

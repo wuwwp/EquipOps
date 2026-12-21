@@ -48,6 +48,7 @@ import com.equipops.testsupport.InMemoryWorkOrderRepository;
 import com.equipops.testsupport.MutableClock;
 import com.equipops.testsupport.RecordingAuditRecorder;
 import com.equipops.testsupport.TestTransactionRunner;
+import com.equipops.workorder.WorkOrderRepository.WorkOrderRecord;
 
 import tools.jackson.databind.json.JsonMapper;
 
@@ -85,7 +86,7 @@ class EventTimeWindowRecheckHttpIntegrationTest {
     private InMemoryUserRepository userRepository;
 
     @Autowired
-    private InMemoryWorkOrderRepository workOrderRepository;
+    private GatedWorkOrderRepository workOrderRepository;
 
     @Autowired
     private InMemoryIntakeRepository intakeRepository;
@@ -258,6 +259,69 @@ class EventTimeWindowRecheckHttpIntegrationTest {
         assertThat(downtimeById(existingForLate).startedAt()).isEqualTo(T0);
     }
 
+    @Test
+    void eventWindowIsRecheckedAfterOpenWorkOrderLockWaitForAllThreeEntrypoints() throws Exception {
+        long openOrderId = 8000L;
+        workOrderRepository.seedExistingOrder(new WorkOrderRecord(
+                openOrderId, "WO-20261217-8000", 103L, "air_compressor", "A", "manual_report",
+                "overheat", null, "urgent", "pending_dispatch", "已有开放工单", "种子",
+                false, operatorId, T0.minusSeconds(7200)));
+
+        Counts manualBefore = counts();
+        workOrderRepository.arm(103L, "overheat");
+        HttpResponse<String> manualOutOfWindow = sendWorkOrderGated(() ->
+                postManual("manual-wo-lock-late", manualBody(103L, EXACT_24H_UTC, false), operatorToken));
+        assertOutOfWindow(manualOutOfWindow, manualBefore);
+        assertThat(workOrderRepository.findById(openOrderId).orElseThrow().status())
+                .isEqualTo("pending_dispatch");
+
+        String equipmentCode103 = catalogRepository.findEquipmentById(103L).orElseThrow().assetCode();
+        Counts alarmBefore = counts();
+        workOrderRepository.arm(103L, "overheat");
+        HttpResponse<String> alarmOutOfWindow = sendWorkOrderGated(() -> postAlarm(
+                alarmBody(equipmentCode103, UUID.randomUUID().toString(), EXACT_24H_OFFSET, false)));
+        assertOutOfWindow(alarmOutOfWindow, alarmBefore);
+
+        Counts simulatedBefore = counts();
+        workOrderRepository.arm(103L, "overheat");
+        HttpResponse<String> simulatedOutOfWindow = sendWorkOrderGated(() ->
+                postSimulated(103L, EXACT_24H_OFFSET, false, "sim-wo-lock-late"));
+        assertOutOfWindow(simulatedOutOfWindow, simulatedBefore);
+        assertThat(catalogRepository.findEquipmentById(103L).orElseThrow().status()).isEqualTo("running");
+    }
+
+    @Test
+    void manualReportDefaultOccurredAtUsesFinalNowAfterWorkOrderLockWait() throws Exception {
+        workOrderRepository.arm(102L, "overheat");
+        Instant finalNow = T0.plusSeconds(2);
+        HttpResponse<String> response = sendWorkOrderGatedAt(finalNow, () ->
+                postManual("manual-default-final-now", manualBody(102L, null, true), operatorToken));
+        assertThat(response.statusCode()).isEqualTo(201);
+        assertThat(intakeRepository.equipmentEvents().getFirst().event().occurredAt())
+                .isEqualTo(finalNow);
+        assertThat(intakeRepository.equipmentEvents().getFirst().event().receivedAt())
+                .isEqualTo(finalNow);
+        assertThat(intakeRepository.sourceEvents().getFirst().eventTime()).isEqualTo(finalNow);
+        assertThat(downtimeRepository.downtimes()).singleElement()
+                .satisfies(downtime -> assertThat(downtime.startedAt()).isEqualTo(finalNow));
+    }
+
+    private HttpResponse<String> sendWorkOrderGated(Callable<HttpResponse<String>> request) throws Exception {
+        return sendWorkOrderGatedAt(T0.plusSeconds(1), request);
+    }
+
+    private HttpResponse<String> sendWorkOrderGatedAt(Instant advancedNow,
+                                                     Callable<HttpResponse<String>> request) throws Exception {
+        Future<HttpResponse<String>> future = executor.submit(request);
+        assertThat(workOrderRepository.awaitLockEntered()).isTrue();
+        clock.setInstant(advancedNow);
+        workOrderRepository.releaseLock();
+        HttpResponse<String> response = future.get(5, TimeUnit.SECONDS);
+        workOrderRepository.disarm();
+        clock.setInstant(T0);
+        return response;
+    }
+
     private void assertOutOfWindow(HttpResponse<String> response, Counts before) throws Exception {
         assertThat(response.statusCode()).isEqualTo(400);
         Map<String, Object> body = jsonMapper.readValue(response.body(), Map.class);
@@ -324,7 +388,9 @@ class EventTimeWindowRecheckHttpIntegrationTest {
         body.put("fault_type_code", "overheat");
         body.put("description", "事件窗口复核");
         body.put("is_downtime", isDowntime);
-        body.put("occurred_at", occurredAt);
+        if (occurredAt != null) {
+            body.put("occurred_at", occurredAt);
+        }
         return jsonMapper.writeValueAsString(body);
     }
 
@@ -446,6 +512,51 @@ class EventTimeWindowRecheckHttpIntegrationTest {
         }
     }
 
+    static final class GatedWorkOrderRepository extends InMemoryWorkOrderRepository {
+
+        private volatile long gatedEquipmentId = -1L;
+        private volatile String gatedFaultTypeCode;
+        private volatile CountDownLatch lockEntered = new CountDownLatch(1);
+        private volatile CountDownLatch releaseLock = new CountDownLatch(1);
+
+        void arm(long equipmentId, String faultTypeCode) {
+            gatedEquipmentId = equipmentId;
+            gatedFaultTypeCode = faultTypeCode;
+            lockEntered = new CountDownLatch(1);
+            releaseLock = new CountDownLatch(1);
+        }
+
+        void disarm() {
+            gatedEquipmentId = -1L;
+            gatedFaultTypeCode = null;
+        }
+
+        boolean awaitLockEntered() throws InterruptedException {
+            return lockEntered.await(5, TimeUnit.SECONDS);
+        }
+
+        void releaseLock() {
+            releaseLock.countDown();
+        }
+
+        @Override
+        public Optional<WorkOrderRecord> findOpenByDedupKeyForUpdate(long equipmentId, String faultTypeCode) {
+            if (equipmentId == gatedEquipmentId
+                    && faultTypeCode != null && faultTypeCode.equals(gatedFaultTypeCode)) {
+                lockEntered.countDown();
+                try {
+                    if (!releaseLock.await(5, TimeUnit.SECONDS)) {
+                        throw new IllegalStateException("work order lock gate timeout");
+                    }
+                } catch (InterruptedException exception) {
+                    Thread.currentThread().interrupt();
+                    throw new IllegalStateException("interrupted at work order lock gate", exception);
+                }
+            }
+            return super.findOpenByDedupKeyForUpdate(equipmentId, faultTypeCode);
+        }
+    }
+
     @TestConfiguration(proxyBeanMethods = false)
     static class TestConfig {
 
@@ -469,8 +580,8 @@ class EventTimeWindowRecheckHttpIntegrationTest {
 
         @Bean
         @Primary
-        InMemoryWorkOrderRepository inMemoryWorkOrderRepository() {
-            return new InMemoryWorkOrderRepository();
+        GatedWorkOrderRepository gatedWorkOrderRepository() {
+            return new GatedWorkOrderRepository();
         }
 
         @Bean

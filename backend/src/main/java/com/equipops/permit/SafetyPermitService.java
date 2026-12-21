@@ -382,21 +382,32 @@ public class SafetyPermitService {
         return new PermitHistory(latestVersion, permits);
     }
 
-    public void validateConfirmationRequest(long workOrderId, String rawBody) {
+    public void validateConfirmationRequest(long workOrderId, String rawBody, PermitActor actor) {
         if (workOrderId < 1) {
             throw ApiException.badRequest("工单 ID 不合法");
         }
         ValidatedConfirmation confirmation = validateConfirmationStructure(
                 parseRaw(rawBody, SafetyConfirmationRequest.class));
-        permitRepository.findWorkOrderSlaClass(workOrderId).ifPresent(slaClass -> {
-            String riskLevel = riskLevelFor(slaClass);
-            Set<String> required = new HashSet<>(requiredBlockingFor(riskLevel));
-            Set<String> submitted = new HashSet<>();
-            confirmation.checks().forEach(check -> submitted.add(check.code()));
-            if (!submitted.equals(required)) {
-                throw ApiException.badRequest("checks 必须严格等于设备等级要求的检查项集合");
-            }
-        });
+        // Unlocked pre-check: only validate the SLA-class check set when the
+        // work order exists and the current technician is its assignee. Missing
+        // or out-of-scope work orders must not be distinguishable here through
+        // 400 vs 404/class differences; the locked path remains authoritative
+        // and returns a uniform 404.
+        if (actor == null || !"technician".equals(actor.role())) {
+            return;
+        }
+        permitRepository.findWorkOrderScope(workOrderId)
+                .filter(scope -> scope.assignedTo() != null
+                        && scope.assignedTo().equals(actor.userId()))
+                .ifPresent(scope -> {
+                    String riskLevel = riskLevelFor(scope.slaClass());
+                    Set<String> required = new HashSet<>(requiredBlockingFor(riskLevel));
+                    Set<String> submitted = new HashSet<>();
+                    confirmation.checks().forEach(check -> submitted.add(check.code()));
+                    if (!submitted.equals(required)) {
+                        throw ApiException.badRequest("checks 必须严格等于设备等级要求的检查项集合");
+                    }
+                });
     }
 
     public void validateReviewRequest(long workOrderId, String rawBody) {

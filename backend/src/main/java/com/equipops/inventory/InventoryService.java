@@ -23,6 +23,7 @@ import com.equipops.inventory.InventoryRepository.WorkOrderScopeRecord;
 import com.equipops.inventory.SparePartReceiveOperation.ReceiveOutcome;
 import com.equipops.shared.audit.AuditEntry;
 import com.equipops.shared.audit.AuditRecorder;
+import com.equipops.shared.idempotency.TransactionLockRetry;
 import com.equipops.shared.web.ApiException;
 import com.equipops.shared.web.StrictJson;
 import com.equipops.shared.web.StrictRequestBody;
@@ -236,6 +237,40 @@ public class InventoryService {
             throw ApiException.badRequest("预占 ID 不合法");
         }
         parseQuantityRequest(rawBody);
+    }
+
+    /**
+     * Fixes the first unlocked reservation snapshot for a single logical
+     * issue/return/release command after static validation and before the
+     * possibly blocking idempotency claim. Replaying a completed key still
+     * short-circuits in the idempotency executor; the locked path remains the
+     * authoritative progress check and always compares against this snapshot.
+     */
+    public void captureReservationSnapshot(long reservationId, ReservationSnapshotHolder snapshotHolder) {
+        if (reservationId < 1) {
+            throw ApiException.badRequest("预占 ID 不合法");
+        }
+        if (snapshotHolder == null) {
+            throw new IllegalArgumentException("snapshotHolder is required");
+        }
+        int retries = 0;
+        while (true) {
+            try {
+                ReservationRecord snapshot = inventoryRepository.findReservationById(reservationId)
+                        .orElseThrow(() -> ApiException.notFound("预占不存在"));
+                snapshotHolder.capture(snapshot);
+                return;
+            } catch (RuntimeException exception) {
+                if (!TransactionLockRetry.isRetryableLockFailure(exception)) {
+                    throw exception;
+                }
+                if (retries < TransactionLockRetry.MAX_LOCK_RETRIES) {
+                    retries++;
+                    continue;
+                }
+                throw TransactionLockRetry.concurrentConflict();
+            }
+        }
     }
 
     public void validateReleaseRequest(long reservationId, String rawBody) {

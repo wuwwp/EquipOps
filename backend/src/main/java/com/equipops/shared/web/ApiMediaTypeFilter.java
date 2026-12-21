@@ -1,6 +1,9 @@
 package com.equipops.shared.web;
 
+import java.io.BufferedReader;
+import java.io.ByteArrayInputStream;
 import java.io.IOException;
+import java.io.StringReader;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.Collections;
@@ -10,7 +13,9 @@ import java.util.Map;
 import java.util.regex.Pattern;
 
 import jakarta.servlet.FilterChain;
+import jakarta.servlet.ReadListener;
 import jakarta.servlet.ServletException;
+import jakarta.servlet.ServletInputStream;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletRequestWrapper;
 import jakarta.servlet.http.HttpServletResponse;
@@ -20,35 +25,65 @@ import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.InvalidMediaTypeException;
 import org.springframework.http.MediaType;
+import org.springframework.http.server.PathContainer;
+import org.springframework.http.server.RequestPath;
 import org.springframework.stereotype.Component;
 import org.springframework.web.filter.OncePerRequestFilter;
+import org.springframework.web.util.ServletRequestPathUtils;
+import org.springframework.web.util.pattern.PathPattern;
+import org.springframework.web.util.pattern.PathPatternParser;
 
 import tools.jackson.databind.json.JsonMapper;
 
 /**
- * Pre-negotiates media types for every /api/** request before Spring MVC
- * handlers and idempotency claim/execution run: incompatible Accept -> 406,
- * non-JSON Content-Type on JSON-body endpoints -> 415, always with the unified
- * JSON error envelope. The four no-body endpoints leave Content-Type checking
- * to the strict raw-body guard so any non-empty bytes return 400.
+ * Pre-negotiates media types for every application-relative /api/** request
+ * before Spring MVC handlers and idempotency claim/execution run:
+ * incompatible Accept -> 406, non-JSON Content-Type on JSON-body endpoints ->
+ * 415, always with the unified JSON error envelope. Route matching uses the
+ * same MVC RequestPath + PathPattern semantics (context path stripped, path
+ * segments decoded individually), so non-root context paths and valid
+ * percent-encoded segments are classified exactly like MVC routes.
+ *
+ * The four no-body endpoints are checked against the raw request stream here,
+ * before MVC parameter binding or multipart parsing: a known positive
+ * Content-Length is rejected immediately; unknown length/chunked requests are
+ * read to determine whether any raw byte exists. Confirmed empty bodies are
+ * wrapped so downstream handlers and idempotency hashing see a truly empty
+ * body.
  */
 @Component
 @Order(-90) // after Spring Security (-100) so 401/403 win; before MVC and idempotency
 public class ApiMediaTypeFilter extends OncePerRequestFilter {
 
-    private static final List<Pattern> JSON_BODY_ENDPOINTS = List.of(
-            Pattern.compile("^/api/auth/login$"),
-            Pattern.compile("^/api/work-orders$"),
-            Pattern.compile("^/api/work-orders/[^/]+/(dispatch|safety-confirmations|safety-permits/review|start|pause|continue-repair|repair-record|acceptance|cancel|reservations)$"),
-            Pattern.compile("^/api/integrations/alarms$"),
-            Pattern.compile("^/api/equipment/[^/]+/simulated-alarms$"),
-            Pattern.compile("^/api/source-events/[^/]+/dedup-review$"),
-            Pattern.compile("^/api/spare-parts/[^/]+/receive$"),
-            Pattern.compile("^/api/reservations/[^/]+/(issue|return)$"));
+    private static final PathPatternParser PATH_PATTERN_PARSER = PathPatternParser.defaultInstance;
+    private static final PathPattern API_SCOPE = PATH_PATTERN_PARSER.parse("/api/**");
+    private static final int MAX_MEDIA_RANGES = 50;
 
-    private static final List<Pattern> NO_BODY_ENDPOINTS = List.of(
-            Pattern.compile("^/api/work-orders/[^/]+/(accept|submit-acceptance|close)$"),
-            Pattern.compile("^/api/reservations/[^/]+/release$"));
+    private static final List<Route> JSON_BODY_ROUTES = List.of(
+            route("POST", "/api/auth/login"),
+            route("POST", "/api/work-orders"),
+            route("POST", "/api/work-orders/{id}/dispatch"),
+            route("POST", "/api/work-orders/{id}/safety-confirmations"),
+            route("POST", "/api/work-orders/{id}/safety-permits/review"),
+            route("POST", "/api/work-orders/{id}/start"),
+            route("POST", "/api/work-orders/{id}/pause"),
+            route("POST", "/api/work-orders/{id}/continue-repair"),
+            route("POST", "/api/work-orders/{id}/repair-record"),
+            route("POST", "/api/work-orders/{id}/acceptance"),
+            route("POST", "/api/work-orders/{id}/cancel"),
+            route("POST", "/api/work-orders/{id}/reservations"),
+            route("POST", "/api/integrations/alarms"),
+            route("POST", "/api/equipment/{id}/simulated-alarms"),
+            route("POST", "/api/source-events/{id}/dedup-review"),
+            route("POST", "/api/spare-parts/{id}/receive"),
+            route("POST", "/api/reservations/{id}/issue"),
+            route("POST", "/api/reservations/{id}/return"));
+
+    private static final List<Route> NO_BODY_ROUTES = List.of(
+            route("POST", "/api/work-orders/{id}/accept"),
+            route("POST", "/api/work-orders/{id}/submit-acceptance"),
+            route("POST", "/api/work-orders/{id}/close"),
+            route("POST", "/api/reservations/{id}/release"));
 
     private static final Pattern QVALUE_PATTERN = Pattern.compile(
             "^(?:0(?:\\.\\d{0,3})?|1(?:\\.0{0,3})?)$");
@@ -61,17 +96,28 @@ public class ApiMediaTypeFilter extends OncePerRequestFilter {
 
     @Override
     protected boolean shouldNotFilter(HttpServletRequest request) {
-        return !request.getRequestURI().startsWith("/api/");
+        return !isApiRequest(request);
     }
 
     @Override
     protected void doFilterInternal(HttpServletRequest request, HttpServletResponse response, FilterChain filterChain)
             throws ServletException, IOException {
+        RequestPath requestPath = ServletRequestPathUtils.parse(request);
+        PathContainer path = requestPath.pathWithinApplication();
         if (!acceptsJson(request)) {
             writeError(response, HttpStatus.NOT_ACCEPTABLE, "NOT_ACCEPTABLE", "不支持的响应媒体类型");
             return;
         }
-        if (!contentTypeAllowed(request)) {
+        if (isRouteMatch(path, request.getMethod(), NO_BODY_ROUTES)) {
+            if (hasNonEmptyRawBody(request)) {
+                writeError(response, HttpStatus.BAD_REQUEST, "VALIDATION_ERROR", "该接口不接受请求体");
+                return;
+            }
+            filterChain.doFilter(
+                    new EmptyBodyRequestWrapper(new JsonAcceptRequestWrapper(request)), response);
+            return;
+        }
+        if (!contentTypeAllowed(request, path)) {
             writeError(response, HttpStatus.UNSUPPORTED_MEDIA_TYPE, "UNSUPPORTED_MEDIA_TYPE",
                     "不支持的请求媒体类型");
             return;
@@ -82,28 +128,45 @@ public class ApiMediaTypeFilter extends OncePerRequestFilter {
         filterChain.doFilter(new JsonAcceptRequestWrapper(request), response);
     }
 
+    private static boolean isApiRequest(HttpServletRequest request) {
+        try {
+            RequestPath requestPath = ServletRequestPathUtils.parse(request);
+            return API_SCOPE.matches(requestPath.pathWithinApplication());
+        } catch (RuntimeException exception) {
+            return false;
+        }
+    }
+
     private static boolean acceptsJson(HttpServletRequest request) {
         Enumeration<String> headerValues = request.getHeaders(HttpHeaders.ACCEPT);
-        List<String> values = new ArrayList<>();
-        if (headerValues != null) {
-            while (headerValues.hasMoreElements()) {
-                String value = headerValues.nextElement();
-                if (value != null && !value.isBlank()) {
-                    values.add(value);
-                }
-            }
-        }
-        if (values.isEmpty()) {
+        if (headerValues == null) {
             return true;
         }
-        List<MediaType> mediaTypes;
-        try {
-            mediaTypes = MediaType.parseMediaTypes(String.join(",", values));
-        } catch (InvalidMediaTypeException exception) {
-            return false;
+        List<MediaType> mediaTypes = new ArrayList<>();
+        while (headerValues.hasMoreElements()) {
+            String headerValue = headerValues.nextElement();
+            if (headerValue == null) {
+                continue;
+            }
+            List<MediaType> parsed;
+            try {
+                // Parse each header value on its own, matching Spring MVC's
+                // HeaderContentNegotiationStrategy; never join raw header values
+                // with commas because that can turn two invalid quoted values
+                // into one valid-looking range.
+                parsed = MediaType.parseMediaTypes(headerValue);
+            } catch (InvalidMediaTypeException exception) {
+                return false;
+            }
+            mediaTypes.addAll(parsed);
         }
         if (mediaTypes.isEmpty()) {
             return true;
+        }
+        // Spring MVC sorts acceptable ranges with MimeTypeUtils.sortBySpecificity,
+        // which rejects lists larger than 50 elements with 406.
+        if (mediaTypes.size() > MAX_MEDIA_RANGES) {
+            return false;
         }
         int bestSpecificity = -1;
         double bestQuality = 0.0;
@@ -115,6 +178,9 @@ public class ApiMediaTypeFilter extends OncePerRequestFilter {
             Double quality = qualityOf(mediaType);
             if (quality == null) {
                 return false;
+            }
+            if (!matchesPlainJsonRepresentation(mediaType)) {
+                continue;
             }
             int specificity = jsonRangeSpecificity(mediaType);
             if (specificity < 0) {
@@ -150,17 +216,55 @@ public class ApiMediaTypeFilter extends OncePerRequestFilter {
         String rawQ = null;
         for (Map.Entry<String, String> parameter : mediaType.getParameters().entrySet()) {
             if ("q".equalsIgnoreCase(parameter.getKey())) {
+                if (rawQ != null) {
+                    return null;
+                }
                 rawQ = parameter.getValue();
             }
         }
         if (rawQ == null) {
             return 1.0;
         }
-        String value = rawQ.trim();
+        String value = unquote(rawQ).trim();
         if (!QVALUE_PATTERN.matcher(value).matches()) {
             return null;
         }
         return Double.parseDouble(value);
+    }
+
+    /**
+     * A range with media parameters other than q (for example
+     * application/json;profile=exp) cannot match the plain application/json
+     * representation produced by this API, so it must not override the quality
+     * of a plain application/json range (including an exact q=0).
+     */
+    private static boolean matchesPlainJsonRepresentation(MediaType mediaType) {
+        for (String parameterName : mediaType.getParameters().keySet()) {
+            if (!"q".equalsIgnoreCase(parameterName)) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    private static String unquote(String value) {
+        if (value.length() >= 2 && value.startsWith("\"") && value.endsWith("\"")) {
+            String inner = value.substring(1, value.length() - 1);
+            if (inner.indexOf('\\') == -1) {
+                return inner;
+            }
+            StringBuilder builder = new StringBuilder(inner.length());
+            for (int index = 0; index < inner.length(); index++) {
+                char current = inner.charAt(index);
+                if (current == '\\' && index + 1 < inner.length()) {
+                    index++;
+                    current = inner.charAt(index);
+                }
+                builder.append(current);
+            }
+            return builder.toString();
+        }
+        return value;
     }
 
     private static int jsonRangeSpecificity(MediaType mediaType) {
@@ -178,48 +282,44 @@ public class ApiMediaTypeFilter extends OncePerRequestFilter {
         return -1;
     }
 
-    private static boolean contentTypeAllowed(HttpServletRequest request) {
-        if (isNoBodyEndpoint(request)) {
-            return true;
-        }
+    private static boolean contentTypeAllowed(HttpServletRequest request, PathContainer path) {
         boolean hasBody = request.getContentLengthLong() > 0
                 || (request.getHeader(HttpHeaders.TRANSFER_ENCODING) != null
                         && !request.getHeader(HttpHeaders.TRANSFER_ENCODING).isBlank());
         String contentType = request.getHeader(HttpHeaders.CONTENT_TYPE);
         boolean contentTypePresent = contentType != null && !contentType.isBlank();
-        boolean jsonBodyEndpoint = isJsonBodyEndpoint(request);
+        boolean jsonBodyEndpoint = isRouteMatch(path, request.getMethod(), JSON_BODY_ROUTES);
         if (hasBody || (jsonBodyEndpoint && contentTypePresent)) {
             return contentTypePresent && isJsonContentType(contentType);
         }
         return true;
     }
 
-    private static boolean isJsonBodyEndpoint(HttpServletRequest request) {
-        String method = request.getMethod();
-        if (!"POST".equals(method) && !"PUT".equals(method)) {
+    private static boolean isRouteMatch(PathContainer path, String method, List<Route> routes) {
+        if (method == null) {
             return false;
         }
-        String uri = request.getRequestURI();
-        for (Pattern pattern : JSON_BODY_ENDPOINTS) {
-            if (pattern.matcher(uri).matches()) {
+        for (Route route : routes) {
+            if (route.method().equalsIgnoreCase(method) && route.pattern().matches(path)) {
                 return true;
             }
         }
         return false;
     }
 
-    private static boolean isNoBodyEndpoint(HttpServletRequest request) {
-        String method = request.getMethod();
-        if (!"POST".equals(method) && !"PUT".equals(method)) {
+    private static boolean hasNonEmptyRawBody(HttpServletRequest request) throws IOException {
+        long contentLength = request.getContentLengthLong();
+        if (contentLength > 0) {
+            return true;
+        }
+        if (contentLength == 0) {
             return false;
         }
-        String uri = request.getRequestURI();
-        for (Pattern pattern : NO_BODY_ENDPOINTS) {
-            if (pattern.matcher(uri).matches()) {
-                return true;
-            }
-        }
-        return false;
+        return request.getInputStream().read() != -1;
+    }
+
+    private static Route route(String method, String pattern) {
+        return new Route(method, PATH_PATTERN_PARSER.parse(pattern));
     }
 
     private static boolean isJsonContentType(String contentType) {
@@ -246,6 +346,9 @@ public class ApiMediaTypeFilter extends OncePerRequestFilter {
         response.getOutputStream().write(bytes);
     }
 
+    private record Route(String method, PathPattern pattern) {
+    }
+
     private static final class JsonAcceptRequestWrapper extends HttpServletRequestWrapper {
 
         private JsonAcceptRequestWrapper(HttpServletRequest request) {
@@ -266,6 +369,89 @@ public class ApiMediaTypeFilter extends OncePerRequestFilter {
                 return Collections.enumeration(List.of(MediaType.APPLICATION_JSON_VALUE));
             }
             return super.getHeaders(name);
+        }
+    }
+
+    private static final class EmptyBodyRequestWrapper extends HttpServletRequestWrapper {
+
+        private EmptyBodyRequestWrapper(HttpServletRequest request) {
+            super(request);
+        }
+
+        @Override
+        public ServletInputStream getInputStream() {
+            return new EmptyServletInputStream();
+        }
+
+        @Override
+        public BufferedReader getReader() {
+            return new BufferedReader(new StringReader(""));
+        }
+
+        @Override
+        public int getContentLength() {
+            return 0;
+        }
+
+        @Override
+        public long getContentLengthLong() {
+            return 0L;
+        }
+
+        @Override
+        public String getHeader(String name) {
+            if (HttpHeaders.CONTENT_LENGTH.equalsIgnoreCase(name)) {
+                return "0";
+            }
+            if (HttpHeaders.TRANSFER_ENCODING.equalsIgnoreCase(name)) {
+                return null;
+            }
+            return super.getHeader(name);
+        }
+
+        @Override
+        public Enumeration<String> getHeaders(String name) {
+            if (HttpHeaders.CONTENT_LENGTH.equalsIgnoreCase(name)) {
+                return Collections.enumeration(List.of("0"));
+            }
+            if (HttpHeaders.TRANSFER_ENCODING.equalsIgnoreCase(name)) {
+                return Collections.emptyEnumeration();
+            }
+            return super.getHeaders(name);
+        }
+    }
+
+    private static final class EmptyServletInputStream extends ServletInputStream {
+
+        private final ByteArrayInputStream delegate = new ByteArrayInputStream(new byte[0]);
+
+        @Override
+        public int read() {
+            return delegate.read();
+        }
+
+        @Override
+        public int read(byte[] bytes, int offset, int length) {
+            return delegate.read(bytes, offset, length);
+        }
+
+        @Override
+        public boolean isFinished() {
+            return true;
+        }
+
+        @Override
+        public boolean isReady() {
+            return true;
+        }
+
+        @Override
+        public void setReadListener(ReadListener readListener) {
+            try {
+                readListener.onAllDataRead();
+            } catch (IOException exception) {
+                readListener.onError(exception);
+            }
         }
     }
 }
