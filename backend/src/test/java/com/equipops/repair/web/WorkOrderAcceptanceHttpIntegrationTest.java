@@ -1370,6 +1370,115 @@ class WorkOrderAcceptanceHttpIntegrationTest {
         return jwtTokenService.issue(userId, username, role.code(), workshop).value();
     }
 
+    @Test
+    void submitAcceptanceRejectsNonEmptyBodiesForNewAndCompletedKeysBeforeClaim() throws Exception {
+        long workOrderId = createManualOrder(EQUIPMENT_C, "overheat", "提交验收无请求体",
+                false, operatorToken);
+        dispatchAndAccept(workOrderId);
+        confirmAndRelease(workOrderId, true);
+        assertThat(postJson("/api/work-orders/" + workOrderId + "/start", startBody(1),
+                technicianToken, "submit-body-start", Map.of()).statusCode()).isEqualTo(200);
+        assertThat(putJson("/api/work-orders/" + workOrderId + "/repair-record",
+                repairRecordBody("原因", "措施", "结果", "1.00"), technicianToken,
+                "submit-body-record", Map.of()).statusCode()).isEqualTo(200);
+        String path = "/api/work-orders/" + workOrderId + "/submit-acceptance";
+        List<String> invalidBodies = List.of(
+                "{",
+                "{\"a\":1,\"a\":2}",
+                "{\"foo\":\"bar\"}",
+                "   ");
+
+        int claimsBefore = idempotencyStore.claimCalls();
+        int sequence = 0;
+        for (String invalidBody : invalidBodies) {
+            HttpResponse<String> response = postJson(path, invalidBody, technicianToken,
+                    "submit-body-new-" + (++sequence), Map.of());
+            assertThat(response.statusCode()).as(invalidBody).isEqualTo(400);
+            assertThat(json(response).get("code")).as(invalidBody).isEqualTo("VALIDATION_ERROR");
+        }
+        assertThat(idempotencyStore.claimCalls()).isEqualTo(claimsBefore);
+        assertThat(idempotencyStore.allRecords())
+                .noneMatch(record -> record.idempotencyKey().startsWith("submit-body-new-"));
+        assertThat(workOrderRepository.findLifecycleForUpdate(workOrderId).orElseThrow().status())
+                .isEqualTo("in_progress");
+        assertThat(repairRepository.findLatestCycle(workOrderId).orElseThrow().endedAt()).isNull();
+        assertThat(auditsWithAction("work_order.submitted_for_acceptance")).isEmpty();
+
+        HttpResponse<String> submitted = postJson(path, null, technicianToken,
+                "submit-body-success", Map.of());
+        assertThat(submitted.statusCode()).isEqualTo(200);
+        IdempotencyRecord completed = idempotencyStore.allRecords().stream()
+                .filter(record -> "submit-body-success".equals(record.idempotencyKey()))
+                .findFirst().orElseThrow();
+        int claimsAfterSuccess = idempotencyStore.claimCalls();
+        int auditsAfterSuccess = auditsWithAction("work_order.submitted_for_acceptance").size();
+        for (String invalidBody : invalidBodies) {
+            HttpResponse<String> response = postJson(path, invalidBody, technicianToken,
+                    "submit-body-success", Map.of());
+            assertThat(response.statusCode()).as(invalidBody).isEqualTo(400);
+            assertThat(json(response).get("code")).as(invalidBody).isEqualTo("VALIDATION_ERROR");
+        }
+        assertThat(idempotencyStore.claimCalls()).isEqualTo(claimsAfterSuccess);
+        assertThat(idempotencyStore.allRecords().stream()
+                .filter(record -> "submit-body-success".equals(record.idempotencyKey()))
+                .findFirst().orElseThrow()).isEqualTo(completed);
+        assertThat(workOrderRepository.findLifecycleForUpdate(workOrderId).orElseThrow().status())
+                .isEqualTo("pending_acceptance");
+        assertThat(repairRepository.findLatestCycle(workOrderId).orElseThrow().endedAt())
+                .isEqualTo(T0);
+        assertThat(auditsWithAction("work_order.submitted_for_acceptance"))
+                .hasSize(auditsAfterSuccess);
+    }
+
+    @Test
+    void closeRejectsNonEmptyBodiesForNewAndCompletedKeysBeforeClaim() throws Exception {
+        long workOrderId = seedPendingCloseOrder(
+                810L, "WO-20261217-0810", EQUIPMENT_A, "overheat");
+        String path = "/api/work-orders/" + workOrderId + "/close";
+        List<String> invalidBodies = List.of(
+                "{",
+                "{\"a\":1,\"a\":2}",
+                "{\"foo\":\"bar\"}",
+                "   ");
+
+        int claimsBefore = idempotencyStore.claimCalls();
+        int sequence = 0;
+        for (String invalidBody : invalidBodies) {
+            HttpResponse<String> response = postJson(path, invalidBody, supervisorToken,
+                    "close-body-new-" + (++sequence), Map.of());
+            assertThat(response.statusCode()).as(invalidBody).isEqualTo(400);
+            assertThat(json(response).get("code")).as(invalidBody).isEqualTo("VALIDATION_ERROR");
+        }
+        assertThat(idempotencyStore.claimCalls()).isEqualTo(claimsBefore);
+        assertThat(idempotencyStore.allRecords())
+                .noneMatch(record -> record.idempotencyKey().startsWith("close-body-new-"));
+        assertThat(workOrderRepository.findLifecycleForUpdate(workOrderId).orElseThrow().status())
+                .isEqualTo("pending_close");
+        assertThat(auditsWithAction("work_order.closed")).isEmpty();
+
+        HttpResponse<String> closed = postJson(path, null, supervisorToken,
+                "close-body-success", Map.of());
+        assertThat(closed.statusCode()).isEqualTo(200);
+        IdempotencyRecord completed = idempotencyStore.allRecords().stream()
+                .filter(record -> "close-body-success".equals(record.idempotencyKey()))
+                .findFirst().orElseThrow();
+        int claimsAfterSuccess = idempotencyStore.claimCalls();
+        int auditsAfterSuccess = auditsWithAction("work_order.closed").size();
+        for (String invalidBody : invalidBodies) {
+            HttpResponse<String> response = postJson(path, invalidBody, supervisorToken,
+                    "close-body-success", Map.of());
+            assertThat(response.statusCode()).as(invalidBody).isEqualTo(400);
+            assertThat(json(response).get("code")).as(invalidBody).isEqualTo("VALIDATION_ERROR");
+        }
+        assertThat(idempotencyStore.claimCalls()).isEqualTo(claimsAfterSuccess);
+        assertThat(idempotencyStore.allRecords().stream()
+                .filter(record -> "close-body-success".equals(record.idempotencyKey()))
+                .findFirst().orElseThrow()).isEqualTo(completed);
+        assertThat(workOrderRepository.findLifecycleForUpdate(workOrderId).orElseThrow().status())
+                .isEqualTo("completed");
+        assertThat(auditsWithAction("work_order.closed")).hasSize(auditsAfterSuccess);
+    }
+
     private void dispatchAndAccept(long workOrderId) throws Exception {
         HttpResponse<String> dispatch = postJson("/api/work-orders/" + workOrderId + "/dispatch",
                 "{\"technician_id\":" + technicianId + "}", supervisorToken, nextKey("setup-dispatch"), Map.of());

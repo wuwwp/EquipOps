@@ -603,7 +603,9 @@ class WorkOrderCancelHttpIntegrationTest {
                 .containsEntry("part_id", partId)
                 .containsEntry("reservation_id", reservationId)
                 .containsEntry("quantity", new BigDecimal("1.00"))
-                .containsEntry("released_quantity", new BigDecimal("1.00"))
+                .containsEntry("reservation_released_quantity", new BigDecimal("1.00"))
+                .containsEntry("reservation_issued_quantity", new BigDecimal("1.00"))
+                .containsEntry("reservation_returned_quantity", new BigDecimal("0.00"))
                 .containsEntry("reservation_status", "released");
 
         List<AuditEntry> returnedAudits = auditsWithAction("spare_part.returned");
@@ -619,6 +621,9 @@ class WorkOrderCancelHttpIntegrationTest {
                 .containsEntry("reservation_id", reservationId)
                 .containsEntry("quantity", new BigDecimal("1.00"))
                 .containsEntry("reservation_status", "returned")
+                .containsEntry("reservation_issued_quantity", new BigDecimal("1.00"))
+                .containsEntry("reservation_returned_quantity", new BigDecimal("1.00"))
+                .containsEntry("reservation_released_quantity", new BigDecimal("1.00"))
                 .containsEntry("returned_quantity", new BigDecimal("1.00"))
                 .containsEntry("on_hand_quantity", new BigDecimal("3.00"))
                 .containsEntry("reserved_quantity", new BigDecimal("0.00"));
@@ -1040,6 +1045,143 @@ class WorkOrderCancelHttpIntegrationTest {
         } finally {
             pool.shutdownNow();
         }
+    }
+
+    @Test
+    void concurrentCancelAndSimulatedAlarmOnSameEquipmentKeepConsistentEquipmentAndDowntimeState()
+            throws Exception {
+        long workOrderId = createManualOrder(EQUIPMENT_C, "overheat", "并发取消与告警",
+                true, operatorToken);
+        clock.setInstant(T1);
+        ExecutorService pool = Executors.newFixedThreadPool(2);
+        CountDownLatch ready = new CountDownLatch(2);
+        CountDownLatch start = new CountDownLatch(1);
+        try {
+            Callable<HttpResponse<String>> cancelTask = () -> {
+                ready.countDown();
+                start.await(5, TimeUnit.SECONDS);
+                return postJson("/api/work-orders/" + workOrderId + "/cancel",
+                        "{\"reason\":\"并发取消\"}", supervisorToken, nextKey("f10-cancel"), Map.of());
+            };
+            Callable<HttpResponse<String>> alarmTask = () -> {
+                ready.countDown();
+                start.await(5, TimeUnit.SECONDS);
+                return postJson("/api/equipment/" + EQUIPMENT_C + "/simulated-alarms",
+                        "{\"occurred_at\":\"2026-12-17T09:00:00+08:00\","
+                                + "\"fault_type_code\":\"noise\","
+                                + "\"raw_fault_text\":\"并发噪声\",\"is_downtime\":true}",
+                        supervisorToken, nextKey("f10-alarm"), Map.of());
+            };
+            Future<HttpResponse<String>> cancelFuture = pool.submit(cancelTask);
+            Future<HttpResponse<String>> alarmFuture = pool.submit(alarmTask);
+            assertThat(ready.await(5, TimeUnit.SECONDS)).isTrue();
+            start.countDown();
+            HttpResponse<String> cancelResponse = cancelFuture.get(30, TimeUnit.SECONDS);
+            HttpResponse<String> alarmResponse = alarmFuture.get(30, TimeUnit.SECONDS);
+            assertThat(cancelResponse.statusCode()).isEqualTo(200);
+            assertThat(alarmResponse.statusCode()).isEqualTo(201);
+            long newOrderId = ((Number) json(alarmResponse).get("work_order_id")).longValue();
+
+            assertThat(workOrderRepository.findByIdForUpdate(workOrderId).orElseThrow().status())
+                    .isEqualTo("cancelled");
+            assertThat(workOrderRepository.findByIdForUpdate(newOrderId).orElseThrow().status())
+                    .isEqualTo("pending_dispatch");
+            List<DowntimeRecord> activeDowntimes = downtimeRepository.downtimes().stream()
+                    .filter(downtime -> "active".equals(downtime.status()))
+                    .toList();
+            assertThat(activeDowntimes).hasSize(1);
+            long activeDowntimeId = activeDowntimes.getFirst().id();
+            Map<Long, String> relations = downtimeRelations(activeDowntimeId);
+            assertThat(relations).containsEntry(newOrderId, "primary");
+            assertThat(relations.values().stream().filter("primary"::equals).count()).isEqualTo(1);
+            assertThat(relations.getOrDefault(workOrderId, "linked")).isNotEqualTo("primary");
+            assertThat(catalogRepository.findEquipmentById(EQUIPMENT_C).orElseThrow().status())
+                    .isEqualTo("down");
+            assertThat(auditsWithAction("work_order.cancelled")).hasSize(1);
+            assertThat(intakeRepository.sourceEvents()).hasSize(2);
+        } finally {
+            pool.shutdownNow();
+        }
+    }
+
+    @Test
+    void concurrentCancelCrossReturnedActiveReservationsKeepsInvariantsAndReleasesOpenOnes()
+            throws Exception {
+        long partOne = seedPart("SP-CROSS-001", "交叉备件1", "个", "5.00", "5.00");
+        long partTwo = seedPart("SP-CROSS-002", "交叉备件2", "个", "5.00", "5.00");
+        long orderA = createManualOrder(EQUIPMENT_C, "overheat", "交叉工单A", false, operatorToken);
+        long orderB = createManualOrder(EQUIPMENT_B, "noise", "交叉工单B", false, operatorToken);
+        dispatchOrder(orderA);
+        acceptOrder(orderA);
+        dispatchOrder(orderB);
+        acceptOrder(orderB);
+
+        long aPartOne = reserve(orderA, partOne, "1.00");
+        assertThat(postJson("/api/reservations/" + aPartOne + "/issue",
+                "{\"quantity\":\"1.00\"}", storekeeperToken, nextKey("cross-a1-issue"), Map.of())
+                .statusCode()).isEqualTo(200);
+        assertThat(postJson("/api/reservations/" + aPartOne + "/return",
+                "{\"quantity\":\"1.00\"}", storekeeperToken, nextKey("cross-a1-return"), Map.of())
+                .statusCode()).isEqualTo(200);
+        long aPartTwo = reserve(orderA, partTwo, "1.00");
+
+        long bPartOne = reserve(orderB, partOne, "1.00");
+        long bPartTwo = reserve(orderB, partTwo, "1.00");
+        assertThat(postJson("/api/reservations/" + bPartTwo + "/issue",
+                "{\"quantity\":\"1.00\"}", storekeeperToken, nextKey("cross-b2-issue"), Map.of())
+                .statusCode()).isEqualTo(200);
+        assertThat(postJson("/api/reservations/" + bPartTwo + "/return",
+                "{\"quantity\":\"1.00\"}", storekeeperToken, nextKey("cross-b2-return"), Map.of())
+                .statusCode()).isEqualTo(200);
+
+        ExecutorService pool = Executors.newFixedThreadPool(2);
+        CountDownLatch ready = new CountDownLatch(2);
+        CountDownLatch start = new CountDownLatch(1);
+        try {
+            Callable<HttpResponse<String>> cancelA = () -> {
+                ready.countDown();
+                start.await(5, TimeUnit.SECONDS);
+                return postJson("/api/work-orders/" + orderA + "/cancel",
+                        "{\"reason\":\"并发取消A\"}", supervisorToken,
+                        nextKey("cross-cancel-a"), Map.of());
+            };
+            Callable<HttpResponse<String>> cancelB = () -> {
+                ready.countDown();
+                start.await(5, TimeUnit.SECONDS);
+                return postJson("/api/work-orders/" + orderB + "/cancel",
+                        "{\"reason\":\"并发取消B\"}", supervisorToken,
+                        nextKey("cross-cancel-b"), Map.of());
+            };
+            Future<HttpResponse<String>> futureA = pool.submit(cancelA);
+            Future<HttpResponse<String>> futureB = pool.submit(cancelB);
+            assertThat(ready.await(5, TimeUnit.SECONDS)).isTrue();
+            start.countDown();
+            assertThat(futureA.get(30, TimeUnit.SECONDS).statusCode()).isEqualTo(200);
+            assertThat(futureB.get(30, TimeUnit.SECONDS).statusCode()).isEqualTo(200);
+        } finally {
+            pool.shutdownNow();
+        }
+
+        assertThat(inventoryRepository.findReservationById(aPartOne).orElseThrow().status())
+                .isEqualTo("returned");
+        assertThat(inventoryRepository.findReservationById(aPartTwo).orElseThrow().status())
+                .isEqualTo("released");
+        assertThat(inventoryRepository.findReservationById(bPartOne).orElseThrow().status())
+                .isEqualTo("released");
+        assertThat(inventoryRepository.findReservationById(bPartTwo).orElseThrow().status())
+                .isEqualTo("returned");
+        for (long partId : List.of(partOne, partTwo)) {
+            SparePartRecord part = inventoryRepository.findSparePartById(partId).orElseThrow();
+            assertThat(part.onHandQuantity()).isEqualByComparingTo("5.00");
+            assertThat(part.reservedQuantity()).isEqualByComparingTo("0.00");
+            assertThat(part.availableQuantity()).isEqualByComparingTo("5.00");
+            assertThat(part.issuedQuantity()).isEqualByComparingTo("1.00");
+            assertThat(part.returnedQuantity()).isEqualByComparingTo("1.00");
+            assertInventoryInvariants(partId);
+        }
+        assertThat(auditsWithAction("spare_part.released")).hasSize(2);
+        assertThat(auditsWithAction("spare_part.returned")).hasSize(2);
+        assertThat(auditsWithAction("work_order.cancelled")).hasSize(2);
     }
 
     private Map<Long, String> downtimeRelations(long downtimeId) {

@@ -1,18 +1,12 @@
 package com.equipops.shared.idempotency;
 
 import java.security.SecureRandom;
-import java.sql.SQLException;
 import java.time.Clock;
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
-import java.util.ArrayDeque;
 import java.util.Base64;
-import java.util.Collections;
-import java.util.Deque;
-import java.util.IdentityHashMap;
 import java.util.Map;
 import java.util.Objects;
-import java.util.Set;
 import java.util.function.Supplier;
 
 import org.slf4j.Logger;
@@ -33,9 +27,7 @@ public class IdempotentCommandExecutor {
 
     private static final Logger log = LoggerFactory.getLogger(IdempotentCommandExecutor.class);
     private static final SecureRandom SECURE_RANDOM = new SecureRandom();
-    private static final int MAX_LOCK_RETRIES = 2;
-    private static final int MYSQL_DEADLOCK = 1213;
-    private static final int MYSQL_LOCK_WAIT_TIMEOUT = 1205;
+    private static final int MAX_LOCK_RETRIES = TransactionLockRetry.MAX_LOCK_RETRIES;
 
     private final IdempotencyStore store;
     private final IdempotencyTransactionRunner transactionRunner;
@@ -110,7 +102,7 @@ public class IdempotentCommandExecutor {
             try {
                 return store.claim(claimRequest);
             } catch (RuntimeException exception) {
-                if (!isRetryableLockFailure(exception)) {
+                if (!TransactionLockRetry.isRetryableLockFailure(exception)) {
                     throw exception;
                 }
                 if (retries < MAX_LOCK_RETRIES) {
@@ -125,7 +117,7 @@ public class IdempotentCommandExecutor {
                                 + "[attempts={} endpoint={} key={} actor_id={}]",
                         retries + 1, request.endpoint(), request.idempotencyKey(),
                         request.actorId(), exception);
-                throw conflict("IDEMPOTENCY_IN_PROGRESS", "数据库并发冲突，请稍后重试");
+                throw TransactionLockRetry.concurrentConflict();
             }
         }
     }
@@ -142,99 +134,66 @@ public class IdempotentCommandExecutor {
                 request.endpoint(),
                 request.idempotencyKey(),
                 requestHash);
-        int retries = 0;
-        while (true) {
-            try {
-                CommandResult<T> outcome = transactionRunner.inReadCommitted(() -> {
-                    CommandResult<T> commandResult = command.execute(context);
-                    if (!commandResult.isSuccess()) {
-                        throw new NonSuccessSignal(commandResult);
-                    }
-                    String responseBody = serializeBody(commandResult.body());
-                    Instant completedAt = clock.instant().truncatedTo(ChronoUnit.MILLIS);
-                    boolean completed = store.complete(
-                            request.actorId(),
-                            request.endpoint(),
-                            request.idempotencyKey(),
-                            owned.ownerToken(),
-                            commandResult.status(),
-                            responseBody,
-                            completedAt);
-                    if (!completed) {
-                        throw new OwnerLostSignal();
-                    }
-                    return commandResult;
-                });
-                return new IdempotencyResult<>(outcome.status(), outcome.body(), false);
-            } catch (NonSuccessSignal signal) {
-                CleanupOutcome cleanup = cleanupOwnedRecord(request, owned.ownerToken());
-                if (cleanup == CleanupOutcome.OWNER_LOST) {
-                    throw ownerLost();
-                }
-                @SuppressWarnings("unchecked")
-                CommandResult<T> failure = (CommandResult<T>) signal.result();
-                return new IdempotencyResult<>(failure.status(), failure.body(), false);
-            } catch (OwnerLostSignal signal) {
+        TransactionLockRetry.Attempt<CommandResult<T>> attempt;
+        try {
+            attempt = TransactionLockRetry.inReadCommitted(
+                    transactionRunner,
+                    () -> {
+                        CommandResult<T> commandResult = command.execute(context);
+                        if (!commandResult.isSuccess()) {
+                            throw new NonSuccessSignal(commandResult);
+                        }
+                        String responseBody = serializeBody(commandResult.body());
+                        Instant completedAt = clock.instant().truncatedTo(ChronoUnit.MILLIS);
+                        boolean completed = store.complete(
+                                request.actorId(),
+                                request.endpoint(),
+                                request.idempotencyKey(),
+                                owned.ownerToken(),
+                                commandResult.status(),
+                                responseBody,
+                                completedAt);
+                        if (!completed) {
+                            throw new OwnerLostSignal();
+                        }
+                        return commandResult;
+                    },
+                    "idempotent command endpoint=" + request.endpoint());
+        } catch (NonSuccessSignal signal) {
+            CleanupOutcome cleanup = cleanupOwnedRecord(request, owned.ownerToken());
+            if (cleanup == CleanupOutcome.OWNER_LOST) {
                 throw ownerLost();
-            } catch (RuntimeException exception) {
-                if (isRetryableLockFailure(exception)) {
-                    if (retries < MAX_LOCK_RETRIES) {
-                        retries++;
-                        log.warn("Retrying idempotent command transaction after lock failure "
-                                        + "[attempt={}/{} endpoint={} key={} actor_id={}]",
-                                retries, MAX_LOCK_RETRIES, request.endpoint(),
-                                request.idempotencyKey(), request.actorId());
-                        continue;
-                    }
-                    CleanupOutcome cleanup = cleanupOwnedRecord(request, owned.ownerToken());
-                    if (cleanup == CleanupOutcome.OWNER_LOST) {
-                        throw ownerLost();
-                    }
-                    log.error("Idempotent command lock retries exhausted "
-                                    + "[attempts={} endpoint={} key={} actor_id={} cleanup={}]",
-                            retries + 1, request.endpoint(), request.idempotencyKey(),
-                            request.actorId(), cleanup);
-                    throw conflict("IDEMPOTENCY_IN_PROGRESS", "数据库并发冲突，请稍后重试");
-                }
-                CleanupOutcome cleanup = cleanupOwnedRecord(request, owned.ownerToken());
-                if (cleanup == CleanupOutcome.OWNER_LOST) {
-                    throw ownerLost();
-                }
-                if (cleanup == CleanupOutcome.FAILED) {
-                    log.error("Idempotency cleanup after business error did not delete the processing record "
-                                    + "[outcome={} endpoint={} key={} actor_id={}]",
-                            cleanup, request.endpoint(), request.idempotencyKey(), request.actorId());
-                }
-                throw exception;
             }
+            @SuppressWarnings("unchecked")
+            CommandResult<T> failure = (CommandResult<T>) signal.result();
+            return new IdempotencyResult<>(failure.status(), failure.body(), false);
+        } catch (OwnerLostSignal signal) {
+            throw ownerLost();
+        } catch (RuntimeException exception) {
+            CleanupOutcome cleanup = cleanupOwnedRecord(request, owned.ownerToken());
+            if (cleanup == CleanupOutcome.OWNER_LOST) {
+                throw ownerLost();
+            }
+            if (cleanup == CleanupOutcome.FAILED) {
+                log.error("Idempotency cleanup after business error did not delete the processing record "
+                                + "[outcome={} endpoint={} key={} actor_id={}]",
+                        cleanup, request.endpoint(), request.idempotencyKey(), request.actorId());
+            }
+            throw exception;
         }
-    }
-
-    private static boolean isRetryableLockFailure(Throwable throwable) {
-        Set<Throwable> visited = Collections.newSetFromMap(new IdentityHashMap<>());
-        Deque<Throwable> pending = new ArrayDeque<>();
-        pending.add(throwable);
-        while (!pending.isEmpty()) {
-            Throwable current = pending.removeFirst();
-            if (current == null || !visited.add(current)) {
-                continue;
+        if (attempt.exhausted()) {
+            CleanupOutcome cleanup = cleanupOwnedRecord(request, owned.ownerToken());
+            if (cleanup == CleanupOutcome.OWNER_LOST) {
+                throw ownerLost();
             }
-            if (current instanceof SQLException sqlException) {
-                for (SQLException next = sqlException; next != null; next = next.getNextException()) {
-                    int errorCode = next.getErrorCode();
-                    if (errorCode == MYSQL_DEADLOCK || errorCode == MYSQL_LOCK_WAIT_TIMEOUT) {
-                        return true;
-                    }
-                    if (next.getCause() != null) {
-                        pending.addLast(next.getCause());
-                    }
-                }
-            }
-            if (current.getCause() != null) {
-                pending.addLast(current.getCause());
-            }
+            log.error("Idempotent command lock retries exhausted "
+                            + "[attempts={} endpoint={} key={} actor_id={} cleanup={}]",
+                    attempt.attempts(), request.endpoint(), request.idempotencyKey(),
+                    request.actorId(), cleanup);
+            throw TransactionLockRetry.concurrentConflict();
         }
-        return false;
+        CommandResult<T> outcome = attempt.value();
+        return new IdempotencyResult<>(outcome.status(), outcome.body(), false);
     }
 
     private <T> IdempotencyResult<T> replay(IdempotencyRecord record, Class<T> responseType) {
@@ -262,7 +221,7 @@ public class IdempotentCommandExecutor {
                         request.actorId(), request.endpoint(), request.idempotencyKey(), ownerToken);
                 return deleted ? CleanupOutcome.DELETED : CleanupOutcome.OWNER_LOST;
             } catch (RuntimeException exception) {
-                if (isRetryableLockFailure(exception) && retries < MAX_LOCK_RETRIES) {
+                if (TransactionLockRetry.isRetryableLockFailure(exception) && retries < MAX_LOCK_RETRIES) {
                     retries++;
                     log.warn("Retrying idempotency cleanup after lock failure "
                                     + "[attempt={}/{} endpoint={} key={} actor_id={}]",

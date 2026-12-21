@@ -4,23 +4,21 @@ import java.math.BigDecimal;
 import java.math.RoundingMode;
 import java.nio.charset.StandardCharsets;
 import java.time.Clock;
-import java.time.Duration;
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
-import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
-import java.util.Set;
-import java.util.regex.Pattern;
 
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 
 import com.equipops.catalog.CatalogRepository;
 import com.equipops.catalog.CatalogRepository.EquipmentRecord;
+import com.equipops.downtime.DowntimeRepository;
+import com.equipops.downtime.EquipmentStatusRules;
 import com.equipops.inventory.InventoryRepository;
 import com.equipops.permit.PermitGateException;
 import com.equipops.permit.PermitRepository.PermitRecord;
@@ -30,6 +28,7 @@ import com.equipops.repair.RepairRepository.RepairCycleRecord;
 import com.equipops.repair.RepairRepository.RepairRecordRecord;
 import com.equipops.shared.audit.AuditEntry;
 import com.equipops.shared.audit.AuditRecorder;
+import com.equipops.shared.time.TimeIntervals;
 import com.equipops.shared.web.ApiException;
 import com.equipops.shared.web.StrictJson;
 import com.equipops.shared.web.TraceIdFilter;
@@ -66,6 +65,7 @@ public class WorkOrderProgressService {
 
     private final WorkOrderRepository workOrderRepository;
     private final CatalogRepository catalogRepository;
+    private final DowntimeRepository downtimeRepository;
     private final SafetyPermitService safetyPermitService;
     private final RepairRepository repairRepository;
     private final InventoryRepository inventoryRepository;
@@ -74,6 +74,7 @@ public class WorkOrderProgressService {
 
     public WorkOrderProgressService(WorkOrderRepository workOrderRepository,
                                     CatalogRepository catalogRepository,
+                                    DowntimeRepository downtimeRepository,
                                     SafetyPermitService safetyPermitService,
                                     RepairRepository repairRepository,
                                     InventoryRepository inventoryRepository,
@@ -81,6 +82,7 @@ public class WorkOrderProgressService {
                                     Clock clock) {
         this.workOrderRepository = workOrderRepository;
         this.catalogRepository = catalogRepository;
+        this.downtimeRepository = downtimeRepository;
         this.safetyPermitService = safetyPermitService;
         this.repairRepository = repairRepository;
         this.inventoryRepository = inventoryRepository;
@@ -96,11 +98,10 @@ public class WorkOrderProgressService {
             throw ApiException.badRequest("工单 ID 不合法");
         }
         int expectedPermitVersion = parseExpectedPermitVersion(rawBody);
-        Instant now = clock.instant().truncatedTo(ChronoUnit.MILLIS);
 
         WorkOrderRecord preLock = workOrderRepository.findById(workOrderId)
                 .orElseThrow(() -> ApiException.notFound("工单不存在"));
-        catalogRepository.lockEquipmentById(preLock.equipmentId())
+        EquipmentRecord lockedEquipment = catalogRepository.lockEquipmentById(preLock.equipmentId())
                 .orElseThrow(() -> ApiException.notFound("设备不存在"));
         WorkOrderActionState state = workOrderRepository.findByIdForUpdate(workOrderId)
                 .orElseThrow(() -> ApiException.notFound("工单不存在"));
@@ -118,6 +119,7 @@ public class WorkOrderProgressService {
         } catch (PermitGateException exception) {
             throw new StartRejectedException(workOrderId, state.status(), exception);
         }
+        Instant now = currentTime();
 
         boolean rework = STATUS_RETURNED.equals(state.status());
         int cycleNo;
@@ -139,9 +141,8 @@ public class WorkOrderProgressService {
                     workOrderId, state.status(), ACTION_START, EXPECTED_START_STATES,
                     "工单当前状态不允许开工");
         }
-        if (catalogRepository.hasActiveDowntimeLinkedToWorkOrder(preLock.equipmentId(), workOrderId)) {
-            catalogRepository.updateEquipmentStatus(preLock.equipmentId(), "maintenance", now);
-        }
+        EquipmentStatusRules.applyStartMaintenance(catalogRepository, downtimeRepository,
+                preLock.equipmentId(), lockedEquipment.status(), workOrderId, now);
         workOrderRepository.closeCurrentStatusHistory(workOrderId, now);
         workOrderRepository.insertStatusHistory(
                 workOrderId, state.status(), STATUS_IN_PROGRESS, actor.userId(), now);
@@ -186,7 +187,6 @@ public class WorkOrderProgressService {
             throw ApiException.badRequest("工单 ID 不合法");
         }
         ValidatedPause request = parsePauseRequest(rawBody);
-        Instant now = clock.instant().truncatedTo(ChronoUnit.MILLIS);
 
         WorkOrderRecord preLock = workOrderRepository.findById(workOrderId)
                 .orElseThrow(() -> ApiException.notFound("工单不存在"));
@@ -204,8 +204,11 @@ public class WorkOrderProgressService {
         if (STATUS_ACCEPTED.equals(fromStatus)) {
             safetyPermitService.requireLatestReleased(workOrderId);
         }
+        Instant now = currentTime();
+        long issueBaselineMovementId = inventoryRepository.findLatestIssueMovementId(workOrderId);
         long pauseId = repairRepository.insertPause(
-                workOrderId, fromStatus, PAUSE_REASON_WAITING_PARTS, request.note(), now, now);
+                workOrderId, fromStatus, PAUSE_REASON_WAITING_PARTS, request.note(), now, now,
+                issueBaselineMovementId);
         int updated = workOrderRepository.updatePaused(
                 workOrderId, fromStatus, PAUSE_REASON_WAITING_PARTS, request.note(), now, now);
         if (updated != 1) {
@@ -214,8 +217,9 @@ public class WorkOrderProgressService {
                     "工单当前状态不允许暂停");
         }
         if (STATUS_IN_PROGRESS.equals(fromStatus)) {
-            updateEquipmentStatusAfterLeavingInProgress(
-                    preLock.equipmentId(), workOrderId, lockedEquipment.status(), now);
+            EquipmentStatusRules.recalculateAfterLeavingInProgress(
+                    catalogRepository, downtimeRepository, preLock.equipmentId(),
+                    lockedEquipment.status(), workOrderId, now);
         }
         workOrderRepository.closeCurrentStatusHistory(workOrderId, now);
         workOrderRepository.insertStatusHistory(
@@ -243,11 +247,10 @@ public class WorkOrderProgressService {
             throw ApiException.badRequest("工单 ID 不合法");
         }
         int expectedPermitVersion = parseExpectedPermitVersion(rawBody);
-        Instant now = clock.instant().truncatedTo(ChronoUnit.MILLIS);
 
         WorkOrderRecord preLock = workOrderRepository.findById(workOrderId)
                 .orElseThrow(() -> ApiException.notFound("工单不存在"));
-        catalogRepository.lockEquipmentById(preLock.equipmentId())
+        EquipmentRecord lockedEquipment = catalogRepository.lockEquipmentById(preLock.equipmentId())
                 .orElseThrow(() -> ApiException.notFound("设备不存在"));
         WorkOrderActionState state = workOrderRepository.findByIdForUpdate(workOrderId)
                 .orElseThrow(() -> ApiException.notFound("工单不存在"));
@@ -262,12 +265,16 @@ public class WorkOrderProgressService {
                 .orElseThrow(() -> new ApiException(
                         HttpStatus.CONFLICT, "INVALID_TRANSITION",
                         "工单缺少打开的暂停区间", Map.of(), null));
-        if (!inventoryRepository.existsIssueMovementSince(workOrderId, openPause.startedAt())) {
+        if (inventoryRepository.findLatestIssueMovementId(workOrderId)
+                <= openPause.issueBaselineMovementId()) {
             throw new ApiException(
                     HttpStatus.CONFLICT, "CONTINUE_CONDITION_NOT_MET",
                     "自本次暂停以来尚无发料记录，不能恢复维修", Map.of(), null);
         }
-        long durationSeconds = Math.max(0L, Duration.between(openPause.startedAt(), now).getSeconds());
+        Instant now = currentTime();
+        long durationSeconds = TimeIntervals.durationSeconds(
+                openPause.startedAt(), now,
+                "work_order_pause id=" + openPause.id() + " work_order_id=" + workOrderId);
         int closed = repairRepository.closePause(openPause.id(), now, durationSeconds);
         if (closed != 1) {
             throw new ApiException(HttpStatus.CONFLICT, "INVALID_TRANSITION",
@@ -297,9 +304,8 @@ public class WorkOrderProgressService {
                     workOrderId, state.status(), ACTION_CONTINUE_REPAIR, EXPECTED_CONTINUE_STATES,
                     "工单当前状态不允许恢复维修");
         }
-        if (catalogRepository.hasActiveDowntimeLinkedToWorkOrder(preLock.equipmentId(), workOrderId)) {
-            catalogRepository.updateEquipmentStatus(preLock.equipmentId(), "maintenance", now);
-        }
+        EquipmentStatusRules.applyStartMaintenance(catalogRepository, downtimeRepository,
+                preLock.equipmentId(), lockedEquipment.status(), workOrderId, now);
         workOrderRepository.closeCurrentStatusHistory(workOrderId, now);
         workOrderRepository.insertStatusHistory(
                 workOrderId, STATUS_PAUSED, STATUS_IN_PROGRESS, actor.userId(), now);
@@ -328,7 +334,6 @@ public class WorkOrderProgressService {
             throw ApiException.badRequest("工单 ID 不合法");
         }
         ValidatedRepairRecord request = parseRepairRecordRequest(rawBody);
-        Instant now = clock.instant().truncatedTo(ChronoUnit.MILLIS);
 
         WorkOrderActionState state = workOrderRepository.findByIdForUpdate(workOrderId)
                 .orElseThrow(() -> ApiException.notFound("工单不存在"));
@@ -345,6 +350,7 @@ public class WorkOrderProgressService {
             throw new ApiException(HttpStatus.CONFLICT, "INVALID_TRANSITION",
                     "当前维修周期不可写维修记录", Map.of(), null);
         }
+        Instant now = currentTime();
         RepairRecordRecord existing = repairRepository.findRepairRecordByCycle(cycle.id()).orElse(null);
         RepairRecordRecord record;
         Map<String, Object> before = null;
@@ -434,19 +440,8 @@ public class WorkOrderProgressService {
         }
     }
 
-    private void updateEquipmentStatusAfterLeavingInProgress(long equipmentId, long workOrderId,
-                                                             String currentEquipmentStatus, Instant now) {
-        boolean activeDowntime = catalogRepository.findActiveDowntime(equipmentId).isPresent();
-        String targetStatus;
-        if (activeDowntime) {
-            targetStatus = workOrderRepository.existsOtherInProgressForEquipment(equipmentId, workOrderId)
-                    ? "maintenance" : "down";
-        } else {
-            targetStatus = "running";
-        }
-        if (!"retired".equals(currentEquipmentStatus) && !targetStatus.equals(currentEquipmentStatus)) {
-            catalogRepository.updateEquipmentStatus(equipmentId, targetStatus, now);
-        }
+    private Instant currentTime() {
+        return clock.instant().truncatedTo(ChronoUnit.MILLIS);
     }
 
     private ValidatedRepairRecord parseRepairRecordRequest(String rawBody) {

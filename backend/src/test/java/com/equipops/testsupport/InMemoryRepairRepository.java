@@ -111,10 +111,12 @@ public class InMemoryRepairRepository implements RepairRepository {
 
     @Override
     public synchronized long insertPause(long workOrderId, String pausedFromStatus, String reason,
-                                         String note, Instant startedAt, Instant createdAt) {
+                                         String note, Instant startedAt, Instant createdAt,
+                                         long issueBaselineMovementId) {
         long id = pauseIds.getAndIncrement();
         pauses.put(id, new PauseRecord(
-                id, workOrderId, pausedFromStatus, reason, note, startedAt, null, null, createdAt));
+                id, workOrderId, pausedFromStatus, reason, note, startedAt, null, null,
+                issueBaselineMovementId, createdAt));
         return id;
     }
 
@@ -133,7 +135,8 @@ public class InMemoryRepairRepository implements RepairRepository {
         }
         pauses.put(pauseId, new PauseRecord(
                 current.id(), current.workOrderId(), current.pausedFromStatus(), current.reason(),
-                current.note(), current.startedAt(), endedAt, durationSeconds, current.createdAt()));
+                current.note(), current.startedAt(), endedAt, durationSeconds,
+                current.issueBaselineMovementId(), current.createdAt()));
         return 1;
     }
 

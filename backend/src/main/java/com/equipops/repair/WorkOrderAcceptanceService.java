@@ -18,6 +18,7 @@ import com.equipops.catalog.CatalogRepository;
 import com.equipops.catalog.CatalogRepository.EquipmentRecord;
 import com.equipops.downtime.DowntimeRepository;
 import com.equipops.downtime.DowntimeRepository.DowntimeRecord;
+import com.equipops.downtime.EquipmentStatusRules;
 import com.equipops.inventory.InventoryRepository;
 import com.equipops.permit.PermitRepository.PermitRecord;
 import com.equipops.permit.SafetyPermitService;
@@ -25,8 +26,10 @@ import com.equipops.repair.RepairRepository.RepairCycleRecord;
 import com.equipops.repair.RepairRepository.RepairRecordRecord;
 import com.equipops.shared.audit.AuditEntry;
 import com.equipops.shared.audit.AuditRecorder;
+import com.equipops.shared.time.TimeIntervals;
 import com.equipops.shared.web.ApiException;
 import com.equipops.shared.web.StrictJson;
+import com.equipops.shared.web.StrictRequestBody;
 import com.equipops.shared.web.TraceIdFilter;
 import com.equipops.workorder.InvalidTransitionException;
 import com.equipops.workorder.WorkOrderActor;
@@ -93,7 +96,6 @@ public class WorkOrderAcceptanceService {
         if (workOrderId < 1) {
             throw ApiException.badRequest("工单 ID 不合法");
         }
-        Instant now = clock.instant().truncatedTo(ChronoUnit.MILLIS);
 
         WorkOrderRecord preLock = workOrderRepository.findById(workOrderId)
                 .orElseThrow(() -> ApiException.notFound("工单不存在"));
@@ -125,6 +127,9 @@ public class WorkOrderAcceptanceService {
             throw new ApiException(HttpStatus.CONFLICT, "INVALID_TRANSITION",
                     "当前维修周期维修记录不完整，不能提交验收", Map.of(), null);
         }
+        Instant now = clock.instant().truncatedTo(ChronoUnit.MILLIS);
+        TimeIntervals.requireOrdered(cycle.startedAt(), now,
+                "repair_cycle id=" + cycle.id() + " work_order_id=" + workOrderId);
         int ended = repairRepository.endCycle(cycle.id(), now);
         if (ended != 1) {
             throw new ApiException(HttpStatus.CONFLICT, "INVALID_TRANSITION",
@@ -136,8 +141,8 @@ public class WorkOrderAcceptanceService {
                     workOrderId, state.status(), ACTION_SUBMIT_ACCEPTANCE, EXPECTED_SUBMIT,
                     "工单当前状态不允许提交验收");
         }
-        updateEquipmentStatusAfterLeavingInProgress(
-                preLock.equipmentId(), workOrderId, lockedEquipment.status(), now);
+        EquipmentStatusRules.recalculateAfterLeavingInProgress(catalogRepository, downtimeRepository,
+                preLock.equipmentId(), lockedEquipment.status(), workOrderId, now);
         workOrderRepository.closeCurrentStatusHistory(workOrderId, now);
         workOrderRepository.insertStatusHistory(
                 workOrderId, STATUS_IN_PROGRESS, STATUS_PENDING_ACCEPTANCE, actor.userId(), now);
@@ -169,7 +174,6 @@ public class WorkOrderAcceptanceService {
             throw ApiException.badRequest("工单 ID 不合法");
         }
         ValidatedAcceptance request = parseAcceptanceRequest(rawBody);
-        Instant now = clock.instant().truncatedTo(ChronoUnit.MILLIS);
         boolean passed = RESULT_PASSED.equals(request.result());
 
         WorkOrderRecord preLock = workOrderRepository.findById(workOrderId)
@@ -195,6 +199,7 @@ public class WorkOrderAcceptanceService {
             throw new ApiException(HttpStatus.CONFLICT, "INVALID_TRANSITION",
                     "维修周期尚未结束，不能验收", Map.of(), null);
         }
+        Instant now = clock.instant().truncatedTo(ChronoUnit.MILLIS);
         long acceptanceRecordId = repairRepository.insertAcceptanceRecord(
                 workOrderId, cycle.id(), request.result(), request.comment(),
                 request.reworkReason(), actor.userId(), now, now);
@@ -212,24 +217,22 @@ public class WorkOrderAcceptanceService {
                     workOrderId, STATUS_PENDING_ACCEPTANCE, STATUS_PENDING_CLOSE, actor.userId(), now);
 
             boolean downtimeEnded = false;
-            String equipmentStatus = equipment.status();
             var activeDowntime = downtimeRepository.findActiveByEquipmentIdForUpdate(state.equipmentId());
             if (activeDowntime.isPresent()) {
                 DowntimeRecord downtime = activeDowntime.get();
                 boolean linked = downtimeRepository.existsLink(downtime.id(), workOrderId);
                 if (linked && !downtimeRepository.hasOtherActiveWorkOrder(downtime.id(), workOrderId)) {
+                    TimeIntervals.requireOrdered(downtime.startedAt(), now,
+                            "downtime id=" + downtime.id() + " work_order_id=" + workOrderId);
                     int ended = downtimeRepository.endActiveDowntime(downtime.id(), now);
                     if (ended == 1) {
                         downtimeEnded = true;
-                        if (!"retired".equals(equipment.status())) {
-                            if (!"running".equals(equipment.status())) {
-                                catalogRepository.updateEquipmentStatus(equipment.id(), "running", now);
-                            }
-                            equipmentStatus = "running";
-                        }
                     }
                 }
             }
+            String equipmentStatus = EquipmentStatusRules.recalculate(
+                    catalogRepository, downtimeRepository, equipment.id(), equipment.status(),
+                    workOrderId, now);
 
             Map<String, Object> before = new LinkedHashMap<>();
             before.put("status", STATUS_PENDING_ACCEPTANCE);
@@ -292,7 +295,6 @@ public class WorkOrderAcceptanceService {
         if (workOrderId < 1) {
             throw ApiException.badRequest("工单 ID 不合法");
         }
-        Instant now = clock.instant().truncatedTo(ChronoUnit.MILLIS);
 
         WorkOrderLifecycleState state = workOrderRepository.findLifecycleForUpdate(workOrderId)
                 .orElseThrow(() -> ApiException.notFound("工单不存在"));
@@ -305,6 +307,7 @@ public class WorkOrderAcceptanceService {
             throw new ApiException(HttpStatus.CONFLICT, "ACTIVE_RESERVATION_ON_CLOSE",
                     "工单存在未发剩余预占，不能关单", Map.of(), null);
         }
+        Instant now = clock.instant().truncatedTo(ChronoUnit.MILLIS);
         int updated = workOrderRepository.updateClosed(workOrderId, actor.userId(), now, now);
         if (updated != 1) {
             throw new InvalidTransitionException(
@@ -330,8 +333,7 @@ public class WorkOrderAcceptanceService {
 
     public void validateSubmitAcceptanceRequest(long workOrderId, String rawBody) {
         requirePositiveWorkOrderId(workOrderId);
-        // No request body is defined for this endpoint; strict UTF-8 decoding
-        // already happens in the controller before idempotency claim/replay.
+        StrictRequestBody.requireEmpty(rawBody);
     }
 
     public void validateAcceptanceRequest(long workOrderId, String rawBody) {
@@ -341,8 +343,7 @@ public class WorkOrderAcceptanceService {
 
     public void validateCloseRequest(long workOrderId, String rawBody) {
         requirePositiveWorkOrderId(workOrderId);
-        // No request body is defined for this endpoint; strict UTF-8 decoding
-        // already happens in the controller before idempotency claim/replay.
+        StrictRequestBody.requireEmpty(rawBody);
     }
 
     private static void requirePositiveWorkOrderId(long workOrderId) {
@@ -373,21 +374,6 @@ public class WorkOrderAcceptanceService {
             throw ApiException.badRequest(fieldName + " 超过最大长度");
         }
         return value;
-    }
-
-    private void updateEquipmentStatusAfterLeavingInProgress(long equipmentId, long workOrderId,
-                                                             String currentEquipmentStatus, Instant now) {
-        boolean activeDowntime = catalogRepository.findActiveDowntime(equipmentId).isPresent();
-        String targetStatus;
-        if (activeDowntime) {
-            targetStatus = workOrderRepository.existsOtherInProgressForEquipment(equipmentId, workOrderId)
-                    ? "maintenance" : "down";
-        } else {
-            targetStatus = "running";
-        }
-        if (!"retired".equals(currentEquipmentStatus) && !targetStatus.equals(currentEquipmentStatus)) {
-            catalogRepository.updateEquipmentStatus(equipmentId, targetStatus, now);
-        }
     }
 
     private static boolean isRepairRecordComplete(RepairRecordRecord record) {

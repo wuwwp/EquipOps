@@ -1416,18 +1416,24 @@ class SparePartsHttpIntegrationTest {
         assertThat(issuedAudit.createdAt()).isEqualTo(T0);
         assertThat(issuedAudit.before().keySet()).containsExactlyInAnyOrder(
                 "on_hand_quantity", "reserved_quantity", "available_quantity",
-                "issued_quantity", "returned_quantity", "reservation_status", "released_quantity");
+                "issued_quantity", "returned_quantity", "reservation_status",
+                "reservation_issued_quantity", "reservation_returned_quantity",
+                "reservation_released_quantity");
         assertThat(issuedAudit.before())
                 .containsEntry("on_hand_quantity", new BigDecimal("3.00"))
                 .containsEntry("reserved_quantity", new BigDecimal("2.00"))
                 .containsEntry("available_quantity", new BigDecimal("1.00"))
                 .containsEntry("issued_quantity", new BigDecimal("0.00"))
                 .containsEntry("returned_quantity", new BigDecimal("0.00"))
-                .containsEntry("released_quantity", new BigDecimal("0.00"))
+                .containsEntry("reservation_issued_quantity", new BigDecimal("0.00"))
+                .containsEntry("reservation_returned_quantity", new BigDecimal("0.00"))
+                .containsEntry("reservation_released_quantity", new BigDecimal("0.00"))
                 .containsEntry("reservation_status", "active");
         assertThat(issuedAudit.after().keySet()).containsExactlyInAnyOrder(
                 "on_hand_quantity", "reserved_quantity", "available_quantity",
-                "issued_quantity", "returned_quantity", "reservation_status", "released_quantity",
+                "issued_quantity", "returned_quantity", "reservation_status",
+                "reservation_issued_quantity", "reservation_returned_quantity",
+                "reservation_released_quantity",
                 "part_id", "reservation_id", "quantity", "movement_id");
         assertThat(issuedAudit.after())
                 .containsEntry("part_id", oilPartId)
@@ -1437,7 +1443,9 @@ class SparePartsHttpIntegrationTest {
                 .containsEntry("reservation_status", "partially_issued")
                 .containsEntry("issued_quantity", new BigDecimal("1.00"))
                 .containsEntry("returned_quantity", new BigDecimal("0.00"))
-                .containsEntry("released_quantity", new BigDecimal("0.00"))
+                .containsEntry("reservation_issued_quantity", new BigDecimal("1.00"))
+                .containsEntry("reservation_returned_quantity", new BigDecimal("0.00"))
+                .containsEntry("reservation_released_quantity", new BigDecimal("0.00"))
                 .containsEntry("on_hand_quantity", new BigDecimal("2.00"))
                 .containsEntry("reserved_quantity", new BigDecimal("1.00"))
                 .containsEntry("available_quantity", new BigDecimal("1.00"));
@@ -1596,16 +1604,23 @@ class SparePartsHttpIntegrationTest {
         assertThat(firstAudit.createdAt()).isEqualTo(T0);
         assertThat(firstAudit.before().keySet()).containsExactlyInAnyOrder(
                 "on_hand_quantity", "reserved_quantity", "available_quantity",
-                "issued_quantity", "returned_quantity", "reservation_status", "released_quantity");
+                "issued_quantity", "returned_quantity", "reservation_status",
+                "reservation_issued_quantity", "reservation_returned_quantity",
+                "reservation_released_quantity");
         assertThat(firstAudit.before())
                 .containsEntry("on_hand_quantity", new BigDecimal("2.00"))
                 .containsEntry("reserved_quantity", new BigDecimal("1.00"))
                 .containsEntry("available_quantity", new BigDecimal("1.00"))
                 .containsEntry("reservation_status", "partially_issued")
+                .containsEntry("reservation_issued_quantity", new BigDecimal("1.00"))
+                .containsEntry("reservation_returned_quantity", new BigDecimal("0.00"))
+                .containsEntry("reservation_released_quantity", new BigDecimal("0.00"))
                 .containsEntry("returned_quantity", new BigDecimal("0.00"));
         assertThat(firstAudit.after().keySet()).containsExactlyInAnyOrder(
                 "on_hand_quantity", "reserved_quantity", "available_quantity",
-                "issued_quantity", "returned_quantity", "reservation_status", "released_quantity",
+                "issued_quantity", "returned_quantity", "reservation_status",
+                "reservation_issued_quantity", "reservation_returned_quantity",
+                "reservation_released_quantity",
                 "part_id", "reservation_id", "quantity", "movement_id");
         assertThat(firstAudit.after())
                 .containsEntry("part_id", oilPartId)
@@ -1614,6 +1629,9 @@ class SparePartsHttpIntegrationTest {
                 .containsEntry("movement_id", firstMovementId)
                 .containsEntry("reservation_status", "partially_issued")
                 .containsEntry("returned_quantity", new BigDecimal("0.50"))
+                .containsEntry("reservation_issued_quantity", new BigDecimal("1.00"))
+                .containsEntry("reservation_returned_quantity", new BigDecimal("0.50"))
+                .containsEntry("reservation_released_quantity", new BigDecimal("0.00"))
                 .containsEntry("on_hand_quantity", new BigDecimal("2.50"))
                 .containsEntry("available_quantity", new BigDecimal("1.50"));
 
@@ -1655,9 +1673,9 @@ class SparePartsHttpIntegrationTest {
         assertThat(twoReturns).hasSize(2);
         AuditEntry secondReturnAudit = twoReturns.get(1);
         assertThat(secondReturnAudit.before())
-                .containsEntry("released_quantity", new BigDecimal("0.00"));
+                .containsEntry("reservation_released_quantity", new BigDecimal("0.00"));
         assertThat(secondReturnAudit.after())
-                .containsEntry("released_quantity", new BigDecimal("1.00"));
+                .containsEntry("reservation_released_quantity", new BigDecimal("1.00"));
         Map<String, Object> secondPart = map(json(secondReturn).get("spare_part"));
         assertThat(secondPart.get("on_hand_quantity")).isEqualTo("3.00");
         assertThat(secondPart.get("reserved_quantity")).isEqualTo("0.00");
@@ -1775,24 +1793,32 @@ class SparePartsHttpIntegrationTest {
         assertThat(releaseAudit.createdAt()).isEqualTo(T0);
         assertThat(releaseAudit.before().keySet()).containsExactlyInAnyOrder(
                 "on_hand_quantity", "reserved_quantity", "available_quantity",
-                "issued_quantity", "returned_quantity", "reservation_status", "released_quantity");
+                "issued_quantity", "returned_quantity", "reservation_status",
+                "reservation_issued_quantity", "reservation_returned_quantity",
+                "reservation_released_quantity");
         assertThat(releaseAudit.before())
                 .containsEntry("on_hand_quantity", new BigDecimal("3.00"))
                 .containsEntry("reserved_quantity", new BigDecimal("2.00"))
                 .containsEntry("available_quantity", new BigDecimal("1.00"))
                 .containsEntry("issued_quantity", new BigDecimal("0.00"))
                 .containsEntry("returned_quantity", new BigDecimal("0.00"))
-                .containsEntry("released_quantity", new BigDecimal("0.00"))
+                .containsEntry("reservation_issued_quantity", new BigDecimal("0.00"))
+                .containsEntry("reservation_returned_quantity", new BigDecimal("0.00"))
+                .containsEntry("reservation_released_quantity", new BigDecimal("0.00"))
                 .containsEntry("reservation_status", "active");
         assertThat(releaseAudit.after().keySet()).containsExactlyInAnyOrder(
                 "on_hand_quantity", "reserved_quantity", "available_quantity",
-                "issued_quantity", "returned_quantity",
-                "part_id", "reservation_id", "quantity", "released_quantity", "reservation_status");
+                "issued_quantity", "returned_quantity", "reservation_status",
+                "reservation_issued_quantity", "reservation_returned_quantity",
+                "reservation_released_quantity",
+                "part_id", "reservation_id", "quantity");
         assertThat(releaseAudit.after())
                 .containsEntry("part_id", oilPartId)
                 .containsEntry("reservation_id", reservationId)
                 .containsEntry("quantity", new BigDecimal("2.00"))
-                .containsEntry("released_quantity", new BigDecimal("2.00"))
+                .containsEntry("reservation_issued_quantity", new BigDecimal("0.00"))
+                .containsEntry("reservation_returned_quantity", new BigDecimal("0.00"))
+                .containsEntry("reservation_released_quantity", new BigDecimal("2.00"))
                 .containsEntry("reservation_status", "released")
                 .containsEntry("on_hand_quantity", new BigDecimal("3.00"))
                 .containsEntry("reserved_quantity", new BigDecimal("0.00"))
@@ -1987,6 +2013,216 @@ class SparePartsHttpIntegrationTest {
             assertThat(auditsWithAction("spare_part.issued")).hasSize(1);
             assertThat(auditsWithAction("spare_part.released")).hasSize(1);
         }
+        assertInventoryInvariants();
+    }
+
+    @Test
+    void cumulativeStockAboveOldMaxReceivesIssuesReturnsAndAutoReturnsSuccessfully() throws Exception {
+        long partId = inventoryRepository.addSparePart("SP-BIG-001", "大数备件", "个",
+                new BigDecimal("0.00"), new BigDecimal("2.00"), "CNY", new BigDecimal("1.00"), T0, T0);
+        long orderId = seedOrder(951L, "accepted", technicianId, operatorId,
+                EQUIPMENT_WORKSHOP_1, "workshop_1", "overheat");
+        HttpResponse<String> receiveOne = postJson("/api/spare-parts/" + partId + "/receive",
+                "{\"quantity\":\"1.00\"}", storekeeperToken, "big-receive-0001", Map.of());
+        assertThat(receiveOne.statusCode()).isEqualTo(200);
+        long reservationId = reserve(orderId, partId, "1.00", "big-reserve-0001");
+        assertThat(postJson("/api/reservations/" + reservationId + "/issue",
+                "{\"quantity\":\"1.00\"}", storekeeperToken, "big-issue-0001", Map.of())
+                .statusCode()).isEqualTo(200);
+        HttpResponse<String> receiveBig = postJson("/api/spare-parts/" + partId + "/receive",
+                "{\"quantity\":\"9999999999.99\"}", storekeeperToken, "big-receive-0002", Map.of());
+        assertThat(receiveBig.statusCode()).isEqualTo(200);
+        assertThat(inventoryRepository.findSparePartById(partId).orElseThrow().onHandQuantity())
+                .isEqualByComparingTo("9999999999.99");
+
+        HttpResponse<String> cancelled = postJson("/api/work-orders/" + orderId + "/cancel",
+                "{\"reason\":\"取消自动退库\"}", supervisorToken, "big-cancel-0001", Map.of());
+        assertThat(cancelled.statusCode()).isEqualTo(200);
+        SparePartRecord afterCancel = inventoryRepository.findSparePartById(partId).orElseThrow();
+        assertThat(afterCancel.onHandQuantity()).isEqualByComparingTo("10000000000.99");
+        assertThat(afterCancel.reservedQuantity()).isEqualByComparingTo("0.00");
+        assertThat(afterCancel.availableQuantity()).isEqualByComparingTo("10000000000.99");
+        assertThat(afterCancel.issuedQuantity()).isEqualByComparingTo("1.00");
+        assertThat(afterCancel.returnedQuantity()).isEqualByComparingTo("1.00");
+        assertThat(inventoryRepository.findReservationById(reservationId).orElseThrow().status())
+                .isEqualTo("returned");
+
+        HttpResponse<String> secondBig = postJson("/api/spare-parts/" + partId + "/receive",
+                "{\"quantity\":\"9999999999.99\"}", storekeeperToken, "big-receive-0003", Map.of());
+        assertThat(secondBig.statusCode()).isEqualTo(200);
+        assertThat(inventoryRepository.findSparePartById(partId).orElseThrow().onHandQuantity())
+                .isEqualByComparingTo("20000000000.98");
+        assertInventoryInvariants();
+    }
+
+    @Test
+    void receiveAtCumulativeUpperBoundarySucceedsAndOverflowReturnsStockLimitExceeded()
+            throws Exception {
+        BigDecimal max = new BigDecimal("999999999999999999.99");
+        BigDecimal nearMax = max.subtract(new BigDecimal("0.01"));
+        long partId = inventoryRepository.addSparePart("SP-LIMIT-001", "上限备件", "个",
+                nearMax, new BigDecimal("0.00"), "CNY", new BigDecimal("1.00"), T0, T0);
+        inventoryRepository.insertStockMovement(partId, null, null, "receive",
+                nearMax, storekeeperId, "期初库存", T0.minusSeconds(3600));
+
+        HttpResponse<String> atLimit = postJson("/api/spare-parts/" + partId + "/receive",
+                "{\"quantity\":\"0.01\"}", storekeeperToken, "limit-receive-0001", Map.of());
+        assertThat(atLimit.statusCode()).isEqualTo(200);
+        assertThat(inventoryRepository.findSparePartById(partId).orElseThrow().onHandQuantity())
+                .isEqualByComparingTo(max);
+        long movementsAfterSuccess = inventoryRepository.countMovementsByPartId(partId);
+        int auditsAfterSuccess = auditsWithAction("spare_part.received").size();
+
+        HttpResponse<String> overflow = postJson("/api/spare-parts/" + partId + "/receive",
+                "{\"quantity\":\"0.01\"}", storekeeperToken, "limit-receive-0002", Map.of());
+        assertThat(overflow.statusCode()).isEqualTo(409);
+        assertThat(json(overflow).get("code")).isEqualTo("STOCK_LIMIT_EXCEEDED");
+        assertThat(json(overflow).get("message")).isEqualTo("库存累计数量超出上限");
+        assertThat(inventoryRepository.findSparePartById(partId).orElseThrow().onHandQuantity())
+                .isEqualByComparingTo(max);
+        assertThat(inventoryRepository.countMovementsByPartId(partId)).isEqualTo(movementsAfterSuccess);
+        assertThat(auditsWithAction("spare_part.received")).hasSize(auditsAfterSuccess);
+        assertThat(idempotencyStore.allRecords())
+                .noneMatch(record -> "limit-receive-0002".equals(record.idempotencyKey()));
+        assertInventoryInvariants();
+    }
+
+    @Test
+    void reservationAuditsKeepStockFieldsAndPrefixedReservationFieldsSeparate() throws Exception {
+        long partId = inventoryRepository.addSparePart("SP-AUD-001", "审计分离件", "个",
+                new BigDecimal("3.00"), new BigDecimal("0.00"), "CNY", new BigDecimal("1.00"), T0, T0);
+        inventoryRepository.insertStockMovement(partId, null, null, "receive",
+                new BigDecimal("3.00"), storekeeperId, "期初库存", T0.minusSeconds(3600));
+        long orderId = seedOrder(961L, "accepted", technicianId, operatorId,
+                EQUIPMENT_WORKSHOP_1, "workshop_1", "overheat");
+        long firstReservation = reserve(orderId, partId, "1.00", "audit-r1-reserve");
+        assertThat(postJson("/api/reservations/" + firstReservation + "/issue",
+                "{\"quantity\":\"1.00\"}", storekeeperToken, "audit-r1-issue", Map.of())
+                .statusCode()).isEqualTo(200);
+        long secondReservation = reserve(orderId, partId, "1.00", "audit-r2-reserve");
+        assertThat(postJson("/api/reservations/" + secondReservation + "/issue",
+                "{\"quantity\":\"1.00\"}", storekeeperToken, "audit-r2-issue", Map.of())
+                .statusCode()).isEqualTo(200);
+
+        List<AuditEntry> issueAudits = auditsWithAction("spare_part.issued");
+        assertThat(issueAudits).hasSize(2);
+        AuditEntry secondIssue = issueAudits.get(1);
+        assertThat(secondIssue.before())
+                .containsEntry("issued_quantity", new BigDecimal("1.00"))
+                .containsEntry("reservation_issued_quantity", new BigDecimal("0.00"))
+                .containsEntry("reservation_returned_quantity", new BigDecimal("0.00"))
+                .containsEntry("reservation_released_quantity", new BigDecimal("0.00"))
+                .containsEntry("reservation_status", "active")
+                .containsEntry("on_hand_quantity", new BigDecimal("2.00"));
+        assertThat(secondIssue.after())
+                .containsEntry("issued_quantity", new BigDecimal("2.00"))
+                .containsEntry("reservation_issued_quantity", new BigDecimal("1.00"))
+                .containsEntry("reservation_returned_quantity", new BigDecimal("0.00"))
+                .containsEntry("reservation_released_quantity", new BigDecimal("0.00"))
+                .containsEntry("reservation_status", "issued")
+                .containsEntry("on_hand_quantity", new BigDecimal("1.00"));
+        assertThat(secondIssue.after()).doesNotContainKeys("released_quantity", "reservation_issued");
+
+        assertThat(postJson("/api/reservations/" + secondReservation + "/return",
+                "{\"quantity\":\"0.50\"}", storekeeperToken, "audit-r2-return", Map.of())
+                .statusCode()).isEqualTo(200);
+        AuditEntry returnAudit = auditsWithAction("spare_part.returned").getLast();
+        assertThat(returnAudit.before())
+                .containsEntry("issued_quantity", new BigDecimal("2.00"))
+                .containsEntry("returned_quantity", new BigDecimal("0.00"))
+                .containsEntry("reservation_issued_quantity", new BigDecimal("1.00"))
+                .containsEntry("reservation_returned_quantity", new BigDecimal("0.00"))
+                .containsEntry("reservation_released_quantity", new BigDecimal("0.00"));
+        assertThat(returnAudit.after())
+                .containsEntry("issued_quantity", new BigDecimal("2.00"))
+                .containsEntry("returned_quantity", new BigDecimal("0.50"))
+                .containsEntry("reservation_issued_quantity", new BigDecimal("1.00"))
+                .containsEntry("reservation_returned_quantity", new BigDecimal("0.50"))
+                .containsEntry("reservation_released_quantity", new BigDecimal("0.00"));
+
+        long cancelOrder = seedOrder(962L, "accepted", technicianId, operatorId,
+                EQUIPMENT_WORKSHOP_1, "workshop_1", "noise");
+        long cancelReservation = reserve(cancelOrder, partId, "1.00", "audit-cancel-reserve");
+        assertThat(postJson("/api/reservations/" + cancelReservation + "/issue",
+                "{\"quantity\":\"0.50\"}", storekeeperToken, "audit-cancel-issue", Map.of())
+                .statusCode()).isEqualTo(200);
+        assertThat(postJson("/api/work-orders/" + cancelOrder + "/cancel",
+                "{\"reason\":\"审计取消\"}", supervisorToken, "audit-cancel-0001", Map.of())
+                .statusCode()).isEqualTo(200);
+        AuditEntry releasedAudit = auditsWithAction("spare_part.released").getLast();
+        assertThat(releasedAudit.after())
+                .containsEntry("on_hand_quantity", new BigDecimal("1.00"))
+                .containsEntry("reserved_quantity", new BigDecimal("0.00"))
+                .containsEntry("issued_quantity", new BigDecimal("2.50"))
+                .containsEntry("returned_quantity", new BigDecimal("0.50"))
+                .containsEntry("reservation_issued_quantity", new BigDecimal("0.50"))
+                .containsEntry("reservation_returned_quantity", new BigDecimal("0.00"))
+                .containsEntry("reservation_released_quantity", new BigDecimal("0.50"))
+                .containsEntry("reservation_status", "released");
+        AuditEntry autoReturnAudit = auditsWithAction("spare_part.returned").getLast();
+        assertThat(autoReturnAudit.after())
+                .containsEntry("on_hand_quantity", new BigDecimal("1.50"))
+                .containsEntry("reserved_quantity", new BigDecimal("0.00"))
+                .containsEntry("issued_quantity", new BigDecimal("2.50"))
+                .containsEntry("returned_quantity", new BigDecimal("1.00"))
+                .containsEntry("reservation_issued_quantity", new BigDecimal("0.50"))
+                .containsEntry("reservation_returned_quantity", new BigDecimal("0.50"))
+                .containsEntry("reservation_released_quantity", new BigDecimal("0.50"))
+                .containsEntry("reservation_status", "returned");
+        assertInventoryInvariants();
+    }
+
+    @Test
+    void releaseRejectsNonEmptyBodiesForNewAndCompletedKeysBeforeClaim() throws Exception {
+        long orderId = seedOrder(971L, "accepted", technicianId, operatorId,
+                EQUIPMENT_WORKSHOP_1, "workshop_1", "overheat");
+        long reservationId = reserve(orderId, oilPartId, "1.00", "release-body-setup");
+        String path = "/api/reservations/" + reservationId + "/release";
+        List<String> invalidBodies = List.of(
+                "{",
+                "{\"a\":1,\"a\":2}",
+                "{\"foo\":\"bar\"}",
+                "   ");
+
+        int claimsBefore = idempotencyStore.claimCalls();
+        int index = 0;
+        for (String invalidBody : invalidBodies) {
+            HttpResponse<String> response = postJson(path, invalidBody, supervisorToken,
+                    "release-body-new-" + (++index), Map.of());
+            assertThat(response.statusCode()).as(invalidBody).isEqualTo(400);
+            assertThat(json(response).get("code")).as(invalidBody).isEqualTo("VALIDATION_ERROR");
+        }
+        assertThat(idempotencyStore.claimCalls()).isEqualTo(claimsBefore);
+        assertThat(idempotencyStore.allRecords())
+                .noneMatch(record -> record.idempotencyKey().startsWith("release-body-new-"));
+        assertThat(inventoryRepository.findReservationById(reservationId).orElseThrow().status())
+                .isEqualTo("active");
+        assertThat(auditsWithAction("spare_part.released")).isEmpty();
+
+        HttpResponse<String> released = postJson(path, null, supervisorToken,
+                "release-body-success", Map.of());
+        assertThat(released.statusCode()).isEqualTo(200);
+        IdempotencyRecord completed = idempotencyStore.allRecords().stream()
+                .filter(record -> "release-body-success".equals(record.idempotencyKey()))
+                .findFirst().orElseThrow();
+        int claimsAfterSuccess = idempotencyStore.claimCalls();
+        int auditsAfterSuccess = auditsWithAction("spare_part.released").size();
+        for (String invalidBody : invalidBodies) {
+            HttpResponse<String> response = postJson(path, invalidBody, supervisorToken,
+                    "release-body-success", Map.of());
+            assertThat(response.statusCode()).as(invalidBody).isEqualTo(400);
+            assertThat(json(response).get("code")).as(invalidBody).isEqualTo("VALIDATION_ERROR");
+        }
+        assertThat(idempotencyStore.claimCalls()).isEqualTo(claimsAfterSuccess);
+        IdempotencyRecord unchanged = idempotencyStore.allRecords().stream()
+                .filter(record -> "release-body-success".equals(record.idempotencyKey()))
+                .findFirst().orElseThrow();
+        assertThat(unchanged).isEqualTo(completed);
+        assertThat(inventoryRepository.findReservationById(reservationId).orElseThrow().status())
+                .isEqualTo("released");
+        assertThat(inventoryRepository.findSparePartById(oilPartId).orElseThrow().reservedQuantity())
+                .isEqualByComparingTo("0.00");
+        assertThat(auditsWithAction("spare_part.released")).hasSize(auditsAfterSuccess);
         assertInventoryInvariants();
     }
 
@@ -2464,8 +2700,10 @@ class SparePartsHttpIntegrationTest {
 
         @Bean
         @Primary
-        InMemoryDowntimeRepository inMemoryDowntimeRepository() {
-            return new InMemoryDowntimeRepository();
+        InMemoryDowntimeRepository inMemoryDowntimeRepository(
+                InMemoryWorkOrderRepository workOrderRepository,
+                InMemoryCatalogRepository catalogRepository) {
+            return new InMemoryDowntimeRepository(workOrderRepository, catalogRepository);
         }
 
         @Bean

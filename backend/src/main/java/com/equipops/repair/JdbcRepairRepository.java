@@ -41,10 +41,11 @@ public class JdbcRepairRepository implements RepairRepository {
             + "repair_cycle_id, result, comment, rework_reason, accepted_by, accepted_at, created_at "
             + "from acceptance_record where repair_cycle_id = ?";
     private static final String PAUSE_COLUMNS = "id, work_order_id, paused_from_status, reason, note, "
-            + "started_at, ended_at, duration_seconds, created_at";
+            + "started_at, ended_at, duration_seconds, issue_baseline_movement_id, created_at";
     private static final String INSERT_PAUSE = "insert into work_order_pause "
             + "(work_order_id, paused_from_status, reason, note, started_at, ended_at, "
-            + "duration_seconds, created_at) values (?, ?, ?, ?, ?, null, null, ?)";
+            + "duration_seconds, issue_baseline_movement_id, created_at) "
+            + "values (?, ?, ?, ?, ?, null, null, ?, ?)";
     private static final String SELECT_OPEN_PAUSE_FOR_UPDATE = "select " + PAUSE_COLUMNS
             + " from work_order_pause where work_order_id = ? and ended_at is null "
             + "order by id desc limit 1 for update";
@@ -182,7 +183,7 @@ public class JdbcRepairRepository implements RepairRepository {
 
     @Override
     public long insertPause(long workOrderId, String pausedFromStatus, String reason, String note,
-                            Instant startedAt, Instant createdAt) {
+                            Instant startedAt, Instant createdAt, long issueBaselineMovementId) {
         KeyHolder keyHolder = new GeneratedKeyHolder();
         jdbcTemplate.update(connection -> {
             PreparedStatement statement = connection.prepareStatement(
@@ -196,7 +197,8 @@ public class JdbcRepairRepository implements RepairRepository {
                 statement.setString(4, note);
             }
             statement.setObject(5, toLocalDateTime(startedAt));
-            statement.setObject(6, toLocalDateTime(createdAt));
+            statement.setLong(6, issueBaselineMovementId);
+            statement.setObject(7, toLocalDateTime(createdAt));
             return statement;
         }, keyHolder);
         return requireKey(keyHolder, "work order pause");
@@ -214,6 +216,7 @@ public class JdbcRepairRepository implements RepairRepository {
                         toInstant(resultSet.getObject("started_at", LocalDateTime.class)),
                         toInstant(resultSet.getObject("ended_at", LocalDateTime.class)),
                         resultSet.getObject("duration_seconds", Long.class),
+                        resultSet.getLong("issue_baseline_movement_id"),
                         toInstant(resultSet.getObject("created_at", LocalDateTime.class))), workOrderId)
                 .stream().findFirst();
     }

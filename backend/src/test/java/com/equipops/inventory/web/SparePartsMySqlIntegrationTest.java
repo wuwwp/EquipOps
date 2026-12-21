@@ -1363,18 +1363,24 @@ class SparePartsMySqlIntegrationTest {
         Map<String, Object> issueAfter = parseJson(issueAudit.get("after"));
         assertThat(issueBefore.keySet()).containsExactlyInAnyOrder(
                 "on_hand_quantity", "reserved_quantity", "available_quantity",
-                "issued_quantity", "returned_quantity", "reservation_status", "released_quantity");
+                "issued_quantity", "returned_quantity", "reservation_status",
+                "reservation_issued_quantity", "reservation_returned_quantity",
+                "reservation_released_quantity");
         assertThat(issueBefore)
                 .containsEntry("on_hand_quantity", "3.00")
                 .containsEntry("reserved_quantity", "2.00")
                 .containsEntry("available_quantity", "1.00")
                 .containsEntry("issued_quantity", "0.00")
                 .containsEntry("returned_quantity", "0.00")
-                .containsEntry("released_quantity", "0.00")
+                .containsEntry("reservation_issued_quantity", "0.00")
+                .containsEntry("reservation_returned_quantity", "0.00")
+                .containsEntry("reservation_released_quantity", "0.00")
                 .containsEntry("reservation_status", "active");
         assertThat(issueAfter.keySet()).containsExactlyInAnyOrder(
                 "on_hand_quantity", "reserved_quantity", "available_quantity",
-                "issued_quantity", "returned_quantity", "reservation_status", "released_quantity",
+                "issued_quantity", "returned_quantity", "reservation_status",
+                "reservation_issued_quantity", "reservation_returned_quantity",
+                "reservation_released_quantity",
                 "part_id", "reservation_id", "quantity", "movement_id");
         assertThat(((Number) issueAfter.get("part_id")).longValue()).isEqualTo(oilId);
         assertThat(((Number) issueAfter.get("reservation_id")).longValue()).isEqualTo(reservationId);
@@ -1384,7 +1390,9 @@ class SparePartsMySqlIntegrationTest {
                 .containsEntry("reservation_status", "partially_issued")
                 .containsEntry("issued_quantity", "1.00")
                 .containsEntry("returned_quantity", "0.00")
-                .containsEntry("released_quantity", "0.00")
+                .containsEntry("reservation_issued_quantity", "1.00")
+                .containsEntry("reservation_returned_quantity", "0.00")
+                .containsEntry("reservation_released_quantity", "0.00")
                 .containsEntry("on_hand_quantity", "2.00")
                 .containsEntry("reserved_quantity", "1.00")
                 .containsEntry("available_quantity", "1.00");
@@ -1446,18 +1454,24 @@ class SparePartsMySqlIntegrationTest {
         Map<String, Object> returnAfter = parseJson(returnAudit.get("after"));
         assertThat(returnBefore.keySet()).containsExactlyInAnyOrder(
                 "on_hand_quantity", "reserved_quantity", "available_quantity",
-                "issued_quantity", "returned_quantity", "reservation_status", "released_quantity");
+                "issued_quantity", "returned_quantity", "reservation_status",
+                "reservation_issued_quantity", "reservation_returned_quantity",
+                "reservation_released_quantity");
         assertThat(returnBefore)
                 .containsEntry("on_hand_quantity", "2.00")
                 .containsEntry("reserved_quantity", "1.00")
                 .containsEntry("available_quantity", "1.00")
                 .containsEntry("issued_quantity", "1.00")
                 .containsEntry("returned_quantity", "0.00")
-                .containsEntry("released_quantity", "0.00")
+                .containsEntry("reservation_issued_quantity", "1.00")
+                .containsEntry("reservation_returned_quantity", "0.00")
+                .containsEntry("reservation_released_quantity", "0.00")
                 .containsEntry("reservation_status", "partially_issued");
         assertThat(returnAfter.keySet()).containsExactlyInAnyOrder(
                 "on_hand_quantity", "reserved_quantity", "available_quantity",
-                "issued_quantity", "returned_quantity", "reservation_status", "released_quantity",
+                "issued_quantity", "returned_quantity", "reservation_status",
+                "reservation_issued_quantity", "reservation_returned_quantity",
+                "reservation_released_quantity",
                 "part_id", "reservation_id", "quantity", "movement_id");
         assertThat(((Number) returnAfter.get("movement_id")).longValue()).isEqualTo(returnMovementId);
         assertThat(((Number) returnAfter.get("part_id")).longValue()).isEqualTo(oilId);
@@ -1467,7 +1481,9 @@ class SparePartsMySqlIntegrationTest {
                 .containsEntry("reservation_status", "partially_issued")
                 .containsEntry("issued_quantity", "1.00")
                 .containsEntry("returned_quantity", "0.50")
-                .containsEntry("released_quantity", "0.00")
+                .containsEntry("reservation_issued_quantity", "1.00")
+                .containsEntry("reservation_returned_quantity", "0.50")
+                .containsEntry("reservation_released_quantity", "0.00")
                 .containsEntry("on_hand_quantity", "2.50")
                 .containsEntry("reserved_quantity", "1.00")
                 .containsEntry("available_quantity", "1.50");
@@ -1509,24 +1525,32 @@ class SparePartsMySqlIntegrationTest {
         Map<String, Object> releaseAfter = parseJson(releaseAudit.get("after"));
         assertThat(releaseBefore.keySet()).containsExactlyInAnyOrder(
                 "on_hand_quantity", "reserved_quantity", "available_quantity",
-                "issued_quantity", "returned_quantity", "reservation_status", "released_quantity");
+                "issued_quantity", "returned_quantity", "reservation_status",
+                "reservation_issued_quantity", "reservation_returned_quantity",
+                "reservation_released_quantity");
         assertThat(releaseBefore)
                 .containsEntry("on_hand_quantity", "2.50")
                 .containsEntry("reserved_quantity", "1.00")
                 .containsEntry("available_quantity", "1.50")
                 .containsEntry("issued_quantity", "1.00")
                 .containsEntry("returned_quantity", "0.50")
-                .containsEntry("released_quantity", "0.00")
+                .containsEntry("reservation_issued_quantity", "1.00")
+                .containsEntry("reservation_returned_quantity", "0.50")
+                .containsEntry("reservation_released_quantity", "0.00")
                 .containsEntry("reservation_status", "partially_issued");
         assertThat(releaseAfter.keySet()).containsExactlyInAnyOrder(
                 "on_hand_quantity", "reserved_quantity", "available_quantity",
-                "issued_quantity", "returned_quantity",
-                "part_id", "reservation_id", "quantity", "released_quantity", "reservation_status");
+                "issued_quantity", "returned_quantity", "reservation_status",
+                "reservation_issued_quantity", "reservation_returned_quantity",
+                "reservation_released_quantity",
+                "part_id", "reservation_id", "quantity");
         assertThat(((Number) releaseAfter.get("part_id")).longValue()).isEqualTo(oilId);
         assertThat(((Number) releaseAfter.get("reservation_id")).longValue()).isEqualTo(reservationId);
         assertThat(releaseAfter)
                 .containsEntry("quantity", "1.00")
-                .containsEntry("released_quantity", "1.00")
+                .containsEntry("reservation_issued_quantity", "1.00")
+                .containsEntry("reservation_returned_quantity", "0.50")
+                .containsEntry("reservation_released_quantity", "1.00")
                 .containsEntry("reservation_status", "released")
                 .containsEntry("on_hand_quantity", "2.50")
                 .containsEntry("reserved_quantity", "0.00")
@@ -1800,11 +1824,14 @@ class SparePartsMySqlIntegrationTest {
         Map<String, Object> before = parseJson(returnAudit.get("before"));
         Map<String, Object> after = parseJson(returnAudit.get("after"));
         assertThat(before)
-                .containsEntry("released_quantity", "0.00")
+                .containsEntry("reservation_released_quantity", "0.00")
+                .containsEntry("reservation_issued_quantity", "1.00")
+                .containsEntry("reservation_returned_quantity", "0.00")
                 .containsEntry("reservation_status", "partially_issued");
         assertThat(after)
-                .containsEntry("released_quantity", "1.00")
-                .containsEntry("returned_quantity", "1.00")
+                .containsEntry("reservation_released_quantity", "1.00")
+                .containsEntry("reservation_returned_quantity", "1.00")
+                .containsEntry("reservation_issued_quantity", "1.00")
                 .containsEntry("issued_quantity", "1.00")
                 .containsEntry("reservation_status", "returned")
                 .containsEntry("on_hand_quantity", "3.00")

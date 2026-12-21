@@ -2,7 +2,7 @@
 
 > 面向中小制造工厂的设备运维与故障应急平台。
 >
-> **状态：第一阶段 Java 后端核心闭环已完成并验收通过（#01~#25，最新提交见 git 历史）。** 已落地 Maven Wrapper、Spring Boot 4.2.1、MySQL 8.4/Flyway 24 张核心表（V1 核心表 + V2 幂等作用域 ASCII 二进制排序规则迁移）、36 个 OpenAPI operation（20 个幂等写接口）、四角色权限与工单投影、审计查询及哈希/契约校验；267 个自动化测试通过（其中 67 个 Testcontainers MySQL 测试已在外部 Linux VM 真实 MySQL 8.4 复测通过）。2026-12-20 第一轮独立审计硬化已关闭 10 项问题：统一严格 JSON 解析（拒绝标量强转、任意层级重复键与孤立 UTF-16 代理字符）、`/api/**` 媒体类型前置协商、20 个幂等写接口 claim 前静态校验、占位/清理锁错误有界重试、生产幂等配置强制事务管理器及幂等键大小写敏感迁移。验收记录见 [第一阶段验收报告](.scratch/equipops-core/phase1-core-loop-acceptance-report.md)。`docs/` 下 v14 文档仍是全量产品设计基线（含前端、Python Agent、附件/转单/通知/SLA/报表等后置内容），第一阶段实际范围与后置项见 [架构研究](docs/research/core-architecture.md) §1。
+> **状态：第一阶段 Java 后端核心闭环已完成并验收通过（#01~#25，最新提交见 git 历史）。** 已落地 Maven Wrapper、Spring Boot 4.2.1、MySQL 8.4/Flyway 24 张核心表（V1 核心表 + V2 幂等作用域 ASCII 二进制排序规则迁移 + V3 第二轮审计修复：暂停发料基线、库存累计列 `DECIMAL(20,2)` 扩容与错误码 27）、36 个 OpenAPI operation（20 个幂等写接口）、四角色权限与工单投影、审计查询及哈希/契约校验；301 个自动化测试通过（本机 230 个通过 + 71 个 MySQL 集成测试在独立 Linux 环境以真实 MySQL 8.4.13 复测全部通过；另 5 个 OpenAPI strict 测试本机通过）。第一轮独立审计硬化已关闭 10 项问题（严格 JSON、媒体类型前置协商、claim 前静态校验、占位/清理锁错误有界重试、幂等键大小写敏感），第二轮独立审计已关闭 11 项（F-01～F-11）并冻结 R-01/R-02/R-03：暂停发料基线、设备状态只按活跃停机关联的 `in_progress` 工单重算、全部写路径锁后取时与 `min(occurred_at, now)`、预占操作并发快照冲突、取消仅锁预占行、库存累计上限 409 `STOCK_LIMIT_EXCEEDED`、审计预占字段 `reservation_*`、许可检查项静态校验、4 个无 body 接口严格空体、共享整事务 1213/1205 重试及真实 MySQL 跨表回滚故障注入。验收记录见 [第一阶段验收报告](.scratch/equipops-core/phase1-core-loop-acceptance-report.md)。`docs/` 下 v14 文档仍是全量产品设计基线（含前端、Python Agent、附件/转单/通知/SLA/报表等后置内容），第一阶段实际范围与后置项见 [架构研究](docs/research/core-architecture.md) §1。
 
 ### v14 变更摘要
 

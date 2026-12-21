@@ -21,10 +21,16 @@ public class InMemoryIdempotencyStore implements IdempotencyStore {
 
     private final AtomicLong ids = new AtomicLong(1);
     private final Map<Scope, IdempotencyRecord> records = new HashMap<>();
+    private int claimCalls;
 
     public synchronized void clear() {
         ids.set(1);
         records.clear();
+        claimCalls = 0;
+    }
+
+    public synchronized int claimCalls() {
+        return claimCalls;
     }
 
     public synchronized List<IdempotencyRecord> allRecords() {
@@ -33,6 +39,7 @@ public class InMemoryIdempotencyStore implements IdempotencyStore {
 
     @Override
     public synchronized IdempotencyClaimResult claim(IdempotencyClaimRequest request) {
+        claimCalls++;
         Scope scope = new Scope(request.actorId(), request.endpoint(), request.idempotencyKey());
         IdempotencyRecord existing = records.get(scope);
         if (existing != null) {

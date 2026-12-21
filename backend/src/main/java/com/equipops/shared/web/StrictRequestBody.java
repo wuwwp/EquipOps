@@ -21,4 +21,15 @@ public final class StrictRequestBody {
             throw ApiException.badRequest("请求参数不合法");
         }
     }
+
+    /**
+     * Endpoints whose OpenAPI operation declares no requestBody accept only a
+     * missing or zero-byte body. Any non-empty body is rejected before
+     * idempotency claim/hash work.
+     */
+    public static void requireEmpty(String rawBody) {
+        if (rawBody != null && !rawBody.isEmpty()) {
+            throw ApiException.badRequest("该接口不接受请求体");
+        }
+    }
 }

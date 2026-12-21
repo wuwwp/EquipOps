@@ -1,6 +1,7 @@
 package com.equipops.repair.web;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import java.math.BigDecimal;
 import java.net.URI;
@@ -8,6 +9,7 @@ import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.nio.charset.StandardCharsets;
+import java.sql.Connection;
 import java.sql.Timestamp;
 import java.time.Instant;
 import java.time.LocalDateTime;
@@ -18,6 +20,7 @@ import java.util.Arrays;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.concurrent.Callable;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutorService;
@@ -40,16 +43,28 @@ import org.springframework.context.annotation.Primary;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
+import org.springframework.transaction.PlatformTransactionManager;
 import org.testcontainers.junit.jupiter.Container;
 import org.testcontainers.junit.jupiter.Testcontainers;
 import org.testcontainers.mysql.MySQLContainer;
 
 import com.equipops.bootstrap.DatabaseSeeder;
+import com.equipops.catalog.CatalogRepository;
+import com.equipops.downtime.DowntimeRepository;
+import com.equipops.downtime.DowntimeRepository.DowntimeRecord;
+import com.equipops.downtime.DowntimeRepository.NewDowntime;
+import com.equipops.inventory.InventoryService;
+import com.equipops.repair.RepairRepository;
+import com.equipops.repair.WorkOrderCancelService;
+import com.equipops.shared.audit.AuditRecorder;
 import com.equipops.shared.canonical.HashService;
+import com.equipops.shared.idempotency.SpringIdempotencyTransactionRunner;
 import com.equipops.shared.security.JwtTokenService;
 import com.equipops.shared.security.Role;
 import com.equipops.testsupport.MutableClock;
 import com.equipops.testsupport.OpenApiSchemaValidator;
+import com.equipops.workorder.WorkOrderActor;
+import com.equipops.workorder.WorkOrderRepository;
 
 import tools.jackson.databind.json.JsonMapper;
 
@@ -110,6 +125,27 @@ class WorkOrderCancelMySqlIntegrationTest {
 
     @Autowired
     private JsonMapper jsonMapper;
+
+    @Autowired
+    private WorkOrderRepository workOrderRepository;
+
+    @Autowired
+    private CatalogRepository catalogRepository;
+
+    @Autowired
+    private DowntimeRepository downtimeRepository;
+
+    @Autowired
+    private RepairRepository repairRepository;
+
+    @Autowired
+    private InventoryService inventoryService;
+
+    @Autowired
+    private AuditRecorder auditRecorder;
+
+    @Autowired
+    private PlatformTransactionManager transactionManager;
 
     private long operatorId;
     private long technicianId;
@@ -411,7 +447,9 @@ class WorkOrderCancelMySqlIntegrationTest {
         assertThat(((Number) releaseAfter.get("reservation_id")).longValue()).isEqualTo(reservationId);
         assertThat(releaseAfter)
                 .containsEntry("quantity", "1.00")
-                .containsEntry("released_quantity", "1.00")
+                .containsEntry("reservation_released_quantity", "1.00")
+                .containsEntry("reservation_issued_quantity", "1.00")
+                .containsEntry("reservation_returned_quantity", "0.00")
                 .containsEntry("reservation_status", "released")
                 .containsEntry("reserved_quantity", "0.00")
                 .containsEntry("on_hand_quantity", "2.00");
@@ -429,6 +467,9 @@ class WorkOrderCancelMySqlIntegrationTest {
         assertThat(returnAfter)
                 .containsEntry("quantity", "1.00")
                 .containsEntry("reservation_status", "returned")
+                .containsEntry("reservation_issued_quantity", "1.00")
+                .containsEntry("reservation_returned_quantity", "1.00")
+                .containsEntry("reservation_released_quantity", "1.00")
                 .containsEntry("returned_quantity", "1.00")
                 .containsEntry("on_hand_quantity", "3.00")
                 .containsEntry("reserved_quantity", "0.00");
@@ -926,6 +967,267 @@ class WorkOrderCancelMySqlIntegrationTest {
                     (String) row.get("relation_type"));
         }
         return relations;
+    }
+
+    @Test
+    void cancelRollsBackAllRepositoriesWhenDowntimePrimaryPromotionFailsInMysql() throws Exception {
+        long partId = sparePartId("SP-OIL-001");
+        clock.setInstant(T1);
+        long primaryOrderId = createManualOrder(operatorToken, "CP-01-002", "overheat",
+                "回滚主工单", true);
+        long linkedOrderId = createManualOrder(operatorToken, "CP-01-002", "noise",
+                "回滚关联工单", false);
+        dispatchOrder(primaryOrderId);
+        acceptOrder(primaryOrderId);
+        confirmC(primaryOrderId);
+        clock.setInstant(T2);
+        HttpResponse<String> paused = postJson(
+                "/api/work-orders/" + primaryOrderId + "/pause",
+                "{\"reason\":\"waiting_parts\",\"note\":\"等件\"}", technicianToken,
+                nextKey("mysql-rollback-pause"), Map.of());
+        assertThat(paused.statusCode()).isEqualTo(200);
+        clock.setInstant(T3);
+        long reservationId = reserve(primaryOrderId, partId, "2.00");
+        assertThat(postJson("/api/reservations/" + reservationId + "/issue",
+                "{\"quantity\":\"1.00\"}", storekeeperToken, nextKey("mysql-rollback-issue"), Map.of())
+                .statusCode()).isEqualTo(200);
+
+        Map<String, Object> orderBefore = jdbcTemplate.queryForMap(
+                "select * from work_order where id = ?", primaryOrderId);
+        Map<String, Object> pauseBefore = jdbcTemplate.queryForMap(
+                "select * from work_order_pause where work_order_id = ?", primaryOrderId);
+        Map<String, Object> reservationBefore = jdbcTemplate.queryForMap(
+                "select * from spare_part_reservation where id = ?", reservationId);
+        Map<String, Object> partBefore = jdbcTemplate.queryForMap(
+                "select * from spare_part where id = ?", partId);
+        Map<String, Object> equipmentBefore = jdbcTemplate.queryForMap(
+                "select status, updated_at from equipment where id = ?",
+                equipmentId("CP-01-002"));
+        List<Map<String, Object>> historyBefore = jdbcTemplate.queryForList(
+                "select * from work_order_status_history where work_order_id = ? order by id asc",
+                primaryOrderId);
+        List<Map<String, Object>> movementsBefore = jdbcTemplate.queryForList(
+                "select * from stock_movement where part_id = ? order by id asc", partId);
+        List<Map<String, Object>> downtimeRowsBefore = jdbcTemplate.queryForList(
+                "select * from downtime where equipment_id = ? order by id asc",
+                equipmentId("CP-01-002"));
+        List<Map<String, Object>> relationsBefore = jdbcTemplate.queryForList(
+                "select * from downtime_work_order order by id asc");
+        int auditCountBefore = countWhere("audit_log", "1 = 1");
+        int idemCountBefore = countWhere("idempotency_record", "1 = 1");
+
+        FaultInjectingDowntimeRepository faultDowntime =
+                new FaultInjectingDowntimeRepository(downtimeRepository, "primary");
+        WorkOrderCancelService cancelService = new WorkOrderCancelService(
+                workOrderRepository, catalogRepository, faultDowntime, repairRepository,
+                inventoryService, auditRecorder, clock);
+        clock.setInstant(T5);
+        SpringIdempotencyTransactionRunner runner =
+                new SpringIdempotencyTransactionRunner(transactionManager);
+        assertThatThrownBy(() -> runner.inReadCommitted(() -> {
+            cancelService.cancel(primaryOrderId, "{\"reason\":\"回滚验证\"}",
+                    new WorkOrderActor(supervisorId, "supervisor"), "127.0.0.1");
+            return null;
+        })).isInstanceOf(IllegalStateException.class)
+                .hasMessageContaining("注入的停机主工单提升失败");
+
+        Map<String, Object> orderAfter = jdbcTemplate.queryForMap(
+                "select * from work_order where id = ?", primaryOrderId);
+        assertThat(orderAfter.get("status")).isEqualTo(orderBefore.get("status")).isEqualTo("paused");
+        assertThat(orderAfter.get("cancel_reason")).isNull();
+        assertThat(timestamp(orderAfter.get("updated_at")))
+                .isEqualTo(timestamp(orderBefore.get("updated_at")));
+        Map<String, Object> pauseAfter = jdbcTemplate.queryForMap(
+                "select * from work_order_pause where work_order_id = ?", primaryOrderId);
+        assertThat(pauseAfter.get("ended_at")).isNull();
+        assertThat(pauseAfter.get("duration_seconds")).isNull();
+        assertThat(timestamp(pauseAfter.get("started_at")))
+                .isEqualTo(timestamp(pauseBefore.get("started_at")));
+        Map<String, Object> reservationAfter = jdbcTemplate.queryForMap(
+                "select * from spare_part_reservation where id = ?", reservationId);
+        assertThat(reservationAfter.get("status")).isEqualTo("partially_issued");
+        assertThat((BigDecimal) reservationAfter.get("issued_quantity")).isEqualByComparingTo("1.00");
+        assertThat((BigDecimal) reservationAfter.get("released_quantity")).isEqualByComparingTo("0.00");
+        assertThat((BigDecimal) reservationAfter.get("returned_quantity")).isEqualByComparingTo("0.00");
+        assertThat(timestamp(reservationAfter.get("updated_at")))
+                .isEqualTo(timestamp(reservationBefore.get("updated_at")));
+        Map<String, Object> partAfter = jdbcTemplate.queryForMap(
+                "select * from spare_part where id = ?", partId);
+        assertThat((BigDecimal) partAfter.get("on_hand_quantity"))
+                .isEqualByComparingTo((BigDecimal) partBefore.get("on_hand_quantity"));
+        assertThat((BigDecimal) partAfter.get("reserved_quantity"))
+                .isEqualByComparingTo((BigDecimal) partBefore.get("reserved_quantity"));
+        assertThat((BigDecimal) partAfter.get("issued_quantity"))
+                .isEqualByComparingTo((BigDecimal) partBefore.get("issued_quantity"));
+        assertThat((BigDecimal) partAfter.get("returned_quantity"))
+                .isEqualByComparingTo((BigDecimal) partBefore.get("returned_quantity"));
+        assertThat(jdbcTemplate.queryForList(
+                "select * from stock_movement where part_id = ? order by id asc", partId))
+                .hasSize(movementsBefore.size());
+        List<Map<String, Object>> downtimeRowsAfter = jdbcTemplate.queryForList(
+                "select * from downtime where equipment_id = ? order by id asc",
+                equipmentId("CP-01-002"));
+        assertThat(downtimeRowsAfter).hasSize(downtimeRowsBefore.size());
+        assertThat(downtimeRowsAfter.stream().map(row -> row.get("status")).toList())
+                .containsOnly("active");
+        List<Map<String, Object>> relationsAfter = jdbcTemplate.queryForList(
+                "select * from downtime_work_order order by id asc");
+        assertThat(relationsAfter).hasSize(relationsBefore.size());
+        Map<Long, String> relationTypes = new LinkedHashMap<>();
+        for (Map<String, Object> row : relationsAfter) {
+            relationTypes.put(((Number) row.get("work_order_id")).longValue(),
+                    (String) row.get("relation_type"));
+        }
+        assertThat(relationTypes).containsEntry(primaryOrderId, "primary")
+                .containsEntry(linkedOrderId, "linked");
+        assertThat(catalogRepository.findEquipmentById(equipmentId("CP-01-002")).orElseThrow().status())
+                .isEqualTo(equipmentBefore.get("status"))
+                .isEqualTo("down");
+        assertThat(jdbcTemplate.queryForList(
+                "select * from work_order_status_history where work_order_id = ? order by id asc",
+                primaryOrderId)).hasSize(historyBefore.size());
+        assertThat(countWhere("audit_log", "1 = 1")).isEqualTo(auditCountBefore);
+        assertThat(countWhere("audit_log", "action = 'work_order.cancelled'")).isZero();
+        assertThat(countWhere("audit_log", "action = 'spare_part.released'")).isZero();
+        assertThat(countWhere("audit_log", "action = 'spare_part.returned'")).isZero();
+        assertThat(countWhere("idempotency_record", "1 = 1")).isEqualTo(idemCountBefore);
+        assertInventoryInvariants(partId);
+    }
+
+    @Test
+    void cancelLockSqlDoesNotLockReturnedReservationSparePartRowInMysql() throws Exception {
+        long oilId = sparePartId("SP-OIL-001");
+        long filterId = sparePartId("SP-FILTER-001");
+        long workOrderId = createManualOrder(operatorToken, "CP-01-002", "noise",
+                "锁范围探针", false);
+        dispatchOrder(workOrderId);
+        acceptOrder(workOrderId);
+        assertThat(postJson("/api/spare-parts/" + filterId + "/receive",
+                "{\"quantity\":\"1.00\"}", storekeeperToken, nextKey("mysql-probe-receive"), Map.of())
+                .statusCode()).isEqualTo(200);
+        long returnedReservation = reserve(workOrderId, oilId, "1.00");
+        assertThat(postJson("/api/reservations/" + returnedReservation + "/issue",
+                "{\"quantity\":\"1.00\"}", storekeeperToken, nextKey("mysql-probe-issue"), Map.of())
+                .statusCode()).isEqualTo(200);
+        assertThat(postJson("/api/reservations/" + returnedReservation + "/return",
+                "{\"quantity\":\"1.00\"}", storekeeperToken, nextKey("mysql-probe-return"), Map.of())
+                .statusCode()).isEqualTo(200);
+        long activeReservation = reserve(workOrderId, filterId, "1.00");
+
+        ExecutorService pool = Executors.newSingleThreadExecutor();
+        Connection probe = dataSource.getConnection();
+        try {
+            probe.setAutoCommit(false);
+            try (var statement = probe.prepareStatement(
+                    "select id from spare_part where id = ? for update")) {
+                statement.setLong(1, oilId);
+                try (var resultSet = statement.executeQuery()) {
+                    assertThat(resultSet.next()).isTrue();
+                }
+            }
+            Future<HttpResponse<String>> cancelFuture = pool.submit(() -> postJson(
+                    "/api/work-orders/" + workOrderId + "/cancel",
+                    "{\"reason\":\"探针取消\"}", supervisorToken,
+                    nextKey("mysql-probe-cancel"), Map.of()));
+            HttpResponse<String> cancelled = cancelFuture.get(10, TimeUnit.SECONDS);
+            assertThat(cancelled.statusCode()).isEqualTo(200);
+            assertThat(jdbcTemplate.queryForObject(
+                    "select status from spare_part_reservation where id = ?",
+                    String.class, returnedReservation)).isEqualTo("returned");
+            assertThat(jdbcTemplate.queryForObject(
+                    "select status from spare_part_reservation where id = ?",
+                    String.class, activeReservation)).isEqualTo("released");
+        } finally {
+            probe.rollback();
+            probe.close();
+            pool.shutdownNow();
+        }
+    }
+
+    private static final class FaultInjectingDowntimeRepository implements DowntimeRepository {
+
+        private final DowntimeRepository delegate;
+        private final String failingRelationType;
+        private boolean failNext = true;
+
+        private FaultInjectingDowntimeRepository(DowntimeRepository delegate, String failingRelationType) {
+            this.delegate = delegate;
+            this.failingRelationType = failingRelationType;
+        }
+
+        @Override
+        public Optional<DowntimeRecord> findActiveByEquipmentIdForUpdate(long equipmentId) {
+            return delegate.findActiveByEquipmentIdForUpdate(equipmentId);
+        }
+
+        @Override
+        public long create(NewDowntime downtime) {
+            return delegate.create(downtime);
+        }
+
+        @Override
+        public void updateStartedAt(long downtimeId, Instant startedAt) {
+            delegate.updateStartedAt(downtimeId, startedAt);
+        }
+
+        @Override
+        public boolean existsLink(long downtimeId, long workOrderId) {
+            return delegate.existsLink(downtimeId, workOrderId);
+        }
+
+        @Override
+        public void linkWorkOrder(long downtimeId, long workOrderId, String relationType, Instant createdAt) {
+            delegate.linkWorkOrder(downtimeId, workOrderId, relationType, createdAt);
+        }
+
+        @Override
+        public boolean hasOtherActiveWorkOrder(long downtimeId, long excludedWorkOrderId) {
+            return delegate.hasOtherActiveWorkOrder(downtimeId, excludedWorkOrderId);
+        }
+
+        @Override
+        public boolean hasActiveDowntime(long equipmentId) {
+            return delegate.hasActiveDowntime(equipmentId);
+        }
+
+        @Override
+        public boolean hasActiveDowntimeLinkedToWorkOrder(long equipmentId, long workOrderId) {
+            return delegate.hasActiveDowntimeLinkedToWorkOrder(equipmentId, workOrderId);
+        }
+
+        @Override
+        public boolean hasActiveDowntimeLinkedInProgress(long equipmentId) {
+            return delegate.hasActiveDowntimeLinkedInProgress(equipmentId);
+        }
+
+        @Override
+        public boolean hasOtherActiveLinkedInProgress(long equipmentId, long excludedWorkOrderId) {
+            return delegate.hasOtherActiveLinkedInProgress(equipmentId, excludedWorkOrderId);
+        }
+
+        @Override
+        public Optional<String> findRelationType(long downtimeId, long workOrderId) {
+            return delegate.findRelationType(downtimeId, workOrderId);
+        }
+
+        @Override
+        public List<Long> findActiveLinkedWorkOrderIds(long downtimeId, long excludedWorkOrderId) {
+            return delegate.findActiveLinkedWorkOrderIds(downtimeId, excludedWorkOrderId);
+        }
+
+        @Override
+        public int updateRelationType(long downtimeId, long workOrderId, String relationType) {
+            if (failNext && failingRelationType.equals(relationType)) {
+                failNext = false;
+                throw new IllegalStateException("注入的停机主工单提升失败");
+            }
+            return delegate.updateRelationType(downtimeId, workOrderId, relationType);
+        }
+
+        @Override
+        public int endActiveDowntime(long downtimeId, Instant endedAt) {
+            return delegate.endActiveDowntime(downtimeId, endedAt);
+        }
     }
 
     private void assertInventoryInvariants(long partId) {

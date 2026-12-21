@@ -1,6 +1,7 @@
 package com.equipops.repair.web;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.catchThrowable;
 
 import java.math.BigDecimal;
 import java.net.URI;
@@ -41,16 +42,26 @@ import org.springframework.context.annotation.Primary;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
+import org.springframework.transaction.PlatformTransactionManager;
 import org.testcontainers.junit.jupiter.Container;
 import org.testcontainers.junit.jupiter.Testcontainers;
 import org.testcontainers.mysql.MySQLContainer;
 
 import com.equipops.bootstrap.DatabaseSeeder;
+import com.equipops.repair.AcceptanceActor;
+import com.equipops.repair.WorkOrderAcceptanceService;
 import com.equipops.shared.canonical.HashService;
+import com.equipops.shared.idempotency.CommandResult;
+import com.equipops.shared.idempotency.IdempotencyRequest;
+import com.equipops.shared.idempotency.IdempotentCommandExecutor;
+import com.equipops.shared.idempotency.JdbcIdempotencyStore;
+import com.equipops.shared.idempotency.SpringIdempotencyTransactionRunner;
 import com.equipops.shared.security.JwtTokenService;
 import com.equipops.shared.security.Role;
+import com.equipops.shared.web.ApiException;
 import com.equipops.testsupport.MutableClock;
 import com.equipops.testsupport.OpenApiSchemaValidator;
+import com.equipops.testsupport.OwnerExpiringIdempotencyStore;
 
 import tools.jackson.databind.json.JsonMapper;
 
@@ -117,6 +128,12 @@ class WorkOrderAcceptanceMySqlIntegrationTest {
 
     @Autowired
     private JsonMapper jsonMapper;
+
+    @Autowired
+    private WorkOrderAcceptanceService workOrderAcceptanceService;
+
+    @Autowired
+    private PlatformTransactionManager transactionManager;
 
     private long operatorId;
     private long operator2Id;
@@ -886,6 +903,83 @@ class WorkOrderAcceptanceMySqlIntegrationTest {
                 reserveBody(partId, quantity), technicianToken, nextKey("mysql-c-reserve"), Map.of());
         assertThat(reserved.statusCode()).isEqualTo(201);
         return ((Number) json(reserved).get("id")).longValue();
+    }
+
+    @Test
+    void rejectionRollsBackAcceptanceAndNewPermitWhenIdempotencyCompletionLosesOwnership()
+            throws Exception {
+        long workOrderId = createManualOrder(operatorToken, "CP-01-001", "overheat", "拒收回滚", true);
+        dispatchOrder(supervisorToken, workOrderId, technicianId);
+        acceptOrder(technicianToken, workOrderId);
+        confirmAndReleaseOrder(supervisorToken, technicianToken, workOrderId);
+        assertThat(postJson("/api/work-orders/" + workOrderId + "/start", startBody(2),
+                technicianToken, nextKey("mysql-f11-start"), Map.of()).statusCode()).isEqualTo(200);
+        assertThat(putJson("/api/work-orders/" + workOrderId + "/repair-record",
+                repairRecordBody("原因", "措施", "结果", "1.00"), technicianToken,
+                nextKey("mysql-f11-record"), Map.of()).statusCode()).isEqualTo(200);
+        clock.setInstant(T1);
+        assertThat(postJson("/api/work-orders/" + workOrderId + "/submit-acceptance", null,
+                technicianToken, nextKey("mysql-f11-submit"), Map.of()).statusCode()).isEqualTo(200);
+
+        int permitsBefore = countWhere("safety_permit", "work_order_id = " + workOrderId);
+        int checksBefore = countWhere("safety_permit_check",
+                "permit_id in (select id from safety_permit where work_order_id = " + workOrderId + ")");
+        int historyBefore = countWhere("work_order_status_history",
+                "work_order_id = " + workOrderId);
+        int auditBefore = countWhere("audit_log", "1 = 1");
+        clock.setInstant(T2);
+
+        OwnerExpiringIdempotencyStore faultStore = new OwnerExpiringIdempotencyStore(
+                new JdbcIdempotencyStore(jdbcTemplate), dataSource);
+        IdempotentCommandExecutor executor = new IdempotentCommandExecutor(
+                faultStore,
+                new SpringIdempotencyTransactionRunner(transactionManager),
+                jsonMapper,
+                clock);
+        String body = acceptanceBody("rejected", "压力异常", "重新排查");
+        String path = "/api/work-orders/" + workOrderId + "/acceptance";
+        String key = "mysql-f11-reject-0001";
+        IdempotencyRequest request = new IdempotencyRequest(
+                operatorId, WorkOrderAcceptanceController.ACCEPTANCE_ENDPOINT, key,
+                "POST", path, null, body);
+        faultStore.armOwnerExpiryOnNextComplete();
+        Throwable thrown = catchThrowable(() -> executor.execute(
+                request, AcceptanceResponse.class, context -> new CommandResult<>(
+                        200, AcceptanceResponse.from(workOrderAcceptanceService.recordAcceptance(
+                                workOrderId, body,
+                                new AcceptanceActor(operatorId, "operator", "workshop_1"),
+                                "127.0.0.1")))));
+        assertThat(thrown).isInstanceOf(ApiException.class);
+        ApiException error = (ApiException) thrown;
+        assertThat(error.status()).isEqualTo(org.springframework.http.HttpStatus.CONFLICT);
+        assertThat(error.code()).isEqualTo("IDEMPOTENCY_OWNER_LOST");
+
+        Map<String, Object> orderAfter = jdbcTemplate.queryForMap(
+                "select * from work_order where id = ?", workOrderId);
+        assertThat(orderAfter.get("status")).isEqualTo("pending_acceptance");
+        assertThat(orderAfter.get("accepted_acceptance_at")).isNull();
+        assertThat(timestamp(orderAfter.get("updated_at"))).isEqualTo(T1);
+        assertThat(countWhere("acceptance_record", "work_order_id = " + workOrderId)).isZero();
+        assertThat(countWhere("safety_permit", "work_order_id = " + workOrderId))
+                .isEqualTo(permitsBefore);
+        assertThat(countWhere("safety_permit_check",
+                "permit_id in (select id from safety_permit where work_order_id = " + workOrderId + ")"))
+                .isEqualTo(checksBefore);
+        assertThat(jdbcTemplate.queryForObject(
+                "select max(version) from safety_permit where work_order_id = ?",
+                Integer.class, workOrderId)).isEqualTo(2);
+        assertThat(countWhere("work_order_status_history", "work_order_id = " + workOrderId))
+                .isEqualTo(historyBefore);
+        assertThat(countWhere("audit_log", "1 = 1")).isEqualTo(auditBefore);
+        assertThat(countWhere("audit_log",
+                "action = 'work_order.acceptance_rejected' and object_id = " + workOrderId)).isZero();
+        Map<String, Object> idem = jdbcTemplate.queryForMap(
+                "select * from idempotency_record where actor_id = ? and endpoint = ? "
+                        + "and idempotency_key = ?",
+                operatorId, WorkOrderAcceptanceController.ACCEPTANCE_ENDPOINT, key);
+        assertThat(idem.get("state")).isEqualTo("processing");
+        assertThat(idem.get("owner_token")).isEqualTo("takeover-owner-token");
+        assertThat(idem.get("response_status")).isNull();
     }
 
     private void submitAndPassC(long workOrderId) throws Exception {

@@ -57,6 +57,7 @@ public interface RepairRepository {
             Instant startedAt,
             Instant endedAt,
             Long durationSeconds,
+            long issueBaselineMovementId,
             Instant createdAt) {
     }
 
@@ -79,7 +80,7 @@ public interface RepairRepository {
     Optional<AcceptanceRecordRecord> findAcceptanceRecordByCycle(long repairCycleId);
 
     long insertPause(long workOrderId, String pausedFromStatus, String reason, String note,
-                     Instant startedAt, Instant createdAt);
+                     Instant startedAt, Instant createdAt, long issueBaselineMovementId);
 
     Optional<PauseRecord> findOpenPauseForUpdate(long workOrderId);
 

@@ -1,6 +1,7 @@
 package com.equipops.repair.web;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.catchThrowable;
 
 import java.math.BigDecimal;
 import java.net.URI;
@@ -41,15 +42,25 @@ import org.springframework.context.annotation.Primary;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
+import org.springframework.transaction.PlatformTransactionManager;
 import org.testcontainers.junit.jupiter.Container;
 import org.testcontainers.junit.jupiter.Testcontainers;
 import org.testcontainers.mysql.MySQLContainer;
 
 import com.equipops.bootstrap.DatabaseSeeder;
+import com.equipops.repair.WorkOrderProgressService;
 import com.equipops.shared.canonical.HashService;
+import com.equipops.shared.idempotency.CommandResult;
+import com.equipops.shared.idempotency.IdempotencyRequest;
+import com.equipops.shared.idempotency.IdempotentCommandExecutor;
+import com.equipops.shared.idempotency.JdbcIdempotencyStore;
+import com.equipops.shared.idempotency.SpringIdempotencyTransactionRunner;
 import com.equipops.shared.security.JwtTokenService;
 import com.equipops.shared.security.Role;
+import com.equipops.shared.web.ApiException;
 import com.equipops.testsupport.MutableClock;
+import com.equipops.testsupport.OwnerExpiringIdempotencyStore;
+import com.equipops.workorder.WorkOrderActor;
 
 import tools.jackson.databind.json.JsonMapper;
 
@@ -108,6 +119,12 @@ class WorkOrderProgressMySqlIntegrationTest {
 
     @Autowired
     private JsonMapper jsonMapper;
+
+    @Autowired
+    private WorkOrderProgressService workOrderProgressService;
+
+    @Autowired
+    private PlatformTransactionManager transactionManager;
 
     @BeforeEach
     void resetDatabaseAndClock() throws Exception {
@@ -1562,6 +1579,77 @@ class WorkOrderProgressMySqlIntegrationTest {
                     "action = 'work_order.safety_confirmed' and object_id = " + secondOrderId))
                     .isEqualTo(2);
         }
+    }
+
+    @Test
+    void startRollsBackNewRepairCycleWhenIdempotencyCompletionLosesOwnershipInMysql() throws Exception {
+        long operatorId = userId("operator1");
+        long technicianId = userId("technician1");
+        long supervisorId = userId("supervisor1");
+        String operatorToken = token(operatorId, "operator1", Role.OPERATOR, "workshop_1");
+        String technicianToken = token(technicianId, "technician1", Role.TECHNICIAN, "workshop_1");
+        String supervisorToken = token(supervisorId, "supervisor1", Role.SUPERVISOR, null);
+        long workOrderId = prepareAcceptedReleasedOrder(
+                operatorToken, supervisorToken, technicianToken, technicianId,
+                "CP-01-001", "overheat", "开工幂等回滚", true);
+
+        Map<String, Object> orderBefore = jdbcTemplate.queryForMap(
+                "select * from work_order where id = ?", workOrderId);
+        Map<String, Object> equipmentBefore = jdbcTemplate.queryForMap(
+                "select status, updated_at from equipment where id = ?", equipmentId("CP-01-001"));
+        int historyBefore = countWhere("work_order_status_history", "work_order_id = " + workOrderId);
+        int auditBefore = countWhere("audit_log", "1 = 1");
+        assertThat(countWhere("repair_cycle", "work_order_id = " + workOrderId)).isZero();
+
+        OwnerExpiringIdempotencyStore faultStore = new OwnerExpiringIdempotencyStore(
+                new JdbcIdempotencyStore(jdbcTemplate), dataSource);
+        IdempotentCommandExecutor executor = new IdempotentCommandExecutor(
+                faultStore,
+                new SpringIdempotencyTransactionRunner(transactionManager),
+                jsonMapper,
+                clock);
+        String body = startBody(2);
+        String path = "/api/work-orders/" + workOrderId + "/start";
+        String key = "mysql-f11-start-0001";
+        IdempotencyRequest request = new IdempotencyRequest(
+                technicianId, WorkOrderProgressController.START_ENDPOINT, key,
+                "POST", path, null, body);
+        faultStore.armOwnerExpiryOnNextComplete();
+        Throwable thrown = catchThrowable(() -> executor.execute(
+                request, StartWorkOrderResponse.class, context -> new CommandResult<>(
+                        200, StartWorkOrderResponse.from(workOrderProgressService.start(
+                                workOrderId, body,
+                                new WorkOrderActor(technicianId, "technician"), "127.0.0.1")))));
+        assertThat(thrown).isInstanceOf(ApiException.class);
+        ApiException error = (ApiException) thrown;
+        assertThat(error.status()).isEqualTo(org.springframework.http.HttpStatus.CONFLICT);
+        assertThat(error.code()).isEqualTo("IDEMPOTENCY_OWNER_LOST");
+
+        Map<String, Object> orderAfter = jdbcTemplate.queryForMap(
+                "select * from work_order where id = ?", workOrderId);
+        assertThat(orderAfter.get("status")).isEqualTo("accepted");
+        assertThat(orderAfter.get("start_repair_at")).isNull();
+        assertThat(timestamp(orderAfter.get("updated_at")))
+                .isEqualTo(timestamp(orderBefore.get("updated_at")));
+        assertThat(countWhere("repair_cycle", "work_order_id = " + workOrderId)).isZero();
+        assertThat(countWhere("work_order_status_history", "work_order_id = " + workOrderId))
+                .isEqualTo(historyBefore);
+        assertThat(countWhere("audit_log", "1 = 1")).isEqualTo(auditBefore);
+        assertThat(countWhere("audit_log",
+                "action = 'work_order.started' and object_id = " + workOrderId)).isZero();
+        Map<String, Object> equipmentAfter = jdbcTemplate.queryForMap(
+                "select status, updated_at from equipment where id = ?", equipmentId("CP-01-001"));
+        assertThat(equipmentAfter.get("status")).isEqualTo(equipmentBefore.get("status"))
+                .isEqualTo("down");
+        assertThat(timestamp(equipmentAfter.get("updated_at")))
+                .isEqualTo(timestamp(equipmentBefore.get("updated_at")));
+        Map<String, Object> idem = jdbcTemplate.queryForMap(
+                "select * from idempotency_record where actor_id = ? and endpoint = ? "
+                        + "and idempotency_key = ?",
+                technicianId, WorkOrderProgressController.START_ENDPOINT, key);
+        assertThat(idem.get("state")).isEqualTo("processing");
+        assertThat(idem.get("owner_token")).isEqualTo("takeover-owner-token");
+        assertThat(idem.get("response_status")).isNull();
     }
 
     private void insertPermit(long workOrderId, int version, String result, Instant at, long createdBy) {

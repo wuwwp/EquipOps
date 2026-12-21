@@ -66,12 +66,12 @@ public class SourceEventService {
             throw ApiException.badRequest("event_row_id 不合法");
         }
         DedupReviewRequest request = parseAndValidateReviewRequest(rawBody);
-        Instant now = clock.instant().truncatedTo(ChronoUnit.MILLIS);
         SourceEventReviewState state = intakeRepository.lockSourceEventForReview(eventRowId)
                 .orElseThrow(() -> ApiException.notFound("来源事件不存在"));
         if (!STATUS_PENDING.equals(state.dedupReviewStatus())) {
             throw invalidTransition();
         }
+        Instant now = clock.instant().truncatedTo(ChronoUnit.MILLIS);
         boolean updated = intakeRepository.markSourceEventReviewed(
                 eventRowId, request.decision(), actor.userId(), now, request.comment());
         if (!updated) {

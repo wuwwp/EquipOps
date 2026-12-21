@@ -61,8 +61,6 @@ public interface CatalogRepository {
 
     Optional<ActiveDowntimeRecord> findActiveDowntime(long equipmentId);
 
-    boolean hasActiveDowntimeLinkedToWorkOrder(long equipmentId, long workOrderId);
-
     List<OpenWorkOrderRecord> findOpenWorkOrders(long equipmentId);
 
     List<FaultTypeRecord> findActiveFaultTypes();

@@ -181,14 +181,15 @@ check(JSON.stringify(enumValues('ReservationStatus')) === JSON.stringify(['activ
 check(JSON.stringify(enumValues('StockMovementType')) === JSON.stringify(['receive', 'issue', 'return']), 'StockMovementType enum mismatch');
 check(JSON.stringify(enumValues('DedupReviewStatus')) === JSON.stringify(['none', 'pending', 'resolved_merged', 'resolved_separate']), 'DedupReviewStatus enum mismatch');
 const errorCodes = enumValues('ErrorCode');
-check(errorCodes.length === 26, `expected 26 error codes, got ${errorCodes.length}`);
+check(errorCodes.length === 27, `expected 27 error codes, got ${errorCodes.length}`);
 for (const code of [
   'AUTH_INVALID_CREDENTIALS', 'AUTH_ACCOUNT_LOCKED', 'AUTH_RATE_LIMITED', 'FORBIDDEN', 'NOT_FOUND',
   'METHOD_NOT_ALLOWED', 'NOT_ACCEPTABLE', 'UNSUPPORTED_MEDIA_TYPE', 'VALIDATION_ERROR',
   'EVENT_TIME_OUT_OF_RANGE', 'FAULT_TYPE_UNKNOWN', 'FAULT_TYPE_AMBIGUOUS',
   'IDEMPOTENCY_KEY_REQUIRED', 'IDEMPOTENCY_KEY_CONFLICT', 'IDEMPOTENCY_IN_PROGRESS', 'IDEMPOTENCY_OWNER_LOST',
   'INVALID_TRANSITION', 'SAFETY_PERMIT_NOT_RELEASED', 'PERMIT_VERSION_CONFLICT', 'INSUFFICIENT_STOCK',
-  'RESERVATION_EXCEEDED', 'RETURN_EXCEEDED', 'ACTIVE_RESERVATION_ON_CLOSE', 'CONTINUE_CONDITION_NOT_MET',
+  'STOCK_LIMIT_EXCEEDED', 'RESERVATION_EXCEEDED', 'RETURN_EXCEEDED', 'ACTIVE_RESERVATION_ON_CLOSE',
+  'CONTINUE_CONDITION_NOT_MET',
   'SOURCE_EVENT_CONFLICT', 'INTERNAL_ERROR'
 ]) {
   check(errorCodes.includes(code), `missing phase 1 error code ${code}`);

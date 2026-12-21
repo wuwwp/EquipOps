@@ -16,7 +16,7 @@ import tools.jackson.core.JacksonException;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
 
-public class InMemoryIntakeRepository implements IntakeRepository {
+public class InMemoryIntakeRepository implements IntakeRepository, TestTransactionalResource {
 
     private static final JsonMapper MAPPER = JsonMapper.builder().build();
 
@@ -156,6 +156,39 @@ public class InMemoryIntakeRepository implements IntakeRepository {
 
     public synchronized List<SourceEventRecord> sourceEvents() {
         return sourceEventsById.values().stream().map(StoredSourceEvent::toRecord).toList();
+    }
+
+    @Override
+    public synchronized Object snapshot() {
+        return new Snapshot(
+                eventIds.get(), sourceIds.get(),
+                new LinkedHashMap<>(eventsBySource), new LinkedHashMap<>(eventsById),
+                new LinkedHashMap<>(sourceEventsBySource), new LinkedHashMap<>(sourceEventsById));
+    }
+
+    @Override
+    @SuppressWarnings("unchecked")
+    public synchronized void restore(Object snapshotState) {
+        Snapshot snapshot = (Snapshot) snapshotState;
+        eventIds.set(snapshot.eventIds());
+        sourceIds.set(snapshot.sourceIds());
+        eventsBySource.clear();
+        eventsBySource.putAll(snapshot.eventsBySource());
+        eventsById.clear();
+        eventsById.putAll(snapshot.eventsById());
+        sourceEventsBySource.clear();
+        sourceEventsBySource.putAll(snapshot.sourceEventsBySource());
+        sourceEventsById.clear();
+        sourceEventsById.putAll(snapshot.sourceEventsById());
+    }
+
+    private record Snapshot(
+            long eventIds,
+            long sourceIds,
+            Map<String, StoredEquipmentEvent> eventsBySource,
+            Map<Long, StoredEquipmentEvent> eventsById,
+            Map<String, StoredSourceEvent> sourceEventsBySource,
+            Map<Long, StoredSourceEvent> sourceEventsById) {
     }
 
     private SourceEventView toView(StoredSourceEvent event) {

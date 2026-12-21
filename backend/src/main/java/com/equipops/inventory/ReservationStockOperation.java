@@ -1,8 +1,11 @@
 package com.equipops.inventory;
 
 import java.math.BigDecimal;
+import java.time.Clock;
 import java.time.Instant;
+import java.time.temporal.ChronoUnit;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Set;
 
 import org.springframework.http.HttpStatus;
@@ -54,8 +57,9 @@ final class ReservationStockOperation {
 
     MutationOutcome issue(long reservationId, BigDecimal quantity,
                           long operatorId, String operatorRole,
-                          String traceId, String ip, Instant now) {
-        LockedContext locked = lockInOrder(reservationId);
+                          String traceId, String ip, Clock clock) {
+        LockedContext locked = lockInOrder(reservationId, Operation.ISSUE);
+        Instant now = clock.instant().truncatedTo(ChronoUnit.MILLIS);
         return issueLocked(locked.reservation(), locked.part(), quantity,
                 operatorId, operatorRole, traceId, ip, now);
     }
@@ -67,9 +71,16 @@ final class ReservationStockOperation {
         if (!ISSUABLE_STATUSES.contains(reservation.status()) || remaining.compareTo(quantity) < 0) {
             throw reservationExceeded();
         }
-        if (part.onHandQuantity().compareTo(quantity) < 0) {
+        if (part.onHandQuantity().compareTo(quantity) < 0
+                || part.reservedQuantity().compareTo(quantity) < 0) {
             throw insufficientStock();
         }
+        BigDecimal targetOnHand = part.onHandQuantity().subtract(quantity);
+        BigDecimal targetReserved = part.reservedQuantity().subtract(quantity);
+        BigDecimal targetIssued = part.issuedQuantity().add(quantity);
+        StockLimits.requireWithinCumulativeLimit(targetOnHand);
+        StockLimits.requireWithinCumulativeLimit(targetReserved);
+        StockLimits.requireWithinCumulativeLimit(targetIssued);
         int reservationUpdated = inventoryRepository.issueReservation(reservation.id(), quantity, now);
         if (reservationUpdated != 1) {
             throw reservationExceeded();
@@ -101,8 +112,9 @@ final class ReservationStockOperation {
 
     MutationOutcome returnStock(long reservationId, BigDecimal quantity,
                                 long operatorId, String operatorRole,
-                                String traceId, String ip, Instant now) {
-        LockedContext locked = lockInOrder(reservationId);
+                                String traceId, String ip, Clock clock) {
+        LockedContext locked = lockInOrder(reservationId, Operation.RETURN);
+        Instant now = clock.instant().truncatedTo(ChronoUnit.MILLIS);
         return returnStockLocked(locked.reservation(), locked.part(), quantity,
                 operatorId, operatorRole, traceId, ip, now);
     }
@@ -123,6 +135,13 @@ final class ReservationStockOperation {
         BigDecimal releaseRemaining = reservation.returnedQuantity().add(quantity)
                 .compareTo(reservation.issuedQuantity()) == 0
                 ? remaining(reservation) : ZERO;
+        if (part.reservedQuantity().compareTo(releaseRemaining) < 0) {
+            throw returnExceeded();
+        }
+        BigDecimal targetOnHand = part.onHandQuantity().add(quantity);
+        BigDecimal targetReturned = part.returnedQuantity().add(quantity);
+        StockLimits.requireWithinCumulativeLimit(targetOnHand);
+        StockLimits.requireWithinCumulativeLimit(targetReturned);
         int reservationUpdated = inventoryRepository.returnReservation(
                 reservation.id(), quantity, releaseRemaining, now);
         if (reservationUpdated != 1) {
@@ -156,8 +175,9 @@ final class ReservationStockOperation {
 
     MutationOutcome release(long reservationId,
                             long operatorId, String operatorRole,
-                            String traceId, String ip, Instant now) {
-        LockedContext locked = lockInOrder(reservationId);
+                            String traceId, String ip, Clock clock) {
+        LockedContext locked = lockInOrder(reservationId, Operation.RELEASE);
+        Instant now = clock.instant().truncatedTo(ChronoUnit.MILLIS);
         return releaseLocked(locked.reservation(), locked.part(),
                 operatorId, operatorRole, traceId, ip, now);
     }
@@ -172,6 +192,11 @@ final class ReservationStockOperation {
         if (remaining.signum() <= 0) {
             throw releaseInvalidState();
         }
+        BigDecimal targetReserved = part.reservedQuantity().subtract(remaining);
+        if (targetReserved.signum() < 0) {
+            throw releaseInvalidState();
+        }
+        StockLimits.requireWithinCumulativeLimit(targetReserved);
         int reservationUpdated = inventoryRepository.releaseReservation(
                 reservation.id(), remaining, now);
         if (reservationUpdated != 1) {
@@ -186,12 +211,10 @@ final class ReservationStockOperation {
         StockInvariantValidator.validate(inventoryRepository, part.id());
 
         Map<String, Object> beforeAudit = stockWithReservation(part, reservation);
-        Map<String, Object> afterAudit = StockAuditFields.of(afterPart);
+        Map<String, Object> afterAudit = stockWithReservation(afterPart, afterReservation);
         afterAudit.put("part_id", part.id());
         afterAudit.put("reservation_id", reservation.id());
         afterAudit.put("quantity", remaining);
-        afterAudit.put("released_quantity", afterReservation.releasedQuantity());
-        afterAudit.put("reservation_status", STATUS_RELEASED);
         auditRecorder.record(new AuditEntry(
                 operatorId, operatorRole, AUDIT_RELEASED,
                 "work_order", reservation.workOrderId(),
@@ -200,7 +223,7 @@ final class ReservationStockOperation {
         return new MutationOutcome(afterReservation, afterPart, null);
     }
 
-    private LockedContext lockInOrder(long reservationId) {
+    private LockedContext lockInOrder(long reservationId, Operation operation) {
         ReservationRecord snapshot = inventoryRepository.findReservationById(reservationId)
                 .orElseThrow(() -> ApiException.notFound("预占不存在"));
         workOrderRepository.findByIdForUpdate(snapshot.workOrderId())
@@ -209,7 +232,32 @@ final class ReservationStockOperation {
                 .orElseThrow(() -> ApiException.notFound("备件不存在"));
         ReservationRecord reservation = inventoryRepository.lockReservationById(reservationId)
                 .orElseThrow(() -> ApiException.notFound("预占不存在"));
+        if (!sameProgress(snapshot, reservation)) {
+            throw snapshotConflict(operation);
+        }
         return new LockedContext(part, reservation);
+    }
+
+    private static boolean sameProgress(ReservationRecord snapshot, ReservationRecord locked) {
+        return Objects.equals(snapshot.status(), locked.status())
+                && sameQuantity(snapshot.issuedQuantity(), locked.issuedQuantity())
+                && sameQuantity(snapshot.returnedQuantity(), locked.returnedQuantity())
+                && sameQuantity(snapshot.releasedQuantity(), locked.releasedQuantity());
+    }
+
+    private static boolean sameQuantity(BigDecimal left, BigDecimal right) {
+        if (left == null || right == null) {
+            return left == null && right == null;
+        }
+        return left.compareTo(right) == 0;
+    }
+
+    private static ApiException snapshotConflict(Operation operation) {
+        return switch (operation) {
+            case ISSUE -> reservationExceeded();
+            case RETURN -> returnExceeded();
+            case RELEASE -> releaseInvalidState();
+        };
     }
 
     private ReservationRecord reloadReservation(long reservationId) {
@@ -232,9 +280,9 @@ final class ReservationStockOperation {
                                                             ReservationRecord reservation) {
         Map<String, Object> audit = StockAuditFields.of(part);
         audit.put("reservation_status", reservation.status());
-        audit.put("issued_quantity", reservation.issuedQuantity());
-        audit.put("returned_quantity", reservation.returnedQuantity());
-        audit.put("released_quantity", reservation.releasedQuantity());
+        audit.put("reservation_issued_quantity", reservation.issuedQuantity());
+        audit.put("reservation_returned_quantity", reservation.returnedQuantity());
+        audit.put("reservation_released_quantity", reservation.releasedQuantity());
         return audit;
     }
 
@@ -264,6 +312,12 @@ final class ReservationStockOperation {
     private static ApiException insufficientStock() {
         return new ApiException(HttpStatus.CONFLICT, "INSUFFICIENT_STOCK",
                 "备件现有量不足", Map.of(), null);
+    }
+
+    private enum Operation {
+        ISSUE,
+        RETURN,
+        RELEASE
     }
 
     record MutationOutcome(ReservationRecord reservation, SparePartRecord sparePart,

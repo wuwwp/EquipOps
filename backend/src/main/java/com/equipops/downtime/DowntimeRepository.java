@@ -30,6 +30,14 @@ public interface DowntimeRepository {
 
     boolean hasOtherActiveWorkOrder(long downtimeId, long excludedWorkOrderId);
 
+    boolean hasActiveDowntime(long equipmentId);
+
+    boolean hasActiveDowntimeLinkedToWorkOrder(long equipmentId, long workOrderId);
+
+    boolean hasActiveDowntimeLinkedInProgress(long equipmentId);
+
+    boolean hasOtherActiveLinkedInProgress(long equipmentId, long excludedWorkOrderId);
+
     default Optional<String> findRelationType(long downtimeId, long workOrderId) {
         return Optional.empty();
     }

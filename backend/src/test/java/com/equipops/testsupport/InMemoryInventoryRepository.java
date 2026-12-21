@@ -199,7 +199,14 @@ public class InMemoryInventoryRepository implements InventoryRepository, TestTra
 
     @Override
     public synchronized List<ReservationRecord> lockReservationsByWorkOrderId(long workOrderId) {
-        return findReservationsByWorkOrderId(workOrderId);
+        return reservations.values().stream()
+                .filter(reservation -> reservation.workOrderId() == workOrderId)
+                .filter(reservation -> "active".equals(reservation.status())
+                        || "partially_issued".equals(reservation.status())
+                        || "issued".equals(reservation.status())
+                        || "released".equals(reservation.status()))
+                .sorted(Comparator.comparingLong(ReservationRecord::id))
+                .toList();
     }
 
     @Override
@@ -211,13 +218,14 @@ public class InMemoryInventoryRepository implements InventoryRepository, TestTra
     }
 
     @Override
-    public synchronized boolean existsIssueMovementSince(long workOrderId, Instant since) {
+    public synchronized long findLatestIssueMovementId(long workOrderId) {
         return movements.stream()
-                .anyMatch(movement -> movement.workOrderId() != null
+                .filter(movement -> movement.workOrderId() != null
                         && movement.workOrderId() == workOrderId
-                        && "issue".equals(movement.type())
-                        && movement.createdAt() != null
-                        && !movement.createdAt().isBefore(since));
+                        && "issue".equals(movement.type()))
+                .mapToLong(StockMovementRecord::id)
+                .max()
+                .orElse(0L);
     }
 
     @Override

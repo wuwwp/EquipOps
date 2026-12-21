@@ -68,9 +68,11 @@
 | `work_order.transition_rejected` | `{status}` | `{attempted_action, expected_from, to_status:null, error_code:"INVALID_TRANSITION"}` |
 | `spare_part.received` | `null` 或库存前值 | `{part_id, quantity, note, movement_id, on_hand_quantity, reserved_quantity, available_quantity, issued_quantity, returned_quantity}` |
 | `spare_part.reserved` | 库存前值 | 库存后值 + `{part_id, reservation_id, quantity, reservation_status:"active"}` |
-| `spare_part.issued` | 库存前值 + 预占前值 | 库存后值 + `{part_id, reservation_id, quantity, movement_id, reservation_status, issued_quantity, returned_quantity, released_quantity}` |
-| `spare_part.returned` | 库存前值 + 预占前值 | 库存后值 + `{part_id, reservation_id, quantity, movement_id, reservation_status, issued_quantity, returned_quantity, released_quantity}` |
-| `spare_part.released` | 库存前值 + 预占前值 | 库存后值 + `{part_id, reservation_id, quantity, released_quantity, reservation_status:"released"}` |
+| `spare_part.issued` | 库存前值 + 预占前值 | 库存后值 + `{part_id, reservation_id, quantity, movement_id, reservation_status, reservation_issued_quantity, reservation_returned_quantity, reservation_released_quantity}` |
+| `spare_part.returned` | 库存前值 + 预占前值 | 库存后值 + `{part_id, reservation_id, quantity, movement_id, reservation_status, reservation_issued_quantity, reservation_returned_quantity, reservation_released_quantity}` |
+| `spare_part.released` | 库存前值 + 预占前值 | 库存后值 + `{part_id, reservation_id, quantity, reservation_released_quantity, reservation_status:"released"}` |
+
+库存前后值固定为 `{on_hand_quantity, reserved_quantity, available_quantity, issued_quantity, returned_quantity}`；预占侧字段（2026-12-21 第二轮审计 F-07 冻结）统一加 `reservation_` 前缀（`reservation_issued_quantity`、`reservation_returned_quantity`、`reservation_released_quantity`、`reservation_status`），不得覆盖同名库存累计字段。
 
 取消工单时的自动释放/退库：同事务额外写对应的 `spare_part.released` / `spare_part.returned` 审计，并写一条 `work_order.cancelled` 汇总。
 
@@ -95,6 +97,7 @@
 - `pause_started_at`、`pause_ended_at`、`paused_from_status`、`pause_reason`、`pause_note` 为“最近一次暂停”快照：恢复/取消后不清空；再次暂停时覆盖并重新将 `pause_ended_at` 置空。
 - `first_submitted_at` 永不覆盖；解决 SLA 只认该字段。
 - `submit_acceptance_at`、`accepted_acceptance_at` 每次对应操作覆盖为最近一次时间。
+- 所有写路径的操作时间 `now` 必须在取得相关行锁之后读取，状态历史、暂停区间、验收/取消/停机时间使用同一锁后时钟；区间时长必须非负（第二轮审计 F-03/R-01，见 §7）。
 
 ## 5. 第一阶段工单投影 DTO（#05）
 
@@ -132,3 +135,21 @@
 - **幂等键大小写敏感（V2 迁移）**：新增 `V2__idempotency_ascii_binary.sql`，不修改已执行基线 `V1__core_schema.sql`；`idempotency_record.endpoint`、`idempotency_key`、`owner_token` 改为 `ascii` 字符集 + `ascii_bin` 排序规则，长度、非空与 `(actor_id, endpoint, idempotency_key)` 唯一索引不变；`Report-0101` 与 `report-0101` 为不同作用域，大小写不同的 `owner_token` 不能完成或清理对方记录；内存实现与 MySQL 行为一致。
 - **幂等 claim 前静态校验**：全部 20 个幂等写接口在构造幂等请求与 claim 之前完成正整数路径 ID、路径参数及请求体静态格式/范围/十进制精度校验（复用 Service 校验函数）；新键非法请求 400 且不产生幂等记录，复用已完成成功键再发非法路径 ID/静态请求同样 400，不返回 409 冲突或回放旧响应。
 - **幂等执行器与事务配置**：`store.claim` 与带 `owner_token` 条件的失败清理对 MySQL 1213/1205 锁错误各做有界重试（最多重试 2 次、共 3 次尝试）；claim 耗尽返回 409 `IDEMPOTENCY_IN_PROGRESS` 并记录诊断日志；清理删除影响 0 行仍按冻结口径返回 409 `IDEMPOTENCY_OWNER_LOST`（不掩盖为原业务错误）；清理 SQL 在锁错误重试耗尽时不删除记录、保留原 `processing`/`owner_token` 供租约接管或过期清理兜底，并向调用方返回原业务异常/失败结果，同时记录 `outcome` 日志。删除生产 `IdempotencyConfig` 无事务管理器直接执行回退：生产配置缺少 `PlatformTransactionManager` 时启动/创建 bean 失败并给出明确信息，内存 HTTP 测试显式注入 `TestTransactionRunner` 等测试执行器。
+
+## 7. 第二轮独立审计决策（2026-12-21，基于 `d4cf14b`）
+
+来源：提交 `d4cf14b` 的第二轮独立只读审计（状态机/取消/库存/停机切片，11 项：P1 3 / P2 7 / P3 1）及 R-01/R-02/R-03 口径冻结。修复不改变第一阶段对外 operation 数量（36 个）与幂等写接口数量（20 个），错误码 26→27。
+
+- **F-01 暂停恢复发料判定**：`work_order_pause` 新增 `issue_baseline_movement_id`（V3 迁移，回填同工单在暂停开始前最新 `stock_movement.id`；无流水为 0）；暂停在工单行锁内记录当时最新 issue 流水 ID；恢复时比较该工单当前最大 `issue` 流水 ID 是否严格大于基线，不再用 `created_at >= pause_started_at` 的毫秒时间比较。
+- **F-02 / R-02 设备状态重算（口径冻结）**：设备状态只根据“活跃停机关联的 `in_progress` 工单”重算：活跃停机且存在关联 `in_progress` → `maintenance`；有活跃停机但无关联 `in_progress` → `down`；无活跃停机 → `running`；`retired` 永不被覆盖。新建停机关联的工单若已在 `in_progress`，关联后立即重算（不再无条件写 `down`）；工单离开 `in_progress` 时仅当其关联活跃停机才重算；未关联停机的 `in_progress` 工单开工/暂停/提交验收/取消不影响 `equipment.status`。停机/工单关联与状态重算统一经 `EquipmentStatusRules` 执行。
+- **F-03 锁后取时与时间顺序**：所有写路径（工单进度/验收/取消、许可提交审批、库存入库/预占/发料/退库/释放、建单/告警受理、来源事件处理、登录失败/锁定等）在取得相关行锁后再读取 `clock.instant()`；状态历史、暂停区间、验收/取消/停机时间共用该次操作时间；以 `TimeIntervals` 校验区间非负，不再用 `Math.max(0, ...)` 掩盖负区间。
+- **F-04 预占操作并发快照校验**：发料/退库/释放操作在加锁前读取预占快照（状态、`issued_quantity`、`returned_quantity`、`released_quantity`），加锁后若快照已变化则以对应的 409 冲突错误（发料 `RESERVATION_EXCEEDED`、退库 `RETURN_EXCEEDED`、释放 `INVALID_TRANSITION`）失败；同一预占并发部分发料只允许一个成功且只产生一条 `issue` 流水。
+- **F-05 取消锁定 SQL 与锁顺序**：取消工单选择开放预占时改为只对预占行加锁（`... FOR UPDATE OF r`），不再联表锁定 `returned` 等未参与取消的预占所关联的 `spare_part`；候选仍按备件 id 升序先锁备件，再按预占 id 升序锁预占，避免反向锁顺序与死锁；备件行锁标记不再被预占快照覆盖。
+- **F-06 库存累计列扩容与上限**：新增 `V3__phase1_second_audit_fixes.sql`，将 `spare_part.on_hand_quantity/reserved_quantity/issued_quantity/returned_quantity` 扩为 `DECIMAL(20,2)` 并重建生成列 `available_quantity`；单笔请求上限、流水/预占 `quantity` 仍为 `DECIMAL(12,2)`（最大 `9999999999.99`）；新增累计上限 `MAX_CUMULATIVE_QUANTITY=999999999999999999.99`，行锁内校验目标库存/累计值，超限返回 409 新错误码 `STOCK_LIMIT_EXCEEDED`；错误码总数 26→27，同步 OpenAPI、contract-check 与测试。
+- **F-07 库存/预占审计字段去重**：库存审计字段固定为 `on_hand_quantity`、`reserved_quantity`、`available_quantity`、`issued_quantity`、`returned_quantity`；预占侧字段统一为 `reservation_issued_quantity`、`reservation_returned_quantity`、`reservation_released_quantity`（及 `reservation_status`），两者不再互相覆盖；§3.2 已同步。
+- **F-08 安全许可静态校验精确化**：安全确认仅接受设备等级要求的阻断项集合，未知 `check_code` 与审批项不得作为确认项；主管审批仅接受最新版本待审批项，未知项与非审批/阻断项拒绝；请求体静态校验在 claim 前完成，复用已完成成功键提交非法 code 也返回 400 `VALIDATION_ERROR`。
+- **F-09 无请求体接口严格空体**：`/api/work-orders/{id}/accept`、`/submit-acceptance`、`/close`、`/api/reservations/{id}/release` 只接受空请求体；任何非空原始 body（非法 JSON、重复键、未知字段、合法但不同的 JSON、空白串等）在 claim 前返回 400 `VALIDATION_ERROR`，不产生幂等记录或副作用；这 4 个接口的幂等请求体固定为 `null`，同键同空体重放、不同键正常执行。
+- **F-10 告警外部接口整事务锁重试**：抽取共享 `TransactionLockRetry`（捕获 MySQL 1213/1205，整事务回滚后最多重试 2 次、共 3 次尝试），外部告警 `POST /api/integrations/alarms` 复用该策略；重试耗尽返回 409 `IDEMPOTENCY_IN_PROGRESS`（不新增错误码），不再直接 500。
+- **F-11 跨表回滚真实 MySQL 测试**：新增 3 个真实 MySQL 故障注入测试：取消自动退库后停机主工单提升失败、验收拒绝写新许可后幂等完成所有权丢失、开工建周期后幂等所有权丢失；断言业务表、预占/流水、许可/周期/审计跨表整体回滚。
+- **R-01 停机开始时间非负口径**：停机有效开始时间 = `min(occurred_at, 加锁后的操作时间 now)`；创建停机与活跃停机回拨均使用该值，禁止写入未来 `started_at`，保留 `[now-24h, ...]` 下限校验，立即取消/验收不会形成负区间。
+- **R-03 契约外决策记录**：`primary` 仅在原 `primary` 工单被取消时提升/改派，验收通过不改变 `primary`/`linked` 关系；预占/流水不保存价格或币种快照，报表/响应中的价格与币种读取 `spare_part` 主表当前值。

@@ -47,7 +47,7 @@ class IntakeServiceTest {
         catalogRepository = new InMemoryCatalogRepository();
         intakeRepository = new InMemoryIntakeRepository();
         workOrderDelegate = new InMemoryWorkOrderRepository();
-        downtimeRepository = new InMemoryDowntimeRepository();
+        downtimeRepository = new InMemoryDowntimeRepository(workOrderDelegate, catalogRepository);
         auditRecorder = new RecordingAuditRecorder();
         jsonMapper = JsonMapper.builder().build();
 
@@ -252,11 +252,6 @@ class IntakeServiceTest {
         }
 
         @Override
-        public boolean existsOtherInProgressForEquipment(long equipmentId, long excludedWorkOrderId) {
-            return delegate.existsOtherInProgressForEquipment(equipmentId, excludedWorkOrderId);
-        }
-
-        @Override
         public void insertInitialStatusHistory(long workOrderId, String toStatus, Long operatorId, Instant enteredAt) {
             delegate.insertInitialStatusHistory(workOrderId, toStatus, operatorId, enteredAt);
         }
@@ -352,11 +347,6 @@ class IntakeServiceTest {
 
         @Override
         public int updateClosed(long workOrderId, long closedBy, Instant closedAt, Instant updatedAt) {
-            throw new UnsupportedOperationException();
-        }
-
-        @Override
-        public boolean existsOtherInProgressForEquipment(long equipmentId, long excludedWorkOrderId) {
             throw new UnsupportedOperationException();
         }
 

@@ -1,11 +1,9 @@
 package com.equipops.repair;
 
 import java.time.Clock;
-import java.time.Duration;
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
-import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -19,12 +17,14 @@ import com.equipops.catalog.CatalogRepository;
 import com.equipops.catalog.CatalogRepository.EquipmentRecord;
 import com.equipops.downtime.DowntimeRepository;
 import com.equipops.downtime.DowntimeRepository.DowntimeRecord;
+import com.equipops.downtime.EquipmentStatusRules;
 import com.equipops.inventory.InventoryService;
 import com.equipops.inventory.InventoryService.AutoReturned;
 import com.equipops.inventory.InventoryService.CancelClosureResult;
 import com.equipops.repair.RepairRepository.PauseRecord;
 import com.equipops.shared.audit.AuditEntry;
 import com.equipops.shared.audit.AuditRecorder;
+import com.equipops.shared.time.TimeIntervals;
 import com.equipops.shared.web.ApiException;
 import com.equipops.shared.web.StrictJson;
 import com.equipops.shared.web.TraceIdFilter;
@@ -99,7 +99,6 @@ public class WorkOrderCancelService {
             throw ApiException.badRequest("工单 ID 不合法");
         }
         String reason = parseCancelRequest(rawBody);
-        Instant now = clock.instant().truncatedTo(ChronoUnit.MILLIS);
 
         WorkOrderRecord preLock = workOrderRepository.findById(workOrderId)
                 .orElseThrow(() -> ApiException.notFound("工单不存在"));
@@ -111,6 +110,7 @@ public class WorkOrderCancelService {
                 || repairRepository.findLatestCycle(workOrderId).isPresent()) {
             throw invalidTransition(workOrderId, state.status());
         }
+        Instant now = clock.instant().truncatedTo(ChronoUnit.MILLIS);
         String fromStatus = state.status();
         boolean paused = STATUS_PAUSED.equals(fromStatus);
 
@@ -120,8 +120,9 @@ public class WorkOrderCancelService {
         if (paused) {
             Optional<PauseRecord> openPause = repairRepository.findOpenPauseForUpdate(workOrderId);
             if (openPause.isPresent()) {
-                long durationSeconds = Math.max(0L,
-                        Duration.between(openPause.get().startedAt(), now).getSeconds());
+                long durationSeconds = TimeIntervals.durationSeconds(
+                        openPause.get().startedAt(), now,
+                        "work_order_pause id=" + openPause.get().id() + " work_order_id=" + workOrderId);
                 int closed = repairRepository.closePause(openPause.get().id(), now, durationSeconds);
                 if (closed != 1) {
                     throw new ApiException(HttpStatus.CONFLICT, "INVALID_TRANSITION",
@@ -178,12 +179,15 @@ public class WorkOrderCancelService {
         }
         boolean otherActive = downtimeRepository.hasOtherActiveWorkOrder(downtime.id(), workOrderId);
         if (!otherActive) {
+            TimeIntervals.requireOrdered(downtime.startedAt(), now,
+                    "downtime id=" + downtime.id() + " work_order_id=" + workOrderId);
             int ended = downtimeRepository.endActiveDowntime(downtime.id(), now);
             if (ended != 1) {
                 throw new IllegalStateException("活跃停机结束条件更新失败: downtime_id=" + downtime.id());
             }
-            String equipmentStatus = syncEquipmentStatus(
-                    equipmentId, currentEquipmentStatus, "running", now);
+            String equipmentStatus = EquipmentStatusRules.recalculate(
+                    catalogRepository, downtimeRepository, equipmentId,
+                    currentEquipmentStatus, workOrderId, now);
             return new DowntimeOutcome(DOWNTIME_RESULT_ENDED, equipmentStatus);
         }
         String result = DOWNTIME_RESULT_ACTIVE;
@@ -205,21 +209,10 @@ public class WorkOrderCancelService {
             }
             result = DOWNTIME_RESULT_PRIMARY_REASSIGNED;
         }
-        String targetStatus = workOrderRepository.existsOtherInProgressForEquipment(equipmentId, workOrderId)
-                ? "maintenance" : "down";
-        String equipmentStatus = syncEquipmentStatus(
-                equipmentId, currentEquipmentStatus, targetStatus, now);
+        String equipmentStatus = EquipmentStatusRules.recalculate(
+                catalogRepository, downtimeRepository, equipmentId,
+                currentEquipmentStatus, workOrderId, now);
         return new DowntimeOutcome(result, equipmentStatus);
-    }
-
-    private String syncEquipmentStatus(long equipmentId, String currentStatus, String targetStatus, Instant now) {
-        if ("retired".equals(currentStatus)) {
-            return currentStatus;
-        }
-        if (!targetStatus.equals(currentStatus)) {
-            catalogRepository.updateEquipmentStatus(equipmentId, targetStatus, now);
-        }
-        return targetStatus;
     }
 
     private String parseCancelRequest(String rawBody) {

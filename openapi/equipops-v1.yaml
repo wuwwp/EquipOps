@@ -1419,7 +1419,7 @@ components:
           schema:
             $ref: "#/components/schemas/ErrorResponse"
     Conflict:
-      description: 状态/并发/幂等/版本冲突
+      description: 状态/并发/幂等/版本/库存累计上限冲突
       content:
         application/json:
           schema:
@@ -1622,6 +1622,7 @@ components:
         - SAFETY_PERMIT_NOT_RELEASED
         - PERMIT_VERSION_CONFLICT
         - INSUFFICIENT_STOCK
+        - STOCK_LIMIT_EXCEEDED
         - RESERVATION_EXCEEDED
         - RETURN_EXCEEDED
         - ACTIVE_RESERVATION_ON_CLOSE

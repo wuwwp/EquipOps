@@ -517,10 +517,15 @@ class ManualReportMySqlIntegrationTest {
         assertThat(latestAllowed.statusCode()).isEqualTo(201);
         assertThat(count("idempotency_record")).isEqualTo(2);
         assertThat(toInstant(jdbcTemplate.queryForObject(
+                "select occurred_at from equipment_event where source_event_id = ?",
+                LocalDateTime.class,
+                json(latestAllowed).get("source_event_id"))))
+                .isEqualTo(Instant.parse("2026-12-17T01:05:00Z"));
+        assertThat(toInstant(jdbcTemplate.queryForObject(
                 "select started_at from downtime where equipment_id = ? and status = 'active'",
                 LocalDateTime.class,
                 equipment2)))
-                .isEqualTo(Instant.parse("2026-12-17T01:05:00Z"));
+                .isEqualTo(Instant.parse("2026-12-17T01:00:00Z"));
 
         HttpResponse<String> technicianOtherWorkshop = postManual("mysql-window-0003",
                 reportBody(otherWorkshopEquipment, "overheat", "维修工跨车间", false, null, null, null),

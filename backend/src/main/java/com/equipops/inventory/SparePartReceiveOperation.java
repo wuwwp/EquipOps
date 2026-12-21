@@ -1,7 +1,9 @@
 package com.equipops.inventory;
 
 import java.math.BigDecimal;
+import java.time.Clock;
 import java.time.Instant;
+import java.time.temporal.ChronoUnit;
 import java.util.Map;
 
 import com.equipops.inventory.InventoryRepository.SparePartRecord;
@@ -19,7 +21,7 @@ public final class SparePartReceiveOperation {
 
     public static final String MOVEMENT_RECEIVE = "receive";
     public static final String AUDIT_RECEIVED = "spare_part.received";
-    public static final BigDecimal MAX_QUANTITY = new BigDecimal("9999999999.99");
+    public static final BigDecimal MAX_QUANTITY = StockLimits.MAX_QUANTITY;
 
     private final InventoryRepository inventoryRepository;
     private final AuditRecorder auditRecorder;
@@ -37,12 +39,20 @@ public final class SparePartReceiveOperation {
         return receiveLocked(locked, quantity, note, operatorId, operatorRole, traceId, ip, now);
     }
 
+    public ReceiveOutcome receive(long partId, BigDecimal quantity, String note,
+                                  long operatorId, String operatorRole,
+                                  String traceId, String ip, Clock clock) {
+        SparePartRecord locked = inventoryRepository.lockSparePartById(partId)
+                .orElseThrow(() -> ApiException.notFound("备件不存在"));
+        Instant now = clock.instant().truncatedTo(ChronoUnit.MILLIS);
+        return receiveLocked(locked, quantity, note, operatorId, operatorRole, traceId, ip, now);
+    }
+
     public ReceiveOutcome receiveLocked(SparePartRecord locked, BigDecimal quantity, String note,
                                         long operatorId, String operatorRole,
                                         String traceId, String ip, Instant now) {
-        if (locked.onHandQuantity().add(quantity).compareTo(MAX_QUANTITY) > 0) {
-            throw ApiException.badRequest("quantity 超出范围");
-        }
+        BigDecimal targetOnHand = locked.onHandQuantity().add(quantity);
+        StockLimits.requireWithinCumulativeLimit(targetOnHand);
         int updated = inventoryRepository.incrementOnHand(locked.id(), quantity, now);
         if (updated != 1) {
             throw new IllegalStateException("Locked spare part row was not updated");

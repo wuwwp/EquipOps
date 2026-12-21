@@ -1350,8 +1350,10 @@ class AlarmIntakeHttpIntegrationTest {
 
         @Bean
         @Primary
-        InMemoryDowntimeRepository inMemoryDowntimeRepository() {
-            return new InMemoryDowntimeRepository();
+        InMemoryDowntimeRepository inMemoryDowntimeRepository(
+                InMemoryWorkOrderRepository workOrderRepository,
+                InMemoryCatalogRepository catalogRepository) {
+            return new InMemoryDowntimeRepository(workOrderRepository, catalogRepository);
         }
 
         @Bean

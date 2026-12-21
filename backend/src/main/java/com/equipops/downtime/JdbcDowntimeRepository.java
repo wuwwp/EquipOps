@@ -33,6 +33,17 @@ public class JdbcDowntimeRepository implements DowntimeRepository {
             + "join work_order w on w.id = dwo.work_order_id "
             + "where dwo.downtime_id = ? and dwo.work_order_id <> ? "
             + "and w.status not in ('pending_close', 'completed', 'cancelled')";
+    private static final String COUNT_ACTIVE_FOR_EQUIPMENT = "select count(*) from downtime "
+            + "where equipment_id = ? and status = 'active'";
+    private static final String COUNT_ACTIVE_LINK_TO_WORK_ORDER = "select count(*) from downtime d "
+            + "join downtime_work_order dwo on dwo.downtime_id = d.id "
+            + "where d.equipment_id = ? and d.status = 'active' and dwo.work_order_id = ?";
+    private static final String COUNT_ACTIVE_LINKED_IN_PROGRESS = "select count(*) from downtime d "
+            + "join downtime_work_order dwo on dwo.downtime_id = d.id "
+            + "join work_order w on w.id = dwo.work_order_id "
+            + "where d.equipment_id = ? and d.status = 'active' and w.status = 'in_progress'";
+    private static final String COUNT_OTHER_ACTIVE_LINKED_IN_PROGRESS = COUNT_ACTIVE_LINKED_IN_PROGRESS
+            + " and w.id <> ?";
     private static final String SELECT_LINK_RELATION = "select dwo.relation_type from downtime_work_order dwo "
             + "join downtime d on d.id = dwo.downtime_id "
             + "where dwo.downtime_id = ? and dwo.work_order_id = ? and d.status = 'active'";
@@ -116,6 +127,34 @@ public class JdbcDowntimeRepository implements DowntimeRepository {
     public boolean hasOtherActiveWorkOrder(long downtimeId, long excludedWorkOrderId) {
         Integer count = jdbcTemplate.queryForObject(
                 COUNT_OTHER_ACTIVE_WORK_ORDERS, Integer.class, downtimeId, excludedWorkOrderId);
+        return count != null && count > 0;
+    }
+
+    @Override
+    public boolean hasActiveDowntime(long equipmentId) {
+        Integer count = jdbcTemplate.queryForObject(
+                COUNT_ACTIVE_FOR_EQUIPMENT, Integer.class, equipmentId);
+        return count != null && count > 0;
+    }
+
+    @Override
+    public boolean hasActiveDowntimeLinkedToWorkOrder(long equipmentId, long workOrderId) {
+        Integer count = jdbcTemplate.queryForObject(
+                COUNT_ACTIVE_LINK_TO_WORK_ORDER, Integer.class, equipmentId, workOrderId);
+        return count != null && count > 0;
+    }
+
+    @Override
+    public boolean hasActiveDowntimeLinkedInProgress(long equipmentId) {
+        Integer count = jdbcTemplate.queryForObject(
+                COUNT_ACTIVE_LINKED_IN_PROGRESS, Integer.class, equipmentId);
+        return count != null && count > 0;
+    }
+
+    @Override
+    public boolean hasOtherActiveLinkedInProgress(long equipmentId, long excludedWorkOrderId) {
+        Integer count = jdbcTemplate.queryForObject(
+                COUNT_OTHER_ACTIVE_LINKED_IN_PROGRESS, Integer.class, equipmentId, excludedWorkOrderId);
         return count != null && count > 0;
     }
 

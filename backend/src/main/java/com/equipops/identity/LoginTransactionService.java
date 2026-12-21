@@ -56,9 +56,9 @@ public class LoginTransactionService {
 
     @Transactional
     public LoginOutcome attempt(String username, String rawPassword, String ip) {
-        Instant now = clock.instant().truncatedTo(ChronoUnit.MILLIS);
         String traceId = TraceIdFilter.currentTraceId();
         Optional<UserAccount> found = userRepository.findByUsernameForUpdate(username);
+        Instant now = clock.instant().truncatedTo(ChronoUnit.MILLIS);
         if (found.isEmpty()) {
             passwordEncoder.matches(rawPassword, DUMMY_BCRYPT_HASH);
             recordLoginFailure(null, username, REASON_INVALID_CREDENTIALS, null, null, traceId, ip, now);

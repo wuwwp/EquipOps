@@ -34,6 +34,7 @@ import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import com.equipops.catalog.CatalogRepository.ActiveDowntimeRecord;
 import com.equipops.catalog.CatalogRepository.EquipmentRecord;
 import com.equipops.catalog.CatalogRepository.FaultTypeDetailRecord;
+import com.equipops.downtime.DowntimeRepository.DowntimeRecord;
 import com.equipops.inventory.InventoryRepository.ReservationRecord;
 import com.equipops.inventory.InventoryRepository.SparePartRecord;
 import com.equipops.inventory.InventoryRepository.StockMovementRecord;
@@ -1076,6 +1077,8 @@ class WorkOrderProgressHttpIntegrationTest {
         catalogRepository.linkActiveDowntimeWorkOrder(EQUIPMENT_A, workOrderId);
         long partId = inventoryRepository.addSparePart("SP-FILTER-001", "空气滤芯", "个",
                 new BigDecimal("0.00"), new BigDecimal("2.00"), "CNY", new BigDecimal("15.00"), T0, T0);
+        inventoryRepository.insertStockMovement(partId, workOrderId, null, "issue",
+                new BigDecimal("1.00"), storekeeperId, null, T0.minusSeconds(60));
         assertThat(postJson("/api/work-orders/" + workOrderId + "/pause",
                 "{\"reason\":\"waiting_parts\",\"note\":\"等滤芯\"}", technicianToken,
                 "continue-setup-pause-0001", Map.of()).statusCode()).isEqualTo(200);
@@ -1135,8 +1138,6 @@ class WorkOrderProgressHttpIntegrationTest {
         assertThat(idempotencyStore.allRecords()).noneMatch(
                 record -> record.endpoint().equals("POST /api/work-orders/{id}/continue-repair"));
 
-        inventoryRepository.insertStockMovement(partId, workOrderId, null, "issue",
-                new BigDecimal("1.00"), storekeeperId, null, T0.minusSeconds(60));
         HttpResponse<String> wrongVersion = postJson(continuePath, startBody(1), technicianToken,
                 "continue-version-0001", Map.of());
         assertThat(wrongVersion.statusCode()).isEqualTo(409);
@@ -1832,6 +1833,360 @@ class WorkOrderProgressHttpIntegrationTest {
 
     private String reserveBody(long partId, String quantity) {
         return "{\"part_id\":" + partId + ",\"quantity\":\"" + quantity + "\"}";
+    }
+
+    @Test
+    void pauseIssueBaselineUsesMovementIdAcrossSameMillisecondAndSecondPauseGetsNewBaseline()
+            throws Exception {
+        long workOrderId = prepareAcceptedOrder(EQUIPMENT_A, "overheat", "同毫秒暂停基线",
+                false, true, 0);
+        long partId = inventoryRepository.addSparePart("SP-PAUSE-001", "暂停测试件", "个",
+                new BigDecimal("0.00"), new BigDecimal("0.00"), "CNY", new BigDecimal("1.00"), T0, T0);
+        String pauseBody = "{\"reason\":\"waiting_parts\",\"note\":\"等件\"}";
+
+        HttpResponse<String> firstPause = postJson("/api/work-orders/" + workOrderId + "/pause",
+                pauseBody, technicianToken, "same-ms-pause-0001", Map.of());
+        assertThat(firstPause.statusCode()).isEqualTo(200);
+        PauseRecord firstPauseRow = pausesFor(workOrderId).getFirst();
+        assertThat(firstPauseRow.startedAt()).isEqualTo(T0);
+        assertThat(firstPauseRow.issueBaselineMovementId()).isZero();
+
+        long firstIssueId = inventoryRepository.insertStockMovement(partId, workOrderId, null, "issue",
+                new BigDecimal("1.00"), storekeeperId, null, T0);
+        HttpResponse<String> firstContinue = postJson(
+                "/api/work-orders/" + workOrderId + "/continue-repair", startBody(2),
+                technicianToken, "same-ms-continue-0001", Map.of());
+        assertThat(firstContinue.statusCode()).isEqualTo(200);
+        PauseRecord firstClosed = pausesFor(workOrderId).getFirst();
+        assertThat(firstClosed.endedAt()).isEqualTo(T0);
+        assertThat(firstClosed.durationSeconds()).isZero();
+
+        HttpResponse<String> secondPause = postJson("/api/work-orders/" + workOrderId + "/pause",
+                pauseBody, technicianToken, "same-ms-pause-0002", Map.of());
+        assertThat(secondPause.statusCode()).isEqualTo(200);
+        PauseRecord secondPauseRow = pausesFor(workOrderId).get(1);
+        assertThat(secondPauseRow.startedAt()).isEqualTo(T0);
+        assertThat(secondPauseRow.issueBaselineMovementId()).isEqualTo(firstIssueId);
+
+        HttpResponse<String> blockedContinue = postJson(
+                "/api/work-orders/" + workOrderId + "/continue-repair", startBody(2),
+                technicianToken, "same-ms-continue-0002", Map.of());
+        assertThat(blockedContinue.statusCode()).isEqualTo(409);
+        assertThat(json(blockedContinue).get("code")).isEqualTo("CONTINUE_CONDITION_NOT_MET");
+        assertThat(pausesFor(workOrderId).get(1).endedAt()).isNull();
+
+        long secondIssueId = inventoryRepository.insertStockMovement(partId, workOrderId, null, "issue",
+                new BigDecimal("1.00"), storekeeperId, null, T0);
+        assertThat(secondIssueId).isGreaterThan(firstIssueId);
+        HttpResponse<String> secondContinue = postJson(
+                "/api/work-orders/" + workOrderId + "/continue-repair", startBody(2),
+                technicianToken, "same-ms-continue-0003", Map.of());
+        assertThat(secondContinue.statusCode()).isEqualTo(200);
+        PauseRecord secondClosed = pausesFor(workOrderId).get(1);
+        assertThat(secondClosed.endedAt()).isEqualTo(T0);
+        assertThat(secondClosed.durationSeconds()).isZero();
+        assertThat(cyclesFor(workOrderId)).hasSize(1);
+    }
+
+    @Test
+    void pauseIssueBaselineRejectsIssueRecordedBeforePauseAtSameMillisecond() throws Exception {
+        long workOrderId = prepareAcceptedOrder(EQUIPMENT_A, "overheat", "先发料后暂停",
+                false, true, 0);
+        long partId = inventoryRepository.addSparePart("SP-PAUSE-002", "暂停测试件2", "个",
+                new BigDecimal("0.00"), new BigDecimal("0.00"), "CNY", new BigDecimal("1.00"), T0, T0);
+        long prePauseIssueId = inventoryRepository.insertStockMovement(
+                partId, workOrderId, null, "issue", new BigDecimal("1.00"),
+                storekeeperId, null, T0);
+
+        HttpResponse<String> pause = postJson("/api/work-orders/" + workOrderId + "/pause",
+                "{\"reason\":\"waiting_parts\",\"note\":\"等件\"}", technicianToken,
+                "pre-issue-pause-0001", Map.of());
+        assertThat(pause.statusCode()).isEqualTo(200);
+        assertThat(pausesFor(workOrderId).getFirst().issueBaselineMovementId())
+                .isEqualTo(prePauseIssueId);
+
+        HttpResponse<String> blocked = postJson(
+                "/api/work-orders/" + workOrderId + "/continue-repair", startBody(2),
+                technicianToken, "pre-issue-continue-0001", Map.of());
+        assertThat(blocked.statusCode()).isEqualTo(409);
+        assertThat(json(blocked).get("code")).isEqualTo("CONTINUE_CONDITION_NOT_MET");
+        assertThat(pausesFor(workOrderId).getFirst().endedAt()).isNull();
+        assertThat(cyclesFor(workOrderId)).isEmpty();
+
+        long postPauseIssueId = inventoryRepository.insertStockMovement(
+                partId, workOrderId, null, "issue", new BigDecimal("1.00"),
+                storekeeperId, null, T0);
+        assertThat(postPauseIssueId).isGreaterThan(prePauseIssueId);
+        HttpResponse<String> resumed = postJson(
+                "/api/work-orders/" + workOrderId + "/continue-repair", startBody(2),
+                technicianToken, "pre-issue-continue-0002", Map.of());
+        assertThat(resumed.statusCode()).isEqualTo(200);
+        assertThat(pausesFor(workOrderId).getFirst().endedAt()).isEqualTo(T0);
+        assertThat(pausesFor(workOrderId).getFirst().durationSeconds()).isZero();
+        assertThat(cyclesFor(workOrderId)).hasSize(1);
+    }
+
+    @Test
+    void manualReportDowntimeAttachmentAndPauseSubmitRecalculateEquipmentStatusAndKeepRetired()
+            throws Exception {
+        long workOrderId = createManualOrder(EQUIPMENT_C, "overheat", "先行非停机工单", false);
+        dispatchAndAccept(workOrderId);
+        confirmAndRelease(workOrderId, true);
+        HttpResponse<String> started = postJson("/api/work-orders/" + workOrderId + "/start",
+                startBody(1), technicianToken, "maint-start-0001", Map.of());
+        assertThat(started.statusCode()).isEqualTo(200);
+        assertThat(catalogRepository.findEquipmentById(EQUIPMENT_C).orElseThrow().status())
+                .isEqualTo("running");
+
+        HttpResponse<String> merged = postJson("/api/work-orders",
+                manualReportBody(EQUIPMENT_C, "overheat", "追加停机", true,
+                        "2026-12-17T09:00:00+08:00"),
+                operatorToken, "maint-merge-0001", Map.of());
+        assertThat(merged.statusCode()).isEqualTo(200);
+        assertThat(((Number) json(merged).get("work_order_id")).longValue()).isEqualTo(workOrderId);
+        assertThat(json(merged).get("merged")).isEqualTo(true);
+        assertThat(downtimeRepository.downtimes()).anyMatch(downtime ->
+                downtime.equipmentId() == EQUIPMENT_C && "active".equals(downtime.status()));
+        assertThat(catalogRepository.findEquipmentById(EQUIPMENT_C).orElseThrow().status())
+                .isEqualTo("maintenance");
+
+        HttpResponse<String> paused = postJson("/api/work-orders/" + workOrderId + "/pause",
+                "{\"reason\":\"waiting_parts\",\"note\":\"等件\"}", technicianToken,
+                "maint-pause-0001", Map.of());
+        assertThat(paused.statusCode()).isEqualTo(200);
+        assertThat(catalogRepository.findEquipmentById(EQUIPMENT_C).orElseThrow().status())
+                .isEqualTo("down");
+
+        long partId = inventoryRepository.addSparePart("SP-MAINT-001", "维修件", "个",
+                new BigDecimal("0.00"), new BigDecimal("0.00"), "CNY", new BigDecimal("1.00"), T0, T0);
+        inventoryRepository.insertStockMovement(partId, workOrderId, null, "issue",
+                new BigDecimal("1.00"), storekeeperId, null, T0);
+        HttpResponse<String> resumed = postJson(
+                "/api/work-orders/" + workOrderId + "/continue-repair", startBody(1),
+                technicianToken, "maint-continue-0001", Map.of());
+        assertThat(resumed.statusCode()).isEqualTo(200);
+        assertThat(catalogRepository.findEquipmentById(EQUIPMENT_C).orElseThrow().status())
+                .isEqualTo("maintenance");
+
+        assertThat(putJson("/api/work-orders/" + workOrderId + "/repair-record",
+                repairRecordBody("原因", "措施", "结果", "1.00"), technicianToken,
+                "maint-record-0001", Map.of()).statusCode()).isEqualTo(200);
+        HttpResponse<String> submitted = postJson(
+                "/api/work-orders/" + workOrderId + "/submit-acceptance", null, technicianToken,
+                "maint-submit-0001", Map.of());
+        assertThat(submitted.statusCode()).isEqualTo(200);
+        assertThat(catalogRepository.findEquipmentById(EQUIPMENT_C).orElseThrow().status())
+                .isEqualTo("down");
+
+        catalogRepository.updateEquipmentStatus(EQUIPMENT_B, "retired", T0);
+        HttpResponse<String> retiredReport = postJson("/api/work-orders",
+                manualReportBody(EQUIPMENT_B, "noise", "退役设备停机", true,
+                        "2026-12-17T09:00:00+08:00"),
+                operatorToken, "maint-retired-0001", Map.of());
+        assertThat(retiredReport.statusCode()).isEqualTo(201);
+        assertThat(catalogRepository.findEquipmentById(EQUIPMENT_B).orElseThrow().status())
+                .isEqualTo("retired");
+    }
+
+    @Test
+    void simulatedAlarmDowntimeAttachAndAppendLinkRecalculateMaintenanceAndKeepRetired()
+            throws Exception {
+        long inProgressOrderId = 601L;
+        workOrderRepository.seedExistingOrder(new WorkOrderRecord(
+                inProgressOrderId, "WO-20261217-0601", EQUIPMENT_A, "air_compressor", "A",
+                "manual_report", "overheat", null, "urgent", "in_progress",
+                "种子进行中", "种子", false, operatorId, T0));
+        workOrderRepository.seedActionState(
+                inProgressOrderId, technicianId, supervisorId, T0, T0, T0);
+        HttpResponse<String> newDowntimeAlarm = postJson(
+                "/api/equipment/" + EQUIPMENT_A + "/simulated-alarms",
+                simulatedAlarmBody("2026-12-17T09:00:00+08:00", "overheat", true),
+                supervisorToken, "alarm-new-downtime-0001", Map.of());
+        assertThat(newDowntimeAlarm.statusCode()).isEqualTo(201);
+        assertThat(((Number) json(newDowntimeAlarm).get("work_order_id")).longValue())
+                .isEqualTo(inProgressOrderId);
+        assertThat(json(newDowntimeAlarm).get("merged")).isEqualTo(true);
+        assertThat(catalogRepository.findEquipmentById(EQUIPMENT_A).orElseThrow().status())
+                .isEqualTo("maintenance");
+
+        HttpResponse<String> downtimeAlarm = postJson(
+                "/api/equipment/" + EQUIPMENT_C + "/simulated-alarms",
+                simulatedAlarmBody("2026-12-17T09:00:00+08:00", "overheat", true),
+                supervisorToken, "alarm-append-0001", Map.of());
+        assertThat(downtimeAlarm.statusCode()).isEqualTo(201);
+        assertThat(catalogRepository.findEquipmentById(EQUIPMENT_C).orElseThrow().status())
+                .isEqualTo("down");
+        long downtimeId = downtimeRepository.downtimes().stream()
+                .filter(downtime -> downtime.equipmentId() == EQUIPMENT_C
+                        && "active".equals(downtime.status()))
+                .findFirst().orElseThrow().id();
+
+        long linkedInProgressOrderId = 602L;
+        workOrderRepository.seedExistingOrder(new WorkOrderRecord(
+                linkedInProgressOrderId, "WO-20261217-0602", EQUIPMENT_C, "air_compressor", "C",
+                "manual_report", "noise", null, "medium", "in_progress",
+                "种子未关联进行中", "种子", false, operatorId, T0));
+        workOrderRepository.seedActionState(
+                linkedInProgressOrderId, technicianId, supervisorId, T0, T0, T0);
+        assertThat(catalogRepository.findEquipmentById(EQUIPMENT_C).orElseThrow().status())
+                .isEqualTo("down");
+
+        HttpResponse<String> appendAlarm = postJson(
+                "/api/equipment/" + EQUIPMENT_C + "/simulated-alarms",
+                simulatedAlarmBody("2026-12-17T09:00:00+08:00", "noise", false),
+                supervisorToken, "alarm-append-0002", Map.of());
+        assertThat(appendAlarm.statusCode()).isEqualTo(201);
+        assertThat(((Number) json(appendAlarm).get("work_order_id")).longValue())
+                .isEqualTo(linkedInProgressOrderId);
+        assertThat(json(appendAlarm).get("merged")).isEqualTo(true);
+        assertThat(catalogRepository.findEquipmentById(EQUIPMENT_C).orElseThrow().status())
+                .isEqualTo("maintenance");
+        assertThat(downtimeRepository.downtimes().stream()
+                .filter(downtime -> "active".equals(downtime.status()))
+                .map(DowntimeRecord::id)).contains(downtimeId);
+
+        catalogRepository.updateEquipmentStatus(EQUIPMENT_B, "retired", T0);
+        catalogRepository.addActiveDowntime(EQUIPMENT_B,
+                new ActiveDowntimeRecord(99L, T0, "退役停机", "active"));
+        long retiredOrderId = 603L;
+        workOrderRepository.seedExistingOrder(new WorkOrderRecord(
+                retiredOrderId, "WO-20261217-0603", EQUIPMENT_B, "air_compressor", "B",
+                "manual_report", "noise", null, "medium", "accepted",
+                "退役设备工单", "种子", false, operatorId, T0));
+        workOrderRepository.seedActionState(
+                retiredOrderId, technicianId, supervisorId, T0, T0, T0);
+        catalogRepository.linkActiveDowntimeWorkOrder(EQUIPMENT_B, retiredOrderId);
+        permitRepository.insertPermit(retiredOrderId, 1, "full", "RELEASE", T0, supervisorId, T0);
+        HttpResponse<String> retiredStart = postJson(
+                "/api/work-orders/" + retiredOrderId + "/start", startBody(1),
+                technicianToken, "alarm-retired-start-0001", Map.of());
+        assertThat(retiredStart.statusCode()).isEqualTo(200);
+        assertThat(catalogRepository.findEquipmentById(EQUIPMENT_B).orElseThrow().status())
+                .isEqualTo("retired");
+    }
+
+    @Test
+    void unlinkedInProgressOrderStartAndPauseDoNotChangeEquipmentStatus() throws Exception {
+        long unlinkedOrderId = 610L;
+        workOrderRepository.seedExistingOrder(new WorkOrderRecord(
+                unlinkedOrderId, "WO-20261217-0610", EQUIPMENT_B, "air_compressor", "B",
+                "manual_report", "noise", null, "medium", "accepted",
+                "未关联工单", "种子", false, operatorId, T0));
+        workOrderRepository.seedActionState(
+                unlinkedOrderId, technicianId, supervisorId, T0, T0, T0);
+        permitRepository.insertPermit(unlinkedOrderId, 1, "full", "RELEASE", T0, supervisorId, T0);
+        catalogRepository.updateEquipmentStatus(EQUIPMENT_B, "running", T0);
+        catalogRepository.addActiveDowntime(EQUIPMENT_B,
+                new ActiveDowntimeRecord(77L, T0, "其他工单停机", "active"));
+        catalogRepository.linkActiveDowntimeWorkOrder(EQUIPMENT_B, 999L);
+
+        HttpResponse<String> started = postJson("/api/work-orders/" + unlinkedOrderId + "/start",
+                startBody(1), technicianToken, "unlinked-start-0001", Map.of());
+        assertThat(started.statusCode()).isEqualTo(200);
+        assertThat(catalogRepository.findEquipmentById(EQUIPMENT_B).orElseThrow().status())
+                .isEqualTo("running");
+
+        HttpResponse<String> paused = postJson("/api/work-orders/" + unlinkedOrderId + "/pause",
+                "{\"reason\":\"waiting_parts\",\"note\":\"等件\"}", technicianToken,
+                "unlinked-pause-0001", Map.of());
+        assertThat(paused.statusCode()).isEqualTo(200);
+        assertThat(workOrderRepository.findByIdForUpdate(unlinkedOrderId).orElseThrow().status())
+                .isEqualTo("paused");
+        assertThat(catalogRepository.findEquipmentById(EQUIPMENT_B).orElseThrow().status())
+                .isEqualTo("running");
+    }
+
+    @Test
+    void futureOccurredAtDowntimeClampsToOperationNowAndImmediateCloseHasNoNegativeIntervals()
+            throws Exception {
+        String futureOccurredAt = "2026-12-17T09:04:00+08:00";
+        HttpResponse<String> created = postJson("/api/work-orders",
+                manualReportBody(EQUIPMENT_C, "overheat", "未来事件人工报修", true, futureOccurredAt),
+                operatorToken, "future-manual-0001", Map.of());
+        assertThat(created.statusCode()).isEqualTo(201);
+        long workOrderId = ((Number) json(created).get("work_order_id")).longValue();
+        DowntimeRecord downtime = downtimeRepository.downtimes().getFirst();
+        assertThat(downtime.startedAt()).isEqualTo(T0);
+
+        dispatchAndAccept(workOrderId);
+        confirmAndRelease(workOrderId, true);
+        HttpResponse<String> paused = postJson("/api/work-orders/" + workOrderId + "/pause",
+                "{\"reason\":\"waiting_parts\",\"note\":\"等件\"}", technicianToken,
+                "future-manual-pause-0001", Map.of());
+        assertThat(paused.statusCode()).isEqualTo(200);
+        HttpResponse<String> cancelled = postJson("/api/work-orders/" + workOrderId + "/cancel",
+                "{\"reason\":\"立即取消\"}", supervisorToken, "future-manual-cancel-0001", Map.of());
+        assertThat(cancelled.statusCode()).isEqualTo(200);
+        PauseRecord pauseRecord = pausesFor(workOrderId).getFirst();
+        assertThat(pauseRecord.startedAt()).isEqualTo(T0);
+        assertThat(pauseRecord.endedAt()).isEqualTo(T0);
+        assertThat(pauseRecord.durationSeconds()).isZero();
+        DowntimeRecord endedDowntime = downtimeRepository.downtimes().stream()
+                .filter(item -> item.id() == downtime.id())
+                .findFirst().orElseThrow();
+        assertThat(endedDowntime.status()).isEqualTo("ended");
+        assertThat(endedDowntime.startedAt()).isEqualTo(T0);
+        assertThat(endedDowntime.endedAt()).isEqualTo(T0);
+        assertThat(endedDowntime.endedAt()).isAfterOrEqualTo(endedDowntime.startedAt());
+
+        HttpResponse<String> alarm = postJson(
+                "/api/equipment/" + EQUIPMENT_C + "/simulated-alarms",
+                simulatedAlarmBody(futureOccurredAt, "noise", true),
+                supervisorToken, "future-alarm-0001", Map.of());
+        assertThat(alarm.statusCode()).isEqualTo(201);
+        long alarmOrderId = ((Number) json(alarm).get("work_order_id")).longValue();
+        DowntimeRecord alarmDowntime = downtimeRepository.downtimes().stream()
+                .filter(item -> item.equipmentId() == EQUIPMENT_C && "active".equals(item.status()))
+                .findFirst().orElseThrow();
+        assertThat(alarmDowntime.startedAt()).isEqualTo(T0);
+
+        dispatchAndAccept(alarmOrderId);
+        confirmAndRelease(alarmOrderId, true);
+        assertThat(postJson("/api/work-orders/" + alarmOrderId + "/start", startBody(1),
+                technicianToken, "future-alarm-start-0001", Map.of()).statusCode()).isEqualTo(200);
+        assertThat(putJson("/api/work-orders/" + alarmOrderId + "/repair-record",
+                repairRecordBody("原因", "措施", "结果", "1.00"), technicianToken,
+                "future-alarm-record-0001", Map.of()).statusCode()).isEqualTo(200);
+        assertThat(postJson("/api/work-orders/" + alarmOrderId + "/submit-acceptance", null,
+                technicianToken, "future-alarm-submit-0001", Map.of()).statusCode()).isEqualTo(200);
+        HttpResponse<String> accepted = postJson(
+                "/api/work-orders/" + alarmOrderId + "/acceptance",
+                "{\"result\":\"passed\",\"comment\":\"立即验收\"}", operatorToken,
+                "future-alarm-accept-0001", Map.of());
+        assertThat(accepted.statusCode()).isEqualTo(200);
+        DowntimeRecord endedAlarmDowntime = downtimeRepository.downtimes().stream()
+                .filter(item -> item.id() == alarmDowntime.id())
+                .findFirst().orElseThrow();
+        assertThat(endedAlarmDowntime.status()).isEqualTo("ended");
+        assertThat(endedAlarmDowntime.startedAt()).isEqualTo(T0);
+        assertThat(endedAlarmDowntime.endedAt()).isEqualTo(T0);
+        assertThat(endedAlarmDowntime.endedAt()).isAfterOrEqualTo(endedAlarmDowntime.startedAt());
+        RepairCycleRecord cycle = cyclesFor(alarmOrderId).getFirst();
+        assertThat(cycle.startedAt()).isEqualTo(T0);
+        assertThat(cycle.endedAt()).isEqualTo(T0);
+        assertThat(cycle.pauseSeconds()).isZero();
+    }
+
+    private String manualReportBody(long equipmentId, String faultTypeCode, String description,
+                                    boolean isDowntime, String occurredAt) {
+        Map<String, Object> body = new LinkedHashMap<>();
+        body.put("equipment_id", equipmentId);
+        body.put("fault_type_code", faultTypeCode);
+        body.put("description", description);
+        body.put("is_downtime", isDowntime);
+        if (occurredAt != null) {
+            body.put("occurred_at", occurredAt);
+        }
+        return jsonMapper.writeValueAsString(body);
+    }
+
+    private String simulatedAlarmBody(String occurredAt, String faultTypeCode, boolean isDowntime) {
+        Map<String, Object> body = new LinkedHashMap<>();
+        body.put("occurred_at", occurredAt);
+        body.put("fault_type_code", faultTypeCode);
+        body.put("raw_fault_text", faultTypeCode + "-告警文本");
+        body.put("is_downtime", isDowntime);
+        return jsonMapper.writeValueAsString(body);
     }
 
     private List<PauseRecord> pausesFor(long workOrderId) {

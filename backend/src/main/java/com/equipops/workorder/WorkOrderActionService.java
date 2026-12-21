@@ -15,6 +15,7 @@ import com.equipops.shared.audit.AuditRecorder;
 import com.equipops.shared.security.Role;
 import com.equipops.shared.web.ApiException;
 import com.equipops.shared.web.StrictJson;
+import com.equipops.shared.web.StrictRequestBody;
 import com.equipops.shared.web.TraceIdFilter;
 import com.equipops.workorder.WorkOrderRepository.WorkOrderActionState;
 
@@ -62,13 +63,13 @@ public class WorkOrderActionService {
         if (technician == null || technician.role() != Role.TECHNICIAN || !technician.enabled()) {
             throw ApiException.badRequest("technician_id 必须为启用的维修工");
         }
-        Instant now = clock.instant().truncatedTo(ChronoUnit.MILLIS);
         WorkOrderActionState state = workOrderRepository.findByIdForUpdate(workOrderId)
                 .orElseThrow(() -> ApiException.notFound("工单不存在"));
         if (!STATUS_PENDING_DISPATCH.equals(state.status())) {
             throw invalidTransition(workOrderId, state.status(), ACTION_DISPATCH, STATUS_PENDING_DISPATCH,
                     "工单当前状态不允许派单");
         }
+        Instant now = clock.instant().truncatedTo(ChronoUnit.MILLIS);
         int updated = workOrderRepository.updateDispatched(
                 workOrderId, technician.id(), actor.userId(), now, now);
         if (updated != 1) {
@@ -107,10 +108,11 @@ public class WorkOrderActionService {
         }
     }
 
-    public void validateAcceptRequest(long workOrderId) {
+    public void validateAcceptRequest(long workOrderId, String rawBody) {
         if (workOrderId < 1) {
             throw ApiException.badRequest("工单 ID 不合法");
         }
+        StrictRequestBody.requireEmpty(rawBody);
     }
 
     public WorkOrderActionResult accept(long workOrderId, WorkOrderActor actor, String ip) {
@@ -120,7 +122,6 @@ public class WorkOrderActionService {
         if (workOrderId < 1) {
             throw ApiException.badRequest("工单 ID 不合法");
         }
-        Instant now = clock.instant().truncatedTo(ChronoUnit.MILLIS);
         WorkOrderActionState state = workOrderRepository.findByIdForUpdate(workOrderId)
                 .orElseThrow(() -> ApiException.notFound("工单不存在"));
         if (state.assignedTo() == null || !state.assignedTo().equals(actor.userId())) {
@@ -130,6 +131,7 @@ public class WorkOrderActionService {
             throw invalidTransition(workOrderId, state.status(), ACTION_ACCEPT, STATUS_ASSIGNED,
                     "工单当前状态不允许接单");
         }
+        Instant now = clock.instant().truncatedTo(ChronoUnit.MILLIS);
         int updated = workOrderRepository.updateAccepted(workOrderId, actor.userId(), now, now);
         if (updated != 1) {
             throw invalidTransition(workOrderId, state.status(), ACTION_ACCEPT, STATUS_ASSIGNED,

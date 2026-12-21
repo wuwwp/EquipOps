@@ -112,8 +112,6 @@ public interface WorkOrderRepository {
         throw new UnsupportedOperationException("updateCancelled not implemented");
     }
 
-    boolean existsOtherInProgressForEquipment(long equipmentId, long excludedWorkOrderId);
-
     void insertInitialStatusHistory(long workOrderId, String toStatus, Long operatorId, Instant enteredAt);
 
     void closeCurrentStatusHistory(long workOrderId, Instant leftAt);

@@ -13,7 +13,7 @@ import java.util.concurrent.atomic.AtomicLong;
 import com.equipops.workorder.DuplicateDedupKeyException;
 import com.equipops.workorder.WorkOrderRepository;
 
-public class InMemoryWorkOrderRepository implements WorkOrderRepository {
+public class InMemoryWorkOrderRepository implements WorkOrderRepository, TestTransactionalResource {
 
     private static final Set<String> OPEN_STATUSES = Set.of(
             "pending_dispatch", "assigned", "accepted", "in_progress",
@@ -310,14 +310,6 @@ public class InMemoryWorkOrderRepository implements WorkOrderRepository {
     }
 
     @Override
-    public synchronized boolean existsOtherInProgressForEquipment(long equipmentId, long excludedWorkOrderId) {
-        return orders.values().stream()
-                .anyMatch(order -> order.equipmentId() == equipmentId
-                        && "in_progress".equals(order.status())
-                        && order.id() != excludedWorkOrderId);
-    }
-
-    @Override
     public synchronized void insertInitialStatusHistory(long workOrderId, String toStatus,
                                                         Long operatorId, Instant enteredAt) {
         histories.add(new StatusHistoryEntry(workOrderId, null, toStatus, operatorId, enteredAt, null));
@@ -357,6 +349,43 @@ public class InMemoryWorkOrderRepository implements WorkOrderRepository {
 
     public synchronized int sequenceFor(String bizDate) {
         return sequences.getOrDefault(bizDate, 0);
+    }
+
+    @Override
+    public synchronized Object snapshot() {
+        return new Snapshot(
+                ids.get(),
+                new LinkedHashMap<>(orders),
+                new LinkedHashMap<>(assignments),
+                new HashMap<>(sequences),
+                new ArrayList<>(histories),
+                new LinkedHashMap<>(cancelReasons));
+    }
+
+    @Override
+    @SuppressWarnings("unchecked")
+    public synchronized void restore(Object snapshotState) {
+        Snapshot snapshot = (Snapshot) snapshotState;
+        ids.set(snapshot.ids());
+        orders.clear();
+        orders.putAll(snapshot.orders());
+        assignments.clear();
+        assignments.putAll(snapshot.assignments());
+        sequences.clear();
+        sequences.putAll(snapshot.sequences());
+        histories.clear();
+        histories.addAll(snapshot.histories());
+        cancelReasons.clear();
+        cancelReasons.putAll(snapshot.cancelReasons());
+    }
+
+    private record Snapshot(
+            long ids,
+            Map<Long, WorkOrderRecord> orders,
+            Map<Long, AssignmentState> assignments,
+            Map<String, Integer> sequences,
+            List<StatusHistoryEntry> histories,
+            Map<Long, String> cancelReasons) {
     }
 
     public synchronized void seedExistingOrder(WorkOrderRecord order) {

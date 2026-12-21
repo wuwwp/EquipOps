@@ -1,6 +1,6 @@
 # EquipOps 设计基线
 
-> 状态：**设计基线 v14（冻结）**。第一阶段 Java 后端核心闭环已按 #01~#25 落地并验收通过（36 接口、24 张核心表、267 测试，外部 VM 真实 MySQL 8.4 全过；含 V2 幂等作用域 ASCII 二进制排序规则迁移与第一轮独立审计 10 项硬化修复；见 [验收报告](../.scratch/equipops-core/phase1-core-loop-acceptance-report.md)）；本文保留全量产品设计基线，未实现的前端、Python Agent、附件、转单、更正、通知、SLA 计算、报表、设备履历等后置能力见 [架构研究](research/core-architecture.md) §1.2 与 [README 当前实现状态](../README.md)。
+> 状态：**设计基线 v14（冻结）**。第一阶段 Java 后端核心闭环已按 #01~#25 落地并验收通过（36 接口、24 张核心表、301 测试：本机 230 通过/71 个 MySQL 用例跳过，71 个 MySQL 用例在独立 Linux 环境真实 MySQL 8.4.13 全部通过；含 V2 幂等作用域 ASCII 二进制排序规则迁移、V3 第二轮审计修复与第一轮/第二轮独立审计硬化 F-01～F-11、R-01～R-03；见 [验收报告](../.scratch/equipops-core/phase1-core-loop-acceptance-report.md)）；本文保留全量产品设计基线，未实现的前端、Python Agent、附件、转单、更正、通知、SLA 计算、报表、设备履历等后置能力见 [架构研究](research/core-architecture.md) §1.2 与 [README 当前实现状态](../README.md)。
 >
 > 更新：2026-12-19
 
@@ -39,9 +39,9 @@
 - **安全许可**是独立结果对象，不是工单状态：`阻断(HOLD)`、`待审批(APPROVAL_REQUIRED)`、`放行(RELEASE)`；每次提交或审批都生成新版本并逐项记录提交人/审批人/时间。只有 `已接单` 和 `退回返工` 状态可以提交安全确认或主管审批。
 - **开始维修 / 重新开工**：`已接单 → 维修中` 创建第 1 个维修周期；`退回返工 → 维修中` 创建新周期（`cycle_no+1`、`is_rework = true`）。请求必须带当前许可版本号；事务内锁定工单行后校验最新许可版本一致且为 `RELEASE`。
 - **维修周期**代表一次完整维修尝试：从第一次进入“维修中”到“待验收”。暂停不结束周期，`pause_seconds` 累加；返工创建新周期（`is_rework = true`）。`MTTR = 平均(ended_at - started_at - pause_seconds)`。
-- **暂停原因**一期只有 `waiting_parts`（等备件）；`other` 与停机窗口类暂停放二期。**从已接单进入暂停前必须已经是最新 `RELEASE`**，未放行不能暂停。暂停请求可带 `note`（≤200 字），保存到 `work_order_pause.note` 与工单 `pause_note` 并进审计。
+- **暂停原因**一期只有 `waiting_parts`（等备件）；`other` 与停机窗口类暂停放二期。**从已接单进入暂停前必须已经是最新 `RELEASE`**，未放行不能暂停。暂停请求可带 `note`（≤200 字），保存到 `work_order_pause.note` 与工单 `pause_note` 并进审计。暂停在工单行锁内记录发料基线 `issue_baseline_movement_id`（该工单当时最大 `issue` 流水 ID，无流水为 0；V3 迁移对历史暂停回填），恢复条件以流水 ID 比较，不再依赖时间戳比较。
 - **取消暂停中的工单**（仅无任何维修周期的 `paused`）：同一事务闭合打开的 `work_order_pause`（`ended_at`=操作时间、`duration_seconds`），更新工单 `pause_ended_at`；因取消仅限无维修周期，不涉及 `repair_cycle.pause_seconds`。
-- **恢复维修**（暂停 → 维修中）要求：带当前许可版本号且最新安全许可 `RELEASE`，且自本次暂停开始以来该工单至少有一条发料（`issue`）流水；否则返回 409。补货入库不会自动恢复。
+- **恢复维修**（暂停 → 维修中）要求：带当前许可版本号且最新安全许可 `RELEASE`，且该工单当前最大 `issue` 流水 ID 严格大于暂停记录的 `issue_baseline_movement_id`；否则返回 409。补货入库不会自动恢复。
 - **验收不通过**（`pending_acceptance → returned`）时同事务生成新的安全许可版本（全部未确认、`HOLD`）；返工重新开工前必须重新提交安全确认（A/B 类还需主管重新批准）。
 - **SLA 等级**在创建工单时从 `equipment.criticality` 复制快照；修改工单优先级不重算截止时间。响应 SLA：创建 → 首次已接单；解决 SLA：创建 → 首次待验收；暂停期间停表；返工不重置解决 SLA；`pending_close` 不参与定时 SLA 检查。
 - **转单**只在已派单/已接单阶段可申请（数据库唯一约束保证同工单最多一条待审批申请），主管批准后改派新维修工、状态回到已派单、安全许可重置；进入维修中后不支持转单。
@@ -75,23 +75,23 @@
 
 ### 4.3 备件
 
-- 字段：`on_hand_quantity`、`reserved_quantity`、`available_quantity = on_hand - reserved`、`issued_quantity`、`returned_quantity`；预占表记录 `released_quantity`；剩余预占 = `quantity - issued_quantity - released_quantity`；约束 `returned_quantity <= issued_quantity`（备件与预占）。
+- 字段：`on_hand_quantity`、`reserved_quantity`、`available_quantity = on_hand - reserved`、`issued_quantity`、`returned_quantity`（V3 起累计列均为 `DECIMAL(20,2)`，累计上限 `999999999999999999.99`）；预占表记录 `released_quantity`；剩余预占 = `quantity - issued_quantity - released_quantity`；约束 `returned_quantity <= issued_quantity`（备件与预占）。单笔请求、流水与预占 `quantity` 仍为 `DECIMAL(12,2)`（最大 `9999999999.99`）；行锁内校验目标库存/累计值，超累计上限返回 409 `STOCK_LIMIT_EXCEEDED`。
 - 所有库存写操作数量必须 > 0，否则 400。
 - 预占不扣现有库存；`available >= 数量` 时原子增加 `reserved`；可用不足返回 409 且不写预占记录。
-- 发料是条件原子更新：发料数量 ≤ 预占剩余且 ≤ `on_hand_quantity`；两个请求同时发同一预占：一个成功、一个 409；支持部分发料。
+- 发料是条件原子更新：发料数量 ≤ 预占剩余且 ≤ `on_hand_quantity`；两个请求同时发同一预占：一个成功、一个 409；支持部分发料。发料/退库/释放加锁前读取预占快照，加锁后快照变化则 409，确保同一预占并发部分发料只成功一次且只生成一条 `issue` 流水。
 - 补货入库（`receive`）增加 `on_hand`，写库存流水和审计；**不会自动继续暂停的工单**，补货后需重新预占 → 发料 → 维修工/主管显式点“恢复维修”。
 - 退库：备件员操作；只能退已发料且未退过的数量（`qty <= issued_quantity - returned_quantity` 且备件累计 `returned_quantity + qty <= issued_quantity`，超额 409 `RETURN_EXCEEDED`）；全部已发料退回后预占状态 `returned`，部分退回保持原状态；支持 `released → returned`（部分发料后释放剩余，再退回已发料部分）。
-- 释放：主管释放剩余预占；取消工单在**同一事务**自动处理、覆盖全部预占状态（`active`/`partially_issued`/`issued`/`released`）：先释放剩余预占，再对已发料未退数量自动生成退库流水并更新备件与预占（最终 `returned` 或 `released`，不留活跃预占或未退发料）。
-- **并发与加锁（条件前缀，所有路径一致）**：凡会写 `equipment.status` 或停机关联的迁移（建单/告警处理、`/start`、`/continue-repair`、`/pause`、`/submit-acceptance`、`/acceptance` 的 passed 分支、`/cancel`）一律 `设备 → 工单（多张 id 升序） → 备件（id 升序） → 预占（id 升序）`；其中 `/cancel` 无条件先锁设备（无锁读工单取 `equipment_id` 后先锁，再锁工单并复核状态与停机关联）；不涉及设备的库存路径 `工单 → 备件（id 升序） → 预占（id 升序）`；`receive` 只锁备件行；释放/取消也必须先锁备件再锁预占（先无锁读候选预占的 part_id 集合，锁备件后再锁预占并复核）；再加数据库条件原子更新；并发入库、发料、退库、释放、取消、关单时不会丢数量、超发、重复释放或死锁。
+- 释放：主管释放剩余预占；取消工单在**同一事务**自动处理、覆盖全部预占状态（`active`/`partially_issued`/`issued`/`released`）：先释放剩余预占，再对已发料未退数量自动生成退库流水并更新备件与预占（最终 `returned` 或 `released`，不留活跃预占或未退发料）。`primary` 状态只在原 `primary` 工单被取消时改派/提升，验收通过不改变 `primary`/`linked` 关系；预占/流水不保存价格或币种快照，查询时读取 `spare_part` 主表当前值与币种。
+- **并发与加锁（条件前缀，所有路径一致）**：凡会写 `equipment.status` 或停机关联的迁移（建单/告警处理、`/start`、`/continue-repair`、`/pause`、`/submit-acceptance`、`/acceptance` 的 passed 分支、`/cancel`）一律 `设备 → 工单（多张 id 升序） → 备件（id 升序） → 预占（id 升序）`；其中 `/cancel` 无条件先锁设备（无锁读工单取 `equipment_id` 后先锁，再锁工单并复核状态与停机关联）；不涉及设备的库存路径 `工单 → 备件（id 升序） → 预占（id 升序）`；`receive` 只锁备件行；释放/取消也必须先锁备件再锁预占（先无锁读候选预占的 part_id 集合，锁备件后再锁预占并复核）；取消选择预占时加锁 SQL 仅锁预占行（`FOR UPDATE OF r`），不锁已 `returned` 等不参与取消的预占所关联的备件行；再加数据库条件原子更新；并发入库、发料、退库、释放、取消、关单时不会丢数量、超发、重复释放或死锁。
 - 库存不能为负；不能直接改库存；期初库存由种子脚本通过正常 `receive` 流水建立，因此任何事务提交后满足库存不变量（可用 = 现有 − 预占；预占 = 所有未结束预占剩余之和；现有 = Σreceive − Σissue + Σreturn；退回累计 ≤ 发料累计）。**关单与已发料：**关单只阻止仍有 `active`/`partially_issued` 预占（还有未发剩余预占）的工单，返回 409；`issued`/`released` 中已发未退部分视为已消耗，关单不要求退库也不自动退库，仍允许备件员自愿退库；报表与界面注明“已发料未退视为已消耗，不自动退库”。
 - 附件：`owner_type`（`report`/`repair_record`/`acceptance_record`）有明确的上传/下载权限矩阵（见 [角色权限矩阵](permissions.md)），备件员不可上传/下载任何附件；上传/下载/缺失写审计；multipart 幂等哈希 = `sha256(method + path + owner_type + owner_id + file_sha256 + mime_type + size_bytes)`。附件行带 `storage_status`（`pending`/`stored`/`missing`）、`temp_key`/`storage_key`/`stored_at`：文件先写入随机临时文件（随机上传实例名）并流式算哈希，幂等记录占位后重命名/落定为含幂等记录 id 与随机上传实例的临时路径（如 `tmp/{idempotency_record_id}-{upload_instance}.part`，不再直接用 `request_hash` 命名）；事务内写元数据（`pending`）+ 幂等 fencing，提交后移动到最终路径并置 `stored`；对账任务（每分钟及启动时）覆盖 `pending` 扫描入口与 `temp-only`/`final-only`/`both`/`neither` 四类文件组合：`temp-only` 补移置 `stored`；`final-only` 校验大小与 `sha256` 一致后补记 `stored`，不一致置 `missing`；`both` 校验最终文件后保留 final、删 temp、置 `stored`，失败置 `missing`；`neither` 置 `missing`、写 `audit_log(action='attachment.missing')` 并告警；下载/同 key 重放遇 `missing` 返回 409 `ATTACHMENT_NOT_AVAILABLE`，不把成功响应当作可用文件回放；每小时清理未被引用且超过 24 小时的文件。
 
 ### 4.4 停机与验收
 
-- 报修勾选“是否停机=是”或停机类告警时创建停机记录，开始时间取合法事件窗口内最早的故障/告警时间；`downtime.started_at` 只允许被合法窗口 `[now-24h, now+5min]` 内更早的事件回拨（最大回拨 24 小时），窗口外事件直接 400 不落库。
-- 同一设备只有一条活跃停机记录（`downtime.active_equipment_id` 生成列唯一索引 + 设备行锁）；创建停机的工单为 `primary`（`downtime_work_order.active_primary_downtime_id` 唯一索引保证每停机唯一 primary），同设备其他工单为 `linked`；只要设备已有活跃停机，新工单无论自身是否勾选停机都关联为 `linked`，开始时间取最早；`primary` 被取消时，在设备行锁内先把已取消的原 `primary` 行改为 `linked`，再把最早创建的仍活跃 `linked` 工单提升为 `primary`；没有活跃工单时停机结束（原 `primary` 行保持 `primary`）。
+- 报修勾选“是否停机=是”或停机类告警时创建停机记录，开始时间取合法事件窗口内最早的故障/告警时间，但有效开始时间 = `min(occurred_at, 锁后操作时间 now)`，禁止写入未来 `started_at`；`downtime.started_at` 只允许被合法窗口 `[now-24h, now+5min]` 内更早的事件回拨（最大回拨 24 小时），窗口外事件直接 400 不落库。
+- 同一设备只有一条活跃停机记录（`downtime.active_equipment_id` 生成列唯一索引 + 设备行锁）；创建停机的工单为 `primary`（`downtime_work_order.active_primary_downtime_id` 唯一索引保证每停机唯一 primary），同设备其他工单为 `linked`；只要设备已有活跃停机，新工单无论自身是否勾选停机都关联为 `linked`，开始时间取最早；`primary` 被取消时，在设备行锁内先把已取消的原 `primary` 行改为 `linked`，再把最早创建的仍活跃 `linked` 工单提升为 `primary`；没有活跃工单时停机结束（原 `primary` 行保持 `primary`）；验收通过（`pending_close`）只结束停机并释放去重键，不改 `primary`/`linked` 关系。
 - **停机结束条件（冻结）**：停机活跃工单 = 关联工单中状态不在 `pending_close`/`completed`/`cancelled` 的工单；活跃集合为空时停机结束（`ended_at` = 最后一个活跃工单进入 `pending_close` 的时间或取消时间），设备置 `running`。操作工验收通过进入 `pending_close` 即结束停机并释放 `active_dedup_key`（不再属开放工单），不等主管关单；之后同设备同故障的新报修/告警新建工单。`pending_close` 不阻塞停机结束。
-- 设备状态：创建活跃停机 → `down`；有停机且任一关联工单进入维修中 → `maintenance`；工单离开维修中且无其他维修中工单 → 有停机回到 `down`、无停机回到 `running`；停机结束 → `running`。
+- 设备状态（第二轮审计 R-02 冻结）：只按“当前活跃停机关联的 `in_progress` 工单”重算——有活跃停机且存在关联 `in_progress` → `maintenance`；有活跃停机但无关联 `in_progress` → `down`；无活跃停机 → `running`；`retired` 永不被覆盖。新关联工单若已 `in_progress`，关联后立即重算（不无条件写 `down`）；未关联停机的工单开工/暂停/提交验收/取消不改变设备状态。
 - 维修工在“维修中”填写维修记录（故障原因、维修措施、测试结果、工时），可上传照片/完成证据（jpg/png/webp，≤5MB，每个归属对象最多 5 张）；提交验收前必填完整。报修照片归属工单本身（`owner_type=report` 时 `owner_id` 等于工单 id），维修/验收附件挂对应记录并校验归属。**验收附件（v13 冻结）**：`POST /api/work-orders/{id}/acceptance` 不接收附件；`acceptance_record` 附件只在验收记录生成后（passed→`pending_close` 后或 rejected→`returned` 后）由操作工（本车间/自己报的）上传，归属本次 `acceptance_record.id`；附件幂等、失败补偿、重复提交与缺失语义沿用现有附件规则。
 - 工单详情按角色投影字段：主管全量；维修工看自己工单的安全许可/维修记录/验收/附件/AI；操作工看范围内工单的进度/验收/附件/许可结果摘要（无 AI、无维修记录全文）；备件员只看工单摘要与备件领用关联（无维修记录全文、安全许可细节、AI、附件、通知）。
 - 操作工验收通过 → 待关单；不通过 → 退回返工（必须填返工原因），并同事务重置安全许可为新版本（未确认、`HOLD`）。
@@ -99,7 +99,7 @@
 
 ### 4.5 幂等、并发与认证
 
-- **幂等**：除登录、模拟告警接收（来源事件天然幂等）、通知已读外，所有业务写接口都要求 `Idempotency-Key`，作用域 `(操作人, 接口, key)`，保留 24 小时。幂等记录带 5 分钟租约与请求所有者令牌：同 key 同请求体 → 回放第一次响应（`Idempotent-Replay: true`），不重复生效；同 key 不同请求体 → 409；租约内同 key 并发 → 409 `IDEMPOTENCY_IN_PROGRESS`；租约到期可接管，旧请求晚到提交时因令牌不匹配整体回滚并返回 409 `IDEMPOTENCY_OWNER_LOST`（不会双写）；只缓存成功响应；失败清理删除必须带 `state='processing' and owner_token=:my_token`，影响 0 行不删除并返回 409 `IDEMPOTENCY_OWNER_LOST`。2026-12-20 审计硬化补充：`V2__idempotency_ascii_binary.sql` 将 `endpoint`/`idempotency_key`/`owner_token` 改为 `ascii` + `ascii_bin`（大小写敏感）；全部 JSON 请求统一严格解析（拒绝任意层级重复键、标量强转与孤立 UTF-16 代理字符，区分缺失/必填/null）；20 个幂等写接口在 claim 前完成正整数路径 ID 与静态请求体校验；`/api/**` 在 Spring Security 之后、Controller/幂等执行器之前完成媒体类型协商（406 `NOT_ACCEPTABLE` / 415 `UNSUPPORTED_MEDIA_TYPE`）；占位与失败清理 SQL 对 MySQL 1213/1205 最多重试 2 次（共 3 次尝试），占位耗尽返回 409 `IDEMPOTENCY_IN_PROGRESS`，清理 SQL 重试耗尽保留原 `processing` 记录并返回原业务错误/响应，生产配置缺少事务管理器时启动失败（无 Direct 回退）。
+- **幂等**：除登录、模拟告警接收（来源事件天然幂等）、通知已读外，所有业务写接口都要求 `Idempotency-Key`，作用域 `(操作人, 接口, key)`，保留 24 小时。幂等记录带 5 分钟租约与请求所有者令牌：同 key 同请求体 → 回放第一次响应（`Idempotent-Replay: true`），不重复生效；同 key 不同请求体 → 409；租约内同 key 并发 → 409 `IDEMPOTENCY_IN_PROGRESS`；租约到期可接管，旧请求晚到提交时因令牌不匹配整体回滚并返回 409 `IDEMPOTENCY_OWNER_LOST`（不会双写）；只缓存成功响应；失败清理删除必须带 `state='processing' and owner_token=:my_token`，影响 0 行不删除并返回 409 `IDEMPOTENCY_OWNER_LOST`。2026-12-20 第一轮审计硬化补充：`V2__idempotency_ascii_binary.sql` 将 `endpoint`/`idempotency_key`/`owner_token` 改为 `ascii` + `ascii_bin`（大小写敏感）；全部 JSON 请求统一严格解析（拒绝任意层级重复键、标量强转与孤立 UTF-16 代理字符，区分缺失/必填/null）；20 个幂等写接口在 claim 前完成正整数路径 ID 与静态请求体校验；`/api/**` 在 Spring Security 之后、Controller/幂等执行器之前完成媒体类型协商（406 `NOT_ACCEPTABLE` / 415 `UNSUPPORTED_MEDIA_TYPE`）；占位与失败清理 SQL 对 MySQL 1213/1205 最多重试 2 次（共 3 次尝试），占位耗尽返回 409 `IDEMPOTENCY_IN_PROGRESS`，清理 SQL 重试耗尽保留原 `processing` 记录并返回原业务错误/响应，生产配置缺少事务管理器时启动失败（无 Direct 回退）。2026-12-21 第二轮审计硬化补充：`accept`/`submit-acceptance`/`close`/`release` 只接受空 body（非空原始 body 在 claim 前 400 `VALIDATION_ERROR`，幂等请求体 `null`）；安全确认/审批在 claim 前拒绝未知 `check_code`、审批项/阻断项错位；全部事务写路径（工单/许可/库存/停机/建单与告警）共享 `TransactionLockRetry` 整事务重试 1213/1205（最多重试 2 次、共 3 次），耗尽返回 409 `IDEMPOTENCY_IN_PROGRESS`；`now` 统一在取得行锁后读取（`TimeIntervals` 拒绝负区间）；库存累计列 `DECIMAL(20,2)` 超限返回 409 `STOCK_LIMIT_EXCEEDED`（错误码 27 个）。
 - 安全许可提交/审批额外带 `expected_version`；开始/重新开工/恢复维修带 `expected_permit_version`；版本冲突或未放行返回 409。
 - 状态/并发冲突（已被别人接单、库存不足、超额退库、关单仍有预占、恢复条件不满足）返回 409。
 - 登录：本地账号 + BCrypt 密码哈希；连续 5 次失败锁 15 分钟；登录成功后由 Java 使用 Nimbus 签发 HS256 JWT（30 分钟，`iss=equipops`、`aud=equipops-api`、**单数 `role` claim 值为小写角色枚举**，不使用 `roles` 复数），Spring Security OAuth2 Resource Server 校验签名、过期时间、iss、aud，并将 `role` 映射为 `ROLE_<大写>`；密钥只来自环境变量（≥32 字节，支持双密钥轮换验签）；不做 refresh token 与服务端登出；演示账号由种子脚本读取环境变量初始化。
@@ -134,7 +134,7 @@
 
 ## 6. 测试与验收计划
 
-- **规则测试（第一阶段核心闭环已执行并验收通过；完整产品后置项待执行）**：第一阶段已覆盖状态迁移（含返工重新开工与许可重置、暂停许可闸门）、维修周期、开始/恢复条件与许可版本竞态（C-13 固定 `PERMIT_VERSION_CONFLICT`）、安全许可初始 `latest_version=0`、并发接单（C-01 同一被派维修工并发 1 成功 9 个 409；C-01b 其他维修工 404）/预占/发料/创建/审批/关单/入库/退库/释放/停机/取消（C-19）/库存不变量与退库上限、取消自动退库与暂停快照保留、安全阻断/待审批/逐项审批/状态限制/版本冲突、重复/歧义拒绝/疑似重复裁决、验收返工、停机 primary 提升与终态约束/停机结束语义/设备状态、权限（401/403/404/409/400/429）、操作工查预占、人工报修事件落库、登录锁定第 5/6 次边界与 JWT（单数 `role`/iss/aud/轮换）、全部第一阶段写操作幂等（含租约接管 fencing、失败清理、UTF-8/类型预校验）、数据库唯一约束、第一轮独立审计硬化回归（严格 JSON 标量类型/重复键/孤立代理字符、媒体类型前置协商、claim 前静态校验、占位与清理锁错误有界重试、幂等键大小写敏感）；转单、附件、SLA/通知/报表、Agent/RAG、C-20 等随对应功能后置，仍待后续执行。
+- **规则测试（第一阶段核心闭环已执行并验收通过；完整产品后置项待执行）**：第一阶段已覆盖状态迁移（含返工重新开工与许可重置、暂停许可闸门）、维修周期、开始/恢复条件与许可版本竞态（C-13 固定 `PERMIT_VERSION_CONFLICT`）、安全许可初始 `latest_version=0`、并发接单（C-01 同一被派维修工并发 1 成功 9 个 409；C-01b 其他维修工 404）/预占/发料/创建/审批/关单/入库/退库/释放/停机/取消（C-19）/库存不变量与退库上限、取消自动退库与暂停快照保留、安全阻断/待审批/逐项审批/状态限制/版本冲突、重复/歧义拒绝/疑似重复裁决、验收返工、停机 primary 提升与终态约束/停机结束语义/设备状态、权限（401/403/404/409/400/429）、操作工查预占、人工报修事件落库、登录锁定第 5/6 次边界与 JWT（单数 `role`/iss/aud/轮换）、全部第一阶段写操作幂等（含租约接管 fencing、失败清理、UTF-8/类型预校验）、数据库唯一约束、第一轮独立审计硬化回归（严格 JSON 标量类型/重复键/孤立代理字符、媒体类型前置协商、claim 前静态校验、占位与清理锁错误有界重试、幂等键大小写敏感）、第二轮独立审计回归（F-01～F-11：暂停发料基线、设备状态规则、锁后取时、并发预占快照/取消锁 SQL、库存扩容上限与审计字段、许可静态校验、无 body 严格空体、告警整事务锁重试、真实 MySQL 跨表回滚故障注入、R-01/R-02 冻结口径）；转单、附件、SLA/通知/报表、Agent/RAG、C-20 等随对应功能后置，仍待后续执行。
 - **端到端场景（5 个，第一阶段已执行通过）**：正常维修；已接单缺备件（预占失败 → 暂停 → 补货 → 重新预占 → 发料 → 恢复 → 首次进入维修中）；验收返工（重新安全确认与审批 → 新周期）；重复告警；LOTO 阻断 → 补齐 → 重新评估。另有单独测试覆盖 `待审批` 的批准/拒绝（A-01）。
 - **金标工单（夹具已建；全量验收与通知断言随完整产品后置）**：10 个（第十轮裁剪：其余 10 个二期待补），带期望的最终状态、安全许可、库存、审计、通知；另有 50 条索引内 AI RAG 问题与留出集泛化评测（夹具在实现前编写）。第一阶段核心闭环验收覆盖 E2E-01~05、A-01、C-01~C-19 与哈希向量，详见验收报告。
 - **AI RAG 评测（两组分开）**：A. 50 条索引内问题（约 80% 中文），只用索引内 `confirmed + external_ok` chunk，标准引用必须来自索引内；引用正确率 = 引用集合匹配的题数 ÷ 50，通过标准 ≥ 90%；低依据/无依据转人工 100%。B. 留出集泛化评测（观察项，**第十轮降级：单独报告，不作为一期验收门槛、不阻塞交付**）：从一期合成语料中留出 20% **不建索引**；固定 10 道不可答题（答案只在留出文档）+ 10 道可答对照题（答案在索引内）；指标为无依据识别率、有效回答覆盖率、拒答精确率（观察目标均 ≥ 90%，不可答题 0 编造索引外引用），不计入 50 题分母。另有单独的本机手册检索测试测 `local_only` 文档，不计入 AI 引用正确率。

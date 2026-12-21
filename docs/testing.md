@@ -81,6 +81,7 @@
 - 取消：仅 `pending_dispatch`/`assigned`/`accepted`，或 `paused` 且无任何维修周期；`in_progress` 后不可取消（409）。
 - `/pause`：`reason` 只接受 `waiting_parts`；其他值 400；`note` 可选 ≤200 字（超长 400），落库 `work_order_pause.note` + 工单 `pause_note` 并进审计；`paused` 时再暂停 409；**从 `accepted` 暂停时最新许可非 RELEASE → 409 `SAFETY_PERMIT_NOT_RELEASED`**；`in_progress` 暂停不要求再验许可版本。
 - `/continue-repair`：body 必填 `expected_permit_version`；版本不一致 409 `PERMIT_VERSION_CONFLICT`；一致但结果非 RELEASE → 409 `SAFETY_PERMIT_NOT_RELEASED`；`RELEASE` 但自本次 `pause_started_at` 以来无 `issue` 流水 → 409 `CONTINUE_CONDITION_NOT_MET`；暂停期间补货 `receive` 不自动恢复。
+- **暂停发料基线（F-01，第二轮审计）**：`/pause` 在工单行锁内写入 `work_order_pause.issue_baseline_movement_id`（该工单最大 `issue` 流水 ID，无流水 0；V3 对历史暂停回填）；`/continue-repair` 仅在当前最大 issue 流水 ID > 基线时通过；同秒/乱序 `created_at` 但基线后的新发料可通过，基线前发料不通过。
 - `/start` 与 `/continue-repair` 缺 `expected_permit_version` → 400。
 
 ### 6.2 安全许可
@@ -126,6 +127,11 @@
   - 用例 D（`paused` 无周期中取消）：同时断言打开的暂停区间被闭合、`duration_seconds` 正确、工单保留最近一次暂停快照；不存在打开的 `repair_cycle`。
 - 关单：仅存在 `active`/`partially_issued`（未发剩余预占）→ 409 `ACTIVE_RESERVATION_ON_CLOSE`；`issued`/`released` 中已发未退部分视为已消耗，关单不强制退库、不自动退库（仍允许自愿退库）；释放/发料/退库后可关；并发关单/发料/释放按锁顺序串行（C-12 等）。
 - 数据库 check 约束测试：直接 SQL 插入 `returned_quantity > issued_quantity` 或 `issued + released > quantity` 被数据库拒绝。
+- **第二轮审计库存回归（F-04/F-05/F-06/F-07/R-03）**：
+  - 并发同一预占部分发料/退库/释放：一成功一 409，只生成一条流水；锁前快照被并发修改后操作返回对应 409（`RESERVATION_EXCEEDED`/`RETURN_EXCEEDED`/`INVALID_TRANSITION`）。
+  - 取消选择开放预占的 SQL 只锁预占行（`FOR UPDATE OF r`），不锁 `returned` 预占对应备件；取消组内备件行锁标记不被快照覆盖（真实 MySQL 锁测试/故障注入覆盖）。
+  - V3 后 `spare_part` 累计列为 `DECIMAL(20,2)`、`available_quantity` 重建正确；累计值达 `999999999999999999.99` 后继续入库/预占/发料/退库返回 409 `STOCK_LIMIT_EXCEEDED` 且全事务回滚、库存不变量保持；单笔 `DECIMAL(12,2)` 越界仍在 claim 前 400。
+  - 库存/预占审计 after：库存 5 字段未被覆盖，预占字段为 `reservation_issued_quantity`、`reservation_returned_quantity`、`reservation_released_quantity`、`reservation_status`；`unit_price`/`currency` 读取 `spare_part` 主表当前值。
 - **库存不变量测试（I-01 ~ I-06，每个库存测试结束都断言）**：
   - I-01 初始入库后：`on_hand = Σreceive`（seed 期初 `SP-OIL-001` 现有 3 由 1 条 `receive=3` 建立），`reserved=0`，`available=on_hand`。
   - I-02 预占后：`reserved = Σ(剩余预占)`，`available = on_hand - reserved`，`on_hand` 不变。
@@ -159,11 +165,12 @@
 - 同一设备一条活跃停机（`active_equipment_id` 唯一索引 + 设备行锁双测；直接并发插入第二条触发唯一键失败）；不同故障新工单关联为 `linked`，开始时间保持最早；创建停机的工单为 `primary`。
 - 已有活跃停机时，新工单即使 `is_downtime=false` 也关联为 `linked`。
 - **停机 `started_at` 回拨（P0-06）**：已有活跃停机时，新事件 `occurred_at` 早于 `started_at` 且在合法窗口 `[now-24h, now]` 内 → `started_at` 回拨为该更早时间（最大回拨 24h）；早于 `now-24h` 的事件被事件时间窗口 400 拒绝，不会回拨。
-- **停机结束语义（冻结）**：停机活跃工单 = 关联工单中状态不在 `pending_close`/`completed`/`cancelled` 的工单。操作工验收通过（进入 `pending_close`）时若该设备已无其他停机活跃工单 → 停机立即结束（`ended_at`=该验收通过时间）、设备 `running`、工单 `pending_close`；工单进入 `pending_close` 即**释放 `active_dedup_key`、不再属开放工单**（后续同设备同故障报修/告警新建工单），同时**不阻塞停机结束**。
+- **停机有效开始时间（R-01）**：新建停机或回拨 `started_at = min(occurred_at, 锁后 now)`，未来 `occurred_at` 不会写入未来 `started_at`；创建后立即取消/验收不会产生负区间（`TimeIntervals` 校验）；早于 `now-24h` 仍 400。
+- **停机结束语义（冻结）**：停机活跃工单 = 关联工单中状态不在 `pending_close`/`completed`/`cancelled` 的工单。操作工验收通过（进入 `pending_close`）时若该设备已无其他停机活跃工单 → 停机立即结束（`ended_at`=该验收通过时间）、设备 `running`（`retired` 不变）、工单 `pending_close`；工单进入 `pending_close` 即**释放 `active_dedup_key`、不再属开放工单**（后续同设备同故障报修/告警新建工单），同时**不阻塞停机结束**。
 - 多个关联工单时，最后一个离开活跃集合（进入 `pending_close` 或被取消）的工单决定停机结束时间；其余已 `pending_close` 的工单不会让停机保持 active。
-- `primary` 取消 → 原 `primary` 行改 `linked`，最早活跃 `linked` 变 `primary`（唯一 active primary 约束）；无活跃工单则停机在事件时间结束（原 `primary` 行保持 `primary`）；与新建 linked 并发按 C-18。
+- `primary` 取消 → 原 `primary` 行改 `linked`，最早活跃 `linked` 变 `primary`（唯一 active primary 约束）；无活跃工单则停机在事件时间结束（原 `primary` 行保持 `primary`）；与新建 linked 并发按 C-18。验收通过不改 `primary`/`linked`（R-03）。
 - 并发停机按 C-17。
-- 设备状态：创建停机 → `down`；任一关联工单进 `in_progress` → `maintenance`；离开 `in_progress` 且无其他 `in_progress` → `down`（有停机）/`running`（无停机）；停机结束 → `running`。
+- **设备状态重算（R-02，第二轮审计）**：仅按当前活跃停机关联的 `in_progress` 工单重算：有活跃停机且有 → `maintenance`；有活跃停机但无 → `down`；无活跃停机 → `running`。新关联工单本已 `in_progress` 时立即 `maintenance`；未关联停机的工单进 `in_progress`/暂停/提交验收/取消不改变 `equipment.status`（同值重算保持原状态）；`retired` 永不被覆盖。
 - 停机统计按 `downtime` 记录一次。
 
 ### 6.8 幂等（全写操作，租约 + fencing）
@@ -175,6 +182,11 @@
   5. 24 小时后同 key 视为新请求；
   6. 失败清理仅删除 `state='processing' and owner_token=:my_token` 的记录：接管后的旧请求返回 409 `IDEMPOTENCY_OWNER_LOST` 时不删除接管者的记录（影响 0 行即返回 OWNER_LOST），接管者仍可正常完成；占位/清理 SQL 遇 MySQL 1213/1205 最多重试 2 次（共 3 次尝试），占位耗尽返回 409 `IDEMPOTENCY_IN_PROGRESS`，清理 SQL 重试耗尽保留原 `processing` 记录/owner_token 并向调用方返回原业务错误/失败结果（记录 outcome 日志），由租约接管/过期清理兜底；生产 `IdempotencyConfig` 缺 `PlatformTransactionManager` 必须启动失败（无 Direct 回退），测试配置显式提供 `TestTransactionRunner`。
 - **严格 JSON 与媒体类型前置回归（第一轮独立审计硬化）**：标量强转（如 `equipment_id:100.75`/`"100"`、数字 `description`、字符串 `is_downtime`、数字裁决 `comment`）→ 400 且无幂等记录/业务/审计副作用；人工报修、外部告警（重复 `alarm_code`/`source_event_id`）、来源事件裁决、登录及各写接口任意层级重复键在 DTO 绑定前拒绝；字符串/对象键孤立 UTF-16 代理字符、全角百分号 `%４１` 均拒绝，合法成对代理保留；新键或复用已完成成功键提交非法路径 ID（负数/零）或静态非法体（如 `temperature_c:"1.234"`）均 400（不返回 409 冲突/不回放）；`Accept: application/xml` → 406 `NOT_ACCEPTABLE`、JSON 接口 `Content-Type` 非 JSON → 415 `UNSUPPORTED_MEDIA_TYPE`，均输出统一 JSON 错误体、在 Spring Security 认证之后且 Controller/claim 之前返回、不写入任何业务/幂等记录，后续同键合法 JSON 重试真正执行；未登录受保护接口带不兼容 Accept 仍 401；外部告警 404、通用 405/406/415/500 与 OpenAPI 一致（错误码 26 个）。
+- **第二轮审计幂等/契约回归（F-08/F-09/F-10/F-11）**：
+  - 安全确认/审批未知 `check_code` 与错位项（确认含审批项、审批含阻断项/非待审批项）在 claim 前 400 `VALIDATION_ERROR`，复用已完成成功键同样 400，不写幂等记录/业务/审计。
+  - `accept`/`submit-acceptance`/`close`/`release` 仅空 body：非法 JSON、重复键、未知字段、`{}`、`null`、空白串等任何非空 rawBody 在 claim 前 400，幂等请求体固定 `null`，同键同空体重放、换键正常执行。
+  - 事务锁重试：MySQL 1213/1205 整事务回滚后最多重试 2 次（共 3 次尝试）；告警接口与普通幂等写共用 `TransactionLockRetry`；耗尽返回 409 `IDEMPOTENCY_IN_PROGRESS`（错误码 27 个，`STOCK_LIMIT_EXCEEDED` 为新增）。
+  - 真实 MySQL 跨表回滚故障注入（F-11）：取消自动退库后停机主工单提升失败、验收拒绝写新许可后幂等完成所有权丢失、开工建周期后幂等所有权丢失，三场景业务表/预占/流水/许可/周期/审计均整体回滚无半提交。
 - **慢请求/租约 fencing 测试**：请求 A 以 key K 进入 processing（如 mock 慢响应 > 5 分钟租约）；TestClock 快进超过租约；请求 B 同 key K 接管（新 `owner_token`）并完成业务事务；A 随后返回并尝试提交 → 同事务校验 owner 失败 → 业务事务整体回滚，返回 409 `IDEMPOTENCY_OWNER_LOST`；最终业务副作用只有 B 的一次；若 B 还在处理，A 完成失败后 B 正常提交。另测租约内同 key 并发 → 409 `IDEMPOTENCY_IN_PROGRESS`。
 - 重点清单：创建工单、上传附件（multipart 规则见 §6.5）、派单、接单、转单申请、转单审批、安全确认、安全审批、开始、暂停、恢复维修、保存维修记录、提交验收、操作工验收、关单、取消、更正、来源事件裁决、预占、发料、退库、释放、补货 receive、触发 AI 建议（可选 query）、AI 复核、AI 复核重开（`reopen`）、后台模拟告警。
 - 安全许可额外验证 `expected_version`；开工/恢复验证 `expected_permit_version`；库存写操作验证锁顺序 + 条件原子更新。
@@ -290,7 +302,7 @@
 
 ## 9. 总体通过标准（验收门槛，待执行）
 
-> 以下是冻结的验收门槛。**第一阶段核心闭环状态（2026-12-20）**：已由 #25 验收通过，第一轮独立审计 10 项硬化修复完成；本机 267 tests（0 failures / 0 errors / 67 个 Testcontainers 跳过）并在外部 Linux VM + Docker + 真实 MySQL 8.4 复测 `267 tests / 0 failures / 0 errors / 0 skipped`；E2E-01~05、A-01、C-01~C-19、I-01~I-06 与固定种子随机库存属性测试通过。本文件仍保留完整产品验收口径，其中转单、附件、SLA/通知/报表、C-20、Agent/RAG、50 题评测等后置项待后续阶段执行；阶段结果见 [验收报告](../.scratch/equipops-core/phase1-core-loop-acceptance-report.md)。
+> 以下是冻结的验收门槛。**第一阶段核心闭环状态（2026-12-21）**：已由 #25 验收通过，第一轮独立审计 10 项与第二轮独立审计 11 项（F-01～F-11）及 R-01/R-02/R-03 冻结口径已硬化；本机 301 tests（0 failures / 0 errors / 71 个 MySQL 集成测试跳过；含 5 个 OpenAPI strict 测试通过），71 个 MySQL 集成测试在独立 Linux 环境以真实 MySQL 8.4.13 全部通过（该环境运行 296 tests / 0 failures / 0 errors / 0 skipped，排除仅本机执行的 OpenApiContractConsistencyTest；见 [验收报告](../.scratch/equipops-core/phase1-core-loop-acceptance-report.md) §13）；E2E-01~05、A-01、C-01~C-19、I-01~I-06、F-11 跨表回滚故障注入与固定种子随机库存属性测试通过。本文件仍保留完整产品验收口径，其中转单、附件、SLA/通知/报表、C-20、Agent/RAG、50 题评测等后置项待后续阶段执行；阶段结果见 [验收报告](../.scratch/equipops-core/phase1-core-loop-acceptance-report.md)。
 
 - Java 规则测试 100% 通过（含 C-01~C-20、权限与工单详情投影/附件权限矩阵、基础接口权限、登录锁定第 5/6 次边界与 JWT 单数 `role`/iss/aud/轮换、SLA、通知、报表、库存不变量 I-01~I-06、预占工单状态限制、期初库存由 receive 建立、退库上限/释放后退库、取消自动退库覆盖 issued/released、暂停闭合且保留快照、全写操作幂等 + 租约 fencing + 失败清理 owner_token 约束 + multipart 对账/缺失、补货、安全许可初始 version=0/逐项审批/状态限制/版本、返工重新开工、转单（含遗留预占保留与继续发料）、歧义故障类型拒绝/疑似重复裁决、取消状态限制与终态停机约束、停机 primary 提升/停机结束语义/设备状态、维修周期方案 B 与周期 started_at、操作工查预占、人工报修事件落库、Agent 复核状态机/重开/并发、evidence_label→复核原因唯一映射、AI 前置与后置 allowlist 校验 fail closed（含摘录子串、normalized_text 复验、citations ⊆ sent_chunks）、excerpt_hash 完整性）。输入防泄漏启发式测试为可选增强，不计入验收门槛。
 - 5 个 E2E 场景 + 单独待审批测试 A-01 100% 通过（固定数据、最终状态/库存/审计/通知断言）。

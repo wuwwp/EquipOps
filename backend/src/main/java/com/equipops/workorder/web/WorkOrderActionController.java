@@ -99,8 +99,7 @@ public class WorkOrderActionController {
         String ip = httpRequest.getRemoteAddr();
         IdempotencyKeys.requireValid(idempotencyKey);
         String rawBody = StrictRequestBody.decode(rawBodyBytes);
-        workOrderActionService.validateAcceptRequest(workOrderId);
-        String bodyForHash = rawBody == null || rawBody.isBlank() ? null : rawBody;
+        workOrderActionService.validateAcceptRequest(workOrderId, rawBody);
         IdempotencyRequest request = new IdempotencyRequest(
                 user.id(),
                 ACCEPT_ENDPOINT,
@@ -108,7 +107,7 @@ public class WorkOrderActionController {
                 "POST",
                 httpRequest.getRequestURI(),
                 httpRequest.getQueryString(),
-                bodyForHash);
+                null);
         try {
             IdempotencyResult<WorkOrderActionResponse> result = idempotentCommandExecutor.execute(
                     request,

@@ -851,6 +851,91 @@ class SafetyPermitHttpIntegrationTest {
         assertThat(audit.after().get("truncated_fields")).isEqualTo(List.of("review_comment"));
     }
 
+    @Test
+    void unknownAndWrongCategoryCheckCodesAreRejectedBeforeIdempotencyClaim() throws Exception {
+        long workOrderId = prepareAcceptedOrder(EQUIPMENT_A, "overheat", "静态枚举",
+                operatorToken, technicianId, technicianToken);
+        String confirmPath = "/api/work-orders/" + workOrderId + "/safety-confirmations";
+        String reviewPath = "/api/work-orders/" + workOrderId + "/safety-permits/review";
+
+        String confirmKey = "static-confirm-success";
+        assertThat(postJson(confirmPath, fullConfirmBody(0, fullSatisfiedChecks()), technicianToken,
+                confirmKey, Map.of()).statusCode()).isEqualTo(200);
+        IdempotencyRecord completedConfirm = idempotencyStore.allRecords().stream()
+                .filter(record -> confirmKey.equals(record.idempotencyKey()))
+                .findFirst().orElseThrow();
+        int permitsAfterConfirm = permitRepository.allPermits().size();
+        int confirmAuditsAfterSuccess = auditsWithAction("work_order.safety_confirmed").size();
+        int claimsBeforeConfirmInvalid = idempotencyStore.claimCalls();
+        List<String> invalidConfirmBodies = List.of(
+                fullConfirmBody(0, withReplacedCode("loto", "unknown_check")),
+                fullConfirmBody(0, withApprovalCodeIncluded()));
+        int sequence = 0;
+        for (String invalidBody : invalidConfirmBodies) {
+            HttpResponse<String> fresh = postJson(confirmPath, invalidBody, technicianToken,
+                    "static-confirm-fresh-" + (++sequence), Map.of());
+            assertThat(fresh.statusCode()).as(invalidBody).isEqualTo(400);
+            assertThat(json(fresh).get("code")).as(invalidBody).isEqualTo("VALIDATION_ERROR");
+            HttpResponse<String> reused = postJson(confirmPath, invalidBody, technicianToken,
+                    confirmKey, Map.of());
+            assertThat(reused.statusCode()).as(invalidBody).isEqualTo(400);
+            assertThat(json(reused).get("code")).as(invalidBody).isEqualTo("VALIDATION_ERROR");
+        }
+        assertThat(idempotencyStore.claimCalls()).isEqualTo(claimsBeforeConfirmInvalid);
+        assertThat(idempotencyStore.allRecords())
+                .noneMatch(record -> record.idempotencyKey().startsWith("static-confirm-fresh-"));
+        assertThat(findRecord(confirmKey)).isEqualTo(completedConfirm);
+        assertThat(permitRepository.allPermits()).hasSize(permitsAfterConfirm);
+        assertThat(permitRepository.allPermits()).hasSize(1);
+        assertThat(auditsWithAction("work_order.safety_confirmed"))
+                .hasSize(confirmAuditsAfterSuccess);
+        assertThat(workOrderRepository.findById(workOrderId).orElseThrow().status())
+                .isEqualTo("accepted");
+
+        String reviewKey = "static-review-success";
+        HttpResponse<String> reviewed = postJson(reviewPath, reviewBody(1, List.of(
+                decision("shutdown_window", "approve", null),
+                decision("emergency_work_escalation", "approve", null))),
+                supervisorToken, reviewKey, Map.of());
+        assertThat(reviewed.statusCode()).isEqualTo(200);
+        IdempotencyRecord completedReview = findRecord(reviewKey);
+        int permitsAfterReview = permitRepository.allPermits().size();
+        assertThat(permitsAfterReview).isEqualTo(2);
+        int reviewAuditsAfterSuccess = auditsWithAction("work_order.safety_reviewed").size();
+        int claimsBeforeReviewInvalid = idempotencyStore.claimCalls();
+        List<String> invalidReviewBodies = List.of(
+                reviewBody(2, List.of(decision("unknown_check", "approve", null))),
+                reviewBody(2, List.of(decision("loto", "approve", null))));
+        sequence = 0;
+        for (String invalidBody : invalidReviewBodies) {
+            HttpResponse<String> fresh = postJson(reviewPath, invalidBody, supervisorToken,
+                    "static-review-fresh-" + (++sequence), Map.of());
+            assertThat(fresh.statusCode()).as(invalidBody).isEqualTo(400);
+            assertThat(json(fresh).get("code")).as(invalidBody).isEqualTo("VALIDATION_ERROR");
+            HttpResponse<String> reused = postJson(reviewPath, invalidBody, supervisorToken,
+                    reviewKey, Map.of());
+            assertThat(reused.statusCode()).as(invalidBody).isEqualTo(400);
+            assertThat(json(reused).get("code")).as(invalidBody).isEqualTo("VALIDATION_ERROR");
+        }
+        assertThat(idempotencyStore.claimCalls()).isEqualTo(claimsBeforeReviewInvalid);
+        assertThat(idempotencyStore.allRecords())
+                .noneMatch(record -> record.idempotencyKey().startsWith("static-review-fresh-"));
+        assertThat(findRecord(reviewKey)).isEqualTo(completedReview);
+        assertThat(permitRepository.allPermits()).hasSize(permitsAfterReview);
+        assertThat(permitRepository.findLatestPermit(workOrderId).orElseThrow().version())
+                .isEqualTo(2);
+        assertThat(auditsWithAction("work_order.safety_reviewed"))
+                .hasSize(reviewAuditsAfterSuccess);
+        assertThat(workOrderRepository.findById(workOrderId).orElseThrow().status())
+                .isEqualTo("accepted");
+    }
+
+    private IdempotencyRecord findRecord(String key) {
+        return idempotencyStore.allRecords().stream()
+                .filter(record -> key.equals(record.idempotencyKey()))
+                .findFirst().orElseThrow();
+    }
+
     private long prepareAcceptedOrder(long equipmentId, String faultTypeCode, String description,
                                       String reporterToken, long technicianId, String technicianBearer)
             throws Exception {
@@ -1129,8 +1214,10 @@ class SafetyPermitHttpIntegrationTest {
 
         @Bean
         @Primary
-        InMemoryDowntimeRepository inMemoryDowntimeRepository() {
-            return new InMemoryDowntimeRepository();
+        InMemoryDowntimeRepository inMemoryDowntimeRepository(
+                InMemoryWorkOrderRepository workOrderRepository,
+                InMemoryCatalogRepository catalogRepository) {
+            return new InMemoryDowntimeRepository(workOrderRepository, catalogRepository);
         }
 
         @Bean

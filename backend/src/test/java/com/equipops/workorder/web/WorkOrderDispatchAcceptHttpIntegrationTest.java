@@ -537,6 +537,56 @@ class WorkOrderDispatchAcceptHttpIntegrationTest {
                 .containsEntry("accepted_at", previousAcceptedAt);
     }
 
+    @Test
+    void acceptRejectsNonEmptyBodiesForNewAndCompletedKeysBeforeClaim() throws Exception {
+        long workOrderId = createManualWorkOrder(EQUIPMENT_CP01_001, "overheat", "接单无请求体");
+        assertThat(dispatch(workOrderId, technicianId, "dispatch-body-setup").statusCode())
+                .isEqualTo(200);
+        String path = "/api/work-orders/" + workOrderId + "/accept";
+        List<String> invalidBodies = List.of(
+                "{",
+                "{\"a\":1,\"a\":2}",
+                "{\"foo\":\"bar\"}",
+                "   ");
+
+        int claimsBefore = idempotencyStore.claimCalls();
+        int sequence = 0;
+        for (String invalidBody : invalidBodies) {
+            HttpResponse<String> response = postJson(path, invalidBody, technicianToken,
+                    "accept-body-new-" + (++sequence), Map.of());
+            assertThat(response.statusCode()).as(invalidBody).isEqualTo(400);
+            assertThat(json(response).get("code")).as(invalidBody).isEqualTo("VALIDATION_ERROR");
+        }
+        assertThat(idempotencyStore.claimCalls()).isEqualTo(claimsBefore);
+        assertThat(idempotencyStore.allRecords())
+                .noneMatch(record -> record.idempotencyKey().startsWith("accept-body-new-"));
+        assertThat(workOrderRepository.findByIdForUpdate(workOrderId).orElseThrow().status())
+                .isEqualTo("assigned");
+        assertThat(auditsWithAction("work_order.accepted")).isEmpty();
+
+        HttpResponse<String> accepted = postJson(path, null, technicianToken,
+                "accept-body-success", Map.of());
+        assertThat(accepted.statusCode()).isEqualTo(200);
+        IdempotencyRecord completed = idempotencyStore.allRecords().stream()
+                .filter(record -> "accept-body-success".equals(record.idempotencyKey()))
+                .findFirst().orElseThrow();
+        int claimsAfterSuccess = idempotencyStore.claimCalls();
+        int auditsAfterSuccess = auditsWithAction("work_order.accepted").size();
+        for (String invalidBody : invalidBodies) {
+            HttpResponse<String> response = postJson(path, invalidBody, technicianToken,
+                    "accept-body-success", Map.of());
+            assertThat(response.statusCode()).as(invalidBody).isEqualTo(400);
+            assertThat(json(response).get("code")).as(invalidBody).isEqualTo("VALIDATION_ERROR");
+        }
+        assertThat(idempotencyStore.claimCalls()).isEqualTo(claimsAfterSuccess);
+        assertThat(idempotencyStore.allRecords().stream()
+                .filter(record -> "accept-body-success".equals(record.idempotencyKey()))
+                .findFirst().orElseThrow()).isEqualTo(completed);
+        assertThat(workOrderRepository.findByIdForUpdate(workOrderId).orElseThrow().status())
+                .isEqualTo("accepted");
+        assertThat(auditsWithAction("work_order.accepted")).hasSize(auditsAfterSuccess);
+    }
+
     private long createManualWorkOrder(long equipmentId, String faultTypeCode, String description)
             throws Exception {
         Map<String, Object> body = new LinkedHashMap<>();
@@ -670,8 +720,10 @@ class WorkOrderDispatchAcceptHttpIntegrationTest {
 
         @Bean
         @Primary
-        InMemoryDowntimeRepository inMemoryDowntimeRepository() {
-            return new InMemoryDowntimeRepository();
+        InMemoryDowntimeRepository inMemoryDowntimeRepository(
+                InMemoryWorkOrderRepository workOrderRepository,
+                InMemoryCatalogRepository catalogRepository) {
+            return new InMemoryDowntimeRepository(workOrderRepository, catalogRepository);
         }
 
         @Bean

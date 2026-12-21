@@ -40,70 +40,70 @@
 
 #### `docs/domain-model.md`
 
-全文 409 行。用途：领域数据模型：枚举、表字段、不变量与锁顺序约定。何时读：建表、写事务、投影字段核对时按域取 2.x 小节。何时不读：不整篇通读；不为查一个字段读完整文件。
+全文 413 行。用途：领域数据模型：枚举、表字段、不变量与锁顺序约定（含 V3 迁移、R-01～R-03 与 F-01～F-11 口径）。何时读：建表、写事务、投影字段核对时按域取 2.x 小节。何时不读：不整篇通读；不为查一个字段读完整文件。
 
 | 标题原文 | 锚点 | 起止行 | 一句话用途 | 何时读 / 何时不读 |
 |---|---|---|---|---|
-| 1. 枚举值 | `docs/domain-model.md#1. 枚举值` | 7–141 | 全部枚举取值的总标题 | 读：不单独读正文，按需读下列具体枚举；不读：已明确取值时 |
+| 1. 枚举值 | `docs/domain-model.md#1. 枚举值` | 7–139 | 全部枚举取值的总标题 | 读：不单独读正文，按需读下列具体枚举；不读：已明确取值时 |
 | 工单状态 `work_order.status` | `` docs/domain-model.md#工单状态 `work_order.status` `` | 9–26 | 工单状态枚举与合法迁移集合 | 读：状态迁移与投影实现；不读：未涉及工单状态 |
 | 暂停原因 `work_order.pause_reason` | `` docs/domain-model.md#暂停原因 `work_order.pause_reason` `` | 27–29 | 暂停原因枚举（一期仅 waiting_parts） | 读：暂停校验；不读：未涉及暂停 |
 | 工单来源 `work_order.source_type` | `` docs/domain-model.md#工单来源 `work_order.source_type` `` | 30–32 | 工单来源类型枚举 | 读：建单/来源事件；不读：其他任务 |
 | 设备来源 `equipment_event.source_type` | `` docs/domain-model.md#设备来源 `equipment_event.source_type` `` | 33–35 | 设备事件来源枚举 | 读：报修/告警事件落库；不读：其他任务 |
 | 优先级 `work_order.priority` | `` docs/domain-model.md#优先级 `work_order.priority` `` | 36–38 | 工单优先级枚举 | 读：建单默认优先级/校验；不读：其他任务 |
 | 设备关键等级 `equipment.criticality` / 工单 SLA 等级 `work_order.sla_class` | `` docs/domain-model.md#设备关键等级 `equipment.criticality` / 工单 SLA 等级 `work_order.sla_class` `` | 39–41 | 设备关键等级与 SLA 等级映射 | 读：SLA 分类与设备建模；不读：未涉及 SLA/设备等级 |
-| 设备状态 `equipment.status` | `` docs/domain-model.md#设备状态 `equipment.status` `` | 42–50 | 设备状态枚举与流转约束 | 读：停机/维修设备状态联动；不读：其他任务 |
-| 安全许可结果 `safety_permit.result` | `` docs/domain-model.md#安全许可结果 `safety_permit.result` `` | 51–53 | 安全许可三态结果枚举 | 读：许可判定与开工校验；不读：其他任务 |
-| 安全许可检查项 `safety_permit_check.check_code` | `` docs/domain-model.md#安全许可检查项 `safety_permit_check.check_code` `` | 54–62 | A/B/C 类检查项 code 集合 | 读：安全确认/审批校验；不读：其他任务 |
-| 安全许可风险等级 `safety_permit.risk_level` | `` docs/domain-model.md#安全许可风险等级 `safety_permit.risk_level` `` | 63–65 | 安全许可风险等级枚举 | 读：安全许可评估；不读：其他任务 |
-| 转单状态 `work_order_transfer.status` | `` docs/domain-model.md#转单状态 `work_order_transfer.status` `` | 66–68 | 转单状态枚举 | 读：转单功能；不读：非转单任务 |
-| 疑似重复裁决 | `docs/domain-model.md#疑似重复裁决` | 69–73 | 疑似重复裁决结果与原因枚举 | 读：告警裁决相关；不读：其他任务 |
-| 故障类型字段命名（统一） | `docs/domain-model.md#故障类型字段命名（统一）` | 74–79 | fault_type_code 与 source_fault_code 命名约定 | 读：故障类型解析与建模；不读：其他任务 |
-| 备件预占状态 `spare_part_reservation.status` | `` docs/domain-model.md#备件预占状态 `spare_part_reservation.status` `` | 80–84 | 预占状态枚举与迁移 | 读：预占/发料/退库/释放/取消闭包；不读：非库存任务 |
-| 停机状态 `downtime.status` | `` docs/domain-model.md#停机状态 `downtime.status` `` | 85–87 | 停机状态枚举 | 读：停机建模与结束逻辑；不读：其他任务 |
-| 停机关联类型 `downtime_work_order.relation_type` | `` docs/domain-model.md#停机关联类型 `downtime_work_order.relation_type` `` | 88–90 | primary/linked 关联类型 | 读：停机 primary 提升与关联；不读：其他任务 |
-| 附件存储状态 `attachment.storage_status` | `` docs/domain-model.md#附件存储状态 `attachment.storage_status` `` | 91–93 | 附件 pending/stored/missing 状态 | 读：附件功能；不读：非附件任务 |
-| 库存流水类型 `stock_movement.type` | `` docs/domain-model.md#库存流水类型 `stock_movement.type` `` | 94–96 | receive/issue/return 流水类型 | 读：库存流水写入与核对；不读：非库存任务 |
-| 角色 `user.role` | `` docs/domain-model.md#角色 `user.role` `` | 97–99 | 用户角色枚举 | 读：权限/认证相关；不读：其他任务 |
-| 验收结果 `acceptance_record.result` | `` docs/domain-model.md#验收结果 `acceptance_record.result` `` | 100–102 | 验收 passed/rejected 枚举 | 读：验收实现；不读：其他任务 |
-| 通知类型 `notification.type` | `` docs/domain-model.md#通知类型 `notification.type` `` | 103–105 | 站内通知类型枚举 | 读：通知功能（后置）；不读：核心闭环任务 |
-| 幂等记录状态 `idempotency_record.state` | `` docs/domain-model.md#幂等记录状态 `idempotency_record.state` `` | 106–108 | 幂等记录 processing/completed 状态 | 读：幂等执行器；不读：其他任务 |
-| AI 依据标签 `agent_run.evidence_label` | `` docs/domain-model.md#AI 依据标签 `agent_run.evidence_label` `` | 109–111 | AI 依据标签枚举 | 读：AI 助手；不读：第 1–4 阶段 |
-| AI 运行状态 `agent_run.status`（唯一映射） | `` docs/domain-model.md#AI 运行状态 `agent_run.status`（唯一映射） `` | 112–128 | AI 运行状态与错误码唯一映射 | 读：AI 助手；不读：核心闭环 |
-| AI 复核原因 `agent_review.reason` | `` docs/domain-model.md#AI 复核原因 `agent_review.reason` `` | 129–131 | AI 复核原因枚举与优先级 | 读：AI 复核；不读：核心闭环 |
-| AI 复核状态 `agent_review.status` | `` docs/domain-model.md#AI 复核状态 `agent_review.status` `` | 132–134 | AI 复核状态枚举 | 读：AI 复核；不读：核心闭环 |
-| SLA 结果 `work_order.response_sla_result` / `resolve_sla_result` | `` docs/domain-model.md#SLA 结果 `work_order.response_sla_result` / `resolve_sla_result` `` | 135–137 | SLA 达成结果枚举 | 读：SLA（后置）；不读：核心闭环 |
-| 许可三态 `rag_document.license_status` / `license_tag` | `` docs/domain-model.md#许可三态 `rag_document.license_status` / `license_tag` `` | 138–141 | RAG 文档许可状态枚举 | 读：数据许可/AI；不读：业务代码 |
-| 2. 表与字段 | `docs/domain-model.md#2. 表与字段` | 142–397 | 全部表结构的总标题 | 读：不单独读正文，按子表域读 2.1–2.7；不读：只查单个表时 |
-| 2.1 用户与设备 | `docs/domain-model.md#2.1 用户与设备` | 144–171 | workshop/user/equipment/qr_token/equipment_event 表结构 | 读：认证、目录、扫码或设备建模任务；不读：只做库存/取消等已理解的表 |
-| 2.2 工单与维修 | `docs/domain-model.md#2.2 工单与维修` | 172–258 | work_order 及状态历史/暂停/周期/记录/验收/附件/转单/更正表结构 | 读：工单生命周期、验收、暂停恢复、查询投影任务；不读：纯库存或认证任务 |
-| 2.3 安全许可 | `docs/domain-model.md#2.3 安全许可` | 259–277 | safety_permit 与检查项表结构 | 读：安全许可提交/审批/查询任务；不读：无关切片 |
-| 2.4 备件 | `docs/domain-model.md#2.4 备件` | 278–322 | spare_part/预占/库存流水表结构、不变量与锁顺序 | 读：预占、补货、发料、退库、释放、取消闭包任务；不读：非库存任务 |
-| 2.5 停机 | `docs/domain-model.md#2.5 停机` | 323–337 | downtime 与停机-工单关联表结构、结束与 primary 规则 | 读：停机、验收结束停机、取消重算任务；不读：不涉及停机的库存/许可任务 |
-| 2.6 通知 / 幂等 / 审计 | `docs/domain-model.md#2.6 通知 / 幂等 / 审计` | 338–358 | notification/idempotency_record/audit_log 表结构 | 读：审计查询、幂等或通知任务；不读：纯业务投影且已明确字段时 |
-| 2.7 AI / Agent（`agent_run`/`agent_review` 存 MySQL；`rag_*` 存 SQLite） | `` docs/domain-model.md#2.7 AI / Agent（`agent_run`/`agent_review` 存 MySQL；`rag_*` 存 SQLite） `` | 359–397 | AI 运行/复核与 RAG 索引表结构 | 读：AI 助手相关任务；不读：核心闭环切片 |
-| 3. 命名与约束约定 | `docs/domain-model.md#3. 命名与约束约定` | 398–409 | 工单号、JSON 数值、唯一约束、全局加锁顺序与幂等约定 | 读：写接口建模、唯一约束或锁顺序拿不准时；不读：仅改映射/只读投影且已熟悉约定 |
+| 设备状态 `equipment.status` | `` docs/domain-model.md#设备状态 `equipment.status` `` | 42–48 | 设备状态枚举与流转约束 | 读：停机/维修设备状态联动；不读：其他任务 |
+| 安全许可结果 `safety_permit.result` | `` docs/domain-model.md#安全许可结果 `safety_permit.result` `` | 49–51 | 安全许可三态结果枚举 | 读：许可判定与开工校验；不读：其他任务 |
+| 安全许可检查项 `safety_permit_check.check_code` | `` docs/domain-model.md#安全许可检查项 `safety_permit_check.check_code` `` | 52–60 | A/B/C 类检查项 code 集合 | 读：安全确认/审批校验；不读：其他任务 |
+| 安全许可风险等级 `safety_permit.risk_level` | `` docs/domain-model.md#安全许可风险等级 `safety_permit.risk_level` `` | 61–63 | 安全许可风险等级枚举 | 读：安全许可评估；不读：其他任务 |
+| 转单状态 `work_order_transfer.status` | `` docs/domain-model.md#转单状态 `work_order_transfer.status` `` | 64–66 | 转单状态枚举 | 读：转单功能；不读：非转单任务 |
+| 疑似重复裁决 | `docs/domain-model.md#疑似重复裁决` | 67–71 | 疑似重复裁决结果与原因枚举 | 读：告警裁决相关；不读：其他任务 |
+| 故障类型字段命名（统一） | `docs/domain-model.md#故障类型字段命名（统一）` | 72–77 | fault_type_code 与 source_fault_code 命名约定 | 读：故障类型解析与建模；不读：其他任务 |
+| 备件预占状态 `spare_part_reservation.status` | `` docs/domain-model.md#备件预占状态 `spare_part_reservation.status` `` | 78–82 | 预占状态枚举与迁移 | 读：预占/发料/退库/释放/取消闭包；不读：非库存任务 |
+| 停机状态 `downtime.status` | `` docs/domain-model.md#停机状态 `downtime.status` `` | 83–85 | 停机状态枚举 | 读：停机建模与结束逻辑；不读：其他任务 |
+| 停机关联类型 `downtime_work_order.relation_type` | `` docs/domain-model.md#停机关联类型 `downtime_work_order.relation_type` `` | 86–88 | primary/linked 关联类型 | 读：停机 primary 提升与关联；不读：其他任务 |
+| 附件存储状态 `attachment.storage_status` | `` docs/domain-model.md#附件存储状态 `attachment.storage_status` `` | 89–91 | 附件 pending/stored/missing 状态 | 读：附件功能；不读：非附件任务 |
+| 库存流水类型 `stock_movement.type` | `` docs/domain-model.md#库存流水类型 `stock_movement.type` `` | 92–94 | receive/issue/return 流水类型 | 读：库存流水写入与核对；不读：非库存任务 |
+| 角色 `user.role` | `` docs/domain-model.md#角色 `user.role` `` | 95–97 | 用户角色枚举 | 读：权限/认证相关；不读：其他任务 |
+| 验收结果 `acceptance_record.result` | `` docs/domain-model.md#验收结果 `acceptance_record.result` `` | 98–100 | 验收 passed/rejected 枚举 | 读：验收实现；不读：其他任务 |
+| 通知类型 `notification.type` | `` docs/domain-model.md#通知类型 `notification.type` `` | 101–103 | 站内通知类型枚举 | 读：通知功能（后置）；不读：核心闭环任务 |
+| 幂等记录状态 `idempotency_record.state` | `` docs/domain-model.md#幂等记录状态 `idempotency_record.state` `` | 104–106 | 幂等记录 processing/completed 状态 | 读：幂等执行器；不读：其他任务 |
+| AI 依据标签 `agent_run.evidence_label` | `` docs/domain-model.md#AI 依据标签 `agent_run.evidence_label` `` | 107–109 | AI 依据标签枚举 | 读：AI 助手；不读：第 1–4 阶段 |
+| AI 运行状态 `agent_run.status`（唯一映射） | `` docs/domain-model.md#AI 运行状态 `agent_run.status`（唯一映射） `` | 110–126 | AI 运行状态与错误码唯一映射 | 读：AI 助手；不读：核心闭环 |
+| AI 复核原因 `agent_review.reason` | `` docs/domain-model.md#AI 复核原因 `agent_review.reason` `` | 127–129 | AI 复核原因枚举与优先级 | 读：AI 复核；不读：核心闭环 |
+| AI 复核状态 `agent_review.status` | `` docs/domain-model.md#AI 复核状态 `agent_review.status` `` | 130–132 | AI 复核状态枚举 | 读：AI 复核；不读：核心闭环 |
+| SLA 结果 `work_order.response_sla_result` / `resolve_sla_result` | `` docs/domain-model.md#SLA 结果 `work_order.response_sla_result` / `resolve_sla_result` `` | 133–135 | SLA 达成结果枚举 | 读：SLA（后置）；不读：核心闭环 |
+| 许可三态 `rag_document.license_status` / `license_tag` | `` docs/domain-model.md#许可三态 `rag_document.license_status` / `license_tag` `` | 136–139 | RAG 文档许可状态枚举 | 读：数据许可/AI；不读：业务代码 |
+| 2. 表与字段 | `docs/domain-model.md#2. 表与字段` | 140–401 | 全部表结构的总标题 | 读：不单独读正文，按子表域读 2.1–2.7；不读：只查单个表时 |
+| 2.1 用户与设备 | `docs/domain-model.md#2.1 用户与设备` | 142–169 | workshop/user/equipment/qr_token/equipment_event 表结构 | 读：认证、目录、扫码或设备建模任务；不读：只做库存/取消等已理解的表 |
+| 2.2 工单与维修 | `docs/domain-model.md#2.2 工单与维修` | 170–257 | work_order 及状态历史/暂停/周期/记录/验收/附件/转单/更正表结构 | 读：工单生命周期、验收、暂停恢复、查询投影任务；不读：纯库存或认证任务 |
+| 2.3 安全许可 | `docs/domain-model.md#2.3 安全许可` | 258–276 | safety_permit 与检查项表结构 | 读：安全许可提交/审批/查询任务；不读：无关切片 |
+| 2.4 备件 | `docs/domain-model.md#2.4 备件` | 277–324 | spare_part/预占/库存流水表结构、不变量与锁顺序 | 读：预占、补货、发料、退库、释放、取消闭包任务；不读：非库存任务 |
+| 2.5 停机 | `docs/domain-model.md#2.5 停机` | 325–341 | downtime 与停机-工单关联表结构、结束与 primary 规则 | 读：停机、验收结束停机、取消重算任务；不读：不涉及停机的库存/许可任务 |
+| 2.6 通知 / 幂等 / 审计 | `docs/domain-model.md#2.6 通知 / 幂等 / 审计` | 342–362 | notification/idempotency_record/audit_log 表结构 | 读：审计查询、幂等或通知任务；不读：纯业务投影且已明确字段时 |
+| 2.7 AI / Agent（`agent_run`/`agent_review` 存 MySQL；`rag_*` 存 SQLite） | `` docs/domain-model.md#2.7 AI / Agent（`agent_run`/`agent_review` 存 MySQL；`rag_*` 存 SQLite） `` | 363–401 | AI 运行/复核与 RAG 索引表结构 | 读：AI 助手相关任务；不读：核心闭环切片 |
+| 3. 命名与约束约定 | `docs/domain-model.md#3. 命名与约束约定` | 402–413 | 工单号、JSON 数值、唯一约束、全局加锁顺序与幂等约定 | 读：写接口建模、唯一约束或锁顺序拿不准时；不读：仅改映射/只读投影且已熟悉约定 |
 
 #### `docs/api.md`
 
-全文 270 行。用途：API 契约：通用约定、幂等、端点清单、投影与事务约束。何时读：实现或修改任一接口前取对应端点小节。何时不读：不整篇通读；只读与当前端点相关的 4.x 小节。
+全文 273 行。用途：API 契约：通用约定、幂等、端点清单、投影与事务约束（含严格空体、27 错误码与整事务锁重试）。何时读：实现或修改任一接口前取对应端点小节。何时不读：不整篇通读；只读与当前端点相关的 4.x 小节。
 
 | 标题原文 | 锚点 | 起止行 | 一句话用途 | 何时读 / 何时不读 |
 |---|---|---|---|---|
-| 1. 通用约定 | `docs/api.md#1. 通用约定` | 6–20 | API 前缀、时间/数值格式、分页、错误体、状态码与严格请求/媒体类型约定 | 读：新增/修改任何端点前；不读：已熟悉且只查具体端点 |
-| 1.1 Java HTTP/API 错误码清单（响应体 `code`，仅列实际使用） | `` docs/api.md#1.1 Java HTTP/API 错误码清单（响应体 `code`，仅列实际使用） `` | 21–23 | Java HTTP 错误码全集（26 个） | 读：选择 400/406/409/415 等错误码时；不读：未涉及错误响应 |
+| 1. 通用约定 | `docs/api.md#1. 通用约定` | 6–26 | API 前缀、时间/数值格式、分页、错误体、状态码与严格请求/媒体类型约定 | 读：新增/修改任何端点前；不读：已熟悉且只查具体端点 |
+| 1.1 Java HTTP/API 错误码清单（响应体 `code`，仅列实际使用） | `` docs/api.md#1.1 Java HTTP/API 错误码清单（响应体 `code`，仅列实际使用） `` | 21–23 | Java HTTP 错误码全集（27 个） | 读：选择 400/406/409/415 等错误码时；不读：未涉及错误响应 |
 | 1.2 Agent 响应体 `error_code` 清单（非 HTTP 错误码，写入 `agent_run.error_code`） | `` docs/api.md#1.2 Agent 响应体 `error_code` 清单（非 HTTP 错误码，写入 `agent_run.error_code`） `` | 24–26 | Agent 响应体 error_code 清单 | 读：AI 助手任务；不读：核心闭环切片 |
 | 2. 登录与 JWT（本地登录 + 自签 JWT） | `docs/api.md#2. 登录与 JWT（本地登录 + 自签 JWT）` | 27–44 | 登录端点、JWT claims、锁定与限流规则 | 读：认证/权限相关任务；不读：已认证后的业务切片 |
-| 3. 幂等规则（全写操作，租约 + fencing） | `docs/api.md#3. 幂等规则（全写操作，租约 + fencing）` | 45–72 | Idempotency-Key 格式、作用域、request_hash、租约 fencing 与 V2 大小写敏感 | 读：接入写接口幂等或排查幂等测试；不读：只读接口 |
-| 4. 接口清单 | `docs/api.md#4. 接口清单` | 73–224 | 全部接口总标题 | 读：不单独读正文，按域读 4.1–4.7；不读：不要整段读取 |
-| 4.1 扫码、设备与告警 | `docs/api.md#4.1 扫码、设备与告警` | 77–95 | 扫码解析、设备目录、故障类型、用户列表与告警接收接口 | 读：目录/扫码/告警接入任务；不读：与这些端点无关的切片 |
-| 4.2 工单 | `docs/api.md#4.2 工单` | 96–129 | 全部工单命令与查询接口 | 读：所有工单状态推进与查询任务；不读：纯备件目录/认证任务 |
-| 4.3 备件 | `docs/api.md#4.3 备件` | 130–141 | 备件目录、流水、补货、预占、发料、退库、释放接口 | 读：库存/备件写操作任务；不读：非库存任务 |
-| 4.4 安全许可版本示例 | `docs/api.md#4.4 安全许可版本示例` | 142–163 | 安全许可版本请求/响应示例 | 读：实现安全许可接口需对照示例时；不读：其他工单接口 |
-| 4.5 AI 助手 | `docs/api.md#4.5 AI 助手` | 164–189 | AI 建议、复核接口与错误语义 | 读：AI 助手任务；不读：核心闭环切片 |
-| 4.6 通知与报表 | `docs/api.md#4.6 通知与报表` | 190–203 | 通知、报表与审计查询接口（含 GET /api/audit-logs） | 读：通知/报表（后置）或审计查询任务；不读：其他业务端点 |
-| 4.7 工单详情与附件按角色投影（DTO，冻结） | `docs/api.md#4.7 工单详情与附件按角色投影（DTO，冻结）` | 204–224 | 四角色 DTO 投影与附件权限矩阵 | 读：工单详情/列表/子资源投影与附件任务；不读：命令写接口实现 |
-| 5. Python Agent 内部接口（仅 Docker 内网，不对公网暴露） | `docs/api.md#5. Python Agent 内部接口（仅 Docker 内网，不对公网暴露）` | 225–249 | Agent 内部 /advise 等接口与响应格式 | 读：AI 助手任务；不读：Java 业务切片 |
-| 6. 事务与并发约定（实现约束） | `docs/api.md#6. 事务与并发约定（实现约束）` | 250–270 | 全局加锁顺序、条件更新、死锁重试与停机/库存事务约束 | 读：涉及多表加锁或并发的写路径；不读：单表只读查询 |
+| 3. 幂等规则（全写操作，租约 + fencing） | `docs/api.md#3. 幂等规则（全写操作，租约 + fencing）` | 45–74 | Idempotency-Key 格式、作用域、request_hash、租约 fencing、V2 大小写敏感与整事务锁重试 | 读：接入写接口幂等或排查幂等测试；不读：只读接口 |
+| 4. 接口清单 | `docs/api.md#4. 接口清单` | 75–226 | 全部接口总标题 | 读：不单独读正文，按域读 4.1–4.7；不读：不要整段读取 |
+| 4.1 扫码、设备与告警 | `docs/api.md#4.1 扫码、设备与告警` | 79–97 | 扫码解析、设备目录、故障类型、用户列表与告警接收接口 | 读：目录/扫码/告警接入任务；不读：与这些端点无关的切片 |
+| 4.2 工单 | `docs/api.md#4.2 工单` | 98–131 | 全部工单命令与查询接口 | 读：所有工单状态推进与查询任务；不读：纯备件目录/认证任务 |
+| 4.3 备件 | `docs/api.md#4.3 备件` | 132–143 | 备件目录、流水、补货、预占、发料、退库、释放接口 | 读：库存/备件写操作任务；不读：非库存任务 |
+| 4.4 安全许可版本示例 | `docs/api.md#4.4 安全许可版本示例` | 144–165 | 安全许可版本请求/响应示例 | 读：实现安全许可接口需对照示例时；不读：其他工单接口 |
+| 4.5 AI 助手 | `docs/api.md#4.5 AI 助手` | 166–191 | AI 建议、复核接口与错误语义 | 读：AI 助手任务；不读：核心闭环切片 |
+| 4.6 通知与报表 | `docs/api.md#4.6 通知与报表` | 192–205 | 通知、报表与审计查询接口（含 GET /api/audit-logs） | 读：通知/报表（后置）或审计查询任务；不读：其他业务端点 |
+| 4.7 工单详情与附件按角色投影（DTO，冻结） | `docs/api.md#4.7 工单详情与附件按角色投影（DTO，冻结）` | 206–226 | 四角色 DTO 投影与附件权限矩阵 | 读：工单详情/列表/子资源投影与附件任务；不读：命令写接口实现 |
+| 5. Python Agent 内部接口（仅 Docker 内网，不对公网暴露） | `docs/api.md#5. Python Agent 内部接口（仅 Docker 内网，不对公网暴露）` | 227–251 | Agent 内部 /advise 等接口与响应格式 | 读：AI 助手任务；不读：Java 业务切片 |
+| 6. 事务与并发约定（实现约束） | `docs/api.md#6. 事务与并发约定（实现约束）` | 252–273 | 全局加锁顺序、条件更新、死锁重试与停机/库存事务约束 | 读：涉及多表加锁或并发的写路径；不读：单表只读查询 |
 
 #### `docs/permissions.md`
 
@@ -144,7 +144,7 @@
 
 #### `docs/testing.md`
 
-全文 327 行。用途：测试设计：并发、E2E、业务规则、Agent 评测与验收门槛。何时读：按用例编号查对应小节。何时不读：不整篇通读；只读本单相关用例小节。
+全文 339 行。用途：测试设计：并发、E2E、业务规则、第二轮审计回归、Agent 评测与验收门槛。何时读：按用例编号查对应小节。何时不读：不整篇通读；只读本单相关用例小节。
 
 | 标题原文 | 锚点 | 起止行 | 一句话用途 | 何时读 / 何时不读 |
 |---|---|---|---|---|
@@ -153,39 +153,40 @@
 | 3. 时钟注入 | `docs/testing.md#3. 时钟注入` | 21–26 | 固定时钟注入约定 | 读：涉及时间/暂停时长测试；不读：无时间断言测试 |
 | 4. 并发测试（唯一预期） | `docs/testing.md#4. 并发测试（唯一预期）` | 27–56 | C-01~C-20 并发场景与唯一预期 | 读：编写/复核并发测试或锁顺序；不读：无并发场景的切片 |
 | 5. 端到端场景（固定数据） | `docs/testing.md#5. 端到端场景（固定数据）` | 57–69 | E2E-01~05 与 A-01 固定数据与最终断言 | 读：端到端/验收测试；不读：单元级规则实现 |
-| 6. 业务规则测试（补充） | `docs/testing.md#6. 业务规则测试（补充）` | 70–230 | 业务规则测试总标题 | 读：不单独读正文，按 6.1–6.12 读；不读：不要整段读取 |
-| 6.1 状态机、维修周期与返工 | `docs/testing.md#6.1 状态机、维修周期与返工` | 72–85 | 状态迁移、周期、暂停/恢复、取消与返工用例 | 读：工单状态机/暂停/开工/取消任务；不读：库存/认证任务 |
-| 6.2 安全许可 | `docs/testing.md#6.2 安全许可` | 86–98 | 安全许可提交/审批/版本用例 | 读：安全许可任务；不读：其他任务 |
-| 6.3 重复工单、故障类型与疑似重复 | `docs/testing.md#6.3 重复工单、故障类型与疑似重复` | 99–110 | 建单去重、故障类型解析、疑似重复裁决用例 | 读：建单/告警接入任务；不读：其他任务 |
-| 6.4 备件、库存不变量与并发 | `docs/testing.md#6.4 备件、库存不变量与并发` | 111–136 | 发料/退库/释放/取消闭包用例与 I-01~I-06 | 读：库存写操作、取消闭包与库存断言；不读：非库存任务 |
-| 6.5 维修记录、验收、附件、更正 | `docs/testing.md#6.5 维修记录、验收、附件、更正` | 137–149 | 维修记录、验收、附件与更正用例 | 读：验收/关单/附件/更正任务；不读：库存/认证任务 |
-| 6.6 转单 | `docs/testing.md#6.6 转单` | 150–157 | 转单申请与审批用例 | 读：转单任务；不读：非转单切片 |
-| 6.7 停机与设备状态 | `docs/testing.md#6.7 停机与设备状态` | 158–168 | 停机开始/回拨/结束/primary 提升与设备状态用例 | 读：停机、验收结束停机、取消重算任务；不读：其他任务 |
-| 6.8 幂等（全写操作，租约 + fencing） | `docs/testing.md#6.8 幂等（全写操作，租约 + fencing）` | 169–183 | 全写接口幂等、租约接管、失败清理与严格 JSON/媒体类型前置回归 | 读：接入/测试幂等时；不读：只读查询 |
-| 6.9 登录、JWT 与权限 | `docs/testing.md#6.9 登录、JWT 与权限` | 184–190 | 登录锁定、JWT 校验、密钥轮换与越权数据范围用例 | 读：认证/权限/数据范围任务；不读：其他任务 |
-| 6.10 SLA、通知与报表 | `docs/testing.md#6.10 SLA、通知与报表` | 191–210 | SLA、通知、报表测试用例（后置） | 读：后置功能任务；不读：核心闭环切片 |
-| 6.11 人工报修事件与取消闭环 | `docs/testing.md#6.11 人工报修事件与取消闭环` | 211–217 | 人工报修落库、事件时间与取消闭包用例 | 读：建单/取消任务；不读：其他任务 |
-| 6.12 Agent 复核状态机、重开与并发 | `docs/testing.md#6.12 Agent 复核状态机、重开与并发` | 218–231 | Agent 复核/重开与并发用例 | 读：AI 助手任务；不读：核心闭环 |
-| 7. 故障注入（Agent/工具）与状态唯一断言 | `docs/testing.md#7. 故障注入（Agent/工具）与状态唯一断言` | 232–267 | Agent/工具故障注入与状态唯一断言 | 读：AI 助手或故障恢复测试；不读：核心闭环实现 |
-| 8. Agent/RAG 评测（明确 local_only 排除） | `docs/testing.md#8. Agent/RAG 评测（明确 local_only 排除）` | 268–290 | Agent/RAG 评测集与防泄漏要求 | 读：AI 助手评测任务；不读：业务后端切片 |
-| 9. 总体通过标准（验收门槛，待执行） | `docs/testing.md#9. 总体通过标准（验收门槛，待执行）` | 291–303 | 一期总体通过标准与报告要求 | 读：阶段验收/总验收复核；不读：单个接口实现 |
-| 10. 怎么跑 | `docs/testing.md#10. 怎么跑` | 304–309 | 测试运行命令与说明 | 读：首次运行测试/环境问题；不读：已熟悉运行方式 |
-| 11. 契约/恢复/前端/安全/非功能测试（v14 补齐，合并前门槛） | `docs/testing.md#11. 契约/恢复/前端/安全/非功能测试（v14 补齐，合并前门槛）` | 309–326 | 合并前契约、恢复、前端、安全与非功能测试门槛 | 读：合并前检查/非功能验证；不读：日常业务切片 |
+| 6. 业务规则测试（补充） | `docs/testing.md#6. 业务规则测试（补充）` | 70–243 | 业务规则测试总标题 | 读：不单独读正文，按 6.1–6.12 读；不读：不要整段读取 |
+| 6.1 状态机、维修周期与返工 | `docs/testing.md#6.1 状态机、维修周期与返工` | 72–86 | 状态迁移、周期、暂停/恢复、取消与返工用例 | 读：工单状态机/暂停/开工/取消任务；不读：库存/认证任务 |
+| 6.2 安全许可 | `docs/testing.md#6.2 安全许可` | 87–99 | 安全许可提交/审批/版本用例 | 读：安全许可任务；不读：其他任务 |
+| 6.3 重复工单、故障类型与疑似重复 | `docs/testing.md#6.3 重复工单、故障类型与疑似重复` | 100–111 | 建单去重、故障类型解析、疑似重复裁决用例 | 读：建单/告警接入任务；不读：其他任务 |
+| 6.4 备件、库存不变量与并发 | `docs/testing.md#6.4 备件、库存不变量与并发` | 112–142 | 发料/退库/释放/取消闭包用例与 I-01~I-06 | 读：库存写操作、取消闭包与库存断言；不读：非库存任务 |
+| 6.5 维修记录、验收、附件、更正 | `docs/testing.md#6.5 维修记录、验收、附件、更正` | 143–155 | 维修记录、验收、附件与更正用例 | 读：验收/关单/附件/更正任务；不读：库存/认证任务 |
+| 6.6 转单 | `docs/testing.md#6.6 转单` | 156–163 | 转单申请与审批用例 | 读：转单任务；不读：非转单切片 |
+| 6.7 停机与设备状态 | `docs/testing.md#6.7 停机与设备状态` | 164–175 | 停机开始/回拨/结束/primary 提升与设备状态用例 | 读：停机、验收结束停机、取消重算任务；不读：其他任务 |
+| 6.8 幂等（全写操作，租约 + fencing） | `docs/testing.md#6.8 幂等（全写操作，租约 + fencing）` | 176–195 | 全写接口幂等、租约接管、失败清理与两轮审计严格请求/空体/锁重试回归 | 读：接入/测试幂等时；不读：只读查询 |
+| 6.9 登录、JWT 与权限 | `docs/testing.md#6.9 登录、JWT 与权限` | 196–202 | 登录锁定、JWT 校验、密钥轮换与越权数据范围用例 | 读：认证/权限/数据范围任务；不读：其他任务 |
+| 6.10 SLA、通知与报表 | `docs/testing.md#6.10 SLA、通知与报表` | 203–222 | SLA、通知、报表测试用例（后置） | 读：后置功能任务；不读：核心闭环切片 |
+| 6.11 人工报修事件与取消闭环 | `docs/testing.md#6.11 人工报修事件与取消闭环` | 223–229 | 人工报修落库、事件时间与取消闭包用例 | 读：建单/取消任务；不读：其他任务 |
+| 6.12 Agent 复核状态机、重开与并发 | `docs/testing.md#6.12 Agent 复核状态机、重开与并发` | 230–243 | Agent 复核/重开与并发用例 | 读：AI 助手任务；不读：核心闭环 |
+| 7. 故障注入（Agent/工具）与状态唯一断言 | `docs/testing.md#7. 故障注入（Agent/工具）与状态唯一断言` | 244–279 | Agent/工具故障注入与状态唯一断言 | 读：AI 助手或故障恢复测试；不读：核心闭环实现 |
+| 8. Agent/RAG 评测（明确 local_only 排除） | `docs/testing.md#8. Agent/RAG 评测（明确 local_only 排除）` | 280–302 | Agent/RAG 评测集与防泄漏要求 | 读：AI 助手评测任务；不读：业务后端切片 |
+| 9. 总体通过标准（验收门槛，待执行） | `docs/testing.md#9. 总体通过标准（验收门槛，待执行）` | 303–315 | 一期总体通过标准与报告要求 | 读：阶段验收/总验收复核；不读：单个接口实现 |
+| 10. 怎么跑 | `docs/testing.md#10. 怎么跑` | 316–321 | 测试运行命令与说明 | 读：首次运行测试/环境问题；不读：已熟悉运行方式 |
+| 11. 契约/恢复/前端/安全/非功能测试（v14 补齐，合并前门槛） | `docs/testing.md#11. 契约/恢复/前端/安全/非功能测试（v14 补齐，合并前门槛）` | 322–339 | 合并前契约、恢复、前端、安全与非功能测试门槛 | 读：合并前检查/非功能验证；不读：日常业务切片 |
 
 #### `docs/contracts/phase1-decisions.md`
 
-全文 134 行。用途：第一阶段冻结决策：equipment_type、规范化边界、审计、时间戳、投影 DTO 与第一轮独立审计硬化。何时读：编写审计字段、时间戳更新、工单投影或幂等/解析/媒体类型前。何时不读：不整篇通读；按 #03/#04/#05/§6 对应小节读。
+全文 155 行。用途：第一阶段冻结决策：equipment_type、规范化边界、审计、时间戳、投影 DTO 与第一轮/第二轮独立审计硬化。何时读：编写审计字段、时间戳更新、工单投影、幂等/解析/媒体类型或第二轮状态机/库存/停机口径前。何时不读：不整篇通读；按 #03/#04/#05/§6/§7 对应小节读。
 
 | 标题原文 | 锚点 | 起止行 | 一句话用途 | 何时读 / 何时不读 |
 |---|---|---|---|---|
 | 1. `equipment_type` 建模方式（#01） | `` docs/contracts/phase1-decisions.md#1. `equipment_type` 建模方式（#01） `` | 6–16 | 冻结 equipment_type 采用独立引用表 | 读：建表/迁移或设备类型字段建模；不读：其他业务切片 |
 | 2. 规范化 JSON 边界规则（#02） | `docs/contracts/phase1-decisions.md#2. 规范化 JSON 边界规则（#02）` | 17–30 | 重复键、BOM、query 空值等规范化边界 | 读：实现/核对 canonicalization 或幂等哈希；不读：普通业务接口 |
-| 3. 审计 action 命名与 before/after 结构（#03） | `docs/contracts/phase1-decisions.md#3. 审计 action 命名与 before/after 结构（#03）` | 31–76 | 审计 action 命名与字段总标题 | 读：不单独读正文，直接读 3.1/3.2；不读：不需要审计字段时 |
+| 3. 审计 action 命名与 before/after 结构（#03） | `docs/contracts/phase1-decisions.md#3. 审计 action 命名与 before/after 结构（#03）` | 31–78 | 审计 action 命名与字段总标题 | 读：不单独读正文，直接读 3.1/3.2；不读：不需要审计字段时 |
 | 3.1 通用约定 | `docs/contracts/phase1-decisions.md#3.1 通用约定` | 33–42 | 审计 object_type、截断、脱敏与事务约定 | 读：写审计字段前；不读：不涉及审计的只读任务 |
-| 3.2 action 与字段集合 | `docs/contracts/phase1-decisions.md#3.2 action 与字段集合` | 43–76 | 各业务动作审计 before/after 固定字段表 | 读：实现任何写接口审计或审计断言测试；不读：纯只读查询 |
-| 4. 时间戳更新语义（#04） | `docs/contracts/phase1-decisions.md#4. 时间戳更新语义（#04）` | 77–98 | 各迁移路径的时间戳/暂停快照更新表 | 读：暂停、恢复、验收、返工、取消相关任务；不读：不写时间字段的任务 |
-| 5. 第一阶段工单投影 DTO（#05） | `docs/contracts/phase1-decisions.md#5. 第一阶段工单投影 DTO（#05）` | 99–123 | 四角色工单投影字段集合与 403/404 口径 | 读：工单查询、详情、子资源投影任务；不读：命令写接口内部实现 |
-| 6. 第一轮独立审计硬化决策（2026-12-20） | `docs/contracts/phase1-decisions.md#6. 第一轮独立审计硬化决策（2026-12-20）` | 125–134 | 严格 JSON、规范化/query、媒体类型前置、V2 幂等排序、claim 前校验与执行器/事务配置 | 读：复核审计修复、异常路径或幂等配置时；不读：常规业务切片 |
+| 3.2 action 与字段集合 | `docs/contracts/phase1-decisions.md#3.2 action 与字段集合` | 43–78 | 各业务动作审计 before/after 固定字段表 | 读：实现任何写接口审计或审计断言测试；不读：纯只读查询 |
+| 4. 时间戳更新语义（#04） | `docs/contracts/phase1-decisions.md#4. 时间戳更新语义（#04）` | 79–101 | 各迁移路径的时间戳/暂停快照更新表 | 读：暂停、恢复、验收、返工、取消相关任务；不读：不写时间字段的任务 |
+| 5. 第一阶段工单投影 DTO（#05） | `docs/contracts/phase1-decisions.md#5. 第一阶段工单投影 DTO（#05）` | 102–127 | 四角色工单投影字段集合与 403/404 口径 | 读：工单查询、详情、子资源投影任务；不读：命令写接口内部实现 |
+| 6. 第一轮独立审计硬化决策（2026-12-20） | `docs/contracts/phase1-decisions.md#6. 第一轮独立审计硬化决策（2026-12-20）` | 128–138 | 严格 JSON、规范化/query、媒体类型前置、V2 幂等排序、claim 前校验与执行器/事务配置 | 读：复核审计修复、异常路径或幂等配置时；不读：常规业务切片 |
+| 7. 第二轮独立审计决策（2026-12-21，基于 `d4cf14b`） | `` docs/contracts/phase1-decisions.md#7. 第二轮独立审计决策（2026-12-21，基于 `d4cf14b`） `` | 139–155 | F-01～F-11 修复与 R-01/R-02/R-03 口径冻结（暂停基线、设备状态、锁后取时、库存上限/审计、空体、整事务重试、回滚测试） | 读：复核第二轮审计修复、冻结口径或回归测试时；不读：常规业务切片 |
 
 #### `docs/contracts/canonicalization.md`
 
@@ -352,14 +353,14 @@
 
 #### `docs/INDEX.md`
 
-全文 365 行。用途：文档地图与标题锚点索引（本文件）。何时读：需要查找文档/确认锚点时。何时不读：已有 Context Pack 锚点时不必读。
+全文 366 行。用途：文档地图与标题锚点索引（本文件）。何时读：需要查找文档/确认锚点时。何时不读：已有 Context Pack 锚点时不必读。
 
 | 标题原文 | 锚点 | 起止行 | 一句话用途 | 何时读 / 何时不读 |
 |---|---|---|---|---|
 | 使用说明 | `docs/INDEX.md#使用说明` | 6–11 | 本索引的引用规则与行号快照声明 | 读：首次使用索引时；不读：已知锚点写法 |
-| 文档地图 | `docs/INDEX.md#文档地图` | 12–365 | 文档地图总标题 | 读：寻找文档入口时；不读：已有精确锚点 |
-| 1. 核心设计与契约 | `docs/INDEX.md#1. 核心设计与契约` | 14–221 | 设计、模型、API、权限、测试与契约文档分组 | 读：查核心事实来源时；不读：查流程/历史文档 |
-| 2. 工程与流程文档 | `docs/INDEX.md#2. 工程与流程文档` | 222–263 | agents 流程文档与渐进式披露协议分组 | 读：查 agent 流程文档时；不读：查业务设计 |
-| 3. 历史与研究资料 | `docs/INDEX.md#3. 历史与研究资料` | 264–350 | 审计历史与调研资料分组 | 读：追溯历史决策时；不读：日常实现 |
-| 4. 索引自身 | `docs/INDEX.md#4. 索引自身` | 351–365 | 本索引文件自身条目 | 读：一般不需要；不读：日常任务 |
+| 文档地图 | `docs/INDEX.md#文档地图` | 12–366 | 文档地图总标题 | 读：寻找文档入口时；不读：已有精确锚点 |
+| 1. 核心设计与契约 | `docs/INDEX.md#1. 核心设计与契约` | 14–222 | 设计、模型、API、权限、测试与契约文档分组 | 读：查核心事实来源时；不读：查流程/历史文档 |
+| 2. 工程与流程文档 | `docs/INDEX.md#2. 工程与流程文档` | 223–264 | agents 流程文档与渐进式披露协议分组 | 读：查 agent 流程文档时；不读：查业务设计 |
+| 3. 历史与研究资料 | `docs/INDEX.md#3. 历史与研究资料` | 265–351 | 审计历史与调研资料分组 | 读：追溯历史决策时；不读：日常实现 |
+| 4. 索引自身 | `docs/INDEX.md#4. 索引自身` | 352–366 | 本索引文件自身条目 | 读：一般不需要；不读：日常任务 |
 

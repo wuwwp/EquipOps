@@ -160,4 +160,87 @@ class WorkOrderCancelLockOrderTest {
                 .toList();
         assertThat(releasedIds).containsExactlyInAnyOrder(firstReservation, secondReservation);
     }
+
+    @Test
+    void cancelLocksOnlyOpenReservationPartsAndSkipsReturnedReservationPart() {
+        List<String> events = new ArrayList<>();
+        InMemoryWorkOrderRepository workOrders = new InMemoryWorkOrderRepository();
+        InMemoryCatalogRepository catalog = new InMemoryCatalogRepository();
+        InMemoryInventoryRepository inventory = new InMemoryInventoryRepository() {
+            @Override
+            public synchronized Optional<SparePartRecord> lockSparePartById(long id) {
+                events.add("sparePart.lock:" + id);
+                return super.lockSparePartById(id);
+            }
+
+            @Override
+            public synchronized List<ReservationRecord> lockReservationsByWorkOrderId(long workOrderId) {
+                List<ReservationRecord> locked = super.lockReservationsByWorkOrderId(workOrderId);
+                events.add("reservation.lock:" + locked.stream()
+                        .map(ReservationRecord::id)
+                        .toList());
+                return locked;
+            }
+        };
+        InMemoryRepairRepository repairs = new InMemoryRepairRepository();
+        RecordingAuditRecorder auditRecorder = new RecordingAuditRecorder();
+
+        catalog.addEquipment(new EquipmentRecord(
+                EQUIPMENT_ID, "CP-01-002", "2号空压机", "air_compressor", "workshop_1",
+                "动力站房", "C", "running", LocalDate.of(2024, 3, 10), T0, T0));
+        workOrders.seedExistingOrder(new WorkOrderRecord(
+                WORK_ORDER_ID, "WO-20261217-0001", EQUIPMENT_ID, "air_compressor", "C",
+                "manual_report", "noise", null, "medium", "accepted", "CP-01-002 异常噪声",
+                "锁范围测试", false, null, T0));
+
+        long returnedPart = inventory.addSparePart("SP-RETURNED", "已退备件", null, "个", "备件库",
+                new BigDecimal("5.00"), new BigDecimal("0.00"), new BigDecimal("1.00"),
+                new BigDecimal("1.00"), new BigDecimal("0.00"), "CNY", new BigDecimal("10.00"), T0, T0);
+        long activePart = inventory.addSparePart("SP-ACTIVE", "活跃备件", null, "个", "备件库",
+                new BigDecimal("5.00"), new BigDecimal("1.00"), new BigDecimal("0.00"),
+                new BigDecimal("0.00"), new BigDecimal("0.00"), "CNY", new BigDecimal("10.00"), T0, T0);
+        inventory.insertStockMovement(returnedPart, null, null, "receive",
+                new BigDecimal("5.00"), SUPERVISOR_ID, "期初库存", T0);
+        inventory.insertStockMovement(returnedPart, WORK_ORDER_ID, null, "issue",
+                new BigDecimal("1.00"), SUPERVISOR_ID, null, T0);
+        inventory.insertStockMovement(returnedPart, WORK_ORDER_ID, null, "return",
+                new BigDecimal("1.00"), SUPERVISOR_ID, null, T0);
+        inventory.insertStockMovement(activePart, null, null, "receive",
+                new BigDecimal("5.00"), SUPERVISOR_ID, "期初库存", T0);
+        long returnedReservation = inventory.insertReservation(
+                WORK_ORDER_ID, returnedPart, new BigDecimal("1.00"), 3L, T0, T0);
+        inventory.setReservationProgress(returnedReservation,
+                new BigDecimal("1.00"), new BigDecimal("0.00"), new BigDecimal("1.00"),
+                "returned", T0);
+        long activeReservation = inventory.insertReservation(
+                WORK_ORDER_ID, activePart, new BigDecimal("1.00"), 3L, T0, T0);
+
+        InventoryService inventoryService = new InventoryService(
+                inventory, workOrders, auditRecorder, Clock.fixed(T0, ZoneOffset.UTC));
+        InMemoryDowntimeRepository downtimeRepository =
+                new InMemoryDowntimeRepository(workOrders, catalog);
+        WorkOrderCancelService service = new WorkOrderCancelService(
+                workOrders, catalog, downtimeRepository, repairs, inventoryService,
+                auditRecorder, Clock.fixed(T0, ZoneOffset.UTC));
+
+        WorkOrderCancelService.CancelResult result = service.cancel(
+                WORK_ORDER_ID, "{\"reason\":\"锁范围验证\"}",
+                new WorkOrderActor(SUPERVISOR_ID, "supervisor"), "127.0.0.1");
+
+        assertThat(result.status()).isEqualTo("cancelled");
+        assertThat(events).contains("sparePart.lock:" + activePart);
+        assertThat(events).doesNotContain("sparePart.lock:" + returnedPart);
+        int partLockIndex = events.indexOf("sparePart.lock:" + activePart);
+        int reservationLockIndex = events.stream()
+                .filter(event -> event.startsWith("reservation.lock:"))
+                .map(events::indexOf)
+                .findFirst().orElseThrow();
+        assertThat(reservationLockIndex).isGreaterThan(partLockIndex);
+        assertThat(events.get(reservationLockIndex))
+                .isEqualTo("reservation.lock:[" + activeReservation + "]");
+        assertThat(inventory.findReservationById(returnedReservation).orElseThrow().status())
+                .isEqualTo("returned");
+        assertThat(inventory.findReservationById(activeReservation).orElseThrow().status())
+                .isEqualTo("released");
+    }
 }

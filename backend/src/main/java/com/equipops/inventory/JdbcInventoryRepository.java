@@ -52,8 +52,8 @@ public class JdbcInventoryRepository implements InventoryRepository {
     private static final String COUNT_MOVEMENTS_BY_PART = "select count(*) from stock_movement where part_id = ?";
     private static final String SELECT_MOVEMENTS_BY_WORK_ORDER = "select " + MOVEMENT_COLUMNS
             + " from stock_movement where work_order_id = ? order by id asc";
-    private static final String COUNT_ISSUE_MOVEMENTS_SINCE = "select count(*) from stock_movement "
-            + "where work_order_id = ? and `type` = 'issue' and created_at >= ?";
+    private static final String SELECT_LATEST_ISSUE_MOVEMENT_ID = "select coalesce(max(id), 0) "
+            + "from stock_movement where work_order_id = ? and `type` = 'issue'";
     private static final String SELECT_RESERVATIONS_COLUMNS = "select r.id, r.work_order_id, r.part_id, "
             + "p.part_code, p.name, p.unit, r.quantity, r.issued_quantity, r.released_quantity, "
             + "r.returned_quantity, r.status, r.created_by, r.created_at, r.updated_at, "
@@ -62,7 +62,8 @@ public class JdbcInventoryRepository implements InventoryRepository {
     private static final String SELECT_RESERVATIONS_BY_WORK_ORDER = SELECT_RESERVATIONS_COLUMNS
             + "where r.work_order_id = ? order by r.id asc";
     private static final String SELECT_RESERVATIONS_BY_WORK_ORDER_FOR_UPDATE = SELECT_RESERVATIONS_COLUMNS
-            + "where r.work_order_id = ? order by r.id asc for update";
+            + "where r.work_order_id = ? and r.status in ('active', 'partially_issued', 'issued', 'released') "
+            + "order by r.id asc for update of r";
     private static final String SELECT_RESERVATIONS_BY_PART = SELECT_RESERVATIONS_COLUMNS
             + "where r.part_id = ? order by r.id asc";
     private static final String SELECT_RESERVATION_BY_ID = SELECT_RESERVATIONS_COLUMNS
@@ -258,10 +259,10 @@ public class JdbcInventoryRepository implements InventoryRepository {
     }
 
     @Override
-    public boolean existsIssueMovementSince(long workOrderId, Instant since) {
-        Integer count = jdbcTemplate.queryForObject(
-                COUNT_ISSUE_MOVEMENTS_SINCE, Integer.class, workOrderId, toLocalDateTime(since));
-        return count != null && count > 0;
+    public long findLatestIssueMovementId(long workOrderId) {
+        Long latest = jdbcTemplate.queryForObject(
+                SELECT_LATEST_ISSUE_MOVEMENT_ID, Long.class, workOrderId);
+        return latest == null ? 0L : latest;
     }
 
     @Override

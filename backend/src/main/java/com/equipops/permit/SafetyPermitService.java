@@ -59,6 +59,8 @@ public class SafetyPermitService {
     private static final List<String> FULL_APPROVAL = List.of(
             "shutdown_window", "emergency_work_escalation");
     private static final List<String> SIMPLIFIED_BLOCKING = List.of("loto");
+    private static final Set<String> ALL_KNOWN_CHECKS = buildAllKnownChecks();
+    private static final Set<String> APPROVAL_CHECKS = Set.copyOf(FULL_APPROVAL);
     private static final int MAX_COMMENT_LENGTH = 500;
     private static final int MAX_AUDIT_REVIEW_COMMENT_LENGTH = 500;
     private static final Set<String> HISTORY_ROLES = Set.of("operator", "technician", "supervisor");
@@ -85,7 +87,6 @@ public class SafetyPermitService {
         }
         SafetyConfirmationRequest request = parseRaw(rawBody, SafetyConfirmationRequest.class);
         ValidatedConfirmation confirmation = validateConfirmationStructure(request);
-        Instant now = clock.instant().truncatedTo(ChronoUnit.MILLIS);
 
         WorkOrderLockRecord workOrder = permitRepository.lockWorkOrder(workOrderId)
                 .orElseThrow(() -> ApiException.notFound("工单不存在"));
@@ -110,6 +111,7 @@ public class SafetyPermitService {
         if (confirmation.expectedVersion() != latestVersion) {
             throw versionConflict();
         }
+        Instant now = clock.instant().truncatedTo(ChronoUnit.MILLIS);
         int newVersion = latestVersion + 1;
         Map<String, ValidatedCheck> inputByCode = new LinkedHashMap<>();
         confirmation.checks().forEach(check -> inputByCode.put(check.code(), check));
@@ -184,7 +186,6 @@ public class SafetyPermitService {
         }
         SafetyReviewRequest request = parseRaw(rawBody, SafetyReviewRequest.class);
         ValidatedReview review = validateReviewStructure(request);
-        Instant now = clock.instant().truncatedTo(ChronoUnit.MILLIS);
 
         WorkOrderLockRecord workOrder = permitRepository.lockWorkOrder(workOrderId)
                 .orElseThrow(() -> ApiException.notFound("工单不存在"));
@@ -217,6 +218,7 @@ public class SafetyPermitService {
             }
             decisionByCode.put(decision.code(), decision);
         }
+        Instant now = clock.instant().truncatedTo(ChronoUnit.MILLIS);
         List<NewPermitCheck> newChecks = new ArrayList<>();
         for (PermitCheckRecord oldCheck : latest.checks()) {
             ValidatedDecision decision = decisionByCode.get(oldCheck.checkCode());
@@ -430,6 +432,10 @@ public class SafetyPermitService {
             if (input == null || input.check_code() == null || input.check_code().isBlank()) {
                 throw ApiException.badRequest("check_code 必填");
             }
+            if (!ALL_KNOWN_CHECKS.contains(input.check_code())
+                    || APPROVAL_CHECKS.contains(input.check_code())) {
+                throw ApiException.badRequest("check_code 不合法");
+            }
             if (input.satisfied() == null) {
                 throw ApiException.badRequest("satisfied 必填");
             }
@@ -453,6 +459,9 @@ public class SafetyPermitService {
         for (SafetyDecisionInput input : request.decisions()) {
             if (input == null || input.check_code() == null || input.check_code().isBlank()) {
                 throw ApiException.badRequest("check_code 必填");
+            }
+            if (!APPROVAL_CHECKS.contains(input.check_code())) {
+                throw ApiException.badRequest("check_code 不合法");
             }
             boolean approve;
             if ("approve".equals(input.decision())) {
@@ -492,6 +501,12 @@ public class SafetyPermitService {
 
     private static boolean isPermitEditableStatus(String status) {
         return STATUS_ACCEPTED.equals(status) || STATUS_RETURNED.equals(status);
+    }
+
+    private static Set<String> buildAllKnownChecks() {
+        Set<String> checks = new HashSet<>(FULL_BLOCKING);
+        checks.addAll(FULL_APPROVAL);
+        return Set.copyOf(checks);
     }
 
     private static String riskLevelFor(String slaClass) {

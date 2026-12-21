@@ -107,13 +107,15 @@ public class ReservationActionController {
     public ResponseEntity<ReservationMutationResponse> release(
             @PathVariable("id") long reservationId,
             @RequestHeader(name = IdempotencyConstants.HEADER_NAME, required = false) String idempotencyKey,
+            @RequestBody(required = false) byte[] rawBodyBytes,
             @AuthenticationPrincipal Jwt jwt,
             HttpServletRequest httpRequest) {
         CurrentUserProfile user = authService.currentUser(jwt);
         InventoryActor actor = new InventoryActor(user.id(), user.role(), user.workshop());
         String ip = httpRequest.getRemoteAddr();
         IdempotencyKeys.requireValid(idempotencyKey);
-        inventoryService.validateReleaseRequest(reservationId);
+        String rawBody = StrictRequestBody.decode(rawBodyBytes);
+        inventoryService.validateReleaseRequest(reservationId, rawBody);
         IdempotencyRequest request = new IdempotencyRequest(
                 user.id(), RELEASE_ENDPOINT, idempotencyKey, "POST",
                 httpRequest.getRequestURI(), httpRequest.getQueryString(), null);

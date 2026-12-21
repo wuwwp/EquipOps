@@ -22,6 +22,7 @@ import com.equipops.intake.IntakeService;
 import com.equipops.shared.audit.AuditEntry;
 import com.equipops.shared.audit.AuditRecorder;
 import com.equipops.shared.idempotency.IdempotencyTransactionRunner;
+import com.equipops.shared.idempotency.TransactionLockRetry;
 import com.equipops.shared.web.ApiException;
 import com.equipops.shared.web.StrictRequestBody;
 import com.equipops.shared.web.TraceIdFilter;
@@ -62,8 +63,10 @@ public class AlarmIntegrationController {
         if (authenticator.matches(alarmKey)) {
             String rawBody = StrictRequestBody.decode(rawBodyBytes);
             rateLimiter.reset(ip);
-            IntakeResult result = transactionRunner.inReadCommitted(
-                    () -> intakeService.handleIntegrationAlarm(rawBody, ip));
+            IntakeResult result = TransactionLockRetry.inReadCommittedWithRetry(
+                    transactionRunner,
+                    () -> intakeService.handleIntegrationAlarm(rawBody, ip),
+                    "POST /api/integrations/alarms");
             return ResponseEntity.status(result.status()).body(IntakeResultResponse.from(result));
         }
         String reason = alarmKey == null || alarmKey.isBlank() ? "missing_key" : "invalid_key";

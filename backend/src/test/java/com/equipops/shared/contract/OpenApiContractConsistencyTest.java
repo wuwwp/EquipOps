@@ -124,8 +124,9 @@ class OpenApiContractConsistencyTest {
         Map<String, Object> responses = (Map<String, Object>) components.get("responses");
         Map<String, Object> errorCode = (Map<String, Object>) schemas.get("ErrorCode");
         List<String> codes = (List<String>) errorCode.get("enum");
-        assertThat(codes).hasSize(26)
-                .contains("NOT_ACCEPTABLE", "UNSUPPORTED_MEDIA_TYPE", "METHOD_NOT_ALLOWED", "INTERNAL_ERROR");
+        assertThat(codes).hasSize(27)
+                .contains("NOT_ACCEPTABLE", "UNSUPPORTED_MEDIA_TYPE", "METHOD_NOT_ALLOWED",
+                        "INTERNAL_ERROR", "STOCK_LIMIT_EXCEEDED");
 
         for (String responseName : List.of(
                 "MethodNotAllowed", "NotAcceptable", "UnsupportedMediaType", "InternalError")) {

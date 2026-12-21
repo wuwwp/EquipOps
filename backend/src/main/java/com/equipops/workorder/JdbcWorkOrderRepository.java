@@ -63,8 +63,6 @@ public class JdbcWorkOrderRepository implements WorkOrderRepository {
             + "set status = 'cancelled', cancel_reason = ?, "
             + "pause_ended_at = coalesce(?, pause_ended_at), updated_at = ? "
             + "where id = ? and status = ?";
-    private static final String COUNT_OTHER_IN_PROGRESS = "select count(*) from work_order "
-            + "where equipment_id = ? and status = 'in_progress' and id <> ?";
     private static final String UPDATE_DISPATCHED = "update work_order set status = 'assigned', assigned_to = ?, "
             + "assigned_by = ?, assigned_at = ?, updated_at = ? where id = ? and status = 'pending_dispatch'";
     private static final String UPDATE_ACCEPTED = "update work_order set status = 'accepted', "
@@ -292,13 +290,6 @@ public class JdbcWorkOrderRepository implements WorkOrderRepository {
             statement.setString(5, fromStatus);
             return statement;
         });
-    }
-
-    @Override
-    public boolean existsOtherInProgressForEquipment(long equipmentId, long excludedWorkOrderId) {
-        Integer count = jdbcTemplate.queryForObject(
-                COUNT_OTHER_IN_PROGRESS, Integer.class, equipmentId, excludedWorkOrderId);
-        return count != null && count > 0;
     }
 
     @Override

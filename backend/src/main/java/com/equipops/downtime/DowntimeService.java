@@ -36,27 +36,38 @@ public class DowntimeService {
                                                    Instant occurredAt,
                                                    boolean isDowntime,
                                                    Instant now) {
+        Instant effectiveStart = occurredAt.isAfter(now) ? now : occurredAt;
         Optional<DowntimeRecord> active = downtimeRepository.findActiveByEquipmentIdForUpdate(equipmentId);
         if (active.isPresent()) {
             DowntimeRecord downtime = active.get();
-            if (occurredAt.isBefore(downtime.startedAt())
-                    && !occurredAt.isBefore(now.minus(Duration.ofHours(24)))) {
-                downtimeRepository.updateStartedAt(downtime.id(), occurredAt);
+            if (effectiveStart.isBefore(downtime.startedAt())
+                    && !effectiveStart.isBefore(now.minus(Duration.ofHours(24)))) {
+                downtimeRepository.updateStartedAt(downtime.id(), effectiveStart);
             }
             if (!downtimeRepository.existsLink(downtime.id(), workOrderId)) {
                 downtimeRepository.linkWorkOrder(
                         downtime.id(), workOrderId, RELATION_LINKED, now);
             }
+            recalculateEquipmentStatusOnAttachment(equipmentId, now);
             return new IntakeDowntimeAttachment(downtime.id(), RELATION_LINKED);
         }
         if (!isDowntime) {
             return IntakeDowntimeAttachment.none();
         }
         long downtimeId = downtimeRepository.create(new NewDowntime(
-                equipmentId, occurredAt, faultTypeName, sourceType, "active", now));
+                equipmentId, effectiveStart, faultTypeName, sourceType, "active", now));
         downtimeRepository.linkWorkOrder(downtimeId, workOrderId, RELATION_PRIMARY, now);
-        catalogRepository.updateEquipmentStatus(equipmentId, "down", now);
+        recalculateEquipmentStatusOnAttachment(equipmentId, now);
         return new IntakeDowntimeAttachment(downtimeId, RELATION_PRIMARY);
+    }
+
+    private void recalculateEquipmentStatusOnAttachment(long equipmentId, Instant now) {
+        String currentStatus = catalogRepository.findEquipmentById(equipmentId)
+                .map(equipment -> equipment.status())
+                .orElseThrow(() -> new IllegalStateException(
+                        "设备不存在，无法重算状态: equipment_id=" + equipmentId));
+        EquipmentStatusRules.recalculateOnDowntimeAttachment(
+                catalogRepository, downtimeRepository, equipmentId, currentStatus, now);
     }
 
     public record IntakeDowntimeAttachment(Long downtimeId, String relationType) {

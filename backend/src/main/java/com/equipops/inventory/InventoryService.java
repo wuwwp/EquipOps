@@ -25,6 +25,7 @@ import com.equipops.shared.audit.AuditEntry;
 import com.equipops.shared.audit.AuditRecorder;
 import com.equipops.shared.web.ApiException;
 import com.equipops.shared.web.StrictJson;
+import com.equipops.shared.web.StrictRequestBody;
 import com.equipops.shared.web.TraceIdFilter;
 import com.equipops.workorder.InvalidTransitionException;
 import com.equipops.workorder.WorkOrderRepository;
@@ -101,10 +102,9 @@ public class InventoryService {
             throw ApiException.badRequest("备件 ID 不合法");
         }
         ReceiveCommand command = parseReceiveRequest(rawBody);
-        Instant now = clock.instant().truncatedTo(ChronoUnit.MILLIS);
         ReceiveOutcome outcome = receiveOperation.receive(
                 partId, command.quantity(), command.note(),
-                actor.userId(), actor.role(), TraceIdFilter.currentTraceId(), ip, now);
+                actor.userId(), actor.role(), TraceIdFilter.currentTraceId(), ip, clock);
         return new ReceiveResult(outcome.after(), outcome.movement());
     }
 
@@ -114,7 +114,6 @@ public class InventoryService {
             throw ApiException.badRequest("工单 ID 不合法");
         }
         ReservationCommand command = parseReservationRequest(rawBody);
-        Instant now = clock.instant().truncatedTo(ChronoUnit.MILLIS);
 
         WorkOrderActionState state = workOrderRepository.findByIdForUpdate(workOrderId)
                 .orElseThrow(() -> ApiException.notFound("工单不存在"));
@@ -131,6 +130,8 @@ public class InventoryService {
         if (before.availableQuantity().compareTo(command.quantity()) < 0) {
             throw insufficientStock();
         }
+        StockLimits.requireWithinCumulativeLimit(before.reservedQuantity().add(command.quantity()));
+        Instant now = clock.instant().truncatedTo(ChronoUnit.MILLIS);
         int updated = inventoryRepository.reserveQuantity(command.partId(), command.quantity(), now);
         if (updated != 1) {
             throw insufficientStock();
@@ -169,10 +170,9 @@ public class InventoryService {
             throw ApiException.badRequest("预占 ID 不合法");
         }
         BigDecimal quantity = parseQuantityRequest(rawBody);
-        Instant now = clock.instant().truncatedTo(ChronoUnit.MILLIS);
         ReservationStockOperation.MutationOutcome outcome = reservationStockOperation.issue(
                 reservationId, quantity, actor.userId(), actor.role(),
-                TraceIdFilter.currentTraceId(), ip, now);
+                TraceIdFilter.currentTraceId(), ip, clock);
         return ReservationMutationResult.from(outcome);
     }
 
@@ -183,10 +183,9 @@ public class InventoryService {
             throw ApiException.badRequest("预占 ID 不合法");
         }
         BigDecimal quantity = parseQuantityRequest(rawBody);
-        Instant now = clock.instant().truncatedTo(ChronoUnit.MILLIS);
         ReservationStockOperation.MutationOutcome outcome = reservationStockOperation.returnStock(
                 reservationId, quantity, actor.userId(), actor.role(),
-                TraceIdFilter.currentTraceId(), ip, now);
+                TraceIdFilter.currentTraceId(), ip, clock);
         return ReservationMutationResult.from(outcome);
     }
 
@@ -195,10 +194,9 @@ public class InventoryService {
         if (reservationId < 1) {
             throw ApiException.badRequest("预占 ID 不合法");
         }
-        Instant now = clock.instant().truncatedTo(ChronoUnit.MILLIS);
         ReservationStockOperation.MutationOutcome outcome = reservationStockOperation.release(
                 reservationId, actor.userId(), actor.role(),
-                TraceIdFilter.currentTraceId(), ip, now);
+                TraceIdFilter.currentTraceId(), ip, clock);
         return ReservationMutationResult.from(outcome);
     }
 
@@ -223,10 +221,11 @@ public class InventoryService {
         parseQuantityRequest(rawBody);
     }
 
-    public void validateReleaseRequest(long reservationId) {
+    public void validateReleaseRequest(long reservationId, String rawBody) {
         if (reservationId < 1) {
             throw ApiException.badRequest("预占 ID 不合法");
         }
+        StrictRequestBody.requireEmpty(rawBody);
     }
 
     /**
@@ -261,9 +260,8 @@ public class InventoryService {
             }
             SparePartRecord part = lockedParts.get(reservation.partId());
             if (part == null) {
-                part = inventoryRepository.lockSparePartById(reservation.partId())
-                        .orElseThrow(() -> ApiException.notFound("备件不存在"));
-                lockedParts.put(part.id(), part);
+                throw new IllegalStateException("取消闭包遇到未预锁备件: part_id=" + reservation.partId()
+                        + ", reservation_id=" + reservation.id());
             }
             BigDecimal remaining = ReservationStockOperation.remaining(reservation);
             if (("active".equals(reservation.status())

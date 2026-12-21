@@ -12,7 +12,7 @@ import java.util.Set;
 
 import com.equipops.catalog.CatalogRepository;
 
-public class InMemoryCatalogRepository implements CatalogRepository {
+public class InMemoryCatalogRepository implements CatalogRepository, TestTransactionalResource {
 
     private final Map<Long, EquipmentRecord> equipmentById = new HashMap<>();
     private final Map<String, TokenState> tokens = new HashMap<>();
@@ -50,11 +50,20 @@ public class InMemoryCatalogRepository implements CatalogRepository {
     }
 
     public synchronized void addActiveDowntime(long equipmentId, ActiveDowntimeRecord downtime) {
-        activeDowntimes.put(equipmentId, downtime);
+        ActiveDowntimeRecord previous = activeDowntimes.put(equipmentId, downtime);
+        if (previous == null || previous.id() != downtime.id()
+                || !"active".equals(previous.status())) {
+            activeDowntimeWorkOrderLinks.remove(equipmentId);
+        }
     }
 
     public synchronized void endActiveDowntime(long equipmentId) {
         activeDowntimes.remove(equipmentId);
+        activeDowntimeWorkOrderLinks.remove(equipmentId);
+    }
+
+    public synchronized Set<Long> activeDowntimeLinkedWorkOrderIds(long equipmentId) {
+        return Set.copyOf(activeDowntimeWorkOrderLinks.getOrDefault(equipmentId, Set.of()));
     }
 
     public synchronized void addOpenWorkOrder(long equipmentId, OpenWorkOrderRecord workOrder) {
@@ -159,12 +168,6 @@ public class InMemoryCatalogRepository implements CatalogRepository {
     }
 
     @Override
-    public synchronized boolean hasActiveDowntimeLinkedToWorkOrder(long equipmentId, long workOrderId) {
-        return activeDowntimes.containsKey(equipmentId)
-                && activeDowntimeWorkOrderLinks.getOrDefault(equipmentId, Set.of()).contains(workOrderId);
-    }
-
-    @Override
     public synchronized List<OpenWorkOrderRecord> findOpenWorkOrders(long equipmentId) {
         return List.copyOf(openWorkOrders.getOrDefault(equipmentId, List.of()));
     }
@@ -178,6 +181,50 @@ public class InMemoryCatalogRepository implements CatalogRepository {
                 .map(faultType -> new FaultTypeRecord(
                         faultType.code(), faultType.name(), faultType.defaultPriority(), faultType.equipmentType()))
                 .toList();
+    }
+
+    @Override
+    public synchronized Object snapshot() {
+        Map<Long, Set<Long>> linkCopy = new HashMap<>();
+        activeDowntimeWorkOrderLinks.forEach((key, value) -> linkCopy.put(key, new HashSet<>(value)));
+        Map<Long, List<OpenWorkOrderRecord>> openCopy = new HashMap<>();
+        openWorkOrders.forEach((key, value) -> openCopy.put(key, new ArrayList<>(value)));
+        return new Snapshot(
+                new HashMap<>(equipmentById),
+                new HashMap<>(tokens),
+                new HashMap<>(activeDowntimes),
+                linkCopy,
+                openCopy,
+                new ArrayList<>(faultTypes));
+    }
+
+    @Override
+    @SuppressWarnings("unchecked")
+    public synchronized void restore(Object snapshotState) {
+        Snapshot snapshot = (Snapshot) snapshotState;
+        equipmentById.clear();
+        equipmentById.putAll(snapshot.equipmentById());
+        tokens.clear();
+        tokens.putAll(snapshot.tokens());
+        activeDowntimes.clear();
+        activeDowntimes.putAll(snapshot.activeDowntimes());
+        activeDowntimeWorkOrderLinks.clear();
+        snapshot.activeDowntimeWorkOrderLinks().forEach(
+                (key, value) -> activeDowntimeWorkOrderLinks.put(key, new HashSet<>(value)));
+        openWorkOrders.clear();
+        snapshot.openWorkOrders().forEach(
+                (key, value) -> openWorkOrders.put(key, new ArrayList<>(value)));
+        faultTypes.clear();
+        faultTypes.addAll(snapshot.faultTypes());
+    }
+
+    private record Snapshot(
+            Map<Long, EquipmentRecord> equipmentById,
+            Map<String, TokenState> tokens,
+            Map<Long, ActiveDowntimeRecord> activeDowntimes,
+            Map<Long, Set<Long>> activeDowntimeWorkOrderLinks,
+            Map<Long, List<OpenWorkOrderRecord>> openWorkOrders,
+            List<FaultTypeState> faultTypes) {
     }
 
     private record TokenState(long equipmentId, boolean active) {
