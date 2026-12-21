@@ -830,6 +830,55 @@ class ManualReportHttpIntegrationTest {
         assertThat(workOrderRepository.allOrders()).hasSize(1);
     }
 
+    @Test
+    void acceptHeaderRawSyntaxRejectsQuotedOrEscapedQWildcardAndMixedRangesBeforeClaim() throws Exception {
+        String validBody = reportBody(EQUIPMENT_CP01_001, "overheat", "Accept 原始语法",
+                false, null, null, null);
+        int claimsBefore = idempotencyStore.claimCalls();
+        int auditsBefore = auditRecorder.entries().size();
+        List<AcceptHeaderCase> cases = List.of(
+                new AcceptHeaderCase("quoted-q-whitespace",
+                        List.of("application/json;q=\" 1 \"")),
+                new AcceptHeaderCase("quoted-q-one",
+                        List.of("application/json;q=\"1\"")),
+                new AcceptHeaderCase("quoted-q-half",
+                        List.of("application/json;q=\"0.5\"")),
+                new AcceptHeaderCase("backslash-escaped-q-quoted",
+                        List.of("application/json;q=\"0\\.5\"")),
+                new AcceptHeaderCase("backslash-escaped-q-token",
+                        List.of("application/json;q=0\\.5")),
+                new AcceptHeaderCase("bare-wildcard",
+                        List.of("*")),
+                new AcceptHeaderCase("quoted-q-mixed-with-legal-wildcard",
+                        List.of("application/json;q=\" 1 \", */*;q=0.5")),
+                new AcceptHeaderCase("quoted-q-header-mixed-with-legal-header",
+                        List.of("application/json;q=\"1\"", "*/*;q=0.5")));
+        int sequence = 0;
+        for (AcceptHeaderCase acceptCase : cases) {
+            String key = "accept-raw-key-" + (++sequence);
+            HttpResponse<String> response = postWithAcceptHeaders(
+                    "/api/work-orders", validBody, operatorToken, key, acceptCase.headers());
+            assertThat(response.statusCode()).as(acceptCase.name()).isEqualTo(406);
+            assertErrorEnvelope(response, "NOT_ACCEPTABLE");
+            assertThat(workOrderRepository.allOrders()).isEmpty();
+            assertThat(intakeRepository.equipmentEvents()).isEmpty();
+            assertThat(intakeRepository.sourceEvents()).isEmpty();
+            assertThat(downtimeRepository.downtimes()).isEmpty();
+            assertThat(auditRecorder.entries()).hasSize(auditsBefore);
+            assertThat(idempotencyStore.claimCalls()).as(acceptCase.name()).isEqualTo(claimsBefore);
+            assertThat(idempotencyStore.allRecords()).noneMatch(record ->
+                    record.idempotencyKey().equals(key));
+        }
+        HttpResponse<String> retried = postWithAcceptHeaders(
+                "/api/work-orders", validBody, operatorToken, "accept-raw-key-1",
+                List.of("application/json"));
+        assertThat(retried.statusCode()).isEqualTo(201);
+        assertThat(retried.headers().firstValue("Idempotent-Replay")).isEmpty();
+        assertThat(idempotencyStore.allRecords()).anyMatch(record ->
+                record.idempotencyKey().equals("accept-raw-key-1"));
+        assertThat(workOrderRepository.allOrders()).hasSize(1);
+    }
+
     private static String overLimitAccept() {
         StringBuilder header = new StringBuilder();
         for (int index = 0; index < 50; index++) {

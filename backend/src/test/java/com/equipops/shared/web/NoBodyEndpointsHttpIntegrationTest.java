@@ -259,6 +259,82 @@ class NoBodyEndpointsHttpIntegrationTest {
                 "chunked-release-empty-0001");
     }
 
+    @Test
+    void zeroByteBodiesWithHostileContentTypesSucceedAndReplayOnAllFourNoBodyEndpoints()
+            throws Exception {
+        List<HostileContentType> contentTypes = List.of(
+                new HostileContentType("multipart-no-boundary", "multipart/form-data"),
+                new HostileContentType("illegal-content-type", "not-a-media-type"),
+                new HostileContentType("illegal-charset",
+                        "application/json; charset=no-such-charset"));
+        List<ZeroByteMode> modes = List.of(
+                new ZeroByteMode("content-length-zero", false),
+                new ZeroByteMode("chunked-zero", true));
+        int sequence = 0;
+        for (ZeroByteMode mode : modes) {
+            for (HostileContentType contentType : contentTypes) {
+                for (int endpointIndex = 0; endpointIndex < 4; endpointIndex++) {
+                    resetData();
+                    NoBodyEndpoint endpoint = noBodyEndpoints().get(endpointIndex);
+                    String key = "zero-hostile-" + mode.name() + "-" + contentType.name()
+                            + "-" + endpoint.name() + "-" + (++sequence);
+                    HttpResponse<String> first = mode.chunked()
+                            ? sendStreamBody(endpoint.path(), "", contentType.value(),
+                                    endpoint.token(), key, true)
+                            : sendRaw(endpoint.path(), "", contentType.value(),
+                                    endpoint.token(), key);
+                    assertThat(first.statusCode())
+                            .as("%s %s %s", endpoint.name(), mode.name(), contentType.name())
+                            .isEqualTo(200);
+                    assertThat(first.headers().firstValue("Idempotent-Replay")).isEmpty();
+                    IdempotencyRecord record = idempotencyStore.allRecords().stream()
+                            .filter(item -> item.idempotencyKey().equals(key))
+                            .findFirst().orElseThrow();
+                    assertThat(record.requestHash()).isEqualTo(
+                            HashService.requestHash("POST", endpoint.path(), null, null));
+                    assertApplied(endpoint);
+                    int auditsAfterFirst = auditRecorderSize();
+
+                    HttpResponse<String> replay = mode.chunked()
+                            ? sendStreamBody(endpoint.path(), "", contentType.value(),
+                                    endpoint.token(), key, true)
+                            : sendRaw(endpoint.path(), "", contentType.value(),
+                                    endpoint.token(), key);
+                    assertThat(replay.statusCode())
+                            .as("%s %s %s replay", endpoint.name(), mode.name(), contentType.name())
+                            .isEqualTo(200);
+                    assertThat(replay.headers().firstValue("Idempotent-Replay")).contains("true");
+                    assertThat(json(replay)).isEqualTo(json(first));
+                    assertThat(auditRecorderSize()).isEqualTo(auditsAfterFirst);
+                    assertApplied(endpoint);
+                }
+            }
+        }
+    }
+
+    private List<NoBodyEndpoint> noBodyEndpoints() {
+        return List.of(
+                new NoBodyEndpoint("accept", "/api/work-orders/500/accept", technicianToken),
+                new NoBodyEndpoint("submit", "/api/work-orders/501/submit-acceptance", technicianToken),
+                new NoBodyEndpoint("close", "/api/work-orders/502/close", supervisorToken),
+                new NoBodyEndpoint("release", "/api/reservations/" + reservationId + "/release",
+                        supervisorToken));
+    }
+
+    private void assertApplied(NoBodyEndpoint endpoint) {
+        switch (endpoint.name()) {
+            case "accept" -> assertThat(workOrderRepository.findById(500L).orElseThrow().status())
+                    .isEqualTo("accepted");
+            case "submit" -> assertThat(workOrderRepository.findById(501L).orElseThrow().status())
+                    .isEqualTo("pending_acceptance");
+            case "close" -> assertThat(workOrderRepository.findById(502L).orElseThrow().status())
+                    .isEqualTo("completed");
+            case "release" -> assertThat(inventoryRepository.findReservationById(reservationId)
+                    .orElseThrow().status()).isEqualTo("released");
+            default -> throw new IllegalArgumentException(endpoint.name());
+        }
+    }
+
     private void assertChunkedEmptySuccess(String endpoint, String path, String token, String key)
             throws Exception {
         HttpResponse<String> response = sendStreamBody(
@@ -386,6 +462,12 @@ class NoBodyEndpointsHttpIntegrationTest {
     }
 
     private record RawBodyCase(String name, String contentType, String body, boolean chunked) {
+    }
+
+    private record HostileContentType(String name, String value) {
+    }
+
+    private record ZeroByteMode(String name, boolean chunked) {
     }
 
     @TestConfiguration(proxyBeanMethods = false)

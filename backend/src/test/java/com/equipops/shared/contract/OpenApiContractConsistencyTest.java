@@ -160,6 +160,35 @@ class OpenApiContractConsistencyTest {
         assertThat(requestBodyOperations).isEqualTo(18);
     }
 
+    @Test
+    @SuppressWarnings("unchecked")
+    void jsonBodyRoutesRegisteredInMediaFilterMatchOpenApiRequestBodies() {
+        Map<String, Object> document = readContractDocument();
+        Map<String, Object> paths = (Map<String, Object>) document.get("paths");
+        Set<String> contractJsonBodyRoutes = new TreeSet<>();
+        for (Map.Entry<String, Object> pathEntry : paths.entrySet()) {
+            Map<String, Object> pathItem = (Map<String, Object>) pathEntry.getValue();
+            for (String method : List.of("get", "post", "put", "patch", "delete")) {
+                if (!pathItem.containsKey(method)) {
+                    continue;
+                }
+                Map<String, Object> operation = (Map<String, Object>) pathItem.get(method);
+                if (!operation.containsKey("requestBody")) {
+                    continue;
+                }
+                Map<String, Object> requestBody = (Map<String, Object>) operation.get("requestBody");
+                Map<String, Object> content = (Map<String, Object>) requestBody.get("content");
+                assertThat(content)
+                        .as("%s %s requestBody content", method.toUpperCase(), pathEntry.getKey())
+                        .containsKey("application/json");
+                contractJsonBodyRoutes.add(method.toUpperCase() + " " + pathEntry.getKey());
+            }
+        }
+        assertThat(contractJsonBodyRoutes).hasSize(18);
+        assertThat(com.equipops.shared.web.ApiMediaTypeFilter.registeredJsonBodyRoutes())
+                .containsExactlyInAnyOrderElementsOf(contractJsonBodyRoutes);
+    }
+
     @SuppressWarnings("unchecked")
     private static Map<String, Object> readContractDocument() {
         try {

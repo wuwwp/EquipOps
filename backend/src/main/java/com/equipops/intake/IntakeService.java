@@ -397,6 +397,11 @@ public class IntakeService {
                     .orElseThrow(() -> new IllegalStateException(
                             "Open work order not found after active_dedup_key conflict", exception));
             EventContext rechecked = finalizeAfterLocks(context);
+            // The equipment_event row was written before this final work_order
+            // lock and time check; align all of its timestamps with the single
+            // final post-lock operation time used by the merge rows below.
+            intakeRepository.updateEquipmentEventTimes(
+                    equipmentEventId, rechecked.occurredAt(), rechecked.now(), rechecked.now());
             return mergeInto(rechecked, existing, equipmentEventId);
         }
 

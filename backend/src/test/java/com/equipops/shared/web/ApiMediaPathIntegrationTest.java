@@ -30,6 +30,7 @@ import com.equipops.shared.security.Role;
 import com.equipops.testsupport.InMemoryCatalogRepository;
 import com.equipops.testsupport.InMemoryIdempotencyStore;
 import com.equipops.testsupport.InMemoryInventoryRepository;
+import com.equipops.testsupport.InMemoryRepairRepository;
 import com.equipops.testsupport.InMemoryUserRepository;
 import com.equipops.testsupport.InMemoryWorkOrderRepository;
 import com.equipops.testsupport.MutableClock;
@@ -76,6 +77,9 @@ class ApiMediaPathIntegrationTest {
     private InMemoryIdempotencyStore idempotencyStore;
 
     @Autowired
+    private InMemoryRepairRepository repairRepository;
+
+    @Autowired
     private RecordingAuditRecorder auditRecorder;
 
     @Autowired
@@ -87,6 +91,7 @@ class ApiMediaPathIntegrationTest {
     @MockitoBean
     private JdbcTemplate jdbcTemplate;
 
+    private long operatorId;
     private long technicianId;
     private long supervisorId;
     private String technicianToken;
@@ -100,9 +105,10 @@ class ApiMediaPathIntegrationTest {
         workOrderRepository.clear();
         inventoryRepository.clear();
         idempotencyStore.clear();
+        repairRepository.clear();
         auditRecorder.clear();
 
-        long operatorId = userRepository.addUser(
+        operatorId = userRepository.addUser(
                 "operator1", "演示操作工", "DemoPass123", Role.OPERATOR, "workshop_1", true);
         technicianId = userRepository.addUser(
                 "technician1", "演示维修工", "DemoPass123", Role.TECHNICIAN, "workshop_1", true);
@@ -189,6 +195,50 @@ class ApiMediaPathIntegrationTest {
         assertThat(idempotencyStore.allRecords()).hasSize(1);
     }
 
+    @Test
+    void repairRecordPutRouteRejectsNonJsonEmptyBodyWith415BeforeClaimIncludingEncodedId()
+            throws Exception {
+        seedOrder(502L, "in_progress", technicianId, operatorId);
+        repairRepository.seedCycle(1L, 502L, 1, T0.minusSeconds(60), null, 0L, false, T0);
+        String recordBody = "{\"cause\":\"电机过热\",\"measures\":\"更换轴承\","
+                + "\"test_result\":\"运行正常\",\"labor_hours\":\"1.50\"}";
+
+        List<String> paths = List.of(
+                "/api/work-orders/502/repair-record",
+                "/api/work-orders/%35%30%32/repair-record");
+        int sequence = 0;
+        for (String path : paths) {
+            String key = "repair-record-put-415-" + (++sequence);
+            int recordsBefore = repairRepository.allRepairRecords().size();
+            int auditsBefore = auditRecorder.entries().size();
+            for (String contentType : List.of("text/plain", "application/xml")) {
+                int claimsBefore = idempotencyStore.claimCalls();
+                HttpResponse<String> unsupported = sendMethod("PUT", path, "", contentType,
+                        "application/json", technicianToken, key);
+                assertThat(unsupported.statusCode()).as("%s %s", path, contentType).isEqualTo(415);
+                assertError(unsupported, "UNSUPPORTED_MEDIA_TYPE");
+                assertThat(idempotencyStore.claimCalls()).isEqualTo(claimsBefore);
+                assertThat(idempotencyStore.allRecords())
+                        .noneMatch(record -> record.idempotencyKey().equals(key));
+                assertThat(repairRepository.allRepairRecords()).hasSize(recordsBefore);
+                assertThat(auditRecorder.entries()).hasSize(auditsBefore);
+                assertThat(workOrderRepository.findByIdForUpdate(502L).orElseThrow().status())
+                        .isEqualTo("in_progress");
+            }
+            HttpResponse<String> saved = sendMethod("PUT", path, recordBody, "application/json",
+                    "application/json", technicianToken, key);
+            assertThat(saved.statusCode()).isEqualTo(200);
+            assertThat(saved.headers().firstValue("Idempotent-Replay")).isEmpty();
+            assertThat(repairRepository.allRepairRecords()).isNotEmpty();
+            assertThat(auditRecorder.entries()).hasSize(auditsBefore + 1);
+            IdempotencyRecord record = idempotencyStore.allRecords().stream()
+                    .filter(item -> item.idempotencyKey().equals(key))
+                    .findFirst().orElseThrow();
+            assertThat(record.state()).isEqualTo("completed");
+            assertThat(record.endpoint()).isEqualTo("PUT /api/work-orders/{id}/repair-record");
+        }
+    }
+
     private void assertNoSideEffects(long workOrderId, String expectedStatus) {
         assertThat(workOrderRepository.findById(workOrderId).orElseThrow().status())
                 .isEqualTo(expectedStatus);
@@ -219,6 +269,12 @@ class ApiMediaPathIntegrationTest {
 
     private HttpResponse<String> send(String path, String body, String contentType,
                                       String accept, String token, String key) throws Exception {
+        return sendMethod("POST", path, body, contentType, accept, token, key);
+    }
+
+    private HttpResponse<String> sendMethod(String method, String path, String body,
+                                            String contentType, String accept,
+                                            String token, String key) throws Exception {
         HttpRequest.Builder builder = HttpRequest.newBuilder(
                         URI.create("http://localhost:" + port + path))
                 .header("Idempotency-Key", key)
@@ -229,7 +285,7 @@ class ApiMediaPathIntegrationTest {
         if (accept != null) {
             builder.header("Accept", accept);
         }
-        builder.POST(body == null
+        builder.method(method, body == null
                 ? HttpRequest.BodyPublishers.noBody()
                 : HttpRequest.BodyPublishers.ofString(body, StandardCharsets.UTF_8));
         return httpClient.send(builder.build(), HttpResponse.BodyHandlers.ofString());

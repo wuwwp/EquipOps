@@ -231,8 +231,10 @@ final class ReservationStockOperation {
     private LockedContext lockInOrder(long reservationId, Operation operation,
                                       ReservationSnapshotHolder snapshotHolder) {
         ReservationRecord snapshot = snapshotHolder.getOrCapture(() ->
-                inventoryRepository.findReservationById(reservationId)
-                        .orElseThrow(() -> ApiException.notFound("预占不存在")));
+                inventoryRepository.findReservationById(reservationId).orElse(null));
+        if (snapshot == null) {
+            throw ApiException.notFound("预占不存在");
+        }
         workOrderRepository.findByIdForUpdate(snapshot.workOrderId())
                 .orElseThrow(() -> ApiException.notFound("工单不存在"));
         SparePartRecord part = inventoryRepository.lockSparePartById(snapshot.partId())

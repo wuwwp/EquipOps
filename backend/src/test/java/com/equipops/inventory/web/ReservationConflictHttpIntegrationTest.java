@@ -572,6 +572,133 @@ class ReservationConflictHttpIntegrationTest {
     }
 
     @Test
+    void issueOnMissingReservationKeepsConflictAndReplayPriorityOverNotFound() throws Exception {
+        long orderId = seedOrder(950L, "accepted", technicianId, operatorId, "overheat");
+        long reservationId = reserve(orderId, oilPartId, "2.00", "missing-issue-reserve");
+        String path = "/api/reservations/" + reservationId + "/issue";
+        String body = "{\"quantity\":\"1.00\"}";
+        String key = "missing-issue-success-key";
+        HttpResponse<String> first = postJson(path, body, storekeeperToken, key, Map.of());
+        assertThat(first.statusCode()).isEqualTo(200);
+        int auditsAfterSuccess = auditRecorder.entries().size();
+
+        String missingPath = "/api/reservations/987654321/issue";
+        HttpResponse<String> conflict = postJson(missingPath, body, storekeeperToken, key, Map.of());
+        assertThat(conflict.statusCode()).isEqualTo(409);
+        assertThat(json(conflict).get("code")).isEqualTo("IDEMPOTENCY_KEY_CONFLICT");
+        assertThat(inventoryRepository.findReservationById(reservationId).orElseThrow().issuedQuantity())
+                .isEqualByComparingTo("1.00");
+        assertThat(inventoryRepository.allMovements().stream()
+                .filter(movement -> "issue".equals(movement.type())).count()).isEqualTo(1);
+        assertThat(auditsWithAction("spare_part.issued")).hasSize(1);
+        assertThat(auditRecorder.entries()).hasSize(auditsAfterSuccess);
+
+        String newKey = "missing-issue-new-key";
+        HttpResponse<String> newKeyMissing = postJson(missingPath, body, storekeeperToken,
+                newKey, Map.of());
+        assertThat(newKeyMissing.statusCode()).isEqualTo(404);
+        assertThat(json(newKeyMissing).get("code")).isEqualTo("NOT_FOUND");
+        assertThat(idempotencyStore.allRecords())
+                .noneMatch(record -> record.idempotencyKey().equals(newKey));
+        assertThat(inventoryRepository.findReservationById(reservationId).orElseThrow().issuedQuantity())
+                .isEqualByComparingTo("1.00");
+        assertThat(inventoryRepository.allMovements().stream()
+                .filter(movement -> "issue".equals(movement.type())).count()).isEqualTo(1);
+        assertThat(auditRecorder.entries()).hasSize(auditsAfterSuccess);
+
+        HttpResponse<String> replay = postJson(path, body, storekeeperToken, key, Map.of());
+        assertThat(replay.statusCode()).isEqualTo(200);
+        assertThat(replay.headers().firstValue("Idempotent-Replay")).contains("true");
+        assertThat(json(replay)).isEqualTo(json(first));
+        assertThat(inventoryRepository.allMovements().stream()
+                .filter(movement -> "issue".equals(movement.type())).count()).isEqualTo(1);
+    }
+
+    @Test
+    void returnOnMissingReservationKeepsConflictAndReplayPriorityOverNotFound() throws Exception {
+        long orderId = seedOrder(951L, "accepted", technicianId, operatorId, "overheat");
+        long reservationId = reserve(orderId, oilPartId, "2.00", "missing-return-reserve");
+        assertThat(postJson("/api/reservations/" + reservationId + "/issue",
+                "{\"quantity\":\"2.00\"}", storekeeperToken, "missing-return-setup-issue", Map.of())
+                .statusCode()).isEqualTo(200);
+        String path = "/api/reservations/" + reservationId + "/return";
+        String body = "{\"quantity\":\"1.00\"}";
+        String key = "missing-return-success-key";
+        HttpResponse<String> first = postJson(path, body, storekeeperToken, key, Map.of());
+        assertThat(first.statusCode()).isEqualTo(200);
+        int auditsAfterSuccess = auditRecorder.entries().size();
+
+        String missingPath = "/api/reservations/987654321/return";
+        HttpResponse<String> conflict = postJson(missingPath, body, storekeeperToken, key, Map.of());
+        assertThat(conflict.statusCode()).isEqualTo(409);
+        assertThat(json(conflict).get("code")).isEqualTo("IDEMPOTENCY_KEY_CONFLICT");
+        assertThat(inventoryRepository.findReservationById(reservationId).orElseThrow().returnedQuantity())
+                .isEqualByComparingTo("1.00");
+        assertThat(inventoryRepository.allMovements().stream()
+                .filter(movement -> "return".equals(movement.type())).count()).isEqualTo(1);
+        assertThat(auditsWithAction("spare_part.returned")).hasSize(1);
+        assertThat(auditRecorder.entries()).hasSize(auditsAfterSuccess);
+
+        String newKey = "missing-return-new-key";
+        HttpResponse<String> newKeyMissing = postJson(missingPath, body, storekeeperToken,
+                newKey, Map.of());
+        assertThat(newKeyMissing.statusCode()).isEqualTo(404);
+        assertThat(json(newKeyMissing).get("code")).isEqualTo("NOT_FOUND");
+        assertThat(idempotencyStore.allRecords())
+                .noneMatch(record -> record.idempotencyKey().equals(newKey));
+        assertThat(inventoryRepository.findReservationById(reservationId).orElseThrow().returnedQuantity())
+                .isEqualByComparingTo("1.00");
+        assertThat(inventoryRepository.allMovements().stream()
+                .filter(movement -> "return".equals(movement.type())).count()).isEqualTo(1);
+        assertThat(auditRecorder.entries()).hasSize(auditsAfterSuccess);
+
+        HttpResponse<String> replay = postJson(path, body, storekeeperToken, key, Map.of());
+        assertThat(replay.statusCode()).isEqualTo(200);
+        assertThat(replay.headers().firstValue("Idempotent-Replay")).contains("true");
+        assertThat(json(replay)).isEqualTo(json(first));
+        assertThat(inventoryRepository.allMovements().stream()
+                .filter(movement -> "return".equals(movement.type())).count()).isEqualTo(1);
+    }
+
+    @Test
+    void releaseOnMissingReservationKeepsConflictAndReplayPriorityOverNotFound() throws Exception {
+        long orderId = seedOrder(952L, "accepted", technicianId, operatorId, "overheat");
+        long reservationId = reserve(orderId, oilPartId, "2.00", "missing-release-reserve");
+        String path = "/api/reservations/" + reservationId + "/release";
+        String key = "missing-release-success-key";
+        HttpResponse<String> first = postJson(path, null, supervisorToken, key, Map.of());
+        assertThat(first.statusCode()).isEqualTo(200);
+        int auditsAfterSuccess = auditRecorder.entries().size();
+
+        String missingPath = "/api/reservations/987654321/release";
+        HttpResponse<String> conflict = postJson(missingPath, null, supervisorToken, key, Map.of());
+        assertThat(conflict.statusCode()).isEqualTo(409);
+        assertThat(json(conflict).get("code")).isEqualTo("IDEMPOTENCY_KEY_CONFLICT");
+        assertThat(inventoryRepository.findReservationById(reservationId).orElseThrow().status())
+                .isEqualTo("released");
+        assertThat(auditsWithAction("spare_part.released")).hasSize(1);
+        assertThat(auditRecorder.entries()).hasSize(auditsAfterSuccess);
+
+        String newKey = "missing-release-new-key";
+        HttpResponse<String> newKeyMissing = postJson(missingPath, null, supervisorToken,
+                newKey, Map.of());
+        assertThat(newKeyMissing.statusCode()).isEqualTo(404);
+        assertThat(json(newKeyMissing).get("code")).isEqualTo("NOT_FOUND");
+        assertThat(idempotencyStore.allRecords())
+                .noneMatch(record -> record.idempotencyKey().equals(newKey));
+        assertThat(inventoryRepository.findReservationById(reservationId).orElseThrow().status())
+                .isEqualTo("released");
+        assertThat(auditsWithAction("spare_part.released")).hasSize(1);
+        assertThat(auditRecorder.entries()).hasSize(auditsAfterSuccess);
+
+        HttpResponse<String> replay = postJson(path, null, supervisorToken, key, Map.of());
+        assertThat(replay.statusCode()).isEqualTo(200);
+        assertThat(replay.headers().firstValue("Idempotent-Replay")).contains("true");
+        assertThat(json(replay)).isEqualTo(json(first));
+        assertThat(auditsWithAction("spare_part.released")).hasSize(1);
+    }
+
+    @Test
     void issueFirstThenReleaseReturns409ForC15() throws Exception {
         long orderId = seedOrder(933L, "accepted", technicianId, operatorId, "overheat");
         long reservationId = reserve(orderId, oilPartId, "2.00", "f4-c15-reserve");

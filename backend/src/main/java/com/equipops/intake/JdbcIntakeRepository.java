@@ -25,6 +25,8 @@ public class JdbcIntakeRepository implements IntakeRepository {
     private static final String INSERT_EQUIPMENT_EVENT = "insert into equipment_event "
             + "(equipment_id, source_type, source_event_id, event_type, occurred_at, payload, payload_hash, "
             + "received_at, created_at) values (?, ?, ?, ?, ?, ?, ?, ?, ?)";
+    private static final String UPDATE_EQUIPMENT_EVENT_TIMES = "update equipment_event "
+            + "set occurred_at = ?, received_at = ?, created_at = ? where id = ?";
     private static final String SELECT_EQUIPMENT_EVENT = "select id, payload_hash from equipment_event "
             + "where source_type = ? and source_event_id = ?";
     private static final String INSERT_SOURCE_EVENT = "insert into work_order_source_event "
@@ -90,6 +92,21 @@ public class JdbcIntakeRepository implements IntakeRepository {
             throw new IllegalStateException("Failed to obtain equipment event id");
         }
         return key.longValue();
+    }
+
+    @Override
+    public void updateEquipmentEventTimes(long equipmentEventId, Instant occurredAt,
+                                          Instant receivedAt, Instant createdAt) {
+        int updated = jdbcTemplate.update(UPDATE_EQUIPMENT_EVENT_TIMES, statement -> {
+            statement.setObject(1, toLocalDateTime(occurredAt));
+            statement.setObject(2, toLocalDateTime(receivedAt));
+            statement.setObject(3, toLocalDateTime(createdAt));
+            statement.setLong(4, equipmentEventId);
+        });
+        if (updated != 1) {
+            throw new IllegalStateException("Failed to update equipment event times: id="
+                    + equipmentEventId + ", updated=" + updated);
+        }
     }
 
     @Override

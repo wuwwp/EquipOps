@@ -52,6 +52,9 @@ public interface IntakeRepository {
 
     long insertEquipmentEvent(NewEquipmentEvent event);
 
+    void updateEquipmentEventTimes(long equipmentEventId, Instant occurredAt,
+                                   Instant receivedAt, Instant createdAt);
+
     Optional<ExistingEquipmentEvent> findEquipmentEvent(String sourceType, String sourceEventId);
 
     long insertSourceEvent(NewSourceEvent event);

@@ -50,6 +50,23 @@ public class InMemoryIntakeRepository implements IntakeRepository, TestTransacti
     }
 
     @Override
+    public synchronized void updateEquipmentEventTimes(long equipmentEventId, Instant occurredAt,
+                                                       Instant receivedAt, Instant createdAt) {
+        StoredEquipmentEvent stored = eventsById.get(equipmentEventId);
+        if (stored == null) {
+            throw new IllegalStateException("Equipment event not found: id=" + equipmentEventId);
+        }
+        NewEquipmentEvent current = stored.event();
+        NewEquipmentEvent updated = new NewEquipmentEvent(
+                current.equipmentId(), current.sourceType(), current.sourceEventId(),
+                current.eventType(), occurredAt, current.payloadJson(), current.payloadHash(),
+                receivedAt, createdAt);
+        StoredEquipmentEvent updatedStored = new StoredEquipmentEvent(stored.id(), updated);
+        eventsById.put(equipmentEventId, updatedStored);
+        eventsBySource.put(updated.sourceType() + ":" + updated.sourceEventId(), updatedStored);
+    }
+
+    @Override
     public synchronized Optional<ExistingEquipmentEvent> findEquipmentEvent(String sourceType, String sourceEventId) {
         StoredEquipmentEvent stored = eventsBySource.get(sourceType + ":" + sourceEventId);
         if (stored == null) {
@@ -156,6 +173,10 @@ public class InMemoryIntakeRepository implements IntakeRepository, TestTransacti
 
     public synchronized List<SourceEventRecord> sourceEvents() {
         return sourceEventsById.values().stream().map(StoredSourceEvent::toRecord).toList();
+    }
+
+    public synchronized List<Instant> sourceEventCreatedAtTimes() {
+        return sourceEventsById.values().stream().map(StoredSourceEvent::createdAt).toList();
     }
 
     @Override

@@ -14,21 +14,54 @@ import com.equipops.inventory.InventoryRepository.ReservationRecord;
  */
 public final class ReservationSnapshotHolder {
 
+    private enum State {
+        NOT_CAPTURED,
+        MISSING,
+        PRESENT
+    }
+
     private ReservationRecord snapshot;
-    private boolean captured;
+    private State state = State.NOT_CAPTURED;
 
     public void capture(ReservationRecord snapshot) {
         java.util.Objects.requireNonNull(snapshot, "snapshot");
-        if (!captured) {
+        if (state == State.NOT_CAPTURED) {
             this.snapshot = snapshot;
-            this.captured = true;
+            this.state = State.PRESENT;
         }
     }
 
-    public ReservationRecord getOrCapture(Supplier<ReservationRecord> loader) {
-        if (!captured) {
-            capture(loader.get());
+    public void captureMissing() {
+        if (state == State.NOT_CAPTURED) {
+            this.snapshot = null;
+            this.state = State.MISSING;
+        }
+    }
+
+    public boolean isCaptured() {
+        return state != State.NOT_CAPTURED;
+    }
+
+    public boolean isMissing() {
+        return state == State.MISSING;
+    }
+
+    public ReservationRecord snapshot() {
+        if (state != State.PRESENT) {
+            throw new IllegalStateException("Reservation snapshot is not present");
         }
         return snapshot;
+    }
+
+    public ReservationRecord getOrCapture(Supplier<ReservationRecord> loader) {
+        if (state == State.NOT_CAPTURED) {
+            ReservationRecord loaded = loader.get();
+            if (loaded == null) {
+                captureMissing();
+            } else {
+                capture(loaded);
+            }
+        }
+        return state == State.PRESENT ? snapshot : null;
     }
 }

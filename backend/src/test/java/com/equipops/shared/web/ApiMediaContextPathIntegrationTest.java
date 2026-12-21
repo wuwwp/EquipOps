@@ -29,6 +29,7 @@ import com.equipops.shared.security.Role;
 import com.equipops.testsupport.InMemoryCatalogRepository;
 import com.equipops.testsupport.InMemoryIdempotencyStore;
 import com.equipops.testsupport.InMemoryInventoryRepository;
+import com.equipops.testsupport.InMemoryRepairRepository;
 import com.equipops.testsupport.InMemoryUserRepository;
 import com.equipops.testsupport.InMemoryWorkOrderRepository;
 import com.equipops.testsupport.MutableClock;
@@ -74,6 +75,9 @@ class ApiMediaContextPathIntegrationTest {
     private InMemoryInventoryRepository inventoryRepository;
 
     @Autowired
+    private InMemoryRepairRepository repairRepository;
+
+    @Autowired
     private InMemoryIdempotencyStore idempotencyStore;
 
     @Autowired
@@ -88,6 +92,7 @@ class ApiMediaContextPathIntegrationTest {
     @MockitoBean
     private JdbcTemplate jdbcTemplate;
 
+    private long operatorId;
     private long technicianId;
     private long supervisorId;
     private String technicianToken;
@@ -100,10 +105,11 @@ class ApiMediaContextPathIntegrationTest {
         userRepository.clear();
         workOrderRepository.clear();
         inventoryRepository.clear();
+        repairRepository.clear();
         idempotencyStore.clear();
         auditRecorder.clear();
 
-        long operatorId = userRepository.addUser(
+        operatorId = userRepository.addUser(
                 "operator1", "演示操作工", "DemoPass123", Role.OPERATOR, "workshop_1", true);
         technicianId = userRepository.addUser(
                 "technician1", "演示维修工", "DemoPass123", Role.TECHNICIAN, "workshop_1", true);
@@ -202,6 +208,37 @@ class ApiMediaContextPathIntegrationTest {
         assertThat(auditRecorder.entries()).hasSize(1);
     }
 
+    @Test
+    void nonRootContextPathRepairRecordPutRejectsNonJsonEmptyBodyBeforeClaim() throws Exception {
+        seedOrder(503L, "in_progress", technicianId, operatorId);
+        repairRepository.seedCycle(1L, 503L, 1, T0.minusSeconds(60), null, 0L, false, T0);
+        String path = CONTEXT + "/api/work-orders/%35%30%33/repair-record";
+        String key = "ctx-repair-record-415-0001";
+        int claimsBefore = idempotencyStore.claimCalls();
+
+        HttpResponse<String> unsupported = sendMethod("PUT", path, "", "text/plain",
+                "application/json", technicianToken, key);
+        assertThat(unsupported.statusCode()).isEqualTo(415);
+        assertError(unsupported, "UNSUPPORTED_MEDIA_TYPE");
+        assertThat(idempotencyStore.claimCalls()).isEqualTo(claimsBefore);
+        assertThat(idempotencyStore.allRecords()).isEmpty();
+        assertThat(repairRepository.allRepairRecords()).isEmpty();
+        assertThat(auditRecorder.entries()).isEmpty();
+        assertThat(workOrderRepository.findByIdForUpdate(503L).orElseThrow().status())
+                .isEqualTo("in_progress");
+
+        String body = "{\"cause\":\"原因\",\"measures\":\"措施\",\"test_result\":\"结果\","
+                + "\"labor_hours\":\"1.00\"}";
+        HttpResponse<String> saved = sendMethod("PUT", path, body, "application/json",
+                "application/json", technicianToken, key);
+        assertThat(saved.statusCode()).isEqualTo(200);
+        assertThat(saved.headers().firstValue("Idempotent-Replay")).isEmpty();
+        assertThat(repairRepository.allRepairRecords()).hasSize(1);
+        assertThat(auditRecorder.entries()).hasSize(1);
+        assertThat(idempotencyStore.allRecords()).anyMatch(record ->
+                record.idempotencyKey().equals(key) && "completed".equals(record.state()));
+    }
+
     private void assertNoSideEffects(long workOrderId, String expectedStatus) {
         assertThat(workOrderRepository.findById(workOrderId).orElseThrow().status())
                 .isEqualTo(expectedStatus);
@@ -232,6 +269,12 @@ class ApiMediaContextPathIntegrationTest {
 
     private HttpResponse<String> send(String path, String body, String contentType,
                                       String accept, String token, String key) throws Exception {
+        return sendMethod("POST", path, body, contentType, accept, token, key);
+    }
+
+    private HttpResponse<String> sendMethod(String method, String path, String body,
+                                            String contentType, String accept,
+                                            String token, String key) throws Exception {
         HttpRequest.Builder builder = HttpRequest.newBuilder(
                         URI.create("http://localhost:" + port + path))
                 .header("Idempotency-Key", key)
@@ -242,7 +285,7 @@ class ApiMediaContextPathIntegrationTest {
         if (accept != null) {
             builder.header("Accept", accept);
         }
-        builder.POST(body == null
+        builder.method(method, body == null
                 ? HttpRequest.BodyPublishers.noBody()
                 : HttpRequest.BodyPublishers.ofString(body, StandardCharsets.UTF_8));
         return httpClient.send(builder.build(), HttpResponse.BodyHandlers.ofString());

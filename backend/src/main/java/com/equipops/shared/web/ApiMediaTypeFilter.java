@@ -68,13 +68,13 @@ public class ApiMediaTypeFilter extends OncePerRequestFilter {
             route("POST", "/api/work-orders/{id}/start"),
             route("POST", "/api/work-orders/{id}/pause"),
             route("POST", "/api/work-orders/{id}/continue-repair"),
-            route("POST", "/api/work-orders/{id}/repair-record"),
+            route("PUT", "/api/work-orders/{id}/repair-record"),
             route("POST", "/api/work-orders/{id}/acceptance"),
             route("POST", "/api/work-orders/{id}/cancel"),
             route("POST", "/api/work-orders/{id}/reservations"),
             route("POST", "/api/integrations/alarms"),
             route("POST", "/api/equipment/{id}/simulated-alarms"),
-            route("POST", "/api/source-events/{id}/dedup-review"),
+            route("POST", "/api/source-events/{event_row_id}/dedup-review"),
             route("POST", "/api/spare-parts/{id}/receive"),
             route("POST", "/api/reservations/{id}/issue"),
             route("POST", "/api/reservations/{id}/return"));
@@ -86,12 +86,18 @@ public class ApiMediaTypeFilter extends OncePerRequestFilter {
             route("POST", "/api/reservations/{id}/release"));
 
     private static final Pattern QVALUE_PATTERN = Pattern.compile(
-            "^(?:0(?:\\.\\d{0,3})?|1(?:\\.0{0,3})?)$");
+            "^(?:0(?:\\.[0-9]{0,3})?|1(?:\\.0{0,3})?)$");
 
     private final JsonMapper jsonMapper;
 
     public ApiMediaTypeFilter(JsonMapper jsonMapper) {
         this.jsonMapper = jsonMapper;
+    }
+
+    public static List<String> registeredJsonBodyRoutes() {
+        return JSON_BODY_ROUTES.stream()
+                .map(route -> route.method() + " " + route.pattern().getPatternString())
+                .toList();
     }
 
     @Override
@@ -148,6 +154,12 @@ public class ApiMediaTypeFilter extends OncePerRequestFilter {
             if (headerValue == null) {
                 continue;
             }
+            // Validate the raw RFC 9110 syntax before Spring normalizes the
+            // header: Spring accepts quoted q values and quoted-pair escapes,
+            // whereas Accept weights must be bare qvalue tokens.
+            if (!isValidRawAcceptHeader(headerValue)) {
+                return false;
+            }
             List<MediaType> parsed;
             try {
                 // Parse each header value on its own, matching Spring MVC's
@@ -195,6 +207,174 @@ public class ApiMediaTypeFilter extends OncePerRequestFilter {
             }
         }
         return matched && bestQuality > 0.0;
+    }
+
+    /**
+     * Strict RFC 9110 Accept list syntax check on the raw header value. Empty
+     * list elements and OWS around separators are accepted, media parameters
+     * may be tokens or quoted-strings, and q must be a single unquoted qvalue
+     * token; bare "*" and wildcard forms other than a single type wildcard or
+     * the all-wildcard range are rejected.
+     */
+    private static boolean isValidRawAcceptHeader(String value) {
+        int index = 0;
+        int length = value.length();
+        while (index < length) {
+            index = skipOws(value, index);
+            if (index >= length) {
+                break;
+            }
+            if (value.charAt(index) == ',') {
+                index++;
+                continue;
+            }
+            index = parseRawMediaRange(value, index);
+            if (index < 0) {
+                return false;
+            }
+            index = skipOws(value, index);
+            if (index < length) {
+                if (value.charAt(index) != ',') {
+                    return false;
+                }
+                index++;
+            }
+        }
+        return true;
+    }
+
+    private static int parseRawMediaRange(String value, int start) {
+        int index = start;
+        int typeEnd = parseTokenEnd(value, index);
+        if (typeEnd < 0) {
+            return -1;
+        }
+        String type = value.substring(index, typeEnd);
+        if (type.indexOf('*') >= 0 && !"*".equals(type)) {
+            return -1;
+        }
+        index = typeEnd;
+        if (index >= value.length() || value.charAt(index) != '/') {
+            return -1;
+        }
+        index++;
+        int subtypeEnd = parseTokenEnd(value, index);
+        if (subtypeEnd < 0) {
+            return -1;
+        }
+        String subtype = value.substring(index, subtypeEnd);
+        if ("*".equals(type)) {
+            if (!"*".equals(subtype)) {
+                return -1;
+            }
+        } else if (subtype.indexOf('*') >= 0 && !"*".equals(subtype)) {
+            return -1;
+        }
+        index = subtypeEnd;
+        boolean seenQ = false;
+        while (true) {
+            int afterOws = skipOws(value, index);
+            if (afterOws >= value.length() || value.charAt(afterOws) == ',') {
+                return afterOws;
+            }
+            if (value.charAt(afterOws) != ';') {
+                return -1;
+            }
+            index = skipOws(value, afterOws + 1);
+            if (index >= value.length() || value.charAt(index) == ',') {
+                return index;
+            }
+            if (value.charAt(index) == ';') {
+                continue;
+            }
+            int nameEnd = parseTokenEnd(value, index);
+            if (nameEnd < 0) {
+                return -1;
+            }
+            String name = value.substring(index, nameEnd);
+            index = nameEnd;
+            if (index >= value.length() || value.charAt(index) != '=') {
+                return -1;
+            }
+            index++;
+            if (index >= value.length()) {
+                return -1;
+            }
+            boolean quoted = value.charAt(index) == '"';
+            String parameterValue = null;
+            if (quoted) {
+                index = parseQuotedStringEnd(value, index);
+                if (index < 0) {
+                    return -1;
+                }
+            } else {
+                int valueEnd = parseTokenEnd(value, index);
+                if (valueEnd < 0) {
+                    return -1;
+                }
+                parameterValue = value.substring(index, valueEnd);
+                index = valueEnd;
+            }
+            if ("q".equalsIgnoreCase(name)) {
+                if (quoted || seenQ || parameterValue == null
+                        || !QVALUE_PATTERN.matcher(parameterValue).matches()) {
+                    return -1;
+                }
+                seenQ = true;
+            }
+        }
+    }
+
+    private static int parseTokenEnd(String value, int start) {
+        int index = start;
+        while (index < value.length() && isTokenChar(value.charAt(index))) {
+            index++;
+        }
+        return index == start ? -1 : index;
+    }
+
+    private static boolean isTokenChar(char current) {
+        if ((current >= 'a' && current <= 'z') || (current >= 'A' && current <= 'Z')
+                || (current >= '0' && current <= '9')) {
+            return true;
+        }
+        return "!#$%&'*+-.^_`|~".indexOf(current) >= 0;
+    }
+
+    private static int parseQuotedStringEnd(String value, int start) {
+        int index = start + 1;
+        while (index < value.length()) {
+            char current = value.charAt(index);
+            if (current == '\\') {
+                index++;
+                if (index >= value.length() || !isQuotedStringChar(value.charAt(index))) {
+                    return -1;
+                }
+                index++;
+            } else if (current == '"') {
+                return index + 1;
+            } else if (isQuotedStringChar(current)) {
+                index++;
+            } else {
+                return -1;
+            }
+        }
+        return -1;
+    }
+
+    private static boolean isQuotedStringChar(char current) {
+        return current == '\t' || current == ' '
+                || (current >= 0x21 && current <= 0x7E)
+                || (current >= 0x80 && current <= 0xFF);
+    }
+
+    private static int skipOws(String value, int start) {
+        int index = start;
+        while (index < value.length()
+                && (value.charAt(index) == ' ' || value.charAt(index) == '\t')) {
+            index++;
+        }
+        return index;
     }
 
     private static boolean isValidMediaRange(MediaType mediaType) {
@@ -399,11 +579,17 @@ public class ApiMediaTypeFilter extends OncePerRequestFilter {
         }
 
         @Override
+        public String getContentType() {
+            return null;
+        }
+
+        @Override
         public String getHeader(String name) {
             if (HttpHeaders.CONTENT_LENGTH.equalsIgnoreCase(name)) {
                 return "0";
             }
-            if (HttpHeaders.TRANSFER_ENCODING.equalsIgnoreCase(name)) {
+            if (HttpHeaders.TRANSFER_ENCODING.equalsIgnoreCase(name)
+                    || HttpHeaders.CONTENT_TYPE.equalsIgnoreCase(name)) {
                 return null;
             }
             return super.getHeader(name);
@@ -414,7 +600,8 @@ public class ApiMediaTypeFilter extends OncePerRequestFilter {
             if (HttpHeaders.CONTENT_LENGTH.equalsIgnoreCase(name)) {
                 return Collections.enumeration(List.of("0"));
             }
-            if (HttpHeaders.TRANSFER_ENCODING.equalsIgnoreCase(name)) {
+            if (HttpHeaders.TRANSFER_ENCODING.equalsIgnoreCase(name)
+                    || HttpHeaders.CONTENT_TYPE.equalsIgnoreCase(name)) {
                 return Collections.emptyEnumeration();
             }
             return super.getHeaders(name);

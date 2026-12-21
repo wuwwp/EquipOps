@@ -253,12 +253,19 @@ public class InventoryService {
         if (snapshotHolder == null) {
             throw new IllegalArgumentException("snapshotHolder is required");
         }
+        if (snapshotHolder.isCaptured()) {
+            return;
+        }
         int retries = 0;
         while (true) {
             try {
                 ReservationRecord snapshot = inventoryRepository.findReservationById(reservationId)
-                        .orElseThrow(() -> ApiException.notFound("预占不存在"));
-                snapshotHolder.capture(snapshot);
+                        .orElse(null);
+                if (snapshot == null) {
+                    snapshotHolder.captureMissing();
+                } else {
+                    snapshotHolder.capture(snapshot);
+                }
                 return;
             } catch (RuntimeException exception) {
                 if (!TransactionLockRetry.isRetryableLockFailure(exception)) {

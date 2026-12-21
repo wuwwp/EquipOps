@@ -63,18 +63,20 @@ class IntakeServiceTest {
     }
 
     @Test
-    void duplicateDedupKeyInsertFallsBackToExistingOpenWorkOrderMerge() {
+    void duplicateDedupKeyInsertFallsBackToExistingOpenWorkOrderMergeWithFinalLockTime() {
+        Instant finalTime = T0.plusSeconds(30);
         workOrderDelegate.seedExistingOrder(new WorkOrderRepository.WorkOrderRecord(
                 5L, "WO-20261217-0001", 100L, "air_compressor", "A", "manual_report",
                 "overheat", null, "urgent", "pending_dispatch", "CP-01-001 排气温度高", "原报修",
                 true, 1L, T0));
         RaceSimulatingWorkOrderRepository racingRepository =
-                new RaceSimulatingWorkOrderRepository(workOrderDelegate);
+                new RaceSimulatingWorkOrderRepository(workOrderDelegate, clock, finalTime);
         IntakeService service = newService(racingRepository);
 
         IntakeResult result = service.handleManualReport(
                 new IntakeActor(1L, "operator", "workshop_1"),
-                "{\"equipment_id\":100,\"fault_type_code\":\"overheat\",\"description\":\"再次报修\"}",
+                "{\"equipment_id\":100,\"fault_type_code\":\"overheat\",\"description\":\"再次报修\","
+                        + "\"is_downtime\":true}",
                 "127.0.0.1");
 
         assertThat(racingRepository.insertAttempts).isEqualTo(1);
@@ -88,18 +90,72 @@ class IntakeServiceTest {
         assertThat(result.dedupReviewReason()).isNull();
         assertThat(workOrderDelegate.allOrders()).hasSize(1);
         assertThat(workOrderDelegate.statusHistory()).isEmpty();
+        assertThat(intakeRepository.equipmentEvents()).hasSize(1);
+        InMemoryIntakeRepository.StoredEquipmentEvent equipmentEvent =
+                intakeRepository.equipmentEvents().getFirst();
+        assertThat(equipmentEvent.event().occurredAt()).isEqualTo(finalTime);
+        assertThat(equipmentEvent.event().receivedAt()).isEqualTo(finalTime);
+        assertThat(equipmentEvent.event().createdAt()).isEqualTo(finalTime);
         assertThat(intakeRepository.sourceEvents()).hasSize(1);
         assertThat(intakeRepository.sourceEvents().getFirst().workOrderId()).isEqualTo(5L);
         assertThat(intakeRepository.sourceEvents().getFirst().sourceEventId())
                 .isEqualTo(result.sourceEventId());
+        assertThat(intakeRepository.sourceEvents().getFirst().eventTime()).isEqualTo(finalTime);
+        assertThat(intakeRepository.sourceEventCreatedAtTimes()).containsExactly(finalTime);
+        assertThat(downtimeRepository.downtimes()).hasSize(1);
+        assertThat(downtimeRepository.downtimes().getFirst().startedAt()).isEqualTo(finalTime);
+        var downtimeId = downtimeRepository.downtimes().getFirst().id();
+        assertThat(downtimeRepository.links()).containsExactly(
+                new InMemoryDowntimeRepository.LinkRecord(downtimeId, 5L, "primary", finalTime));
+        assertThat(catalogRepository.findEquipmentById(100L).orElseThrow().updatedAt())
+                .isEqualTo(finalTime);
         assertThat(auditRecorder.entries()).hasSize(1);
         AuditEntry audit = auditRecorder.entries().getFirst();
         assertThat(audit.action()).isEqualTo("work_order.merged");
         assertThat(audit.objectId()).isEqualTo(5L);
+        assertThat(audit.createdAt()).isEqualTo(finalTime);
         assertThat(audit.before()).containsEntry("work_order_id", 5L)
                 .containsEntry("status", "pending_dispatch");
         assertThat(audit.after()).containsEntry("order_no", "WO-20261217-0001")
                 .containsEntry("dedup_review_status", "none");
+    }
+
+    @Test
+    void mergedReportWithDefaultOccurredAtUsesFinalTimeAfterWorkOrderLockWait() {
+        Instant finalTime = T0.plusSeconds(60);
+        InMemoryWorkOrderRepository delayedRepository =
+                new DelayingOpenLockWorkOrderRepository(clock, finalTime);
+        delayedRepository.seedExistingOrder(new WorkOrderRepository.WorkOrderRecord(
+                5L, "WO-20261217-0001", 100L, "air_compressor", "A", "manual_report",
+                "overheat", null, "urgent", "pending_dispatch", "CP-01-001 排气温度高", "原报修",
+                true, 1L, T0));
+        IntakeService service = newService(delayedRepository);
+
+        IntakeResult result = service.handleManualReport(
+                new IntakeActor(1L, "operator", "workshop_1"),
+                "{\"equipment_id\":100,\"fault_type_code\":\"overheat\",\"description\":\"缺省时间并入\","
+                        + "\"is_downtime\":true}",
+                "127.0.0.1");
+
+        assertThat(result.status()).isEqualTo(200);
+        assertThat(result.merged()).isTrue();
+        assertThat(result.workOrderId()).isEqualTo(5L);
+        assertThat(intakeRepository.equipmentEvents()).hasSize(1);
+        InMemoryIntakeRepository.StoredEquipmentEvent equipmentEvent =
+                intakeRepository.equipmentEvents().getFirst();
+        assertThat(equipmentEvent.event().occurredAt()).isEqualTo(finalTime);
+        assertThat(equipmentEvent.event().receivedAt()).isEqualTo(finalTime);
+        assertThat(equipmentEvent.event().createdAt()).isEqualTo(finalTime);
+        assertThat(intakeRepository.sourceEvents().getFirst().eventTime()).isEqualTo(finalTime);
+        assertThat(intakeRepository.sourceEventCreatedAtTimes()).containsExactly(finalTime);
+        assertThat(downtimeRepository.downtimes()).hasSize(1);
+        assertThat(downtimeRepository.downtimes().getFirst().startedAt()).isEqualTo(finalTime);
+        var downtimeId = downtimeRepository.downtimes().getFirst().id();
+        assertThat(downtimeRepository.links()).containsExactly(
+                new InMemoryDowntimeRepository.LinkRecord(downtimeId, 5L, "primary", finalTime));
+        assertThat(auditRecorder.entries()).hasSize(1);
+        assertThat(auditRecorder.entries().getFirst().action()).isEqualTo("work_order.merged");
+        assertThat(auditRecorder.entries().getFirst().createdAt()).isEqualTo(finalTime);
     }
 
     @Test
@@ -167,11 +223,16 @@ class IntakeServiceTest {
     private static final class RaceSimulatingWorkOrderRepository implements WorkOrderRepository {
 
         private final InMemoryWorkOrderRepository delegate;
+        private final MutableClock clock;
+        private final Instant raceInstant;
         private int findOpenCalls;
         private int insertAttempts;
 
-        private RaceSimulatingWorkOrderRepository(InMemoryWorkOrderRepository delegate) {
+        private RaceSimulatingWorkOrderRepository(InMemoryWorkOrderRepository delegate,
+                                                  MutableClock clock, Instant raceInstant) {
             this.delegate = delegate;
+            this.clock = clock;
+            this.raceInstant = raceInstant;
         }
 
         @Override
@@ -201,6 +262,7 @@ class IntakeServiceTest {
         @Override
         public long insert(NewWorkOrder workOrder) {
             insertAttempts++;
+            clock.setInstant(raceInstant);
             throw new DuplicateDedupKeyException(new IllegalStateException("simulated race"));
         }
 
@@ -270,6 +332,28 @@ class IntakeServiceTest {
         @Override
         public int nextOrderNoSequence(String bizDate) {
             return delegate.nextOrderNoSequence(bizDate);
+        }
+    }
+
+    private static final class DelayingOpenLockWorkOrderRepository extends InMemoryWorkOrderRepository {
+
+        private final MutableClock clock;
+        private final Instant advancedTo;
+        private boolean delayed;
+
+        private DelayingOpenLockWorkOrderRepository(MutableClock clock, Instant advancedTo) {
+            this.clock = clock;
+            this.advancedTo = advancedTo;
+        }
+
+        @Override
+        public synchronized Optional<WorkOrderRecord> findOpenByDedupKeyForUpdate(
+                long equipmentId, String faultTypeCode) {
+            if (!delayed) {
+                delayed = true;
+                clock.setInstant(advancedTo);
+            }
+            return super.findOpenByDedupKeyForUpdate(equipmentId, faultTypeCode);
         }
     }
 

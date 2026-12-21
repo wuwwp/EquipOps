@@ -116,9 +116,12 @@ class PauseBaselineMigrationUpgradeTest {
             seedSingleOrderBase(connection, 1);
             insertPause(connection, 1001L, 5001L, "2026-12-17 01:00:00.000", null);
             insertMovement(connection, 2001L, 5001L, "2026-12-17 01:00:01.000");
-            insertAudit(connection, "spare_part.issued", 5001L, "{\"movement_id\":2001}");
-            insertAudit(connection, "spare_part.issued", 5001L, "{\"movement_id\":2001}");
+            // Pause audit comes first so a wrong "ignore duplicate issue audits and
+            // rebuild normally" implementation would derive baseline 0; the correct
+            // conservative fallback on duplicate issue evidence yields max issue 2001.
             insertAudit(connection, "work_order.paused", 5001L, "{\"pause_id\":1001}");
+            insertAudit(connection, "spare_part.issued", 5001L, "{\"movement_id\":2001}");
+            insertAudit(connection, "spare_part.issued", 5001L, "{\"movement_id\":2001}");
         }, 1001L, 2001L);
     }
 

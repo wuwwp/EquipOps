@@ -14,6 +14,11 @@
 | 本地手册检索测试 | 单独 | JSONL/测试 | 测 `local_only` 手册的本地检索/展示，不计入 AI 引用正确率 |
 | 合成工单 | 二期 100 | JSONL | 增强评测 |
 
+> **测试层级与真实 MySQL 边界（第五轮 P3-03）**：
+> - **真实 MySQL / Testcontainers 用例**：仅指使用 `@Testcontainers` + `MySQLContainer("mysql:8.4")` 的 16 个测试类（`CoreDatabaseIntegrationTest`、`PauseBaselineMigrationUpgradeTest`、`AuthMySqlIntegrationTest`、`CatalogMySqlIntegrationTest`、`WorkOrderDispatchAcceptMySqlIntegrationTest`、`WorkOrderQueryMySqlIntegrationTest`、`SafetyPermitMySqlIntegrationTest`、`WorkOrderProgressMySqlIntegrationTest`、`WorkOrderAcceptanceMySqlIntegrationTest`、`WorkOrderCancelMySqlIntegrationTest`、`ManualReportMySqlIntegrationTest`、`AlarmIntakeMySqlIntegrationTest`、`SparePartsMySqlIntegrationTest`、`IdempotencyMySqlIntegrationTest`、`PauseBaselineFallbackMySqlIntegrationTest`、`LegacyFutureDowntimeUpgradeMySqlIntegrationTest`）。只有这些用例的结果能作为真实 MySQL 验证；本机无 Docker 时按 `disabledWithoutDocker` 跳过，需在带 Docker 的 Linux VM 或云 MySQL 环境执行。
+> - **内存 HTTP 集成测试**：`*HttpIntegrationTest`（如 `ManualReportHttpIntegrationTest`、`NoBodyEndpointsHttpIntegrationTest`、`ApiMediaPathIntegrationTest`、`ApiMediaContextPathIntegrationTest`、`ReservationConflictHttpIntegrationTest`、`WorkOrderProgressHttpIntegrationTest` 等）使用 `@SpringBootTest(RANDOM_PORT)` + `InMemory*` 仓储 + `TestTransactionRunner`，验证过滤器、HTTP 语义、控制器/服务编排、幂等与并发快照规则；它们**不是真实 MySQL 验证**，不得表述为 MySQL 实库通过。
+> - **单元测试**：不启动容器或数据库的 JUnit 用例（如 `IntakeServiceTest`、`IdempotencyRequestTest`、`StockLimitUnitTest` 等）。
+
 ## 2. 测试用例模板
 
 每条测试必须包含：测试编号、初始数据（设备编号、工单、库存、角色、时间点）、操作人、请求头（`Idempotency-Key`；安全许可为 `expected_version`；开工/恢复为 `expected_permit_version`）、请求参数、预期 HTTP 结果与错误码、预期工单/安全许可/停机/设备状态、预期库存（现有/预占/可用/已发料/已退库/已释放）、预期审计日志、预期通知、清理方式。E2E 写死设备编号、备件数量、时间点和最终库存。
@@ -265,6 +270,16 @@
 - **P3-01 V6 结束时间校正**：真实 MySQL V2→最新升级新增仅 `ended_at < started_at`（开始正常）与第一次校正后仍 `ended_at < started_at` 的停机记录，断言升级后 `ended_at` 精确等于校正后 `started_at`、区间非负。
 - **P3-02 许可测试矩阵补齐**：C 类非法/多余检查项分别用新键与已完成成功键返回 400、claim 次数不增、原成功记录/许可版本/审计不变且原请求精确重放；已拒绝审批项重复审批用新键与已完成成功键同样 400、claim 次数不增、最新版本与审计不变且原请求精确重放。
 
+### 6.15 第五轮审计回归（P2-01～P3-03）
+
+- **P2-01 Accept 原始语法严格校验**：过滤器在 Spring 归一化之前逐个校验原始 `Accept` 头：q 值必须为无引号 RFC 9110 qvalue token，拒绝引号包裹（`q=" 1 "`、`q="1"`、`q="0.5"`）、反斜杠/转义 q、非法精度/数值与裸 `*`（通配只能是 `type/*` 或 `*/*`）；逐头解析、重复 q、带非 q 参数范围、50 范围上限和精确 `q=0` 规则保持；非法范围与合法范围混合（如 `application/json;q=" 1 ", */*;q=0.5`）同样 406 `NOT_ACCEPTABLE`，claim 次数、业务表、审计与幂等记录均无变化，同键改合法头重试真正执行。
+- **P2-02 维修记录 PUT 路由与契约一致**：`ApiMediaTypeFilter` 的 `PUT /api/work-orders/{id}/repair-record` 登记与 Controller/OpenAPI 一致，并复核全部 18 个 JSON 请求体路由的方法与路径（含 `/api/source-events/{event_row_id}/dedup-review` 变量名精确一致）；自动化测试从 OpenAPI 提取所有带 `requestBody` 的 operation 与过滤器登记集合逐项比对 18/18；根路径、非根 context-path、编码 ID 的 PUT 空体 + 非 JSON `Content-Type` 返回 415 `UNSUPPORTED_MEDIA_TYPE`、零 claim、业务/审计不变，同键合法 JSON 重试成功。
+- **P2-03 预占快照缺失状态与幂等优先级**：`ReservationSnapshotHolder` 区分“尚未读取”“已读取但预占不存在”“已读取且存在”；claim 前 capture 对不存在预占只记录缺失状态、不提前 404；获得幂等执行权后才将缺失快照转为 404 且失败清理无残留记录；已完成成功键的不同请求哈希仍由幂等执行器优先返回 409 `IDEMPOTENCY_KEY_CONFLICT`，成功键原请求精确重放；issue/return/release 三接口分别覆盖，原有 C-03 并发、1205/1213 重试与顺序两次部分发料用例保持通过。
+- **P2-04 无 body 接口零字节屏蔽 Content-Type**：确认零字节后 `EmptyBodyRequestWrapper` 同时屏蔽 `Content-Type`（`getContentType()`、`getHeader("Content-Type")` 为 null，`getHeaders("Content-Type")` 为空枚举），四个无 body 接口交叉覆盖 `Content-Length: 0` 与 chunked 零字节 × `multipart/form-data`（无 boundary）、非法 `Content-Type`、非法 charset，均按合法空体 200 成功、幂等请求体哈希为 `null`、同键精确重放；原有非空表单/multipart/chunked 拒绝用例保持 400 `VALIDATION_ERROR` 零 claim。
+- **P3-01 唯一键冲突回查最终时间一致**：`IntakeService` 在 `active_dedup_key` 唯一键冲突后重新锁定已有开放工单、以最终锁后时间复核事件窗口，并将已写入的 `equipment_event` 的 `occurred_at`（缺省时间时）/`received_at`/`created_at` 同步为同一最终时间，再写来源事件、停机/关联与合并审计；`IntakeServiceTest` 在冲突模拟中推进时钟，断言设备事件、来源事件、停机/关联与审计时间全部等于最终时间；另覆盖真正并入已有开放工单时缺省 `occurred_at` 在工单锁等待后采用最终时间。
+- **P3-02 重复发料审计回退可区分**：`PauseBaselineMigrationUpgradeTest` 重复发料审计场景先插入暂停审计，再插入两条 `movement_id=2001` 的发料审计，使错误的“忽略重复直接正常重建”得到 0、正确的保守回退得到 2001，并断言基线为 2001。
+- **P3-03 真实 MySQL 与内存 HTTP 边界**：`docs/testing.md` §1 明确区分真实 MySQL/Testcontainers 用例与内存仓储 HTTP/单元测试，验收报告由验收方修订，本文不把内存 HTTP 测试描述为真实 MySQL 验证。
+
 ## 7. 故障注入（Agent/工具）与状态唯一断言
 
 > 注：输入防泄漏启发式（最长公共子串/shingle/标题指纹）为**可选增强**，不计入一期验收门槛（见设计基线 §11）；未实现时下表涉及 `input_redaction` 的行不适用，`input_redacted` 恒为 false，其余行与复核原因映射仍为验收门槛。
@@ -326,7 +341,7 @@
 
 ## 9. 总体通过标准（验收门槛，待执行）
 
-> 以下是冻结的验收门槛。**第一阶段核心闭环状态（2026-12-21）**：已由 #25 验收通过，第一轮独立审计 10 项与第二轮独立审计 11 项（F-01～F-11）及 R-01/R-02/R-03 冻结口径已硬化；第三轮独立审计 11 项（P1-01～P3-02）已修复并提交 `e87185e`，验收方已在本地 D 盘 Ubuntu VM 使用**未改写的仓库快照 + Docker 29.9.2 + 原版 Testcontainers + `mysql:8.4`（MySQL 8.4.13）**全量复测 `331 tests / 0 failures / 0 errors / 0 skipped`（含第三轮新增 `PauseBaselineMigrationUpgradeTest`、`LegacyFutureDowntimeUpgradeMySqlIntegrationTest` 两个 V2→最新升级用例；见验收报告 §14），本机 Windows 为 `331 tests / 0 failures / 0 errors / 73 skipped`（无 Docker），云主机真实 MySQL 8.4.13 外部实例交叉复测同为 `331/0/0/0`（使用仓库外临时适配，未提交）。第四轮独立审计 9 项（P1-01～P3-02）已修复并提交 `e53b7e6`，验收方在本地 VM 用未改写快照 + 原版 Testcontainers 全量复测 `358 tests / 0 failures / 0 errors / 0 skipped`（61 个测试类，80 个 MySQL 用例全部通过；见验收报告 §15），`contract-check` 36/20/4/27、`context-check` 231 INDEX + 28 AGENTS + 6 Context Pack、OpenAPI lint 与 strict 5/0/0/0 均通过；第四轮 6 项遗留问题经复测达到关闭条件，待 GPT 第四轮关闭确认。按四轮约定，确认前不 push、不结项。E2E-01~05、A-01、C-01~C-19、I-01~I-06、F-11 跨表回滚故障注入与固定种子随机库存属性测试通过。本文件仍保留完整产品验收口径，其中转单、附件、SLA/通知/报表、C-20、Agent/RAG、50 题评测等后置项待后续阶段执行；阶段结果见 [验收报告](../.scratch/equipops-core/phase1-core-loop-acceptance-report.md)。
+> 以下是冻结的验收门槛。**第一阶段核心闭环状态（2026-12-21）**：已由 #25 验收通过，第一轮独立审计 10 项与第二轮独立审计 11 项（F-01～F-11）及 R-01/R-02/R-03 冻结口径已硬化；第三轮独立审计 11 项（P1-01～P3-02）已修复并提交 `e87185e`，验收方已在本地 D 盘 Ubuntu VM 使用**未改写的仓库快照 + Docker 29.9.2 + 原版 Testcontainers + `mysql:8.4`（MySQL 8.4.13）**全量复测 `331 tests / 0 failures / 0 errors / 0 skipped`（含第三轮新增 `PauseBaselineMigrationUpgradeTest`、`LegacyFutureDowntimeUpgradeMySqlIntegrationTest` 两个 V2→最新升级用例；见验收报告 §14），本机 Windows 为 `331 tests / 0 failures / 0 errors / 73 skipped`（无 Docker），云主机真实 MySQL 8.4.13 外部实例交叉复测同为 `331/0/0/0`（使用仓库外临时适配，未提交）。第四轮独立审计 9 项（P1-01～P3-02）已修复并提交 `e53b7e6`，验收方在本地 VM 用未改写快照 + 原版 Testcontainers 全量复测 `358 tests / 0 failures / 0 errors / 0 skipped`（61 个测试类，80 个 MySQL 用例全部通过；见验收报告 §15），`contract-check` 36/20/4/27、`context-check` 231 INDEX + 28 AGENTS + 6 Context Pack、OpenAPI lint 与 strict 5/0/0/0 均通过；第四轮 6 项遗留问题经复测达到关闭条件，待 GPT 第四轮关闭确认。按四轮约定，确认前不 push、不结项。E2E-01~05、A-01、C-01~C-19、I-01~I-06、F-11 跨表回滚故障注入与固定种子随机库存属性测试通过。本文件仍保留完整产品验收口径，其中转单、附件、SLA/通知/报表、C-20、Agent/RAG、50 题评测等后置项待后续阶段执行；阶段结果见 [验收报告](../.scratch/equipops-core/phase1-core-loop-acceptance-report.md)。**口径说明（P3-03）**：上述“MySQL 用例”仅指 §1 列出的带 `@Testcontainers` + `MySQLContainer` 的测试类；`*HttpIntegrationTest`（如 `ManualReportHttpIntegrationTest`、`ReservationConflictHttpIntegrationTest`、`ApiMediaPathIntegrationTest` 等）使用内存仓储，与单元测试一样不属于真实 MySQL 验证，其通过只证明 HTTP/编排语义，不代表 MySQL 实库通过。
 
 - Java 规则测试 100% 通过（含 C-01~C-20、权限与工单详情投影/附件权限矩阵、基础接口权限、登录锁定第 5/6 次边界与 JWT 单数 `role`/iss/aud/轮换、SLA、通知、报表、库存不变量 I-01~I-06、预占工单状态限制、期初库存由 receive 建立、退库上限/释放后退库、取消自动退库覆盖 issued/released、暂停闭合且保留快照、全写操作幂等 + 租约 fencing + 失败清理 owner_token 约束 + multipart 对账/缺失、补货、安全许可初始 version=0/逐项审批/状态限制/版本、返工重新开工、转单（含遗留预占保留与继续发料）、歧义故障类型拒绝/疑似重复裁决、取消状态限制与终态停机约束、停机 primary 提升/停机结束语义/设备状态、维修周期方案 B 与周期 started_at、操作工查预占、人工报修事件落库、Agent 复核状态机/重开/并发、evidence_label→复核原因唯一映射、AI 前置与后置 allowlist 校验 fail closed（含摘录子串、normalized_text 复验、citations ⊆ sent_chunks）、excerpt_hash 完整性）。输入防泄漏启发式测试为可选增强，不计入验收门槛。
 - 5 个 E2E 场景 + 单独待审批测试 A-01 100% 通过（固定数据、最终状态/库存/审计/通知断言）。
@@ -339,7 +354,7 @@
 
 ## 10. 怎么跑
 
-- Java：`mvn test`；集成测试脚本跑 5 个 E2E + A-01；MySQL 8.4 实库用 Testcontainers（2C4G VM 上 Docker）或云 MySQL。
+- Java：`mvn test`；集成测试脚本跑 5 个 E2E + A-01；MySQL 8.4 实库用 Testcontainers（2C4G VM 上 Docker）或云 MySQL。注意：`*MySqlIntegrationTest` 与 `PauseBaselineMigrationUpgradeTest` 等 `@Testcontainers` 用例才是真实 MySQL 验证（本机无 Docker 时 skipped）；`*HttpIntegrationTest` 使用内存仓储，不连接 MySQL。
 - Python：`pytest` + `eval.py`（50 条 AI 题 + 本地手册检索测试），输出 JSON 报告。
 - 一键演示：`docker compose up` → `scripts/seed` → `scripts/simulate_alarm` → `scripts/eval`。
 
