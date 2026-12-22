@@ -1,8 +1,8 @@
 # EquipOps 设计基线
 
-> 状态：**设计基线 v14（冻结）**。第一阶段 Java 后端核心闭环已按 #01~#25 落地并验收通过（36 接口、24 张核心表、301 测试：本机 230 通过/71 个 MySQL 用例跳过，71 个 MySQL 用例在独立 Linux 环境真实 MySQL 8.4.13 全部通过；含 V2 幂等作用域 ASCII 二进制排序规则迁移、V3 第二轮审计修复与第一轮/第二轮独立审计硬化 F-01～F-11、R-01～R-03；见 [验收报告](../.scratch/equipops-core/phase1-core-loop-acceptance-report.md)）；本文保留全量产品设计基线，未实现的前端、Python Agent、附件、转单、更正、通知、SLA 计算、报表、设备履历等后置能力见 [架构研究](research/core-architecture.md) §1.2 与 [README 当前实现状态](../README.md)。
+> 状态：**设计基线 v14（冻结）**。第一阶段 Java 后端核心闭环已按 #01~#25 落地并验收通过（36 接口、24 张核心表、61 个测试类/367 个自动化测试：本机 Windows 287 通过/80 个真实 MySQL 用例跳过；验收方在独立 Linux VM 用 MySQL 8.4.13 全量复测 367/0/0/0、0 skipped；迁移 V1～V6 含 V2 幂等作用域 ASCII 二进制排序规则、V3 第二轮审计修复、V4 按审计证据重建暂停发料基线、V5 状态历史非负约束与清理、V6 旧版未来/负区间停机校正；第一轮 10 项、第二轮 F-01～F-11、第三轮 11 项、第四轮 9 项及第五轮关闭确认问题全部关闭，R-01～R-03 口径保持冻结；见 [验收报告](../.scratch/equipops-core/phase1-core-loop-acceptance-report.md) §14～§17）；本文保留全量产品设计基线，未实现的前端、Python Agent、附件、转单、更正、通知、SLA 计算、报表、设备履历等后置能力见 [架构研究](research/core-architecture.md) §1.2 与 [README 当前实现状态](../README.md)。
 >
-> 更新：2026-12-19
+> 更新：2026-12-22
 
 ## 1. 范围
 

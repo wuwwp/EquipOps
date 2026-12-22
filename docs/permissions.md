@@ -1,6 +1,6 @@
 # EquipOps 角色权限矩阵（一期 v14）
 
-> 配套：[设计基线](design.md)、[领域数据模型](domain-model.md)、[API 契约](api.md)、[SLA、通知与报表口径](operations-rules.md)、[测试设计](testing.md)。**第一阶段范围注记（2026-12-20）**：Java 核心闭环已按 #01~#25 验收；附件上传/下载、转单申请/审批、更正、通知标记、报表、AI 复核/重开与设备履历读取等权限行随对应功能后置，第一阶段不实现；第一阶段已实现接口的权限以 `openapi/equipops-v1.yaml`、`docs/contracts/phase1-decisions.md` 与后端校验为准。
+> 配套：[设计基线](design.md)、[领域数据模型](domain-model.md)、[API 契约](api.md)、[SLA、通知与报表口径](operations-rules.md)、[测试设计](testing.md)。**第一阶段范围注记（2026-12-20）**：Java 核心闭环已按 #01~#25 验收；附件上传/下载、转单申请/审批、更正、通知标记、报表、AI 复核/重开与设备履历读取等权限行随对应功能后置，第一阶段不实现；第一阶段已实现接口的权限以 `openapi/equipops-v1.yaml`、`docs/contracts/phase1-decisions.md` 与后端校验为准。下表角色职责为全量产品口径，涉及后置功能的权限行随对应阶段接入。
 
 ## 1. 角色
 
