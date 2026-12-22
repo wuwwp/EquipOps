@@ -468,4 +468,17 @@ GPT 对 `d712c76..f0f4a39` 的独立只读关闭确认结论为**不通过**：�
 ### 16.4 结论与后续
 
 - 关闭确认发现的 4 项 P2、3 项 P3 均已实现并有对应回归测试；验收方在 Windows static/strict 与本地 VM 未改写快照原版 Testcontainers 全量（61 类 / 367 用例 / 0 failures / 0 errors / 0 skipped）上复测通过。
-- 下一步：由 GPT 对提交 `b33b0be` 与本报告 §16（含 §15.3/§15.4 更正）再次做只读关闭确认；确认通过前维持不 push、不结项。若再发现问题，继续修复并复测后追加 §17。
+- 后续（2026-12-22 更新）：GPT 已对 `b33b0be` 与本报告 §16（HEAD `2c3e214`）完成独立只读关闭确认并结论通过，详见 §17；四轮审计闭环完成，解除此前等待 GPT 关闭确认的限制。
+
+## 17. 第五轮独立只读关闭确认通过（2026-12-22，基于 `2c3e214`）
+
+GPT 对 `f0f4a39..2c3e214` 的提交差异、生产源码、回归测试、依赖源码及现有 Surefire 报告做独立只读关闭确认，结论为**通过**：
+
+- 本轮 7 项（4 项 P2、3 项 P3）全部关闭：Accept 原始语法严格校验、`repair-record` PUT 路由与 OpenAPI 18/18 自动一致性、预占缺失快照与幂等冲突优先级、无 body 零字节屏蔽 Content-Type（24 组组合）、唯一键冲突分支单套时间、V4 重复发料审计区分度、验收证据分类纠正。
+- 历轮遗留全部关闭：第四轮 9/9、第三轮 11/11 达到关闭条件（含此前仍部分关闭的第四轮 4 项与第三轮遗留 3 项）；未发现新的 P0～P3 问题。
+- 独立复核证据：`git diff --check f0f4a39..2c3e214` 通过；context-check 233 INDEX + 28 AGENTS + 6 Context Pack；contract-check 36 operations / 20 idempotent writes / 4 role projections / 27 error codes；Controller 与 OpenAPI 36/36、JSON 请求体过滤器与 OpenAPI 18/18、全部写路由与过滤器登记 22/22 一致。
+- 测试层级与计数核对一致：第四轮基线 61 类 / 358 用例（16 类 80 MySQL + 18 类 150 内存 HTTP + 27 类 128 其他），第五轮 61 类 / 367 用例（16 类 80 MySQL + 18 类 157 内存 HTTP + 27 类 130 其他）；本机第五轮 287 通过、80 跳过；验收方 VM 原版 Testcontainers 全量 367/0/0/0 见 §16.3。
+- 冻结契约未变：V1～V6 迁移目录 Git tree 在基线、修复提交、当前 HEAD 均为 `beb4b88cc852d9bd8985b0ca0c3ed222ca281146`，OpenAPI 未修改；R-01/R-02/R-03 保持冻结规则。
+- 保留限制与披露：GPT 本轮未重新执行 VM 或 Maven 测试（采用 §16.3 验收方 VM 证据）；`JdbcIntakeRepository.updateEquipmentEventTimes` 唯一键冲突分支仍缺真实 MySQL 动态执行证据，仅内存模拟单测与静态核对（§16.3 已如实披露）；本机契约测试 XML 未记录 `contract.strict=true`，但 18/18 新增断言不依赖该开关且独立全量比对 36 个 operation 一致，不影响关闭结论。
+
+**最终裁定：四轮独立审计闭环完成；第四轮 9/9、第三轮 11/11 关闭，无新增 P0～P3；验收结论通过，可解除不推送、不结项限制。**
