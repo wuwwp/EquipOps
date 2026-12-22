@@ -29,6 +29,8 @@ import com.equipops.shared.canonical.HashService;
 import com.equipops.shared.security.Role;
 import com.equipops.testsupport.MutableClock;
 import com.equipops.testsupport.MySqlTestSupport;
+import com.equipops.testsupport.JsonAssertions;
+import com.equipops.testsupport.JdbcRowAssertions;
 
 /**
  * Real MySQL 8.4 verification of dispatch and accept transitions: row locking,
@@ -92,7 +94,7 @@ class WorkOrderDispatchAcceptMySqlIntegrationTest extends MySqlTestSupport {
         assertThat(dispatchedBody.keySet()).containsExactlyInAnyOrder(
                 "work_order_id", "order_no", "status", "assigned_to",
                 "assigned_at", "accepted_at", "updated_at");
-        assertFields(dispatchedBody,
+        JsonAssertions.assertFields(dispatchedBody,
                 "work_order_id", workOrderId, "order_no", "WO-20261217-0001",
                 "status", "assigned", "assigned_to", technicianId,
                 "assigned_at", "2026-12-17T01:00:00Z", "accepted_at", null,
@@ -100,7 +102,7 @@ class WorkOrderDispatchAcceptMySqlIntegrationTest extends MySqlTestSupport {
 
         Map<String, Object> workOrder = jdbcTemplate.queryForMap(
                 "select * from work_order where id = ?", workOrderId);
-        assertFields(workOrder,
+        JdbcRowAssertions.assertFields(workOrder,
                 "status", "assigned", "assigned_to", technicianId,
                 "assigned_by", supervisorId, "assigned_at", T0,
                 "accepted_at", null, "updated_at", T0,
@@ -110,29 +112,29 @@ class WorkOrderDispatchAcceptMySqlIntegrationTest extends MySqlTestSupport {
         List<Map<String, Object>> histories = historyRows(workOrderId);
         assertThat(histories).hasSize(2);
         Map<String, Object> firstHistory = histories.get(0);
-        assertFields(firstHistory,
+        JdbcRowAssertions.assertFields(firstHistory,
                 "from_status", null, "to_status", "pending_dispatch",
                 "operator_id", operatorId, "entered_at", T0, "left_at", T0);
         Map<String, Object> secondHistory = histories.get(1);
-        assertFields(secondHistory,
+        JdbcRowAssertions.assertFields(secondHistory,
                 "from_status", "pending_dispatch", "to_status", "assigned",
                 "operator_id", supervisorId, "reason", null,
                 "entered_at", T0, "left_at", null);
 
         Map<String, Object> dispatchAudit = jdbcTemplate.queryForMap(
                 "select * from audit_log where action = 'work_order.dispatched' and object_id = ?", workOrderId);
-        assertFields(dispatchAudit,
+        JdbcRowAssertions.assertFields(dispatchAudit,
                 "actor_id", supervisorId, "actor_role", "supervisor",
                 "object_type", "work_order", "trace_id", "trace-mysql-dispatch-0001",
                 "created_at", T0);
         assertThat((String) dispatchAudit.get("ip")).isNotBlank();
         Map<String, Object> dispatchBefore = parseJson(dispatchAudit.get("before"));
         assertThat(dispatchBefore).containsEntry("status", "pending_dispatch");
-        assertThat(dispatchBefore.get("assigned_to")).isNull();
+        assertThat(dispatchBefore).containsEntry("assigned_to", null);
         Map<String, Object> dispatchAfter = parseJson(dispatchAudit.get("after"));
         assertThat(dispatchAfter.keySet()).containsExactlyInAnyOrder(
                 "status", "assigned_to", "assigned_by", "assigned_at");
-        assertFields(dispatchAfter,
+        JsonAssertions.assertFields(dispatchAfter,
                 "status", "assigned", "assigned_to", technicianId,
                 "assigned_by", supervisorId, "assigned_at", "2026-12-17T01:00:00Z");
 
@@ -140,7 +142,7 @@ class WorkOrderDispatchAcceptMySqlIntegrationTest extends MySqlTestSupport {
                 "select * from idempotency_record where actor_id = ? "
                         + "and endpoint = 'POST /api/work-orders/{id}/dispatch' "
                         + "and idempotency_key = 'mysql-dispatch-0001'", supervisorId);
-        assertFields(dispatchIdempotency,
+        JdbcRowAssertions.assertFields(dispatchIdempotency,
                 "state", "completed", "response_status", 200,
                 "completed_at", T0, "expires_at", T0.plusSeconds(86400));
         assertThat(dispatchIdempotency.get("request_hash")).isEqualTo(
@@ -174,14 +176,14 @@ class WorkOrderDispatchAcceptMySqlIntegrationTest extends MySqlTestSupport {
         assertThat(acceptedBody.keySet()).containsExactlyInAnyOrder(
                 "work_order_id", "order_no", "status", "assigned_to",
                 "assigned_at", "accepted_at", "updated_at");
-        assertFields(acceptedBody,
+        JsonAssertions.assertFields(acceptedBody,
                 "status", "accepted", "assigned_to", technicianId,
                 "assigned_at", "2026-12-17T01:00:00Z", "accepted_at", "2026-12-17T01:00:00Z",
                 "updated_at", "2026-12-17T01:00:00Z");
 
         Map<String, Object> acceptedOrder = jdbcTemplate.queryForMap(
                 "select * from work_order where id = ?", workOrderId);
-        assertFields(acceptedOrder,
+        JdbcRowAssertions.assertFields(acceptedOrder,
                 "status", "accepted", "assigned_to", technicianId,
                 "accepted_at", T0, "updated_at", T0,
                 "response_sla_result", "pending");
@@ -190,19 +192,19 @@ class WorkOrderDispatchAcceptMySqlIntegrationTest extends MySqlTestSupport {
         assertThat(historiesAfterAccept).hasSize(3);
         assertThat(timestamp(historiesAfterAccept.get(1).get("left_at"))).isEqualTo(T0);
         Map<String, Object> acceptedHistory = historiesAfterAccept.get(2);
-        assertFields(acceptedHistory,
+        JdbcRowAssertions.assertFields(acceptedHistory,
                 "from_status", "assigned", "to_status", "accepted",
                 "operator_id", technicianId, "entered_at", T0, "left_at", null);
 
         Map<String, Object> acceptAudit = jdbcTemplate.queryForMap(
                 "select * from audit_log where action = 'work_order.accepted' and object_id = ?", workOrderId);
-        assertFields(acceptAudit,
+        JdbcRowAssertions.assertFields(acceptAudit,
                 "actor_id", technicianId, "actor_role", "technician",
                 "object_type", "work_order", "trace_id", "trace-mysql-accept-0001",
                 "created_at", T0);
         Map<String, Object> acceptBefore = parseJson(acceptAudit.get("before"));
         assertThat(acceptBefore).containsEntry("status", "assigned");
-        assertThat(acceptBefore.get("accepted_at")).isNull();
+        assertThat(acceptBefore).containsEntry("accepted_at", null);
         Map<String, Object> acceptAfter = parseJson(acceptAudit.get("after"));
         assertThat(acceptAfter).containsEntry("status", "accepted");
         assertThat(acceptAfter.get("accepted_at")).isEqualTo("2026-12-17T01:00:00Z");
@@ -211,7 +213,7 @@ class WorkOrderDispatchAcceptMySqlIntegrationTest extends MySqlTestSupport {
                 "select * from idempotency_record where actor_id = ? "
                         + "and endpoint = 'POST /api/work-orders/{id}/accept' "
                         + "and idempotency_key = 'mysql-accept-0001'", technicianId);
-        assertFields(acceptIdempotency,
+        JdbcRowAssertions.assertFields(acceptIdempotency,
                 "state", "completed", "response_status", 200, "completed_at", T0);
         assertThat(acceptIdempotency.get("request_hash")).isEqualTo(
                 HashService.requestHash("POST", acceptPath, null, null));
@@ -300,7 +302,7 @@ class WorkOrderDispatchAcceptMySqlIntegrationTest extends MySqlTestSupport {
         assertError(otherTechnician, 404, "NOT_FOUND");
         Map<String, Object> afterOtherTechnician = jdbcTemplate.queryForMap(
                 "select status, assigned_to, accepted_at from work_order where id = ?", workOrderId);
-        assertFields(afterOtherTechnician,
+        JdbcRowAssertions.assertFields(afterOtherTechnician,
                 "status", "assigned",
                 "assigned_to", technicianId,
                 "accepted_at", null);
@@ -360,12 +362,12 @@ class WorkOrderDispatchAcceptMySqlIntegrationTest extends MySqlTestSupport {
         Map<String, Object> rejectAcceptAudit = jdbcTemplate.queryForMap(
                 "select * from audit_log where action = 'work_order.transition_rejected' "
                         + "and object_id = ? order by id desc limit 1", workOrderId);
-        assertFields(rejectAcceptAudit,
+        JdbcRowAssertions.assertFields(rejectAcceptAudit,
                 "actor_id", technicianId,
                 "actor_role", "technician",
                 "object_type", "work_order");
         assertThat(parseJson(rejectAcceptAudit.get("before")).get("status")).isEqualTo("accepted");
-        assertFields(parseJson(rejectAcceptAudit.get("after")),
+        JsonAssertions.assertFields(parseJson(rejectAcceptAudit.get("after")),
                 "attempted_action", "accept",
                 "expected_from", "assigned",
                 "to_status", null,
@@ -424,7 +426,7 @@ class WorkOrderDispatchAcceptMySqlIntegrationTest extends MySqlTestSupport {
 
         Map<String, Object> order = jdbcTemplate.queryForMap(
                 "select status, assigned_to, accepted_at from work_order where id = ?", workOrderId);
-        assertFields(order, "status", "accepted", "assigned_to", technicianId, "accepted_at", T0);
+        JdbcRowAssertions.assertFields(order, "status", "accepted", "assigned_to", technicianId, "accepted_at", T0);
         assertThat(historyRows(workOrderId)).hasSize(3);
         assertThat(countWhere("work_order_status_history",
                 "work_order_id = " + workOrderId + " and to_status = 'accepted'")).isEqualTo(1);
@@ -459,7 +461,7 @@ class WorkOrderDispatchAcceptMySqlIntegrationTest extends MySqlTestSupport {
                 jsonMapper.writeValueAsString(body), operatorToken,
                 "mysql-create-" + faultTypeCode + "-" + equipmentId, Map.of());
         assertThat(response.statusCode()).isEqualTo(201);
-        return ((Number) json(response).get("work_order_id")).longValue();
+        return longValue(json(response), "work_order_id");
     }
 
     private void insertTechnician(String username, String displayName, boolean enabled) {
@@ -483,36 +485,6 @@ class WorkOrderDispatchAcceptMySqlIntegrationTest extends MySqlTestSupport {
     private Map<String, Object> assertJson(HttpResponse<String> response, int status) {
         assertThat(response.statusCode()).isEqualTo(status);
         return json(response);
-    }
-
-    private void assertError(HttpResponse<String> response, int status, String code, String label) {
-        assertThat(response.statusCode()).as(label).isEqualTo(status);
-        assertThat(json(response).get("code")).as(label).isEqualTo(code);
-    }
-
-    private void assertFields(Map<String, Object> actual, Object... keyValues) {
-        for (int index = 0; index < keyValues.length; index += 2) {
-            String key = (String) keyValues[index];
-            Object expected = keyValues[index + 1];
-            Object value = actual.get(key);
-            if (expected == null) {
-                assertThat(value).as(key).isNull();
-            } else if (expected instanceof Boolean expectedFlag) {
-                assertThat(flag(value)).as(key).isEqualTo(expectedFlag);
-            } else if (expected instanceof Instant instant) {
-                assertThat(timestamp(value)).as(key).isEqualTo(instant);
-            } else if (expected instanceof Number expectedNumber && value instanceof Number valueNumber
-                    && isIntegral(expectedNumber) && isIntegral(valueNumber)) {
-                assertThat(valueNumber.longValue()).as(key).isEqualTo(expectedNumber.longValue());
-            } else {
-                assertThat(actual).containsEntry(key, expected);
-            }
-        }
-    }
-
-    private static boolean isIntegral(Number number) {
-        return number instanceof Byte || number instanceof Short
-                || number instanceof Integer || number instanceof Long;
     }
 
     @TestConfiguration(proxyBeanMethods = false)

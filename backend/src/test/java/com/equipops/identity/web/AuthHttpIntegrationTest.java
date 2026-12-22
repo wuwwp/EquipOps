@@ -42,6 +42,7 @@ import com.equipops.testsupport.MutableClock;
 import com.equipops.testsupport.NoOpTransactionManager;
 import com.equipops.testsupport.RecordingAuditRecorder;
 import com.equipops.testsupport.TestTransactionRunner;
+import com.equipops.testsupport.JsonAssertions;
 
 @SpringBootTest(
         webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT,
@@ -94,14 +95,14 @@ class AuthHttpIntegrationTest extends HttpTestSupport {
         assertThat(login.headers().firstValue("Referrer-Policy")).isPresent();
         Map<String, Object> body = json(login);
         assertThat(body.keySet()).containsExactlyInAnyOrder("access_token", "token_type", "expires_in", "user");
-        assertFields(body, "token_type", "Bearer");
+        JsonAssertions.assertFields(body, "token_type", "Bearer");
         assertThat(intValue(body, "expires_in")).isEqualTo(1800);
         String token = stringValue(body, "access_token");
         assertThat(token).isNotBlank();
         Map<String, Object> user = map(body.get("user"));
         assertThat(user.keySet()).containsExactlyInAnyOrder("id", "username", "display_name", "role", "workshop");
         assertThat(longValue(user, "id")).isEqualTo(userId);
-        assertFields(user, "username", "http_ok", "display_name", "演示维修工",
+        JsonAssertions.assertFields(user, "username", "http_ok", "display_name", "演示维修工",
                 "role", "technician", "workshop", "workshop_1");
         Jwt jwt = jwtDecoder.decode(token);
         assertThat(jwt.getHeaders()).containsEntry("alg", "HS256");
@@ -113,7 +114,7 @@ class AuthHttpIntegrationTest extends HttpTestSupport {
         assertThat(me.headers().firstValue("Set-Cookie")).isEmpty();
         Map<String, Object> meBody = json(me);
         assertThat(meBody.keySet()).containsExactlyInAnyOrder("id", "username", "display_name", "role", "workshop");
-        assertFields(meBody, "username", "http_ok", "display_name", "演示维修工",
+        JsonAssertions.assertFields(meBody, "username", "http_ok", "display_name", "演示维修工",
                 "role", "technician", "workshop", "workshop_1");
     }
 
@@ -179,14 +180,23 @@ class AuthHttpIntegrationTest extends HttpTestSupport {
 
     @Test
     void invalidLoginRequestsReturn400ValidationErrorEnvelope() throws Exception {
-        List<String> invalidBodies = List.of(
-                credentials("BadUser", PASSWORD),
-                credentials("http_ok", "short"),
-                "{\"username\":\"http_ok\",\"password\":\"" + PASSWORD + "\",\"extra\":true}",
-                "{\"username\":\"http_ok\"}",
-                "{");
-        for (String invalidBody : invalidBodies) {
-            assertErrorEnvelope(postLogin(invalidBody, Map.of()), 400, "VALIDATION_ERROR");
+        record InvalidLoginCase(String scenario, String body) {
+        }
+        List<InvalidLoginCase> invalidCases = List.of(
+                new InvalidLoginCase("username violates pattern", credentials("BadUser", PASSWORD)),
+                new InvalidLoginCase("password too short", credentials("http_ok", "short")),
+                new InvalidLoginCase("unknown json field",
+                        "{\"username\":\"http_ok\",\"password\":\"" + PASSWORD + "\",\"extra\":true}"),
+                new InvalidLoginCase("missing password field", "{\"username\":\"http_ok\"}"),
+                new InvalidLoginCase("malformed json", "{"));
+        for (InvalidLoginCase invalidCase : invalidCases) {
+            HttpResponse<String> response;
+            try {
+                response = postLogin(invalidCase.body(), Map.of());
+            } catch (Exception exception) {
+                throw new AssertionError(invalidCase.scenario() + ": login request failed", exception);
+            }
+            assertErrorEnvelope(response, 400, "VALIDATION_ERROR", invalidCase.scenario());
         }
         assertThat(users.findByUsernameForUpdate("http_ok")).isEmpty();
     }
@@ -229,7 +239,7 @@ class AuthHttpIntegrationTest extends HttpTestSupport {
         assertThat(supervisorMe.statusCode()).isEqualTo(200);
         Map<String, Object> supervisorBody = json(supervisorMe);
         assertThat(supervisorBody).containsKey("workshop");
-        assertThat(supervisorBody.get("workshop")).isNull();
+        assertThat(supervisorBody).containsEntry("workshop", null);
         assertThat(supervisorBody.get("role")).isEqualTo("supervisor");
     }
 
@@ -258,9 +268,9 @@ class AuthHttpIntegrationTest extends HttpTestSupport {
             Map<String, Object> body = json(me);
             assertThat(body.keySet()).containsExactlyInAnyOrder(
                     "id", "username", "display_name", "role", "workshop");
-            assertFields(body, "username", username, "role", expected.get(username)[0]);
+            JsonAssertions.assertFields(body, "username", username, "role", expected.get(username)[0]);
             if (expected.get(username)[1].isEmpty()) {
-                assertThat(body.get("workshop")).isNull();
+                assertThat(body).containsEntry("workshop", null);
             } else {
                 assertThat(body.get("workshop")).isEqualTo(expected.get(username)[1]);
             }
@@ -304,28 +314,44 @@ class AuthHttpIntegrationTest extends HttpTestSupport {
     }
 
     private void assertErrorEnvelope(HttpResponse<String> response, int status, String code) {
-        Map<String, Object> body = assertError(response, status, code);
-        assertThat(body).containsKeys("message", "details", "trace_id");
-        assertTraceEnvelope(response, body);
+        assertErrorEnvelope(response, status, code, null);
+    }
+
+    private void assertErrorEnvelope(HttpResponse<String> response, int status, String code,
+                                     String scenario) {
+        Map<String, Object> body = assertError(response, status, code, scenario);
+        String description = scenario == null ? "error body" : scenario + ": error body";
+        assertThat(body).as(description).containsKeys("message", "details", "trace_id");
+        assertTraceEnvelope(response, body, scenario);
     }
 
     private void assertTraceEnvelope(HttpResponse<String> response, Map<String, Object> body) {
-        String traceId = response.headers().firstValue("X-Trace-Id").orElseThrow();
-        assertThat(traceId).matches("[A-Za-z0-9_-]{8,64}");
-        assertThat(body.get("trace_id")).isEqualTo(traceId);
-        assertThat(body.get("details")).isInstanceOf(Map.class);
-        assertThat((String) body.get("message")).isNotBlank();
+        assertTraceEnvelope(response, body, null);
+    }
+
+    private void assertTraceEnvelope(HttpResponse<String> response, Map<String, Object> body,
+                                     String scenario) {
+        String description = scenario == null ? "trace envelope" : scenario + ": trace envelope";
+        var traceHeader = response.headers().firstValue("X-Trace-Id");
+        assertThat(traceHeader).as("%s: X-Trace-Id header", description).isPresent();
+        String traceId = traceHeader.get();
+        assertThat(traceId).as("%s: X-Trace-Id header", description).matches("[A-Za-z0-9_-]{8,64}");
+        assertThat(body).as("%s: trace_id field", description).containsKey("trace_id");
+        assertThat(body.get("trace_id")).as("%s: trace_id", description)
+                .isInstanceOf(String.class)
+                .isEqualTo(traceId);
+        assertThat(body).as("%s: details field", description).containsKey("details");
+        assertThat(body.get("details")).as("%s: details", description).isInstanceOf(Map.class);
+        assertThat(body).as("%s: message field", description).containsKey("message");
+        assertThat(body.get("message")).as("%s: message", description).isInstanceOf(String.class);
+        assertThat((String) body.get("message")).as("%s: message", description).isNotBlank();
     }
 
     private void assertAccountState(long userId, int failedLoginCount, Instant lockedUntil) {
-        assertThat(users.findById(userId).orElseThrow().failedLoginCount()).isEqualTo(failedLoginCount);
-        assertThat(users.findById(userId).orElseThrow().lockedUntil()).isEqualTo(lockedUntil);
-    }
-
-    private static void assertFields(Map<String, Object> map, Object... keyValues) {
-        for (int index = 0; index < keyValues.length; index += 2) {
-            assertThat(map.get((String) keyValues[index])).isEqualTo(keyValues[index + 1]);
-        }
+        var user = users.findById(userId)
+                .orElseThrow(() -> new AssertionError("user " + userId + " must exist for account state"));
+        assertThat(user.failedLoginCount()).as("failed_login_count").isEqualTo(failedLoginCount);
+        assertThat(user.lockedUntil()).as("locked_until").isEqualTo(lockedUntil);
     }
 
     @TestConfiguration(proxyBeanMethods = false)

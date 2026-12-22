@@ -50,6 +50,9 @@ import com.equipops.testsupport.MySqlTestSupport;
 import com.equipops.testsupport.OpenApiSchemaValidator;
 import com.equipops.workorder.WorkOrderActor;
 import com.equipops.workorder.WorkOrderRepository;
+import com.equipops.testsupport.JsonAssertions;
+import com.equipops.testsupport.JdbcRowAssertions;
+import com.equipops.testsupport.TestValues;
 
 /**
  * Real MySQL 8.4 verification of work-order cancellation: locked rows,
@@ -160,7 +163,7 @@ class WorkOrderCancelMySqlIntegrationTest extends MySqlTestSupport {
                 nextKey("mysql-cancel-pause"), Map.of());
         assertThat(paused.statusCode()).isEqualTo(200);
         Map<String, Object> pauseBefore = pauseRow(workOrderId);
-        assertFields(pauseBefore, "ended_at", null);
+        JdbcRowAssertions.assertFields(pauseBefore, "ended_at", null);
         assertTimestamps(pauseBefore, "started_at", T2);
         assertThat(countWhere("repair_cycle", "work_order_id = " + workOrderId)).isZero();
 
@@ -172,7 +175,7 @@ class WorkOrderCancelMySqlIntegrationTest extends MySqlTestSupport {
         assertThat(countWhere("idempotency_record",
                 "idempotency_key = 'mysql-cancel-utf8-0001'")).isZero();
         assertThat(countWhere("audit_log", "action = 'work_order.cancelled'")).isZero();
-        assertFields(workOrderRow(workOrderId), "status", "paused");
+        JdbcRowAssertions.assertFields(workOrderRow(workOrderId), "status", "paused");
         assertThat(countWhere("work_order_pause",
                 "work_order_id = " + workOrderId + " and ended_at is null")).isEqualTo(1);
 
@@ -184,11 +187,11 @@ class WorkOrderCancelMySqlIntegrationTest extends MySqlTestSupport {
         OpenApiSchemaValidator.validate("WorkOrderActionResult", cancelled.body());
         Map<String, Object> cancelBody = json(cancelled);
         assertKeys(cancelBody, "work_order_id", "order_no", "status", "updated_at", "cancel_reason");
-        assertFields(cancelBody, "work_order_id", workOrderId, "status", "cancelled",
+        JsonAssertions.assertFields(cancelBody, "work_order_id", workOrderId, "status", "cancelled",
                 "updated_at", "2026-12-17T01:25:00Z", "cancel_reason", "工单撤销");
 
         Map<String, Object> orderRow = workOrderRow(workOrderId);
-        assertFields(orderRow, "status", "cancelled", "cancel_reason", "工单撤销",
+        JdbcRowAssertions.assertFields(orderRow, "status", "cancelled", "cancel_reason", "工单撤销",
                 "paused_from_status", "accepted", "pause_reason", "waiting_parts",
                 "pause_note", "等空气滤芯", "active_dedup_key", null, "start_repair_at", null,
                 "submit_acceptance_at", null, "first_submitted_at", null,
@@ -196,7 +199,7 @@ class WorkOrderCancelMySqlIntegrationTest extends MySqlTestSupport {
         assertTimestamps(orderRow, "updated_at", T5, "pause_started_at", T2, "pause_ended_at", T5);
 
         Map<String, Object> pauseRow = pauseRow(workOrderId);
-        assertFields(pauseRow, "paused_from_status", "accepted", "reason", "waiting_parts",
+        JdbcRowAssertions.assertFields(pauseRow, "paused_from_status", "accepted", "reason", "waiting_parts",
                 "note", "等空气滤芯", "duration_seconds", 900L);
         assertTimestamps(pauseRow, "started_at", T2, "ended_at", T5);
         assertThat(countWhere("work_order_pause",
@@ -209,23 +212,23 @@ class WorkOrderCancelMySqlIntegrationTest extends MySqlTestSupport {
                 .containsExactly("pending_dispatch", "assigned", "accepted", "paused", "cancelled");
         assertTimestamps(history.get(3), "left_at", T5);
         Map<String, Object> cancelHistory = history.get(4);
-        assertFields(cancelHistory, "from_status", "paused", "operator_id", supervisorId,
+        JdbcRowAssertions.assertFields(cancelHistory, "from_status", "paused", "operator_id", supervisorId,
                 "left_at", null);
         assertTimestamps(cancelHistory, "entered_at", T5);
 
         long equipmentId = equipmentId("CP-01-002");
         Map<String, Object> downtimeRow = latestDowntimeRow(equipmentId);
-        assertFields(downtimeRow, "status", "ended");
+        JdbcRowAssertions.assertFields(downtimeRow, "status", "ended");
         assertTimestamps(downtimeRow, "started_at", T0, "ended_at", T5);
         assertThat(jdbcTemplate.queryForMap(
                 "select * from downtime_work_order where work_order_id = ?", workOrderId)
                 .get("relation_type")).isEqualTo("primary");
         Map<String, Object> equipmentRow = equipmentRow(equipmentId);
-        assertFields(equipmentRow, "status", "running");
+        JdbcRowAssertions.assertFields(equipmentRow, "status", "running");
         assertTimestamps(equipmentRow, "updated_at", T5);
 
         Map<String, Object> cancelAudit = auditRow("work_order.cancelled", workOrderId);
-        assertFields(cancelAudit, "actor_id", supervisorId, "actor_role", "supervisor",
+        JdbcRowAssertions.assertFields(cancelAudit, "actor_id", supervisorId, "actor_role", "supervisor",
                 "object_type", "work_order", "trace_id", "trace-mysql-cancel-0001");
         assertTimestamps(cancelAudit, "created_at", T5);
         assertThat(parseJson(cancelAudit.get("before")))
@@ -233,12 +236,12 @@ class WorkOrderCancelMySqlIntegrationTest extends MySqlTestSupport {
         Map<String, Object> cancelAfter = parseJson(cancelAudit.get("after"));
         assertKeys(cancelAfter, "status", "cancel_reason", "pause_closed", "released_reservation_ids",
                 "auto_returned", "downtime_result", "equipment_status");
-        assertFields(cancelAfter, "status", "cancelled", "cancel_reason", "工单撤销",
+        JsonAssertions.assertFields(cancelAfter, "status", "cancelled", "cancel_reason", "工单撤销",
                 "pause_closed", true, "released_reservation_ids", List.of(), "auto_returned", List.of(),
                 "downtime_result", "ended", "equipment_status", "running");
 
         Map<String, Object> idemRecord = idempotencyRow(supervisorId, "mysql-cancel-0001");
-        assertFields(idemRecord, "state", "completed", "response_status", 200,
+        JdbcRowAssertions.assertFields(idemRecord, "state", "completed", "response_status", 200,
                 "request_hash", HashService.requestHash("POST", path, null, validBody));
         assertThat(jsonText(idemRecord.get("response_body"))).contains("cancelled");
 
@@ -258,7 +261,7 @@ class WorkOrderCancelMySqlIntegrationTest extends MySqlTestSupport {
                 "select state, response_status from idempotency_record where actor_id = ? "
                         + "and endpoint = ? and idempotency_key = 'mysql-cancel-0001'",
                 supervisorId, CANCEL_ENDPOINT);
-        assertFields(idemAfterInvalid, "state", "completed", "response_status", 200);
+        JdbcRowAssertions.assertFields(idemAfterInvalid, "state", "completed", "response_status", 200);
         assertError(postJson(path, "{\"reason\":\"另一个原因\"}", supervisorToken,
                 "mysql-cancel-0001", Map.of()), 409, "IDEMPOTENCY_KEY_CONFLICT");
         assertError(postJson(path, "{\"reason\":\"再次取消\"}", supervisorToken,
@@ -272,7 +275,7 @@ class WorkOrderCancelMySqlIntegrationTest extends MySqlTestSupport {
         assertThat(newOrderId).isNotEqualTo(workOrderId);
         Map<String, Object> newOrderRow = jdbcTemplate.queryForMap(
                 "select status, active_dedup_key from work_order where id = ?", newOrderId);
-        assertFields(newOrderRow, "status", "pending_dispatch");
+        JdbcRowAssertions.assertFields(newOrderRow, "status", "pending_dispatch");
         assertThat(newOrderRow.get("active_dedup_key")).isNotNull();
         assertThat(countWhere("downtime",
                 "equipment_id = " + equipmentId + " and status = 'active'")).isZero();
@@ -301,17 +304,17 @@ class WorkOrderCancelMySqlIntegrationTest extends MySqlTestSupport {
         assertThat(json(cancelled).get("status")).isEqualTo("cancelled");
 
         Map<String, Object> orderRow = workOrderRow(workOrderId);
-        assertFields(orderRow, "status", "cancelled", "cancel_reason", "重复报修，取消",
+        JdbcRowAssertions.assertFields(orderRow, "status", "cancelled", "cancel_reason", "重复报修，取消",
                 "active_dedup_key", null, "paused_from_status", null, "pause_reason", null,
                 "pause_note", null, "pause_started_at", null, "pause_ended_at", null);
         assertTimestamps(orderRow, "updated_at", T5);
 
-        assertFields(partRow(partId), "on_hand_quantity", "3.00", "reserved_quantity", "0.00",
-                "available_quantity", "3.00", "issued_quantity", "1.00", "returned_quantity", "1.00");
+        JdbcRowAssertions.assertFields(partRow(partId), "on_hand_quantity", decimal("3.00"), "reserved_quantity", decimal("0.00"),
+                "available_quantity", decimal("3.00"), "issued_quantity", decimal("1.00"), "returned_quantity", decimal("1.00"));
 
         Map<String, Object> reservationRow = reservationRow(reservationId);
-        assertFields(reservationRow, "status", "returned", "quantity", "2.00",
-                "issued_quantity", "1.00", "released_quantity", "1.00", "returned_quantity", "1.00");
+        JdbcRowAssertions.assertFields(reservationRow, "status", "returned", "quantity", decimal("2.00"),
+                "issued_quantity", decimal("1.00"), "released_quantity", decimal("1.00"), "returned_quantity", decimal("1.00"));
         assertTimestamps(reservationRow, "updated_at", T5);
         assertThat(countWhere("spare_part_reservation",
                 "work_order_id = " + workOrderId + " and status in ('active', 'partially_issued')"))
@@ -322,27 +325,27 @@ class WorkOrderCancelMySqlIntegrationTest extends MySqlTestSupport {
         assertThat(movements.stream().map(row -> row.get("type")).toList())
                 .containsExactly("receive", "issue", "return");
         Map<String, Object> returnMovement = movements.get(2);
-        assertFields(returnMovement, "quantity", "1.00", "work_order_id", workOrderId,
+        JdbcRowAssertions.assertFields(returnMovement, "quantity", decimal("1.00"), "work_order_id", workOrderId,
                 "reservation_id", reservationId, "operator_id", supervisorId, "note", null);
         assertTimestamps(returnMovement, "created_at", T5);
 
         Map<String, Object> releaseAudit = auditRow("spare_part.released", workOrderId);
-        assertFields(releaseAudit, "actor_id", supervisorId, "actor_role", "supervisor",
+        JdbcRowAssertions.assertFields(releaseAudit, "actor_id", supervisorId, "actor_role", "supervisor",
                 "object_type", "work_order");
         assertTimestamps(releaseAudit, "created_at", T5);
         Map<String, Object> releaseAfter = parseJson(releaseAudit.get("after"));
-        assertFields(releaseAfter, "part_id", partId, "reservation_id", reservationId,
+        JsonAssertions.assertFields(releaseAfter, "part_id", partId, "reservation_id", reservationId,
                 "quantity", "1.00", "reservation_released_quantity", "1.00",
                 "reservation_issued_quantity", "1.00", "reservation_returned_quantity", "0.00",
                 "reservation_status", "released", "reserved_quantity", "0.00",
                 "on_hand_quantity", "2.00");
 
         Map<String, Object> returnAudit = auditRow("spare_part.returned", workOrderId);
-        assertFields(returnAudit, "actor_id", supervisorId, "actor_role", "supervisor",
+        JdbcRowAssertions.assertFields(returnAudit, "actor_id", supervisorId, "actor_role", "supervisor",
                 "object_type", "work_order");
         assertTimestamps(returnAudit, "created_at", T5);
         Map<String, Object> returnAfter = parseJson(returnAudit.get("after"));
-        assertFields(returnAfter, "part_id", partId, "reservation_id", reservationId,
+        JsonAssertions.assertFields(returnAfter, "part_id", partId, "reservation_id", reservationId,
                 "quantity", "1.00", "reservation_status", "returned",
                 "reservation_issued_quantity", "1.00", "reservation_returned_quantity", "1.00",
                 "reservation_released_quantity", "1.00", "returned_quantity", "1.00",
@@ -356,29 +359,29 @@ class WorkOrderCancelMySqlIntegrationTest extends MySqlTestSupport {
         Map<String, Object> cancelAfter = parseJson(cancelAudit.get("after"));
         assertKeys(cancelAfter, "status", "cancel_reason", "pause_closed", "released_reservation_ids",
                 "auto_returned", "downtime_result", "equipment_status");
-        assertFields(cancelAfter, "status", "cancelled", "cancel_reason", "重复报修，取消",
+        JsonAssertions.assertFields(cancelAfter, "status", "cancelled", "cancel_reason", "重复报修，取消",
                 "pause_closed", false, "downtime_result", "ended", "equipment_status", "running");
         assertThat((List<?>) cancelAfter.get("released_reservation_ids")).hasSize(1);
-        assertThat(((Number) ((List<?>) cancelAfter.get("released_reservation_ids")).getFirst()).longValue())
+        assertThat(TestValues.integralLong(((List<?>) cancelAfter.get("released_reservation_ids")).getFirst(), "released_reservation_ids[0]"))
                 .isEqualTo(reservationId);
         List<?> autoReturned = (List<?>) cancelAfter.get("auto_returned");
         assertThat(autoReturned).hasSize(1);
         Map<String, Object> autoReturnedEntry = map(autoReturned.getFirst());
-        assertFields(autoReturnedEntry, "reservation_id", reservationId, "quantity", "1.00");
+        JsonAssertions.assertFields(autoReturnedEntry, "reservation_id", reservationId, "quantity", "1.00");
 
         long equipmentId = equipmentId("CP-01-002");
         Map<String, Object> downtimeRow = latestDowntimeRow(equipmentId);
-        assertFields(downtimeRow, "status", "ended");
+        JdbcRowAssertions.assertFields(downtimeRow, "status", "ended");
         assertTimestamps(downtimeRow, "ended_at", T5);
         Map<String, Object> equipmentRow = equipmentRow(equipmentId);
-        assertFields(equipmentRow, "status", "running");
+        JdbcRowAssertions.assertFields(equipmentRow, "status", "running");
         assertTimestamps(equipmentRow, "updated_at", T5);
         assertThat(historyRows(workOrderId).stream().map(row -> row.get("to_status")).toList())
                 .containsExactly("pending_dispatch", "assigned", "accepted", "cancelled");
         assertInventoryInvariants(partId);
 
         Map<String, Object> idemRecord = idempotencyRow(supervisorId, "mysql-caseA-cancel-0001");
-        assertFields(idemRecord, "state", "completed", "response_status", 200);
+        JdbcRowAssertions.assertFields(idemRecord, "state", "completed", "response_status", 200);
     }
 
     @Test
@@ -415,24 +418,24 @@ class WorkOrderCancelMySqlIntegrationTest extends MySqlTestSupport {
                 "{\"reason\":\"组合取消\"}", supervisorToken,
                 nextKey("mysql-combo-cancel"), Map.of()).statusCode()).isEqualTo(200);
 
-        assertFields(reservationRow(activeId), "status", "released", "issued_quantity", "0.00",
-                "released_quantity", "1.00", "returned_quantity", "0.00");
-        assertFields(reservationRow(partialId), "status", "returned", "issued_quantity", "1.00",
-                "released_quantity", "1.00", "returned_quantity", "1.00");
-        assertFields(reservationRow(issuedId), "status", "returned", "issued_quantity", "1.00",
-                "released_quantity", "0.00", "returned_quantity", "1.00");
-        assertFields(reservationRow(releasedWithIssueId), "status", "returned",
-                "issued_quantity", "1.00", "released_quantity", "1.00", "returned_quantity", "1.00");
-        assertFields(reservationRow(releasedNoIssueId), "status", "released",
-                "issued_quantity", "0.00", "released_quantity", "1.00", "returned_quantity", "0.00");
+        JdbcRowAssertions.assertFields(reservationRow(activeId), "status", "released", "issued_quantity", decimal("0.00"),
+                "released_quantity", decimal("1.00"), "returned_quantity", decimal("0.00"));
+        JdbcRowAssertions.assertFields(reservationRow(partialId), "status", "returned", "issued_quantity", decimal("1.00"),
+                "released_quantity", decimal("1.00"), "returned_quantity", decimal("1.00"));
+        JdbcRowAssertions.assertFields(reservationRow(issuedId), "status", "returned", "issued_quantity", decimal("1.00"),
+                "released_quantity", decimal("0.00"), "returned_quantity", decimal("1.00"));
+        JdbcRowAssertions.assertFields(reservationRow(releasedWithIssueId), "status", "returned",
+                "issued_quantity", decimal("1.00"), "released_quantity", decimal("1.00"), "returned_quantity", decimal("1.00"));
+        JdbcRowAssertions.assertFields(reservationRow(releasedNoIssueId), "status", "released",
+                "issued_quantity", decimal("0.00"), "released_quantity", decimal("1.00"), "returned_quantity", decimal("0.00"));
         assertThat(countWhere("spare_part_reservation",
                 "work_order_id = " + workOrderId + " and status in ('active', 'partially_issued')"))
                 .isZero();
 
-        assertFields(partRow(oilId), "on_hand_quantity", "3.00", "reserved_quantity", "0.00",
-                "available_quantity", "3.00", "issued_quantity", "1.00", "returned_quantity", "1.00");
-        assertFields(partRow(filterId), "on_hand_quantity", "3.00", "reserved_quantity", "0.00",
-                "available_quantity", "3.00", "issued_quantity", "2.00", "returned_quantity", "2.00");
+        JdbcRowAssertions.assertFields(partRow(oilId), "on_hand_quantity", decimal("3.00"), "reserved_quantity", decimal("0.00"),
+                "available_quantity", decimal("3.00"), "issued_quantity", decimal("1.00"), "returned_quantity", decimal("1.00"));
+        JdbcRowAssertions.assertFields(partRow(filterId), "on_hand_quantity", decimal("3.00"), "reserved_quantity", decimal("0.00"),
+                "available_quantity", decimal("3.00"), "issued_quantity", decimal("2.00"), "returned_quantity", decimal("2.00"));
 
         assertThat(jdbcTemplate.queryForList(
                 "select * from stock_movement where part_id = ? order by id asc", oilId)
@@ -444,7 +447,7 @@ class WorkOrderCancelMySqlIntegrationTest extends MySqlTestSupport {
                 .containsExactly("receive", "issue", "issue", "return", "return");
         for (Map<String, Object> movement : filterMovements) {
             if ("return".equals(movement.get("type"))) {
-                assertFields(movement, "operator_id", supervisorId, "work_order_id", workOrderId);
+                JdbcRowAssertions.assertFields(movement, "operator_id", supervisorId, "work_order_id", workOrderId);
                 assertTimestamps(movement, "created_at", T5);
             }
         }
@@ -453,15 +456,15 @@ class WorkOrderCancelMySqlIntegrationTest extends MySqlTestSupport {
         Map<String, Object> cancelAfter = parseJson(cancelAudit.get("after"));
         List<?> releasedIds = (List<?>) cancelAfter.get("released_reservation_ids");
         assertThat(releasedIds).hasSize(2);
-        assertThat(((Number) releasedIds.get(0)).longValue()).isEqualTo(activeId);
-        assertThat(((Number) releasedIds.get(1)).longValue()).isEqualTo(partialId);
+        assertThat(TestValues.integralLong(releasedIds.get(0), "released_reservation_ids[0]")).isEqualTo(activeId);
+        assertThat(TestValues.integralLong(releasedIds.get(1), "released_reservation_ids[1]")).isEqualTo(partialId);
         List<?> autoReturned = (List<?>) cancelAfter.get("auto_returned");
         assertThat(autoReturned).hasSize(3);
-        assertFields(map(autoReturned.get(0)), "reservation_id", partialId, "quantity", "1.00");
-        assertFields(map(autoReturned.get(1)), "reservation_id", issuedId, "quantity", "1.00");
-        assertFields(map(autoReturned.get(2)), "reservation_id", releasedWithIssueId,
+        JsonAssertions.assertFields(map(autoReturned.get(0)), "reservation_id", partialId, "quantity", "1.00");
+        JsonAssertions.assertFields(map(autoReturned.get(1)), "reservation_id", issuedId, "quantity", "1.00");
+        JsonAssertions.assertFields(map(autoReturned.get(2)), "reservation_id", releasedWithIssueId,
                 "quantity", "1.00");
-        assertFields(cancelAfter, "pause_closed", false, "downtime_result", "none",
+        JsonAssertions.assertFields(cancelAfter, "pause_closed", false, "downtime_result", "none",
                 "equipment_status", "running");
         assertThat(countWhere("audit_log",
                 "action = 'spare_part.returned' and object_id = " + workOrderId)).isEqualTo(3);
@@ -508,7 +511,7 @@ class WorkOrderCancelMySqlIntegrationTest extends MySqlTestSupport {
                 String.class, equipmentId)).isEqualTo("maintenance");
         Map<String, Object> primaryCancelAfter = parseJson(auditRow("work_order.cancelled", primaryId)
                 .get("after"));
-        assertFields(primaryCancelAfter, "downtime_result", "primary_reassigned",
+        JsonAssertions.assertFields(primaryCancelAfter, "downtime_result", "primary_reassigned",
                 "equipment_status", "maintenance", "pause_closed", false);
 
         assertThat(postJson("/api/work-orders/" + laterLinkedId + "/cancel",
@@ -524,7 +527,7 @@ class WorkOrderCancelMySqlIntegrationTest extends MySqlTestSupport {
                 String.class, downtimeId)).isEqualTo("active");
         Map<String, Object> linkedCancelAfter = parseJson(auditRow("work_order.cancelled", laterLinkedId)
                 .get("after"));
-        assertFields(linkedCancelAfter, "downtime_result", "active", "equipment_status", "maintenance");
+        JsonAssertions.assertFields(linkedCancelAfter, "downtime_result", "active", "equipment_status", "maintenance");
 
         long endedOrderId = createManualOrder(operatorToken, "CP-01-003", "overheat", "已结束停机", true);
         long endedEquipmentId = equipmentId("CP-01-003");
@@ -539,7 +542,7 @@ class WorkOrderCancelMySqlIntegrationTest extends MySqlTestSupport {
                 nextKey("mysql-ended-cancel"), Map.of()).statusCode()).isEqualTo(200);
         Map<String, Object> endedDowntime = jdbcTemplate.queryForMap(
                 "select * from downtime where id = ?", endedDowntimeId);
-        assertFields(endedDowntime, "status", "ended");
+        JdbcRowAssertions.assertFields(endedDowntime, "status", "ended");
         assertTimestamps(endedDowntime, "ended_at", T5);
         assertThat(downtimeRelations(endedDowntimeId))
                 .containsExactlyInAnyOrderEntriesOf(Map.of(endedOrderId, "primary"));
@@ -547,7 +550,7 @@ class WorkOrderCancelMySqlIntegrationTest extends MySqlTestSupport {
                 String.class, endedEquipmentId)).isEqualTo("down");
         Map<String, Object> endedCancelAfter = parseJson(
                 auditRow("work_order.cancelled", endedOrderId).get("after"));
-        assertFields(endedCancelAfter, "downtime_result", "none", "equipment_status", "down");
+        JsonAssertions.assertFields(endedCancelAfter, "downtime_result", "none", "equipment_status", "down");
     }
 
     @Test
@@ -575,13 +578,13 @@ class WorkOrderCancelMySqlIntegrationTest extends MySqlTestSupport {
         assertThat(createResponse.statusCode()).isEqualTo(201);
         long newOrderId = longValue(json(createResponse), "work_order_id");
 
-        assertFields(workOrderRow(primaryId), "status", "cancelled");
-        assertFields(workOrderRow(newOrderId), "status", "pending_dispatch");
+        JdbcRowAssertions.assertFields(workOrderRow(primaryId), "status", "cancelled");
+        JdbcRowAssertions.assertFields(workOrderRow(newOrderId), "status", "pending_dispatch");
         Map<String, Object> downtimeRow = jdbcTemplate.queryForMap(
                 "select * from downtime where id = ?", downtimeId);
         Map<Long, String> relations = downtimeRelations(downtimeId);
         if ("active".equals(downtimeRow.get("status"))) {
-            assertThat(downtimeRow.get("ended_at")).isNull();
+            assertThat(downtimeRow).containsEntry("ended_at", null);
             assertThat(relations).containsEntry(primaryId, "linked")
                     .containsEntry(newOrderId, "primary");
             assertThat(countWhere("downtime_work_order",
@@ -631,11 +634,11 @@ class WorkOrderCancelMySqlIntegrationTest extends MySqlTestSupport {
             assertError(issueResponse, 409, "RESERVATION_EXCEEDED");
         }
 
-        assertFields(workOrderRow(workOrderId), "status", "cancelled",
+        JdbcRowAssertions.assertFields(workOrderRow(workOrderId), "status", "cancelled",
                 "cancel_reason", "并发取消", "active_dedup_key", null);
-        String expectedIssued = issueSucceeded ? "2.00" : "1.00";
-        String expectedReleased = issueSucceeded ? "0.00" : "1.00";
-        assertFields(reservationRow(reservationId), "status", "returned",
+        BigDecimal expectedIssued = issueSucceeded ? decimal("2.00") : decimal("1.00");
+        BigDecimal expectedReleased = issueSucceeded ? decimal("0.00") : decimal("1.00");
+        JdbcRowAssertions.assertFields(reservationRow(reservationId), "status", "returned",
                 "issued_quantity", expectedIssued, "returned_quantity", expectedIssued,
                 "released_quantity", expectedReleased);
         assertThat(countWhere("spare_part_reservation",
@@ -645,8 +648,8 @@ class WorkOrderCancelMySqlIntegrationTest extends MySqlTestSupport {
                 "work_order_id = " + workOrderId + " and issued_quantity <> returned_quantity"))
                 .isZero();
 
-        assertFields(partRow(partId), "on_hand_quantity", "3.00", "reserved_quantity", "0.00",
-                "available_quantity", "3.00", "issued_quantity", expectedIssued,
+        JdbcRowAssertions.assertFields(partRow(partId), "on_hand_quantity", decimal("3.00"), "reserved_quantity", decimal("0.00"),
+                "available_quantity", decimal("3.00"), "issued_quantity", expectedIssued,
                 "returned_quantity", expectedIssued);
 
         List<Map<String, Object>> movements = jdbcTemplate.queryForList(
@@ -659,7 +662,7 @@ class WorkOrderCancelMySqlIntegrationTest extends MySqlTestSupport {
                 .filter(row -> "return".equals(row.get("type"))).toList();
         assertThat(returns).hasSize(1);
         Map<String, Object> returnMovement = returns.getFirst();
-        assertFields(returnMovement, "quantity", expectedIssued, "operator_id", supervisorId,
+        JdbcRowAssertions.assertFields(returnMovement, "quantity", expectedIssued, "operator_id", supervisorId,
                 "work_order_id", workOrderId, "reservation_id", reservationId);
         assertTimestamps(returnMovement, "created_at", T1);
 
@@ -676,7 +679,7 @@ class WorkOrderCancelMySqlIntegrationTest extends MySqlTestSupport {
         }
         long equipmentId = equipmentId("CP-01-002");
         Map<String, Object> downtimeRow = latestDowntimeRow(equipmentId);
-        assertFields(downtimeRow, "status", "ended");
+        JdbcRowAssertions.assertFields(downtimeRow, "status", "ended");
         assertTimestamps(downtimeRow, "ended_at", T1);
         assertThat(jdbcTemplate.queryForObject("select status from equipment where id = ?",
                 String.class, equipmentId)).isEqualTo("running");
@@ -736,14 +739,14 @@ class WorkOrderCancelMySqlIntegrationTest extends MySqlTestSupport {
 
         Map<String, Object> orderAfter = workOrderRow(primaryOrderId);
         assertThat(orderAfter.get("status")).isEqualTo(orderBefore.get("status")).isEqualTo("paused");
-        assertFields(orderAfter, "cancel_reason", null);
+        JdbcRowAssertions.assertFields(orderAfter, "cancel_reason", null);
         assertTimestamps(orderAfter, "updated_at", timestamp(orderBefore.get("updated_at")));
         Map<String, Object> pauseAfter = pauseRow(primaryOrderId);
-        assertFields(pauseAfter, "ended_at", null, "duration_seconds", null);
+        JdbcRowAssertions.assertFields(pauseAfter, "ended_at", null, "duration_seconds", null);
         assertTimestamps(pauseAfter, "started_at", timestamp(pauseBefore.get("started_at")));
         Map<String, Object> reservationAfter = reservationRow(reservationId);
-        assertFields(reservationAfter, "status", "partially_issued", "issued_quantity", "1.00",
-                "released_quantity", "0.00", "returned_quantity", "0.00");
+        JdbcRowAssertions.assertFields(reservationAfter, "status", "partially_issued", "issued_quantity", decimal("1.00"),
+                "released_quantity", decimal("0.00"), "returned_quantity", decimal("0.00"));
         assertTimestamps(reservationAfter, "updated_at", timestamp(reservationBefore.get("updated_at")));
         Map<String, Object> partAfter = partRow(partId);
         assertThat((BigDecimal) partAfter.get("on_hand_quantity"))
@@ -914,23 +917,6 @@ class WorkOrderCancelMySqlIntegrationTest extends MySqlTestSupport {
         @Override
         public int endActiveDowntime(long downtimeId, Instant endedAt) {
             return delegate.endActiveDowntime(downtimeId, endedAt);
-        }
-    }
-
-    private void assertFields(Map<String, Object> map, Object... keyValues) {
-        assertThat(keyValues.length % 2).as("key/value pairs").isZero();
-        for (int i = 0; i < keyValues.length; i += 2) {
-            String key = (String) keyValues[i];
-            Object expected = keyValues[i + 1];
-            Object actual = map.get(key);
-            if (actual instanceof BigDecimal decimal && expected instanceof String expectedText) {
-                assertThat(decimal).as(key).isEqualByComparingTo(expectedText);
-            } else if (expected instanceof Number expectedNumber && actual instanceof Number actualNumber) {
-                assertThat(new BigDecimal(actualNumber.toString())).as(key)
-                        .isEqualByComparingTo(expectedNumber.toString());
-            } else {
-                assertThat(actual).as(key).isEqualTo(expected);
-            }
         }
     }
 
@@ -1108,6 +1094,10 @@ class WorkOrderCancelMySqlIntegrationTest extends MySqlTestSupport {
         body.put("expected_version", expectedVersion);
         body.put("checks", List.of(check));
         return jsonMapper.writeValueAsString(body);
+    }
+
+    private static BigDecimal decimal(String value) {
+        return new BigDecimal(value);
     }
 
     private long createManualOrder(String reporterToken, String assetCode, String faultTypeCode,

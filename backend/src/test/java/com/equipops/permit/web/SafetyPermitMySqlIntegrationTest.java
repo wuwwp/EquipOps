@@ -1,6 +1,5 @@
 package com.equipops.permit.web;
 
-import static com.equipops.testsupport.TestValues.flag;
 import static com.equipops.testsupport.TestValues.timestamp;
 import static org.assertj.core.api.Assertions.assertThat;
 
@@ -30,6 +29,8 @@ import com.equipops.shared.canonical.HashService;
 import com.equipops.shared.security.Role;
 import com.equipops.testsupport.MutableClock;
 import com.equipops.testsupport.MySqlTestSupport;
+import com.equipops.testsupport.JsonAssertions;
+import com.equipops.testsupport.JdbcRowAssertions;
 
 /**
  * Real MySQL 8.4 verification of safety permit versions, checks, audit rows,
@@ -102,7 +103,7 @@ class SafetyPermitMySqlIntegrationTest extends MySqlTestSupport {
         assertThat(initialOperator.statusCode()).isEqualTo(200);
         Map<String, Object> initialOperatorBody = json(initialOperator);
         assertThat(initialOperatorBody.get("latest_version")).isEqualTo(0);
-        assertThat(initialOperatorBody.get("current")).isNull();
+        assertThat(initialOperatorBody).containsEntry("current", null);
 
         String firstBody = fullConfirmBody(0, fullSatisfiedChecks());
         HttpResponse<String> confirmed = postJson(confirmPath, firstBody, technicianToken,
@@ -112,11 +113,11 @@ class SafetyPermitMySqlIntegrationTest extends MySqlTestSupport {
         Map<String, Object> confirmedBody = json(confirmed);
         assertThat(confirmedBody.keySet()).containsExactlyInAnyOrder(
                 "work_order_id", "order_no", "status", "permit");
-        assertFields(confirmedBody,
+        JsonAssertions.assertFields(confirmedBody,
                 "work_order_id", workOrderId, "order_no", "WO-20261217-0001", "status", "accepted");
         Map<String, Object> version1 = map(confirmedBody.get("permit"));
         long permitId1 = longValue(version1, "id");
-        assertFields(version1,
+        JsonAssertions.assertFields(version1,
                 "version", 1, "risk_level", "full",
                 "result", "APPROVAL_REQUIRED", "evaluated_at", "2026-12-17T01:00:00Z",
                 "created_by", technicianId);
@@ -126,7 +127,7 @@ class SafetyPermitMySqlIntegrationTest extends MySqlTestSupport {
                 "select * from safety_permit where work_order_id = ? order by version asc", workOrderId);
         assertThat(permitRows).hasSize(1);
         Map<String, Object> permitRow = permitRows.getFirst();
-        assertFields(permitRow,
+        JdbcRowAssertions.assertFields(permitRow,
                 "id", permitId1, "version", 1,
                 "risk_level", "full", "result", "APPROVAL_REQUIRED",
                 "created_by", technicianId);
@@ -143,8 +144,8 @@ class SafetyPermitMySqlIntegrationTest extends MySqlTestSupport {
         for (int i = 0; i < 5; i++) {
             Map<String, Object> row = checkRows.get(i);
             String code = FULL_BLOCKING.get(i);
-            assertThat(flag(row.get("required"))).isTrue();
-            assertFields(row,
+            JdbcRowAssertions.assertBooleanColumn(row, "required", true);
+            JdbcRowAssertions.assertFields(row,
                     "check_type", "blocking", "status", "satisfied",
                     "evidence", code + "-证据", "submitted_by", technicianId,
                     "reviewed_by", null, "reviewed_at", null, "review_comment", null);
@@ -154,8 +155,8 @@ class SafetyPermitMySqlIntegrationTest extends MySqlTestSupport {
         }
         for (int i = 5; i < 7; i++) {
             Map<String, Object> row = checkRows.get(i);
-            assertThat(flag(row.get("required"))).isTrue();
-            assertFields(row,
+            JdbcRowAssertions.assertBooleanColumn(row, "required", true);
+            JdbcRowAssertions.assertFields(row,
                     "check_type", "approval", "status", "pending",
                     "evidence", null, "submitted_by", null, "submitted_at", null,
                     "reviewed_by", null, "reviewed_at", null, "review_comment", null);
@@ -169,7 +170,7 @@ class SafetyPermitMySqlIntegrationTest extends MySqlTestSupport {
                 .containsEntry("permit_version", 0)
                 .containsEntry("permit_result", "HOLD");
         Map<String, Object> confirmAfter = parseJson(confirmAudit.get("after"));
-        assertFields(confirmAfter,
+        JsonAssertions.assertFields(confirmAfter,
                 "permit_version", 1, "permit_result", "APPROVAL_REQUIRED", "risk_level", "full");
         assertThat(mapList(confirmAfter.get("checks"))).hasSize(5);
         assertThat(mapList(confirmAfter.get("checks"))).allSatisfy(item ->
@@ -182,7 +183,7 @@ class SafetyPermitMySqlIntegrationTest extends MySqlTestSupport {
         assertIdempotencyRow(confirmIdempotency,
                 HashService.requestHash("POST", confirmPath, null, firstBody));
         Map<String, Object> storedConfirmResponse = parseJson(confirmIdempotency.get("response_body"));
-        assertFields(map(storedConfirmResponse.get("permit")), "version", 1);
+        JsonAssertions.assertFields(map(storedConfirmResponse.get("permit")), "version", 1);
 
         String reorderedConfirm = "{\"checks\":"
                 + jsonMapper.writeValueAsString(fullSatisfiedChecks()) + ",\"expected_version\":0}";
@@ -215,31 +216,31 @@ class SafetyPermitMySqlIntegrationTest extends MySqlTestSupport {
         Map<String, Object> version2 = map(reviewedBody.get("permit"));
         long permitId2 = longValue(version2, "id");
         assertThat(permitId2).isGreaterThan(permitId1);
-        assertFields(version2, "version", 2, "result", "RELEASE", "created_by", supervisorId);
+        JsonAssertions.assertFields(version2, "version", 2, "result", "RELEASE", "created_by", supervisorId);
 
         List<Map<String, Object>> permitRowsAfterReview = jdbcTemplate.queryForList(
                 "select * from safety_permit where work_order_id = ? order by version asc", workOrderId);
         assertThat(permitRowsAfterReview).hasSize(2);
-        assertFields(permitRowsAfterReview.get(1),
+        JdbcRowAssertions.assertFields(permitRowsAfterReview.get(1),
                 "version", 2, "result", "RELEASE", "created_by", supervisorId);
         List<Map<String, Object>> version2CheckRows = jdbcTemplate.queryForList(
                 "select * from safety_permit_check where permit_id = ? order by id asc", permitId2);
         assertThat(version2CheckRows).hasSize(7);
         for (int i = 0; i < 5; i++) {
             Map<String, Object> row = version2CheckRows.get(i);
-            assertFields(row,
+            JdbcRowAssertions.assertFields(row,
                     "status", "satisfied", "evidence", FULL_BLOCKING.get(i) + "-证据",
                     "submitted_by", technicianId, "reviewed_by", null);
             assertThat(timestamp(row.get("submitted_at"))).isEqualTo(T0);
         }
         Map<String, Object> shutdownRow = version2CheckRows.get(5);
-        assertFields(shutdownRow,
+        JdbcRowAssertions.assertFields(shutdownRow,
                 "status", "approved", "reviewed_by", supervisorId, "review_comment", "同意停机窗口");
         assertThat(timestamp(shutdownRow.get("reviewed_at"))).isEqualTo(T0);
         assertThat(timestamp(shutdownRow.get("created_at"))).isEqualTo(T0);
         assertThat(timestamp(shutdownRow.get("updated_at"))).isEqualTo(T0);
         Map<String, Object> emergencyRow = version2CheckRows.get(6);
-        assertFields(emergencyRow,
+        JdbcRowAssertions.assertFields(emergencyRow,
                 "status", "approved", "reviewed_by", supervisorId, "review_comment", null);
 
         Map<String, Object> reviewAudit = jdbcTemplate.queryForMap(
@@ -250,7 +251,7 @@ class SafetyPermitMySqlIntegrationTest extends MySqlTestSupport {
                 .containsEntry("permit_version", 1)
                 .containsEntry("permit_result", "APPROVAL_REQUIRED");
         Map<String, Object> reviewAfter = parseJson(reviewAudit.get("after"));
-        assertFields(reviewAfter,
+        JsonAssertions.assertFields(reviewAfter,
                 "permit_version", 2, "permit_result", "RELEASE", "review_comment", "同意停机窗口");
         assertThat(mapList(reviewAfter.get("decisions"))).containsExactly(
                 Map.of("check_code", "shutdown_window", "decision", "approved"),
@@ -282,14 +283,14 @@ class SafetyPermitMySqlIntegrationTest extends MySqlTestSupport {
         assertThat(resubmitted.statusCode()).isEqualTo(200);
         Map<String, Object> version3 = map(json(resubmitted).get("permit"));
         long permitId3 = longValue(version3, "id");
-        assertFields(version3, "version", 3, "result", "APPROVAL_REQUIRED");
+        JsonAssertions.assertFields(version3, "version", 3, "result", "APPROVAL_REQUIRED");
         List<Map<String, Object>> version3CheckRows = jdbcTemplate.queryForList(
                 "select * from safety_permit_check where permit_id = ? order by id asc", permitId3);
         assertThat(version3CheckRows).hasSize(7);
         assertThat(version3CheckRows.getFirst().get("evidence")).isEqualTo("重新确认");
         for (int i = 5; i < 7; i++) {
             Map<String, Object> row = version3CheckRows.get(i);
-            assertFields(row,
+            JdbcRowAssertions.assertFields(row,
                     "status", "pending", "reviewed_by", null,
                     "reviewed_at", null, "review_comment", null);
         }
@@ -308,17 +309,17 @@ class SafetyPermitMySqlIntegrationTest extends MySqlTestSupport {
         assertThat(operatorView.statusCode()).isEqualTo(200);
         Map<String, Object> operatorBody = json(operatorView);
         assertThat(operatorBody.keySet()).containsExactlyInAnyOrder("latest_version", "current");
-        assertFields(operatorBody, "latest_version", 3);
+        JsonAssertions.assertFields(operatorBody, "latest_version", 3);
         assertThat(map(operatorBody.get("current")).keySet())
                 .containsExactlyInAnyOrder("version", "result", "evaluated_at");
-        assertFields(map(operatorBody.get("current")),
+        JsonAssertions.assertFields(map(operatorBody.get("current")),
                 "version", 3,
                 "result", "APPROVAL_REQUIRED");
 
         HttpResponse<String> technicianView = get(listPath, technicianToken);
         assertThat(technicianView.statusCode()).isEqualTo(200);
         Map<String, Object> technicianBody = json(technicianView);
-        assertFields(technicianBody, "latest_version", 3);
+        JsonAssertions.assertFields(technicianBody, "latest_version", 3);
         List<Map<String, Object>> technicianPermits = mapList(technicianBody.get("permits"));
         assertThat(technicianPermits.stream().map(p -> (Integer) p.get("version")).toList())
                 .containsExactly(1, 2, 3);
@@ -329,7 +330,7 @@ class SafetyPermitMySqlIntegrationTest extends MySqlTestSupport {
         }
         Map<String, Object> technicianV2Shutdown = checkByCode(
                 mapList(technicianPermits.get(1).get("checks")), "shutdown_window");
-        assertFields(technicianV2Shutdown, "reviewed_by", supervisorId, "evidence", null);
+        JsonAssertions.assertFields(technicianV2Shutdown, "reviewed_by", supervisorId, "evidence", null);
 
         HttpResponse<String> supervisorView = get(listPath, supervisorToken);
         assertThat(supervisorView.statusCode()).isEqualTo(200);
@@ -337,7 +338,7 @@ class SafetyPermitMySqlIntegrationTest extends MySqlTestSupport {
         assertThat(supervisorPermits).hasSize(3);
         Map<String, Object> supervisorV2Shutdown = checkByCode(
                 mapList(supervisorPermits.get(1).get("checks")), "shutdown_window");
-        assertFields(supervisorV2Shutdown, "review_comment", "同意停机窗口");
+        JsonAssertions.assertFields(supervisorV2Shutdown, "review_comment", "同意停机窗口");
 
         assertError(get(listPath, storekeeperToken), 403, "FORBIDDEN");
 
@@ -373,16 +374,16 @@ class SafetyPermitMySqlIntegrationTest extends MySqlTestSupport {
                 technicianToken, "mysql-c-0002", Map.of());
         assertThat(cCreated.statusCode()).isEqualTo(200);
         Map<String, Object> cVersion1 = map(json(cCreated).get("permit"));
-        assertFields(cVersion1, "version", 1, "risk_level", "simplified", "result", "RELEASE");
+        JsonAssertions.assertFields(cVersion1, "version", 1, "risk_level", "simplified", "result", "RELEASE");
         assertThat(mapList(cVersion1.get("checks"))).hasSize(1);
         long cPermitId1 = longValue(cVersion1, "id");
         Map<String, Object> cPermitRow = jdbcTemplate.queryForMap(
                 "select * from safety_permit where id = ?", cPermitId1);
-        assertFields(cPermitRow, "risk_level", "simplified", "result", "RELEASE");
+        JdbcRowAssertions.assertFields(cPermitRow, "risk_level", "simplified", "result", "RELEASE");
         List<Map<String, Object>> cChecks = jdbcTemplate.queryForList(
                 "select * from safety_permit_check where permit_id = ? order by id asc", cPermitId1);
         assertThat(cChecks).hasSize(1);
-        assertFields(cChecks.getFirst(),
+        JdbcRowAssertions.assertFields(cChecks.getFirst(),
                 "check_code", "loto", "check_type", "blocking",
                 "status", "satisfied", "evidence", "已挂牌");
 
@@ -400,11 +401,11 @@ class SafetyPermitMySqlIntegrationTest extends MySqlTestSupport {
         assertThat(map(json(cHold).get("permit")).get("result")).isEqualTo("HOLD");
         Map<String, Object> cPermit2 = jdbcTemplate.queryForMap(
                 "select * from safety_permit where work_order_id = ? and version = 2", cOrderId);
-        assertFields(cPermit2, "result", "HOLD");
+        JdbcRowAssertions.assertFields(cPermit2, "result", "HOLD");
         Map<String, Object> cFailedCheck = jdbcTemplate.queryForMap(
                 "select * from safety_permit_check where permit_id = ?",
-                ((Number) cPermit2.get("id")).longValue());
-        assertFields(cFailedCheck, "status", "failed", "evidence", "未挂牌");
+                JdbcRowAssertions.longValue(cPermit2, "id"));
+        JdbcRowAssertions.assertFields(cFailedCheck, "status", "failed", "evidence", "未挂牌");
 
         long aOrderId = createAcceptedOrder(operatorToken, supervisorToken, technicianToken,
                 technicianId, "CP-01-001", "overheat", "A 类高温");
@@ -514,8 +515,8 @@ class SafetyPermitMySqlIntegrationTest extends MySqlTestSupport {
         List<Map<String, Object>> permitRows = jdbcTemplate.queryForList(
                 "select * from safety_permit where work_order_id = ? order by version asc", workOrderId);
         assertThat(permitRows).hasSize(2);
-        assertFields(permitRows.get(1), "version", 2);
-        long version2Id = ((Number) permitRows.get(1).get("id")).longValue();
+        JdbcRowAssertions.assertFields(permitRows.get(1), "version", 2);
+        long version2Id = JdbcRowAssertions.longValue(permitRows.get(1), "id");
         List<Map<String, Object>> version2Checks = jdbcTemplate.queryForList(
                 "select * from safety_permit_check where permit_id = ? order by id asc", version2Id);
         assertThat(version2Checks).hasSize(7);
@@ -526,12 +527,12 @@ class SafetyPermitMySqlIntegrationTest extends MySqlTestSupport {
                 .count();
         assertThat(approvedCount).isEqualTo(1);
         long winnerId = "approved".equals(shutdownCheck.get("status"))
-                ? ((Number) shutdownCheck.get("reviewed_by")).longValue()
-                : ((Number) emergencyCheck.get("reviewed_by")).longValue();
+                ? JdbcRowAssertions.longValue(shutdownCheck, "reviewed_by")
+                : JdbcRowAssertions.longValue(emergencyCheck, "reviewed_by");
         assertThat(winnerId).isIn(supervisorId, supervisor2Id);
         Map<String, Object> pendingCheck = "approved".equals(shutdownCheck.get("status"))
                 ? emergencyCheck : shutdownCheck;
-        assertFields(pendingCheck, "status", "pending", "reviewed_by", null);
+        JdbcRowAssertions.assertFields(pendingCheck, "status", "pending", "reviewed_by", null);
         assertThat(countWhere("safety_permit_check",
                 "permit_id in (select id from safety_permit where work_order_id = " + workOrderId + ")"))
                 .isEqualTo(14);
@@ -539,7 +540,7 @@ class SafetyPermitMySqlIntegrationTest extends MySqlTestSupport {
                 "select * from audit_log where action = 'work_order.safety_reviewed' "
                         + "and object_id = ?", workOrderId);
         assertThat(reviewAudits).hasSize(1);
-        assertThat(((Number) reviewAudits.getFirst().get("actor_id")).longValue()).isEqualTo(winnerId);
+        assertThat(JdbcRowAssertions.longValue(reviewAudits.getFirst(), "actor_id")).isEqualTo(winnerId);
         assertThat(countWhere("idempotency_record",
                 "endpoint = 'POST /api/work-orders/{id}/safety-permits/review' "
                         + "and state = 'completed'")).isEqualTo(1);
@@ -576,24 +577,9 @@ class SafetyPermitMySqlIntegrationTest extends MySqlTestSupport {
         return "/api/work-orders/" + workOrderId + "/safety-permits";
     }
 
-    private static void assertFields(Map<String, Object> map, Object... keyValues) {
-        for (int i = 0; i < keyValues.length; i += 2) {
-            String key = (String) keyValues[i];
-            Object expected = keyValues[i + 1];
-            Object actual = map.get(key);
-            if (expected == null) {
-                assertThat(actual).as(key).isNull();
-            } else if (expected instanceof Long expectedLong && actual instanceof Number actualNumber) {
-                assertThat(actualNumber.longValue()).as(key).isEqualTo(expectedLong);
-            } else {
-                assertThat(actual).as(key).isEqualTo(expected);
-            }
-        }
-    }
-
     private void assertAuditFields(Map<String, Object> audit, long actorId, String actorRole,
                                    String traceId, boolean assertIp) {
-        assertFields(audit,
+        JdbcRowAssertions.assertFields(audit,
                 "actor_id", actorId, "actor_role", actorRole,
                 "object_type", "work_order", "trace_id", traceId);
         assertThat(timestamp(audit.get("created_at"))).isEqualTo(T0);
@@ -603,8 +589,8 @@ class SafetyPermitMySqlIntegrationTest extends MySqlTestSupport {
     }
 
     private void assertIdempotencyRow(Map<String, Object> row, String requestHash) {
-        assertFields(row, "state", "completed", "request_hash", requestHash);
-        assertThat(((Number) row.get("response_status")).intValue()).isEqualTo(200);
+        JdbcRowAssertions.assertFields(row, "state", "completed", "request_hash", requestHash);
+        assertThat(JdbcRowAssertions.intValue(row, "response_status")).isEqualTo(200);
     }
 
     private void assertReplay(HttpResponse<String> response, Map<String, Object> expectedBody) {
@@ -643,7 +629,7 @@ class SafetyPermitMySqlIntegrationTest extends MySqlTestSupport {
         HttpResponse<String> response = postJson("/api/work-orders",
                 jsonMapper.writeValueAsString(body), reporterToken, nextKey("mysql-create"), Map.of());
         assertThat(response.statusCode()).isEqualTo(201);
-        return ((Number) json(response).get("work_order_id")).longValue();
+        return JsonAssertions.longValue(json(response), "work_order_id");
     }
 
     private void dispatchOrder(String supervisorToken, long workOrderId, long technicianId) throws Exception {

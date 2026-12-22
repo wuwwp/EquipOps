@@ -31,6 +31,8 @@ import com.equipops.testsupport.InMemoryWorkOrderRepository;
 import com.equipops.testsupport.OpenApiSchemaValidator;
 import com.equipops.testsupport.QueryIntegrationTestConfig;
 import com.equipops.workorder.WorkOrderRepository.WorkOrderRecord;
+import com.equipops.testsupport.JsonAssertions;
+import com.equipops.testsupport.DomainAssertions;
 
 @SpringBootTest(
         webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT,
@@ -105,7 +107,7 @@ class ManualReportHttpIntegrationTest extends InMemoryHttpTestSupport {
         long workOrderId = longValue(responseBody, "work_order_id");
         String sourceEventId = stringValue(responseBody, "source_event_id");
         assertThat(UUID.fromString(sourceEventId).toString()).isEqualTo(sourceEventId);
-        assertFields(responseBody,
+        JsonAssertions.assertFields(responseBody,
                 "order_no", "WO-20261217-0001", "status", "pending_dispatch",
                 "merged", false, "duplicate", false,
                 "dedup_review_status", "none", "dedup_review_reason", null);
@@ -113,7 +115,7 @@ class ManualReportHttpIntegrationTest extends InMemoryHttpTestSupport {
         List<WorkOrderRecord> orders = workOrderRepository.allOrders();
         assertThat(orders).hasSize(1);
         WorkOrderRecord order = orders.getFirst();
-        assertValues(order.id(), workOrderId, order.orderNo(), "WO-20261217-0001",
+        DomainAssertions.assertValues(order.id(), workOrderId, order.orderNo(), "WO-20261217-0001",
                 order.equipmentId(), EQUIPMENT_CP01_001, order.equipmentType(), "air_compressor",
                 order.slaClass(), "A", order.sourceType(), "manual_report",
                 order.faultTypeCode(), "overheat", order.priority(), "urgent",
@@ -128,7 +130,7 @@ class ManualReportHttpIntegrationTest extends InMemoryHttpTestSupport {
         assertThat(intakeRepository.equipmentEvents()).hasSize(1);
         var storedEvent = intakeRepository.equipmentEvents().getFirst();
         var event = storedEvent.event();
-        assertValues(event.equipmentId(), EQUIPMENT_CP01_001, event.sourceType(), "manual_report",
+        DomainAssertions.assertValues(event.equipmentId(), EQUIPMENT_CP01_001, event.sourceType(), "manual_report",
                 event.sourceEventId(), sourceEventId, event.eventType(), "report",
                 event.occurredAt(), T0, event.receivedAt(), T0, event.createdAt(), T0);
         Map<String, Object> expectedPayload = new LinkedHashMap<>();
@@ -143,14 +145,14 @@ class ManualReportHttpIntegrationTest extends InMemoryHttpTestSupport {
         Map<String, Object> storedPayload = parseMap(event.payloadJson());
         assertThat(storedPayload.keySet()).containsExactlyInAnyOrder(
                 "equipment_id", "fault_type_code", "description", "is_downtime", "reporter_id");
-        assertFields(storedPayload,
+        JsonAssertions.assertFields(storedPayload,
                 "equipment_id", EQUIPMENT_CP01_001, "fault_type_code", "overheat",
                 "description", "空压机排气温度高", "is_downtime", true,
                 "reporter_id", operatorId);
 
         assertThat(intakeRepository.sourceEvents()).hasSize(1);
         SourceEventRecord sourceEvent = intakeRepository.sourceEvents().getFirst();
-        assertValues(sourceEvent.workOrderId(), workOrderId, sourceEvent.equipmentEventId(), storedEvent.id(),
+        DomainAssertions.assertValues(sourceEvent.workOrderId(), workOrderId, sourceEvent.equipmentEventId(), storedEvent.id(),
                 sourceEvent.sourceType(), "manual_report", sourceEvent.sourceEventId(), sourceEventId,
                 sourceEvent.eventType(), "report", sourceEvent.eventTime(), T0,
                 sourceEvent.payloadHash(), expectedPayloadHash, sourceEvent.dedupReviewStatus(), "none",
@@ -158,17 +160,17 @@ class ManualReportHttpIntegrationTest extends InMemoryHttpTestSupport {
 
         assertThat(downtimeRepository.downtimes()).hasSize(1);
         var downtime = downtimeRepository.downtimes().getFirst();
-        assertValues(downtime.equipmentId(), EQUIPMENT_CP01_001, downtime.startedAt(), T0,
+        DomainAssertions.assertValues(downtime.equipmentId(), EQUIPMENT_CP01_001, downtime.startedAt(), T0,
                 downtime.reason(), "排气温度高", downtime.source(), "manual_report",
                 downtime.status(), "active");
         assertThat(downtimeRepository.links()).containsExactly(
                 new InMemoryDowntimeRepository.LinkRecord(downtime.id(), workOrderId, "primary", T0));
         var equipment = catalogRepository.findEquipmentById(EQUIPMENT_CP01_001).orElseThrow();
-        assertValues(equipment.status(), "down", equipment.updatedAt(), T0);
+        DomainAssertions.assertValues(equipment.status(), "down", equipment.updatedAt(), T0);
 
         assertThat(auditRecorder.entries()).hasSize(1);
         AuditEntry audit = auditRecorder.entries().getFirst();
-        assertValues(audit.actorId(), operatorId, audit.actorRole(), "operator",
+        DomainAssertions.assertValues(audit.actorId(), operatorId, audit.actorRole(), "operator",
                 audit.action(), "work_order.created", audit.objectType(), "work_order",
                 audit.objectId(), workOrderId, audit.before(), null,
                 audit.traceId(), "trace-intake-0001", audit.createdAt(), T0);
@@ -176,7 +178,7 @@ class ManualReportHttpIntegrationTest extends InMemoryHttpTestSupport {
         assertThat(audit.after().keySet()).containsExactlyInAnyOrder(
                 "order_no", "status", "equipment_id", "fault_type_code", "source_type",
                 "reporter_id", "priority", "is_downtime", "downtime_id", "downtime_role");
-        assertFields(audit.after(),
+        DomainAssertions.assertFields(audit.after(),
                 "order_no", "WO-20261217-0001", "status", "pending_dispatch",
                 "equipment_id", EQUIPMENT_CP01_001, "fault_type_code", "overheat",
                 "source_type", "manual_report", "reporter_id", operatorId,
@@ -186,7 +188,7 @@ class ManualReportHttpIntegrationTest extends InMemoryHttpTestSupport {
         List<IdempotencyRecord> records = idempotencyStore.allRecords();
         assertThat(records).hasSize(1);
         IdempotencyRecord record = records.getFirst();
-        assertValues(record.state(), "completed", record.endpoint(), "POST /api/work-orders",
+        DomainAssertions.assertValues(record.state(), "completed", record.endpoint(), "POST /api/work-orders",
                 record.idempotencyKey(), "create-key-0001", record.responseStatus(), 201);
         // Independently computed fixed expectation (reference implementation outside production HashService).
         assertThat(record.requestHash())
@@ -207,7 +209,7 @@ class ManualReportHttpIntegrationTest extends InMemoryHttpTestSupport {
                         true, "2026-12-17T09:02:00+08:00", null, null),
                 operatorToken, Map.of());
         Map<String, Object> withinBody = assertJsonStatus(withinWindow, 200);
-        assertFields(withinBody,
+        JsonAssertions.assertFields(withinBody,
                 "work_order_id", workOrderId, "order_no", "WO-20261217-0001",
                 "status", "pending_dispatch", "merged", true, "duplicate", false,
                 "dedup_review_status", "none", "dedup_review_reason", null);
@@ -223,7 +225,7 @@ class ManualReportHttpIntegrationTest extends InMemoryHttpTestSupport {
                         false, "2026-12-17T08:59:59+08:00", null, null),
                 operatorToken, Map.of());
         Map<String, Object> earlierBody = assertJsonStatus(earlier, 200);
-        assertFields(earlierBody,
+        JsonAssertions.assertFields(earlierBody,
                 "work_order_id", workOrderId, "merged", true,
                 "dedup_review_status", "pending", "dedup_review_reason", "over_300s");
         assertThat(downtimeRepository.downtimes().getFirst().startedAt())
@@ -234,7 +236,7 @@ class ManualReportHttpIntegrationTest extends InMemoryHttpTestSupport {
                         false, "2026-12-17T09:00:00+08:00", null, null),
                 operatorToken, Map.of());
         Map<String, Object> conflictBody = assertJsonStatus(conflict, 200);
-        assertFields(conflictBody,
+        JsonAssertions.assertFields(conflictBody,
                 "work_order_id", workOrderId, "merged", true,
                 "dedup_review_status", "pending", "dedup_review_reason", "content_conflict");
 
@@ -246,11 +248,11 @@ class ManualReportHttpIntegrationTest extends InMemoryHttpTestSupport {
                 .containsExactly("work_order.created", "work_order.merged",
                         "work_order.merged", "work_order.merged");
         AuditEntry over300Audit = auditRecorder.entries().get(2);
-        assertFields(over300Audit.before(), "work_order_id", workOrderId, "status", "pending_dispatch");
-        assertFields(over300Audit.after(),
+        DomainAssertions.assertFields(over300Audit.before(), "work_order_id", workOrderId, "status", "pending_dispatch");
+        DomainAssertions.assertFields(over300Audit.after(),
                 "order_no", "WO-20261217-0001", "source_type", "manual_report",
                 "dedup_review_status", "pending", "dedup_review_reason", "over_300s");
-        assertValues(over300Audit.objectId(), workOrderId, over300Audit.actorId(), operatorId);
+        DomainAssertions.assertValues(over300Audit.objectId(), workOrderId, over300Audit.actorId(), operatorId);
     }
 
     @Test
@@ -444,7 +446,7 @@ class ManualReportHttpIntegrationTest extends InMemoryHttpTestSupport {
         Map<String, Object> overrideBody = assertJsonStatus(overrideDefaults, 201);
         long overrideOrderId = longValue(overrideBody, "work_order_id");
         WorkOrderRecord overrideOrder = workOrderRepository.findById(overrideOrderId).orElseThrow();
-        assertValues(overrideOrder.title(), "自定义标题", overrideOrder.priority(), "low",
+        DomainAssertions.assertValues(overrideOrder.title(), "自定义标题", overrideOrder.priority(), "low",
                 overrideOrder.isDowntime(), false, overrideOrder.reporterId(), technicianId);
         assertThat(catalogRepository.findEquipmentById(EQUIPMENT_CP02_001).orElseThrow().status())
                 .isEqualTo("running");
@@ -794,40 +796,6 @@ class ManualReportHttpIntegrationTest extends InMemoryHttpTestSupport {
 
     private static void assertStatus(HttpResponse<String> response, int status) {
         assertThat(response.statusCode()).isEqualTo(status);
-    }
-
-    private void assertFields(Map<String, Object> actual, Object... keyValues) {
-        for (int index = 0; index < keyValues.length; index += 2) {
-            String key = (String) keyValues[index];
-            Object expected = keyValues[index + 1];
-            Object value = actual.get(key);
-            if (expected == null) {
-                assertThat(value).as(key).isNull();
-            } else if (expected instanceof Number expectedNumber && value instanceof Number valueNumber
-                    && isIntegral(expectedNumber) && isIntegral(valueNumber)) {
-                assertThat(valueNumber.longValue()).as(key).isEqualTo(expectedNumber.longValue());
-            } else {
-                assertThat(actual).containsEntry(key, expected);
-            }
-        }
-    }
-
-    private void assertValues(Object... actualExpected) {
-        assertThat(actualExpected.length % 2).as("actual/expected pairs").isZero();
-        for (int index = 0; index < actualExpected.length; index += 2) {
-            Object actual = actualExpected[index];
-            Object expected = actualExpected[index + 1];
-            if (expected == null) {
-                assertThat(actual).as("value #" + (index / 2)).isNull();
-            } else {
-                assertThat(actual).as("value #" + (index / 2)).isEqualTo(expected);
-            }
-        }
-    }
-
-    private static boolean isIntegral(Number number) {
-        return number instanceof Byte || number instanceof Short
-                || number instanceof Integer || number instanceof Long;
     }
 
     @SuppressWarnings("unchecked")

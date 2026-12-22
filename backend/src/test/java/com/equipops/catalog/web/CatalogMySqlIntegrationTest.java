@@ -19,6 +19,7 @@ import org.testcontainers.mysql.MySQLContainer;
 
 import com.equipops.shared.security.Role;
 import com.equipops.testsupport.MySqlTestSupport;
+import com.equipops.testsupport.JsonAssertions;
 
 /**
  * Real MySQL 8.4 verification of the five catalog read endpoints and their
@@ -67,7 +68,7 @@ class CatalogMySqlIntegrationTest extends MySqlTestSupport {
                     "code", "name", "default_priority", "equipment_type");
             assertThat(item).doesNotContainKey("aliases");
         });
-        assertThat(faultItems).anySatisfy(item -> assertFields(item, "code", "overheat",
+        assertThat(faultItems).anySatisfy(item -> JsonAssertions.assertFields(item, "code", "overheat",
                 "name", "排气温度高", "default_priority", "urgent", "equipment_type", "air_compressor"));
         HttpResponse<String> firstPage = get("/api/equipment?page=1&size=5", token);
         assertThat(firstPage.statusCode()).isEqualTo(200);
@@ -91,9 +92,9 @@ class CatalogMySqlIntegrationTest extends MySqlTestSupport {
         assertThat(detail.statusCode()).isEqualTo(200);
         Map<String, Object> detailBody = json(detail);
         assertThat(longValue(detailBody, "id")).isEqualTo(equipmentId);
-        assertFields(detailBody, "asset_code", "CP-01-001", "name", "1号空压机",
+        JsonAssertions.assertFields(detailBody, "asset_code", "CP-01-001", "name", "1号空压机",
                 "equipment_type", "air_compressor", "workshop", "workshop_1");
-        assertFields(detailBody, "criticality", "A", "status", "running", "commissioned_on", "2024-01-15");
+        JsonAssertions.assertFields(detailBody, "criticality", "A", "status", "running", "commissioned_on", "2024-01-15");
         assertThat((String) detailBody.get("created_at")).endsWith("Z");
         HttpResponse<String> missing = get("/api/equipment/999999", token);
         assertError(missing, 404, "NOT_FOUND");
@@ -110,11 +111,11 @@ class CatalogMySqlIntegrationTest extends MySqlTestSupport {
         List<Map<String, Object>> items = mapList(json(allowed).get("items"));
         assertThat(items).allSatisfy(item -> assertThat(item.keySet()).containsExactlyInAnyOrder(
                 "id", "display_name", "workshop", "enabled"));
-        assertThat(items).anySatisfy(item -> assertFields(item,
+        assertThat(items).anySatisfy(item -> JsonAssertions.assertFields(item,
                 "display_name", "演示维修工", "workshop", "workshop_1", "enabled", true));
         assertThat(items).anySatisfy(item -> {
             assertThat(longValue(item, "id")).isEqualTo(extraTechId);
-            assertFields(item, "display_name", "启用维修工", "workshop", "workshop_2");
+            JsonAssertions.assertFields(item, "display_name", "启用维修工", "workshop", "workshop_2");
         });
         assertThat(items).noneMatch(item -> "禁用维修工".equals(item.get("display_name")));
         assertError(get("/api/users?role=technician", operatorToken), 403, "FORBIDDEN");
@@ -153,15 +154,15 @@ class CatalogMySqlIntegrationTest extends MySqlTestSupport {
         HttpResponse<String> scan = get("/api/scan/" + oldToken, operatorToken);
         assertThat(scan.statusCode()).isEqualTo(200);
         Map<String, Object> scanBody = json(scan);
-        assertFields(map(scanBody.get("equipment")), "asset_code", "CP-01-003");
+        JsonAssertions.assertFields(map(scanBody.get("equipment")), "asset_code", "CP-01-003");
         Map<String, Object> downtime = map(scanBody.get("active_downtime"));
         assertThat(longValue(downtime, "id")).isEqualTo(downtimeId);
-        assertFields(downtime, "started_at", "2026-12-17T01:00:00Z",
+        JsonAssertions.assertFields(downtime, "started_at", "2026-12-17T01:00:00Z",
                 "reason", "测试停机", "status", "active");
         List<Map<String, Object>> openOrders = mapList(scanBody.get("open_work_orders"));
         assertThat(openOrders).hasSize(1);
         assertThat(longValue(openOrders.getFirst(), "id")).isEqualTo(openWorkOrderId);
-        assertFields(openOrders.getFirst(), "order_no", "WO-CATALOG-OPEN-0001",
+        JsonAssertions.assertFields(openOrders.getFirst(), "order_no", "WO-CATALOG-OPEN-0001",
                 "status", "in_progress", "fault_type_code", "overheat");
         jdbcTemplate.update("update qr_token set status = 'revoked', revoked_at = current_timestamp(3) "
                 + "where token = ?", oldToken);
@@ -175,7 +176,7 @@ class CatalogMySqlIntegrationTest extends MySqlTestSupport {
         assertError(oldScan, 404, "NOT_FOUND");
         HttpResponse<String> reissuedScan = get("/api/scan/" + reissuedToken, operatorToken);
         assertThat(reissuedScan.statusCode()).isEqualTo(200);
-        assertFields(map(json(reissuedScan).get("equipment")), "asset_code", "CP-01-003");
+        JsonAssertions.assertFields(map(json(reissuedScan).get("equipment")), "asset_code", "CP-01-003");
     }
 
     private long createUser(String username, String displayName, String role, String workshop, boolean enabled) {
@@ -204,11 +205,5 @@ class CatalogMySqlIntegrationTest extends MySqlTestSupport {
             statement.setInt(10, enabled ? 1 : 0);
         });
         return jdbcTemplate.queryForObject("select id from `user` where username = ?", Long.class, username);
-    }
-
-    private static void assertFields(Map<String, Object> map, Object... keyValues) {
-        for (int index = 0; index < keyValues.length; index += 2) {
-            assertThat(map.get((String) keyValues[index])).isEqualTo(keyValues[index + 1]);
-        }
     }
 }

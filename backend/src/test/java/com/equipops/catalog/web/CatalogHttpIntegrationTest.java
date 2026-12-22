@@ -29,6 +29,7 @@ import com.equipops.testsupport.HttpTestSupport;
 import com.equipops.testsupport.InMemoryCatalogRepository;
 import com.equipops.testsupport.InMemoryUserRepository;
 import com.equipops.testsupport.TestTransactionRunner;
+import com.equipops.testsupport.JsonAssertions;
 
 @SpringBootTest(
         webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT,
@@ -86,7 +87,7 @@ class CatalogHttpIntegrationTest extends HttpTestSupport {
         assertThat(noDowntimeBody.keySet())
                 .containsExactlyInAnyOrder("equipment", "active_downtime", "open_work_orders");
         assertEquipmentShape(map(noDowntimeBody.get("equipment")), equipment);
-        assertThat(noDowntimeBody.get("active_downtime")).isNull();
+        assertThat(noDowntimeBody).containsEntry("active_downtime", null);
         assertThat((List<?>) noDowntimeBody.get("open_work_orders")).isEmpty();
         catalogRepository.addActiveDowntime(10L,
                 new ActiveDowntimeRecord(5L, T0, "设备故障停机", "active"));
@@ -98,14 +99,14 @@ class CatalogHttpIntegrationTest extends HttpTestSupport {
         Map<String, Object> downtime = map(withDowntimeBody.get("active_downtime"));
         assertThat(downtime.keySet()).containsExactlyInAnyOrder("id", "started_at", "reason", "status");
         assertThat(longValue(downtime, "id")).isEqualTo(5L);
-        assertFields(downtime, "started_at", "2026-12-17T01:00:00Z",
+        JsonAssertions.assertFields(downtime, "started_at", "2026-12-17T01:00:00Z",
                 "reason", "设备故障停机", "status", "active");
         List<Map<String, Object>> openOrders = mapList(withDowntimeBody.get("open_work_orders"));
         assertThat(openOrders).hasSize(1);
         assertThat(openOrders.getFirst().keySet())
                 .containsExactlyInAnyOrder("id", "order_no", "status", "fault_type_code");
         assertThat(longValue(openOrders.getFirst(), "id")).isEqualTo(20L);
-        assertFields(openOrders.getFirst(), "order_no", "WO-20261217-0001",
+        JsonAssertions.assertFields(openOrders.getFirst(), "order_no", "WO-20261217-0001",
                 "status", "in_progress", "fault_type_code", "overheat");
         HttpResponse<String> unknown = get("/api/scan/does-not-exist", operatorToken);
         assertTraceEnvelope(unknown, assertError(unknown, 404, "NOT_FOUND"));
@@ -140,18 +141,18 @@ class CatalogHttpIntegrationTest extends HttpTestSupport {
             assertThat(response.statusCode()).isEqualTo(200);
             Map<String, Object> body = json(response);
             assertThat(body.keySet()).containsExactlyInAnyOrder("items", "page", "size", "total");
-            assertFields(body, "page", 1, "size", 20, "total", 3);
+            JsonAssertions.assertFields(body, "page", 1, "size", 20, "total", 3);
             List<Map<String, Object>> items = mapList(body.get("items"));
             assertThat(items).hasSize(3);
             assertThat(items.getFirst().keySet()).containsExactlyInAnyOrder(
                     "id", "asset_code", "name", "equipment_type", "workshop", "location",
                     "criticality", "status", "commissioned_on", "created_at", "updated_at");
-            assertThat(items.getFirst().get("commissioned_on")).isNull();
+            assertThat(items.getFirst()).containsEntry("commissioned_on", null);
         }
         HttpResponse<String> secondPage = get("/api/equipment?page=2&size=2", tokens.get("operator"));
         assertThat(secondPage.statusCode()).isEqualTo(200);
         Map<String, Object> pageBody = json(secondPage);
-        assertFields(pageBody, "page", 2, "size", 2, "total", 3);
+        JsonAssertions.assertFields(pageBody, "page", 2, "size", 2, "total", 3);
         List<Map<String, Object>> pageItems = mapList(pageBody.get("items"));
         assertThat(pageItems).hasSize(1);
         assertThat(longValue(pageItems.getFirst(), "id")).isEqualTo(1L);
@@ -196,7 +197,7 @@ class CatalogHttpIntegrationTest extends HttpTestSupport {
         assertThat(items).hasSize(1);
         assertThat(items.getFirst().keySet())
                 .containsExactlyInAnyOrder("code", "name", "default_priority", "equipment_type");
-        assertFields(items.getFirst(), "code", "overheat", "name", "排气温度高",
+        JsonAssertions.assertFields(items.getFirst(), "code", "overheat", "name", "排气温度高",
                 "default_priority", "urgent", "equipment_type", "air_compressor");
         assertThat(items.getFirst()).doesNotContainKey("aliases");
     }
@@ -245,9 +246,9 @@ class CatalogHttpIntegrationTest extends HttpTestSupport {
         assertThat(items.getFirst().keySet())
                 .containsExactlyInAnyOrder("id", "display_name", "workshop", "enabled");
         assertThat(longValue(items.getFirst(), "id")).isEqualTo(enabledTechId);
-        assertFields(items.getFirst(), "display_name", "启用维修工",
+        JsonAssertions.assertFields(items.getFirst(), "display_name", "启用维修工",
                 "workshop", "workshop_1", "enabled", true);
-        assertThat(items.get(1).get("workshop")).isNull();
+        assertThat(items.get(1)).containsEntry("workshop", null);
         assertThat(items).noneMatch(item -> "禁用维修工".equals(item.get("display_name")));
         assertThat(items).noneMatch(item -> "操作工".equals(item.get("display_name")));
         for (String forbiddenToken : List.of(operatorToken, technicianToken, storekeeperToken)) {
@@ -275,11 +276,11 @@ class CatalogHttpIntegrationTest extends HttpTestSupport {
                 "id", "asset_code", "name", "equipment_type", "workshop", "location",
                 "criticality", "status", "commissioned_on", "created_at", "updated_at");
         assertThat(longValue(body, "id")).isEqualTo(equipment.id());
-        assertFields(body, "asset_code", equipment.assetCode(), "name", equipment.name(),
+        JsonAssertions.assertFields(body, "asset_code", equipment.assetCode(), "name", equipment.name(),
                 "equipment_type", equipment.equipmentType(), "workshop", equipment.workshop());
-        assertFields(body, "location", equipment.location(), "criticality", equipment.criticality(),
+        JsonAssertions.assertFields(body, "location", equipment.location(), "criticality", equipment.criticality(),
                 "status", equipment.status(), "commissioned_on", equipment.commissionedOn().toString());
-        assertFields(body, "created_at", "2026-12-17T01:00:00Z", "updated_at", "2026-12-17T01:00:00Z");
+        JsonAssertions.assertFields(body, "created_at", "2026-12-17T01:00:00Z", "updated_at", "2026-12-17T01:00:00Z");
     }
 
     private void assertTraceEnvelope(HttpResponse<String> response, Map<String, Object> body) {
@@ -288,12 +289,6 @@ class CatalogHttpIntegrationTest extends HttpTestSupport {
         assertThat(body.get("trace_id")).isEqualTo(traceId);
         assertThat(body.get("details")).isInstanceOf(Map.class);
         assertThat((String) body.get("message")).isNotBlank();
-    }
-
-    private static void assertFields(Map<String, Object> map, Object... keyValues) {
-        for (int index = 0; index < keyValues.length; index += 2) {
-            assertThat(map.get((String) keyValues[index])).isEqualTo(keyValues[index + 1]);
-        }
     }
 
     @TestConfiguration(proxyBeanMethods = false)

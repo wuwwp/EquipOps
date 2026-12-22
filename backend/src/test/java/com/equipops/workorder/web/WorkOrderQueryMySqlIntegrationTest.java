@@ -28,6 +28,7 @@ import com.equipops.shared.security.Role;
 import com.equipops.testsupport.MySqlTestSupport;
 import com.equipops.testsupport.MutableClock;
 import com.equipops.testsupport.OpenApiSchemaValidator;
+import com.equipops.testsupport.JsonAssertions;
 
 /**
  * Real MySQL 8.4 verification of work-order list/detail projections and
@@ -118,14 +119,14 @@ class WorkOrderQueryMySqlIntegrationTest extends MySqlTestSupport {
         HttpResponse<String> createdA = postJson("/api/work-orders",
                 reportBody(equipmentA, "overheat", "MySQL 高温A"), operator1Token, nextKey("mysql-q-a"));
         assertThat(createdA.statusCode()).isEqualTo(201);
-        long orderA = ((Number) json(createdA).get("work_order_id")).longValue();
+        long orderA = longValue(json(createdA), "work_order_id");
         assertThat(json(createdA).get("status")).isEqualTo("pending_dispatch");
 
         clock.setInstant(T1);
         HttpResponse<String> createdB = postJson("/api/work-orders",
                 reportBody(equipmentW2, "noise", "MySQL 噪声B"), operator2Token, nextKey("mysql-q-b"));
         assertThat(createdB.statusCode()).isEqualTo(201);
-        long orderB = ((Number) json(createdB).get("work_order_id")).longValue();
+        long orderB = longValue(json(createdB), "work_order_id");
 
         long orderC = insertCompletedOrder(equipmentC, oilPartId, orderB);
         long orderD = insertAssignedOrder(equipmentA);
@@ -136,16 +137,16 @@ class WorkOrderQueryMySqlIntegrationTest extends MySqlTestSupport {
         assertThat(ids(supervisorBody))
                 .containsExactly(orderE, orderD, orderC, orderB, orderA);
         assertThat(supervisorBody.keySet()).containsExactlyInAnyOrder("items", "page", "size", "total");
-        assertFields(supervisorBody, "total", 5L, "page", 1, "size", 20);
+        JsonAssertions.assertFields(supervisorBody, "total", 5L, "page", 1, "size", 20);
 
         HttpResponse<String> secondPage = get("/api/work-orders?page=2&size=2", supervisorToken);
         Map<String, Object> secondPageBody = assertJson(secondPage, 200, "WorkOrderListResponse");
         assertThat(ids(secondPageBody)).containsExactly(orderC, orderB);
-        assertFields(secondPageBody, "page", 2, "size", 2, "total", 5L);
+        JsonAssertions.assertFields(secondPageBody, "page", 2, "size", 2, "total", 5L);
         HttpResponse<String> beyond = get("/api/work-orders?page=9&size=2", supervisorToken);
         Map<String, Object> beyondBody = assertJson(beyond, 200, "WorkOrderListResponse");
         assertThat(ids(beyondBody)).isEmpty();
-        assertFields(beyondBody, "total", 5L);
+        JsonAssertions.assertFields(beyondBody, "total", 5L);
 
         assertThat(ids(json(get("/api/work-orders", operator1Token))))
                 .containsExactly(orderE, orderD, orderC, orderA);
@@ -169,7 +170,7 @@ class WorkOrderQueryMySqlIntegrationTest extends MySqlTestSupport {
         HttpResponse<String> noMatch = get("/api/work-orders?fault_type_code=none", supervisorToken);
         Map<String, Object> noMatchBody = assertJson(noMatch, 200, "WorkOrderListResponse");
         assertThat(ids(noMatchBody)).isEmpty();
-        assertThat(((Number) noMatchBody.get("total")).longValue()).isZero();
+        assertThat(longValue(noMatchBody, "total")).isZero();
 
         assertError(get("/api/work-orders?status=bad", supervisorToken), 400, "VALIDATION_ERROR");
         assertError(get("/api/work-orders?page=0", supervisorToken), 400, "VALIDATION_ERROR");
@@ -183,7 +184,7 @@ class WorkOrderQueryMySqlIntegrationTest extends MySqlTestSupport {
         HttpResponse<String> supervisorDetail = get("/api/work-orders/" + orderC, supervisorToken);
         Map<String, Object> supervisorDetailBody = assertJson(
                 supervisorDetail, 200, "WorkOrderDetailResponse");
-        assertFields(supervisorDetailBody,
+        JsonAssertions.assertFields(supervisorDetailBody,
                 "order_no", "WO-MYSQL-9003", "equipment_asset_code", "CP-01-003",
                 "workshop", "workshop_1", "fault_type_name", "润滑油泄漏",
                 "description", "MySQL 漏油", "is_downtime", true, "status", "completed",
@@ -201,7 +202,7 @@ class WorkOrderQueryMySqlIntegrationTest extends MySqlTestSupport {
 
         List<Map<String, Object>> sourceEvents = mapList(supervisorDetailBody.get("source_events"));
         assertThat(sourceEvents).hasSize(1);
-        assertFields(sourceEvents.get(0),
+        JsonAssertions.assertFields(sourceEvents.get(0),
                 "source_type", "alarm", "event_time", "2026-12-17T01:10:00Z",
                 "source_fault_code", "E045", "raw_fault_text", "MySQL 高温报警",
                 "dedup_review_status", "resolved_separate",
@@ -210,28 +211,28 @@ class WorkOrderQueryMySqlIntegrationTest extends MySqlTestSupport {
 
         List<Map<String, Object>> permits = mapList(supervisorDetailBody.get("safety_permits"));
         assertThat(permits).hasSize(2);
-        assertFields(permits.get(0), "version", 1, "result", "HOLD");
-        assertFields(permits.get(1), "version", 2, "result", "RELEASE");
+        JsonAssertions.assertFields(permits.get(0), "version", 1, "result", "HOLD");
+        JsonAssertions.assertFields(permits.get(1), "version", 2, "result", "RELEASE");
         Map<String, Object> approvalCheck = mapList(permits.get(1).get("checks")).stream()
                 .filter(check -> "shutdown_window".equals(check.get("check_code")))
                 .findFirst().orElseThrow();
-        assertFields(approvalCheck, "review_comment", "MySQL 批准停机");
+        JsonAssertions.assertFields(approvalCheck, "review_comment", "MySQL 批准停机");
 
         List<Map<String, Object>> cycles = mapList(supervisorDetailBody.get("repair_cycles"));
         assertThat(cycles).hasSize(2);
-        assertFields(cycles.get(0), "cycle_no", 1, "pause_seconds", 60L);
+        JsonAssertions.assertFields(cycles.get(0), "cycle_no", 1, "pause_seconds", 60L);
         Map<String, Object> repairRecord = map(cycles.get(0).get("repair_record"));
-        assertFields(repairRecord, "cause", "MySQL 漏油原因", "labor_hours", "3.25");
-        assertFields(cycles.get(1), "cycle_no", 2, "is_rework", true, "repair_record", null);
+        JsonAssertions.assertFields(repairRecord, "cause", "MySQL 漏油原因", "labor_hours", "3.25");
+        JsonAssertions.assertFields(cycles.get(1), "cycle_no", 2, "is_rework", true, "repair_record", null);
 
         List<Map<String, Object>> acceptances = mapList(supervisorDetailBody.get("acceptance_records"));
         assertThat(acceptances).hasSize(2);
-        assertFields(acceptances.get(0), "result", "rejected", "rework_reason", "重新更换密封");
-        assertFields(acceptances.get(1), "result", "passed", "rework_reason", null);
+        JsonAssertions.assertFields(acceptances.get(0), "result", "rejected", "rework_reason", "重新更换密封");
+        JsonAssertions.assertFields(acceptances.get(1), "result", "passed", "rework_reason", null);
 
         List<Map<String, Object>> reservations = mapList(supervisorDetailBody.get("reservations"));
         assertThat(reservations).hasSize(1);
-        assertFields(reservations.get(0),
+        JsonAssertions.assertFields(reservations.get(0),
                 "part_code", "SP-OIL-001", "quantity", "5.00",
                 "issued_quantity", "2.00", "released_quantity", "1.00",
                 "returned_quantity", "1.00", "unit_price", "320.00",
@@ -247,7 +248,7 @@ class WorkOrderQueryMySqlIntegrationTest extends MySqlTestSupport {
         assertThat(operatorPermits).hasSize(1);
         assertThat(operatorPermits.get(0).keySet())
                 .containsExactlyInAnyOrder("version", "result", "evaluated_at");
-        assertFields(operatorPermits.get(0), "version", 2, "result", "RELEASE");
+        JsonAssertions.assertFields(operatorPermits.get(0), "version", 2, "result", "RELEASE");
         List<Map<String, Object>> operatorReservations = mapList(operatorBody.get("reservations"));
         assertThat(operatorReservations).hasSize(1);
         assertThat(operatorReservations.get(0).keySet()).isEqualTo(RESERVATION_SUMMARY_FIELDS);
@@ -288,11 +289,11 @@ class WorkOrderQueryMySqlIntegrationTest extends MySqlTestSupport {
 
         HttpResponse<String> emptyDetail = get("/api/work-orders/" + orderA, supervisorToken);
         Map<String, Object> emptyBody = assertJson(emptyDetail, 200, "WorkOrderDetailResponse");
-        assertFields(emptyBody,
+        JsonAssertions.assertFields(emptyBody,
                 "description", "MySQL 高温A", "status", "pending_dispatch",
                 "assigned_to", null, "accepted_at", null, "cancel_reason", null);
         assertThat(mapList(emptyBody.get("source_events"))).hasSize(1);
-        assertFields(mapList(emptyBody.get("source_events")).get(0),
+        JsonAssertions.assertFields(mapList(emptyBody.get("source_events")).get(0),
                 "source_type", "manual_report", "raw_fault_text", "MySQL 高温A");
         assertThat(mapList(emptyBody.get("safety_permits"))).isEmpty();
         assertThat(mapList(emptyBody.get("repair_cycles"))).isEmpty();
@@ -300,12 +301,12 @@ class WorkOrderQueryMySqlIntegrationTest extends MySqlTestSupport {
         assertThat(mapList(emptyBody.get("reservations"))).isEmpty();
 
         HttpResponse<String> cancelledDetail = get("/api/work-orders/" + orderE, operator1Token);
-        assertFields(assertJson(cancelledDetail, 200, "WorkOrderDetailResponse"),
+        JsonAssertions.assertFields(assertJson(cancelledDetail, 200, "WorkOrderDetailResponse"),
                 "cancel_reason", "误报取消");
 
         HttpResponse<String> subresourcePermits = get(
                 "/api/work-orders/" + orderC + "/safety-permits", operator1Token);
-        assertFields(assertJson(subresourcePermits, 200, "SafetyPermitSummaryResponse"),
+        JsonAssertions.assertFields(assertJson(subresourcePermits, 200, "SafetyPermitSummaryResponse"),
                 "latest_version", 2);
         HttpResponse<String> subresourceReservations = get(
                 "/api/work-orders/" + orderC + "/reservations", storekeeperToken);
@@ -354,7 +355,7 @@ class WorkOrderQueryMySqlIntegrationTest extends MySqlTestSupport {
         HttpResponse<String> all = get("/api/audit-logs", supervisorToken);
         Map<String, Object> allBody = assertJson(all, 200, "AuditLogListResponse");
         assertThat(allBody.keySet()).containsExactlyInAnyOrder("items", "page", "size", "total");
-        assertFields(allBody, "total", 5L);
+        JsonAssertions.assertFields(allBody, "total", 5L);
         assertThat(actions(allBody)).containsExactly(
                 "work_order.closed", "work_order.accepted", "work_order.dispatched",
                 "work_order.dispatched", "auth.login_failed");
@@ -368,25 +369,25 @@ class WorkOrderQueryMySqlIntegrationTest extends MySqlTestSupport {
         assertThat(all.body()).contains("[REDACTED]");
         Map<String, Object> accepted = itemByAction(allBody, "work_order.accepted");
         assertThat(accepted.get("before")).isNotNull();
-        assertFields(map(accepted.get("before")), "password_hash", "[REDACTED]");
+        JsonAssertions.assertFields(map(accepted.get("before")), "password_hash", "[REDACTED]");
         Map<String, Object> acceptedAfter = map(accepted.get("after"));
-        assertFields(acceptedAfter, "token", "[REDACTED]");
+        JsonAssertions.assertFields(acceptedAfter, "token", "[REDACTED]");
         Map<String, Object> nested = map(acceptedAfter.get("nested"));
-        assertFields(nested, "owner_token", "[REDACTED]", "ok", "keep");
+        JsonAssertions.assertFields(nested, "owner_token", "[REDACTED]", "ok", "keep");
         Map<String, Object> closed = itemByAction(allBody, "work_order.closed");
-        assertThat(closed.get("before")).isNull();
-        assertFields(map(closed.get("after")),
+        assertThat(closed).containsEntry("before", null);
+        JsonAssertions.assertFields(map(closed.get("after")),
                 "x-internal-token", "[REDACTED]", "Authorization", "[REDACTED]",
                 "prompt", "[REDACTED]");
         Map<String, Object> loginFailed = itemByAction(allBody, "auth.login_failed");
-        assertThat(loginFailed.get("before")).isNull();
-        assertFields(map(loginFailed.get("after")),
+        assertThat(loginFailed).containsEntry("before", null);
+        JsonAssertions.assertFields(map(loginFailed.get("after")),
                 "username", "ghost", "content", "[REDACTED]", "note", "[REDACTED]");
         Map<String, Object> normalDispatched = mapList(allBody.get("items")).stream()
                 .filter(item -> "work_order.dispatched".equals(item.get("action"))
                         && "2026-12-17T01:05:00Z".equals(item.get("created_at")))
                 .findFirst().orElseThrow();
-        assertFields(map(normalDispatched.get("after")), "description", "正常文本");
+        JsonAssertions.assertFields(map(normalDispatched.get("after")), "description", "正常文本");
 
         assertThat(auditActions("?object_type=work_order"))
                 .containsExactly("work_order.closed", "work_order.accepted",
@@ -403,17 +404,17 @@ class WorkOrderQueryMySqlIntegrationTest extends MySqlTestSupport {
         Map<String, Object> offsetBody = json(offsetFrom);
         assertThat(createdAtValues(offsetBody)).containsExactly(
                 "2026-12-17T01:20:00Z", "2026-12-17T01:20:00Z", "2026-12-17T01:10:00Z");
-        assertFields(offsetBody, "total", 3L);
+        JsonAssertions.assertFields(offsetBody, "total", 3L);
 
         HttpResponse<String> pageTwo = get("/api/audit-logs?page=2&size=2", supervisorToken);
         Map<String, Object> pageTwoBody = assertJson(pageTwo, 200, "AuditLogListResponse");
         assertThat(createdAtValues(pageTwoBody)).containsExactly(
                 "2026-12-17T01:10:00Z", "2026-12-17T01:05:00Z");
-        assertFields(pageTwoBody, "page", 2, "size", 2, "total", 5L);
+        JsonAssertions.assertFields(pageTwoBody, "page", 2, "size", 2, "total", 5L);
         HttpResponse<String> beyond = get("/api/audit-logs?page=9&size=2", supervisorToken);
         Map<String, Object> beyondBody = assertJson(beyond, 200, "AuditLogListResponse");
         assertThat(actions(beyondBody)).isEmpty();
-        assertFields(beyondBody, "total", 5L);
+        JsonAssertions.assertFields(beyondBody, "total", 5L);
 
         assertError(get("/api/audit-logs?from=bad", supervisorToken), 400, "VALIDATION_ERROR");
         assertError(get("/api/audit-logs?object_id=abc", supervisorToken), 400, "VALIDATION_ERROR");
@@ -620,7 +621,7 @@ class WorkOrderQueryMySqlIntegrationTest extends MySqlTestSupport {
 
     private List<Long> ids(Map<String, Object> pageBody) {
         return mapList(pageBody.get("items")).stream()
-                .map(item -> ((Number) item.get("id")).longValue())
+                .map(item -> longValue(item, "id"))
                 .toList();
     }
 
@@ -641,27 +642,6 @@ class WorkOrderQueryMySqlIntegrationTest extends MySqlTestSupport {
                 .filter(item -> action.equals(item.get("action")))
                 .findFirst()
                 .orElseThrow();
-    }
-
-    private static void assertFields(Map<String, Object> actual, Object... keyValues) {
-        for (int index = 0; index < keyValues.length; index += 2) {
-            String key = (String) keyValues[index];
-            Object expected = keyValues[index + 1];
-            Object value = actual.get(key);
-            if (expected == null) {
-                assertThat(value).as(key).isNull();
-            } else if (expected instanceof Number expectedNumber && value instanceof Number valueNumber
-                    && isIntegral(expectedNumber) && isIntegral(valueNumber)) {
-                assertThat(valueNumber.longValue()).as(key).isEqualTo(expectedNumber.longValue());
-            } else {
-                assertThat(actual).containsEntry(key, expected);
-            }
-        }
-    }
-
-    private static boolean isIntegral(Number number) {
-        return number instanceof Byte || number instanceof Short
-                || number instanceof Integer || number instanceof Long;
     }
 
     @TestConfiguration(proxyBeanMethods = false)

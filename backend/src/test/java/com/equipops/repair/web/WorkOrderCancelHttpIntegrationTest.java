@@ -37,6 +37,8 @@ import com.equipops.testsupport.OpenApiSchemaValidator;
 import com.equipops.testsupport.TransactionalHttpTestConfig;
 import com.equipops.workorder.WorkOrderRepository.WorkOrderActionState;
 import com.equipops.workorder.WorkOrderRepository.WorkOrderRecord;
+import com.equipops.testsupport.JsonAssertions;
+import com.equipops.testsupport.DomainAssertions;
 
 @SpringBootTest(
         webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT,
@@ -150,7 +152,7 @@ class WorkOrderCancelHttpIntegrationTest extends InMemoryHttpTestSupport {
         Map<String, Object> firstBody = json(first);
         assertKeys(firstBody, "work_order_id", "order_no", "status", "updated_at", "cancel_reason");
         String orderNo = workOrderRepository.findById(workOrderId).orElseThrow().orderNo();
-        assertFields(firstBody, "work_order_id", workOrderId, "order_no", orderNo,
+        JsonAssertions.assertFields(firstBody, "work_order_id", workOrderId, "order_no", orderNo,
                 "status", "cancelled", "updated_at", "2026-12-17T01:00:00Z",
                 "cancel_reason", "重复报修，取消");
         assertWorkOrderStatus(workOrderId, "cancelled");
@@ -169,7 +171,7 @@ class WorkOrderCancelHttpIntegrationTest extends InMemoryHttpTestSupport {
                 Map.of("status", "pending_dispatch"));
         assertKeys(cancelAudit.after(), "status", "cancel_reason", "pause_closed",
                 "released_reservation_ids", "auto_returned", "downtime_result", "equipment_status");
-        assertFields(cancelAudit.after(), "status", "cancelled", "cancel_reason", "重复报修，取消",
+        DomainAssertions.assertFields(cancelAudit.after(), "status", "cancelled", "cancel_reason", "重复报修，取消",
                 "pause_closed", false, "released_reservation_ids", List.of(), "auto_returned", List.of(),
                 "downtime_result", "none", "equipment_status", "running");
 
@@ -294,11 +296,11 @@ class WorkOrderCancelHttpIntegrationTest extends InMemoryHttpTestSupport {
                 "{\"reason\":\"工单撤销\"}", supervisorToken, nextKey("cancel-paused"), Map.of());
         assertThat(cancelled.statusCode()).isEqualTo(200);
         Map<String, Object> body = json(cancelled);
-        assertFields(body, "status", "cancelled", "updated_at", "2026-12-17T01:25:00Z",
+        JsonAssertions.assertFields(body, "status", "cancelled", "updated_at", "2026-12-17T01:25:00Z",
                 "cancel_reason", "工单撤销");
 
         PauseRecord closedPause = repairRepository.allPauses().getFirst();
-        assertValues(closedPause.endedAt(), T5, closedPause.durationSeconds(), 900L,
+        DomainAssertions.assertValues(closedPause.endedAt(), T5, closedPause.durationSeconds(), 900L,
                 closedPause.startedAt(), T2, closedPause.pausedFromStatus(), "accepted",
                 closedPause.reason(), "waiting_parts", closedPause.note(), "等空气滤芯");
         assertThat(repairRepository.allPauses()).allMatch(pause -> pause.endedAt() != null);
@@ -306,7 +308,7 @@ class WorkOrderCancelHttpIntegrationTest extends InMemoryHttpTestSupport {
         assertThat(repairRepository.allCycles()).isEmpty();
 
         WorkOrderActionState state = workOrderRepository.findByIdForUpdate(workOrderId).orElseThrow();
-        assertValues(state.status(), "cancelled", state.pausedFromStatus(), "accepted",
+        DomainAssertions.assertValues(state.status(), "cancelled", state.pausedFromStatus(), "accepted",
                 state.pauseReason(), "waiting_parts", state.pauseNote(), "等空气滤芯",
                 state.pauseStartedAt(), T2, state.pauseEndedAt(), T5);
         assertThat(workOrderRepository.cancelReason(workOrderId)).isEqualTo("工单撤销");
@@ -318,7 +320,7 @@ class WorkOrderCancelHttpIntegrationTest extends InMemoryHttpTestSupport {
                 workOrderId, "paused", "cancelled", supervisorId, T5, null));
 
         DowntimeRecord downtime = downtimeRepository.downtimes().getFirst();
-        assertValues(downtime.status(), "ended", downtime.startedAt(), T0, downtime.endedAt(), T5);
+        DomainAssertions.assertValues(downtime.status(), "ended", downtime.startedAt(), T0, downtime.endedAt(), T5);
         assertThat(downtimeRepository.links().getFirst().relationType()).isEqualTo("primary");
         assertEquipmentState(EQUIPMENT_C, "running", T5);
 
@@ -326,7 +328,7 @@ class WorkOrderCancelHttpIntegrationTest extends InMemoryHttpTestSupport {
         assertThat(cancelAudit.before()).containsEntry("status", "paused");
         assertKeys(cancelAudit.after(), "status", "cancel_reason", "pause_closed",
                 "released_reservation_ids", "auto_returned", "downtime_result", "equipment_status");
-        assertFields(cancelAudit.after(), "status", "cancelled", "cancel_reason", "工单撤销",
+        DomainAssertions.assertFields(cancelAudit.after(), "status", "cancelled", "cancel_reason", "工单撤销",
                 "pause_closed", true, "released_reservation_ids", List.of(), "auto_returned", List.of(),
                 "downtime_result", "ended", "equipment_status", "running");
 
@@ -363,7 +365,7 @@ class WorkOrderCancelHttpIntegrationTest extends InMemoryHttpTestSupport {
         assertThat(issueReservation(reservationId, "1.00", storekeeperToken, nextKey("caseA-issue"))
                 .statusCode()).isEqualTo(200);
         ReservationRecord beforeCancel = inventoryRepository.findReservationById(reservationId).orElseThrow();
-        assertValues(beforeCancel.status(), "partially_issued", beforeCancel.issuedQuantity(), "1.00",
+        DomainAssertions.assertValues(beforeCancel.status(), "partially_issued", beforeCancel.issuedQuantity(), "1.00",
                 beforeCancel.releasedQuantity(), "0.00", beforeCancel.returnedQuantity(), "0.00");
 
         clock.setInstant(T5);
@@ -372,7 +374,7 @@ class WorkOrderCancelHttpIntegrationTest extends InMemoryHttpTestSupport {
                 "{\"reason\":\"重复报修，取消\"}", supervisorToken,
                 "caseA-cancel-0001", Map.of("X-Trace-Id", "trace-caseA-cancel"));
         assertThat(cancelled.statusCode()).isEqualTo(200);
-        assertFields(json(cancelled), "status", "cancelled", "cancel_reason", "重复报修，取消");
+        JsonAssertions.assertFields(json(cancelled), "status", "cancelled", "cancel_reason", "重复报修，取消");
 
         assertPartQuantities(partId, "3.00", "0.00", "1.00", "1.00");
         assertReservation(reservationId, "returned", "2.00", "1.00", "1.00", "1.00");
@@ -381,7 +383,7 @@ class WorkOrderCancelHttpIntegrationTest extends InMemoryHttpTestSupport {
         List<StockMovementRecord> movements = inventoryRepository.findAllMovementsByPartId(partId);
         assertThat(movements).extracting(StockMovementRecord::type).containsExactly("receive", "issue", "return");
         StockMovementRecord returnMovement = movements.get(2);
-        assertValues(returnMovement.partId(), partId, returnMovement.workOrderId(), workOrderId,
+        DomainAssertions.assertValues(returnMovement.partId(), partId, returnMovement.workOrderId(), workOrderId,
                 returnMovement.reservationId(), reservationId, returnMovement.quantity(), "1.00",
                 returnMovement.operatorId(), supervisorId, returnMovement.note(), null,
                 returnMovement.createdAt(), T5);
@@ -391,7 +393,7 @@ class WorkOrderCancelHttpIntegrationTest extends InMemoryHttpTestSupport {
         AuditEntry releasedAudit = releasedAudits.getFirst();
         assertAuditActor(releasedAudit, supervisorId, "supervisor", workOrderId);
         assertThat(releasedAudit.createdAt()).isEqualTo(T5);
-        assertFields(releasedAudit.after(), "part_id", partId, "reservation_id", reservationId,
+        DomainAssertions.assertFields(releasedAudit.after(), "part_id", partId, "reservation_id", reservationId,
                 "quantity", new BigDecimal("1.00"), "reservation_released_quantity", new BigDecimal("1.00"),
                 "reservation_issued_quantity", new BigDecimal("1.00"),
                 "reservation_returned_quantity", new BigDecimal("0.00"),
@@ -402,7 +404,7 @@ class WorkOrderCancelHttpIntegrationTest extends InMemoryHttpTestSupport {
         AuditEntry returnedAudit = returnedAudits.getFirst();
         assertAuditActor(returnedAudit, supervisorId, "supervisor", workOrderId);
         assertThat(returnedAudit.createdAt()).isEqualTo(T5);
-        assertFields(returnedAudit.after(), "part_id", partId, "reservation_id", reservationId,
+        DomainAssertions.assertFields(returnedAudit.after(), "part_id", partId, "reservation_id", reservationId,
                 "quantity", new BigDecimal("1.00"), "reservation_status", "returned",
                 "reservation_issued_quantity", new BigDecimal("1.00"),
                 "reservation_returned_quantity", new BigDecimal("1.00"),
@@ -411,12 +413,12 @@ class WorkOrderCancelHttpIntegrationTest extends InMemoryHttpTestSupport {
                 "on_hand_quantity", new BigDecimal("3.00"), "reserved_quantity", new BigDecimal("0.00"));
 
         AuditEntry cancelAudit = auditsWithAction("work_order.cancelled").getFirst();
-        assertFields(cancelAudit.after(), "status", "cancelled", "cancel_reason", "重复报修，取消",
+        DomainAssertions.assertFields(cancelAudit.after(), "status", "cancelled", "cancel_reason", "重复报修，取消",
                 "pause_closed", false, "released_reservation_ids", List.of(reservationId),
                 "downtime_result", "ended", "equipment_status", "running");
         List<Map<String, Object>> autoReturned = autoReturned(cancelAudit);
         assertThat(autoReturned).hasSize(1);
-        assertFields(autoReturned.getFirst(), "reservation_id", reservationId,
+        DomainAssertions.assertFields(autoReturned.getFirst(), "reservation_id", reservationId,
                 "quantity", new BigDecimal("1.00"));
 
         assertHistoryStatuses(workOrderId, "pending_dispatch", "assigned", "accepted", "cancelled");
@@ -487,13 +489,13 @@ class WorkOrderCancelHttpIntegrationTest extends InMemoryHttpTestSupport {
                 && movement.createdAt().equals(T5));
 
         AuditEntry cancelAudit = auditsWithAction("work_order.cancelled").getFirst();
-        assertFields(cancelAudit.after(), "released_reservation_ids", List.of(rActive, rPartial),
+        DomainAssertions.assertFields(cancelAudit.after(), "released_reservation_ids", List.of(rActive, rPartial),
                 "downtime_result", "none", "equipment_status", "running");
         List<Map<String, Object>> autoReturned = autoReturned(cancelAudit);
         assertThat(autoReturned).hasSize(3);
-        assertFields(autoReturned.get(0), "reservation_id", rPartial, "quantity", new BigDecimal("1.00"));
-        assertFields(autoReturned.get(1), "reservation_id", rIssued, "quantity", new BigDecimal("1.00"));
-        assertFields(autoReturned.get(2), "reservation_id", rReleased, "quantity", new BigDecimal("1.00"));
+        DomainAssertions.assertFields(autoReturned.get(0), "reservation_id", rPartial, "quantity", new BigDecimal("1.00"));
+        DomainAssertions.assertFields(autoReturned.get(1), "reservation_id", rIssued, "quantity", new BigDecimal("1.00"));
+        DomainAssertions.assertFields(autoReturned.get(2), "reservation_id", rReleased, "quantity", new BigDecimal("1.00"));
         assertThat(auditsWithAction("spare_part.returned")).hasSize(3);
         assertThat(auditsWithAction("spare_part.released")).hasSize(4);
         assertInventoryInvariants(oilId);
@@ -535,7 +537,7 @@ class WorkOrderCancelHttpIntegrationTest extends InMemoryHttpTestSupport {
         assertEquipmentStatus(EQUIPMENT_C, "maintenance");
         AuditEntry primaryCancelAudit = auditsWithAction("work_order.cancelled").get(0);
         assertThat(primaryCancelAudit.before()).containsEntry("status", "pending_dispatch");
-        assertFields(primaryCancelAudit.after(), "downtime_result", "primary_reassigned",
+        DomainAssertions.assertFields(primaryCancelAudit.after(), "downtime_result", "primary_reassigned",
                 "equipment_status", "maintenance", "pause_closed", false);
 
         assertThat(postJson("/api/work-orders/" + laterLinkedId + "/cancel",
@@ -551,7 +553,7 @@ class WorkOrderCancelHttpIntegrationTest extends InMemoryHttpTestSupport {
         assertThat(downtimeRepository.downtimes().getFirst().status()).isEqualTo("active");
         assertEquipmentStatus(EQUIPMENT_C, "maintenance");
         AuditEntry linkedCancelAudit = auditsWithAction("work_order.cancelled").get(1);
-        assertFields(linkedCancelAudit.after(), "downtime_result", "active",
+        DomainAssertions.assertFields(linkedCancelAudit.after(), "downtime_result", "active",
                 "equipment_status", "maintenance");
     }
 
@@ -579,7 +581,7 @@ class WorkOrderCancelHttpIntegrationTest extends InMemoryHttpTestSupport {
                 .containsEntry(cancelledLinkedId, "linked");
         assertEquipmentStatus(EQUIPMENT_C, "running");
         AuditEntry audit = auditsWithAction("work_order.cancelled").getFirst();
-        assertFields(audit.after(), "downtime_result", "ended", "equipment_status", "running");
+        DomainAssertions.assertFields(audit.after(), "downtime_result", "ended", "equipment_status", "running");
     }
 
     @Test
@@ -603,7 +605,7 @@ class WorkOrderCancelHttpIntegrationTest extends InMemoryHttpTestSupport {
                 Map.of(workOrderId, "primary"));
         assertEquipmentStatus(EQUIPMENT_B, "running");
         AuditEntry audit = auditsWithAction("work_order.cancelled").getFirst();
-        assertFields(audit.after(), "downtime_result", "none", "equipment_status", "running");
+        DomainAssertions.assertFields(audit.after(), "downtime_result", "none", "equipment_status", "running");
     }
 
     @Test
@@ -806,38 +808,10 @@ class WorkOrderCancelHttpIntegrationTest extends InMemoryHttpTestSupport {
         assertThat(auditsWithAction("work_order.cancelled")).hasSize(2);
     }
 
-    private void assertFields(Map<String, Object> map, Object... keyValues) {
-        assertThat(keyValues.length % 2).as("key/value pairs").isZero();
-        for (int i = 0; i < keyValues.length; i += 2) {
-            String key = (String) keyValues[i];
-            Object expected = keyValues[i + 1];
-            Object actual = map.get(key);
-            if (expected instanceof Number expectedNumber && actual instanceof Number actualNumber) {
-                assertThat(new BigDecimal(actualNumber.toString())).as(key)
-                        .isEqualByComparingTo(expectedNumber.toString());
-            } else {
-                assertThat(actual).as(key).isEqualTo(expected);
-            }
-        }
-    }
-
-    private void assertValues(Object... actualExpected) {
-        assertThat(actualExpected.length % 2).as("actual/expected pairs").isZero();
-        for (int i = 0; i < actualExpected.length; i += 2) {
-            Object actual = actualExpected[i];
-            Object expected = actualExpected[i + 1];
-            if (actual instanceof BigDecimal decimal && expected instanceof String expectedText) {
-                assertThat(decimal).as("value #" + (i / 2)).isEqualByComparingTo(expectedText);
-            } else {
-                assertThat(actual).as("value #" + (i / 2)).isEqualTo(expected);
-            }
-        }
-    }
-
     private void assertReservation(long reservationId, String status, String quantity,
                                    String issued, String released, String returned) {
         ReservationRecord reservation = inventoryRepository.findReservationById(reservationId).orElseThrow();
-        assertValues(reservation.status(), status, reservation.quantity(), quantity,
+        DomainAssertions.assertValues(reservation.status(), status, reservation.quantity(), quantity,
                 reservation.issuedQuantity(), issued, reservation.releasedQuantity(), released,
                 reservation.returnedQuantity(), returned);
     }

@@ -1440,9 +1440,9 @@ class WorkOrderProgressHttpIntegrationTest extends InMemoryHttpTestSupport {
         for (String code : List.of("shutdown_window", "emergency_work_escalation")) {
             Map<String, Object> approval = permitCheck(resetV3, code);
             assertThat(approval.get("status")).isEqualTo("pending");
-            assertThat(approval.get("reviewed_by")).isNull();
-            assertThat(approval.get("reviewed_at")).isNull();
-            assertThat(approval.get("review_comment")).isNull();
+            assertThat(approval).containsEntry("reviewed_by", null);
+            assertThat(approval).containsEntry("reviewed_at", null);
+            assertThat(approval).containsEntry("review_comment", null);
         }
 
         HttpResponse<String> reapproved = postJson(rejectedReview,
@@ -1945,7 +1945,7 @@ class WorkOrderProgressHttpIntegrationTest extends InMemoryHttpTestSupport {
         HttpResponse<String> response = postJson("/api/work-orders",
                 jsonMapper.writeValueAsString(body), operatorToken, nextKey("setup-create"), Map.of());
         assertThat(response.statusCode()).isEqualTo(201);
-        return ((Number) json(response).get("work_order_id")).longValue();
+        return longValue(json(response), "work_order_id");
     }
 
     private String startBody(int expectedPermitVersion) {

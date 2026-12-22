@@ -21,6 +21,7 @@ import com.equipops.shared.security.Role;
 import com.equipops.testsupport.InMemoryHttpTestSupport;
 import com.equipops.testsupport.OpenApiSchemaValidator;
 import com.equipops.testsupport.QueryIntegrationTestConfig;
+import com.equipops.testsupport.JsonAssertions;
 
 @SpringBootTest(
         webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT,
@@ -83,7 +84,7 @@ class AuditLogHttpIntegrationTest extends InMemoryHttpTestSupport {
         OpenApiSchemaValidator.validate("AuditLogListResponse", response.body());
         Map<String, Object> body = json(response);
         assertThat(body.keySet()).containsExactlyInAnyOrder("items", "page", "size", "total");
-        assertFields(body, "page", 1, "size", 20);
+        JsonAssertions.assertFields(body, "page", 1, "size", 20);
         assertThat(longValue(body, "total")).isEqualTo(7L);
         assertThat(ids(body)).containsExactly(7L, 3L, 2L, 6L, 1L, 5L, 4L);
         for (Map<String, Object> item : mapList(body.get("items"))) {
@@ -93,11 +94,11 @@ class AuditLogHttpIntegrationTest extends InMemoryHttpTestSupport {
         }
         Map<String, Object> first = itemById(body, 7L);
         assertNullFields(first, "actor_id", "actor_role", "before", "after", "trace_id", "ip");
-        assertFields(first, "object_id", 5, "created_at", A5.toString());
+        JsonAssertions.assertFields(first, "object_id", 5, "created_at", A5.toString());
         Map<String, Object> entry1 = itemById(body, 1L);
-        assertFields(entry1, "actor_id", (int) supervisorId, "actor_role", "supervisor",
+        JsonAssertions.assertFields(entry1, "actor_id", (int) supervisorId, "actor_role", "supervisor",
                 "action", "work_order.dispatched", "object_type", "work_order", "object_id", 10);
-        assertFields(entry1, "trace_id", "trace-1", "ip", "10.0.0.1", "created_at", A2.toString());
+        JsonAssertions.assertFields(entry1, "trace_id", "trace-1", "ip", "10.0.0.1", "created_at", A2.toString());
     }
 
     @Test
@@ -134,7 +135,7 @@ class AuditLogHttpIntegrationTest extends InMemoryHttpTestSupport {
         OpenApiSchemaValidator.validate("AuditLogListResponse", pageTwo.body());
         Map<String, Object> pageTwoBody = json(pageTwo);
         assertThat(ids(pageTwoBody)).containsExactly(2L, 6L);
-        assertFields(pageTwoBody, "page", 2, "size", 2);
+        JsonAssertions.assertFields(pageTwoBody, "page", 2, "size", 2);
         assertThat(longValue(pageTwoBody, "total")).isEqualTo(7L);
         assertThat(auditIds("?page=4&size=2")).containsExactly(4L);
         HttpResponse<String> beyond = get("/api/audit-logs?page=5&size=2", supervisorToken);
@@ -186,24 +187,24 @@ class AuditLogHttpIntegrationTest extends InMemoryHttpTestSupport {
         assertThat(rawBody).contains("[REDACTED]");
         Map<String, Object> body = json(response);
         Map<String, Object> entry2 = itemById(body, 2L);
-        assertFields(map(entry2.get("before")),
+        JsonAssertions.assertFields(map(entry2.get("before")),
                 "status", "assigned", "password_hash", "[REDACTED]");
         Map<String, Object> after2 = map(entry2.get("after"));
-        assertFields(after2, "status", "accepted", "token", "[REDACTED]");
-        assertFields(map(after2.get("nested")), "owner_token", "[REDACTED]", "ok", "keep");
+        JsonAssertions.assertFields(after2, "status", "accepted", "token", "[REDACTED]");
+        JsonAssertions.assertFields(map(after2.get("nested")), "owner_token", "[REDACTED]", "ok", "keep");
         List<Map<String, Object>> itemsList = mapList(after2.get("list"));
-        assertFields(itemsList.get(0), "jwt_secret", "[REDACTED]");
-        assertFields(itemsList.get(1), "value", "keep-list");
+        JsonAssertions.assertFields(itemsList.get(0), "jwt_secret", "[REDACTED]");
+        JsonAssertions.assertFields(itemsList.get(1), "value", "keep-list");
         Map<String, Object> entry3 = itemById(body, 3L);
-        assertThat(entry3.get("before")).isNull();
-        assertFields(map(entry3.get("after")), "status", "completed",
+        assertThat(entry3).containsEntry("before", null);
+        JsonAssertions.assertFields(map(entry3.get("after")), "status", "completed",
                 "x-internal-token", "[REDACTED]", "Authorization", "[REDACTED]", "prompt", "[REDACTED]");
         Map<String, Object> entry4 = itemById(body, 4L);
-        assertThat(entry4.get("before")).isNull();
-        assertFields(map(entry4.get("after")), "username", "ghost", "reason", "bad_credentials",
+        assertThat(entry4).containsEntry("before", null);
+        JsonAssertions.assertFields(map(entry4.get("after")), "username", "ghost", "reason", "bad_credentials",
                 "content", "[REDACTED]", "note", "[REDACTED]");
         Map<String, Object> entry5 = itemById(body, 5L);
-        assertFields(map(entry5.get("after")), "description", "正常文本", "status", "assigned");
+        JsonAssertions.assertFields(map(entry5.get("after")), "description", "正常文本", "status", "assigned");
     }
 
     private void seedAuditEntries() {
@@ -284,12 +285,6 @@ class AuditLogHttpIntegrationTest extends InMemoryHttpTestSupport {
                 .filter(item -> longValue(item, "id") == id)
                 .findFirst()
                 .orElseThrow();
-    }
-
-    private static void assertFields(Map<String, Object> map, Object... keyValues) {
-        for (int index = 0; index < keyValues.length; index += 2) {
-            assertThat(map.get((String) keyValues[index])).isEqualTo(keyValues[index + 1]);
-        }
     }
 
     private static void assertNullFields(Map<String, Object> map, String... keys) {

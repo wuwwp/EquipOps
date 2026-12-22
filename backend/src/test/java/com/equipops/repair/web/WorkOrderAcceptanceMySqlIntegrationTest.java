@@ -43,6 +43,8 @@ import com.equipops.testsupport.MutableClock;
 import com.equipops.testsupport.MySqlTestSupport;
 import com.equipops.testsupport.OpenApiSchemaValidator;
 import com.equipops.testsupport.OwnerExpiringIdempotencyStore;
+import com.equipops.testsupport.JsonAssertions;
+import com.equipops.testsupport.JdbcRowAssertions;
 
 /**
  * Real MySQL 8.4 verification of submit-acceptance, operator acceptance and
@@ -163,19 +165,19 @@ class WorkOrderAcceptanceMySqlIntegrationTest extends MySqlTestSupport {
         OpenApiSchemaValidator.validate("WorkOrderActionResult", submitted.body());
         Map<String, Object> submitBody = json(submitted);
         assertKeys(submitBody, "work_order_id", "order_no", "status", "updated_at", "repair_cycle");
-        assertFields(submitBody, "work_order_id", workOrderId, "status", "pending_acceptance",
+        JsonAssertions.assertFields(submitBody, "work_order_id", workOrderId, "status", "pending_acceptance",
                 "updated_at", "2026-12-17T01:05:00Z");
-        assertFields(map(submitBody.get("repair_cycle")), "ended_at", "2026-12-17T01:05:00Z");
+        JsonAssertions.assertFields(map(submitBody.get("repair_cycle")), "ended_at", "2026-12-17T01:05:00Z");
 
         Map<String, Object> orderAfterSubmit = workOrderRow(workOrderId);
-        assertFields(orderAfterSubmit, "status", "pending_acceptance", "accepted_acceptance_at", null);
+        JdbcRowAssertions.assertFields(orderAfterSubmit, "status", "pending_acceptance", "accepted_acceptance_at", null);
         assertTimestamps(orderAfterSubmit, "submit_acceptance_at", T1, "first_submitted_at", T1,
                 "start_repair_at", T0, "updated_at", T1);
         Map<String, Object> cycleAfterSubmit = jdbcTemplate.queryForMap(
                 "select * from repair_cycle where id = ?", cycleId);
         assertTimestamps(cycleAfterSubmit, "ended_at", T1);
         Map<String, Object> equipmentAfterSubmit = equipmentRow(equipmentId("CP-01-001"));
-        assertFields(equipmentAfterSubmit, "status", "down");
+        JdbcRowAssertions.assertFields(equipmentAfterSubmit, "status", "down");
         assertTimestamps(equipmentAfterSubmit, "updated_at", T1);
         assertThat(jdbcTemplate.queryForObject(
                 "select status from downtime where equipment_id = ? and status = 'active'",
@@ -187,25 +189,25 @@ class WorkOrderAcceptanceMySqlIntegrationTest extends MySqlTestSupport {
                         "pending_acceptance");
         assertTimestamps(historyAfterSubmit.get(3), "left_at", T1);
         Map<String, Object> submitHistory = historyAfterSubmit.get(4);
-        assertFields(submitHistory, "from_status", "in_progress", "operator_id", technicianId,
+        JdbcRowAssertions.assertFields(submitHistory, "from_status", "in_progress", "operator_id", technicianId,
                 "left_at", null);
         assertTimestamps(submitHistory, "entered_at", T1);
 
         Map<String, Object> submitAudit = auditRow("work_order.submitted_for_acceptance", workOrderId);
-        assertFields(submitAudit, "actor_id", technicianId, "actor_role", "technician",
+        JdbcRowAssertions.assertFields(submitAudit, "actor_id", technicianId, "actor_role", "technician",
                 "object_type", "work_order", "trace_id", "trace-mysql-submit-0001");
         assertTimestamps(submitAudit, "created_at", T1);
         assertThat(parseJson(submitAudit.get("before")))
                 .containsExactlyInAnyOrderEntriesOf(Map.of("status", "in_progress"));
         Map<String, Object> submitAfter = parseJson(submitAudit.get("after"));
         assertKeys(submitAfter, "status", "repair_cycle_id", "submit_acceptance_at", "first_submitted_at");
-        assertFields(submitAfter, "status", "pending_acceptance", "repair_cycle_id", cycleId,
+        JsonAssertions.assertFields(submitAfter, "status", "pending_acceptance", "repair_cycle_id", cycleId,
                 "submit_acceptance_at", "2026-12-17T01:05:00Z",
                 "first_submitted_at", "2026-12-17T01:05:00Z");
 
         Map<String, Object> submitIdempotency = idempotencyRow(technicianId,
                 "POST /api/work-orders/{id}/submit-acceptance", "mysql-submit-0001");
-        assertFields(submitIdempotency, "state", "completed", "response_status", 200,
+        JdbcRowAssertions.assertFields(submitIdempotency, "state", "completed", "response_status", 200,
                 "request_hash", HashService.requestHash("POST", submitPath, null, null));
         HttpResponse<String> submitReplay = postJson(submitPath, null, technicianToken,
                 "mysql-submit-0001", Map.of());
@@ -260,35 +262,35 @@ class WorkOrderAcceptanceMySqlIntegrationTest extends MySqlTestSupport {
         Map<String, Object> acceptResponseBody = json(accepted);
         assertKeys(acceptResponseBody, "work_order_id", "order_no", "status", "updated_at",
                 "acceptance_record_id");
-        assertFields(acceptResponseBody, "status", "pending_close", "updated_at", "2026-12-17T01:10:00Z");
+        JsonAssertions.assertFields(acceptResponseBody, "status", "pending_close", "updated_at", "2026-12-17T01:10:00Z");
         long acceptanceRecordId = longValue(acceptResponseBody, "acceptance_record_id");
 
         Map<String, Object> acceptanceRow = jdbcTemplate.queryForMap(
                 "select * from acceptance_record where id = ?", acceptanceRecordId);
-        assertFields(acceptanceRow, "work_order_id", workOrderId, "repair_cycle_id", cycleId,
+        JdbcRowAssertions.assertFields(acceptanceRow, "work_order_id", workOrderId, "repair_cycle_id", cycleId,
                 "result", "passed", "comment", "验收通过", "rework_reason", null, "accepted_by", operatorId);
         assertTimestamps(acceptanceRow, "accepted_at", T2, "created_at", T2);
 
         Map<String, Object> orderAfterPass = workOrderRow(workOrderId);
-        assertFields(orderAfterPass, "status", "pending_close", "active_dedup_key", null);
+        JdbcRowAssertions.assertFields(orderAfterPass, "status", "pending_close", "active_dedup_key", null);
         assertTimestamps(orderAfterPass, "accepted_acceptance_at", T2,
                 "submit_acceptance_at", T1, "first_submitted_at", T1);
         Map<String, Object> downtimeRow = latestDowntimeRow("CP-01-001");
-        assertFields(downtimeRow, "status", "ended");
+        JdbcRowAssertions.assertFields(downtimeRow, "status", "ended");
         assertTimestamps(downtimeRow, "ended_at", T2);
         Map<String, Object> equipmentAfterPass = equipmentRow(equipmentId("CP-01-001"));
-        assertFields(equipmentAfterPass, "status", "running");
+        JdbcRowAssertions.assertFields(equipmentAfterPass, "status", "running");
         assertTimestamps(equipmentAfterPass, "updated_at", T2);
         List<Map<String, Object>> historyAfterPass = historyRows(workOrderId);
         assertThat(historyAfterPass).hasSize(6);
         assertTimestamps(historyAfterPass.get(4), "left_at", T2);
         Map<String, Object> passHistory = historyAfterPass.get(5);
-        assertFields(passHistory, "from_status", "pending_acceptance", "to_status", "pending_close",
+        JdbcRowAssertions.assertFields(passHistory, "from_status", "pending_acceptance", "to_status", "pending_close",
                 "operator_id", operatorId, "left_at", null);
         assertTimestamps(passHistory, "entered_at", T2);
 
         Map<String, Object> passAudit = auditRow("work_order.acceptance_passed", workOrderId);
-        assertFields(passAudit, "actor_id", operatorId, "actor_role", "operator",
+        JdbcRowAssertions.assertFields(passAudit, "actor_id", operatorId, "actor_role", "operator",
                 "object_type", "work_order", "trace_id", "trace-mysql-pass-0001");
         assertTimestamps(passAudit, "created_at", T2);
         assertThat(parseJson(passAudit.get("before")))
@@ -296,13 +298,13 @@ class WorkOrderAcceptanceMySqlIntegrationTest extends MySqlTestSupport {
         Map<String, Object> passAfter = parseJson(passAudit.get("after"));
         assertKeys(passAfter, "status", "acceptance_record_id", "result", "comment",
                 "accepted_acceptance_at", "downtime_ended", "equipment_status");
-        assertFields(passAfter, "status", "pending_close", "acceptance_record_id", acceptanceRecordId,
+        JsonAssertions.assertFields(passAfter, "status", "pending_close", "acceptance_record_id", acceptanceRecordId,
                 "result", "passed", "comment", "验收通过", "accepted_acceptance_at",
                 "2026-12-17T01:10:00Z", "downtime_ended", true, "equipment_status", "running");
 
         Map<String, Object> passIdempotency = idempotencyRow(operatorId,
                 "POST /api/work-orders/{id}/acceptance", "mysql-pass-0001");
-        assertFields(passIdempotency, "state", "completed", "response_status", 200,
+        JdbcRowAssertions.assertFields(passIdempotency, "state", "completed", "response_status", 200,
                 "request_hash", HashService.requestHash("POST", acceptancePath, null, acceptBody));
         HttpResponse<String> passReplay = postJson(acceptancePath,
                 "{\"comment\":\"验收通过\",\"result\":\"passed\"}", operatorToken,
@@ -340,31 +342,31 @@ class WorkOrderAcceptanceMySqlIntegrationTest extends MySqlTestSupport {
         OpenApiSchemaValidator.validate("WorkOrderActionResult", closed.body());
         Map<String, Object> closedBody = json(closed);
         assertKeys(closedBody, "work_order_id", "order_no", "status", "updated_at", "closed_at", "closed_by");
-        assertFields(closedBody, "status", "completed", "updated_at", "2026-12-17T01:15:00Z",
+        JsonAssertions.assertFields(closedBody, "status", "completed", "updated_at", "2026-12-17T01:15:00Z",
                 "closed_at", "2026-12-17T01:15:00Z", "closed_by", supervisorId);
         Map<String, Object> completedRow = workOrderRow(workOrderId);
-        assertFields(completedRow, "status", "completed", "closed_by", supervisorId);
+        JdbcRowAssertions.assertFields(completedRow, "status", "completed", "closed_by", supervisorId);
         assertTimestamps(completedRow, "closed_at", T3, "updated_at", T3);
         List<Map<String, Object>> historyAfterClose = historyRows(workOrderId);
         assertThat(historyAfterClose).hasSize(7);
         assertTimestamps(historyAfterClose.get(5), "left_at", T3);
         Map<String, Object> closeHistory = historyAfterClose.get(6);
-        assertFields(closeHistory, "from_status", "pending_close", "to_status", "completed",
+        JdbcRowAssertions.assertFields(closeHistory, "from_status", "pending_close", "to_status", "completed",
                 "operator_id", supervisorId);
         assertTimestamps(closeHistory, "entered_at", T3);
         Map<String, Object> closeAudit = auditRow("work_order.closed", workOrderId);
-        assertFields(closeAudit, "actor_id", supervisorId, "actor_role", "supervisor",
+        JdbcRowAssertions.assertFields(closeAudit, "actor_id", supervisorId, "actor_role", "supervisor",
                 "trace_id", "trace-mysql-close-0001");
         assertTimestamps(closeAudit, "created_at", T3);
         assertThat(parseJson(closeAudit.get("before")))
                 .containsExactlyInAnyOrderEntriesOf(Map.of("status", "pending_close"));
         Map<String, Object> closeAfter = parseJson(closeAudit.get("after"));
         assertKeys(closeAfter, "status", "closed_at", "closed_by");
-        assertFields(closeAfter, "status", "completed", "closed_at", "2026-12-17T01:15:00Z",
+        JsonAssertions.assertFields(closeAfter, "status", "completed", "closed_at", "2026-12-17T01:15:00Z",
                 "closed_by", supervisorId);
         Map<String, Object> closeIdempotency = idempotencyRow(supervisorId,
                 "POST /api/work-orders/{id}/close", "mysql-close-0001");
-        assertFields(closeIdempotency, "state", "completed", "response_status", 200,
+        JdbcRowAssertions.assertFields(closeIdempotency, "state", "completed", "response_status", 200,
                 "request_hash", HashService.requestHash("POST", closePath, null, null));
         HttpResponse<String> closeReplay = postJson(closePath, null, supervisorToken,
                 "mysql-close-0001", Map.of());
@@ -382,12 +384,12 @@ class WorkOrderAcceptanceMySqlIntegrationTest extends MySqlTestSupport {
 
         Map<String, Object> reservationRow = jdbcTemplate.queryForMap(
                 "select * from spare_part_reservation where id = ?", reservationId);
-        assertFields(reservationRow, "status", "issued", "issued_quantity", "1.00",
-                "released_quantity", "0.00", "returned_quantity", "0.00");
+        JdbcRowAssertions.assertFields(reservationRow, "status", "issued", "issued_quantity", decimal("1.00"),
+                "released_quantity", decimal("0.00"), "returned_quantity", decimal("0.00"));
         Map<String, Object> partRow = jdbcTemplate.queryForMap(
                 "select * from spare_part where id = ?", partId);
-        assertFields(partRow, "on_hand_quantity", "2.00", "reserved_quantity", "0.00",
-                "available_quantity", "2.00", "issued_quantity", "1.00", "returned_quantity", "0.00");
+        JdbcRowAssertions.assertFields(partRow, "on_hand_quantity", decimal("2.00"), "reserved_quantity", decimal("0.00"),
+                "available_quantity", decimal("2.00"), "issued_quantity", decimal("1.00"), "returned_quantity", decimal("0.00"));
         assertThat(countWhere("stock_movement",
                 "work_order_id = " + workOrderId + " and `type` = 'issue'")).isEqualTo(1);
         assertThat(countWhere("stock_movement",
@@ -423,12 +425,12 @@ class WorkOrderAcceptanceMySqlIntegrationTest extends MySqlTestSupport {
         long firstAcceptanceRecordId = longValue(rejectedBody, "acceptance_record_id");
         Map<String, Object> firstAcceptanceRow = jdbcTemplate.queryForMap(
                 "select * from acceptance_record where id = ?", firstAcceptanceRecordId);
-        assertFields(firstAcceptanceRow, "result", "rejected", "comment", "压力回升过快",
+        JdbcRowAssertions.assertFields(firstAcceptanceRow, "result", "rejected", "comment", "压力回升过快",
                 "rework_reason", "返工排查密封", "accepted_by", operatorId);
         assertTimestamps(firstAcceptanceRow, "accepted_at", T2);
 
         Map<String, Object> returnedOrder = workOrderRow(workOrderId);
-        assertFields(returnedOrder, "status", "returned");
+        JdbcRowAssertions.assertFields(returnedOrder, "status", "returned");
         assertTimestamps(returnedOrder, "accepted_acceptance_at", T2,
                 "submit_acceptance_at", T1, "first_submitted_at", T1);
         assertThat(jdbcTemplate.queryForObject(
@@ -439,7 +441,7 @@ class WorkOrderAcceptanceMySqlIntegrationTest extends MySqlTestSupport {
                 "select * from safety_permit where work_order_id = ? order by version asc", workOrderId);
         assertThat(permitRows).hasSize(3);
         Map<String, Object> resetPermit = permitRows.get(2);
-        assertFields(resetPermit, "version", 3, "risk_level", "full", "result", "HOLD",
+        JdbcRowAssertions.assertFields(resetPermit, "version", 3, "risk_level", "full", "result", "HOLD",
                 "created_by", operatorId);
         assertTimestamps(resetPermit, "evaluated_at", T2);
         List<Map<String, Object>> resetChecks = jdbcTemplate.queryForList(
@@ -452,11 +454,11 @@ class WorkOrderAcceptanceMySqlIntegrationTest extends MySqlTestSupport {
                         "work_instruction_approved", "key_equipment_permit",
                         "shutdown_window", "emergency_work_escalation"));
         for (Map<String, Object> check : resetChecks) {
-            assertFields(check, "status", "pending", "evidence", null, "submitted_by", null,
+            JdbcRowAssertions.assertFields(check, "status", "pending", "evidence", null, "submitted_by", null,
                     "submitted_at", null, "reviewed_by", null, "reviewed_at", null, "review_comment", null);
         }
         Map<String, Object> rejectAudit = auditRow("work_order.acceptance_rejected", workOrderId);
-        assertFields(rejectAudit, "actor_id", operatorId, "actor_role", "operator",
+        JdbcRowAssertions.assertFields(rejectAudit, "actor_id", operatorId, "actor_role", "operator",
                 "trace_id", "trace-mysql-reject-0001");
         assertTimestamps(rejectAudit, "created_at", T2);
         assertThat(parseJson(rejectAudit.get("before")))
@@ -464,13 +466,13 @@ class WorkOrderAcceptanceMySqlIntegrationTest extends MySqlTestSupport {
         Map<String, Object> rejectAfter = parseJson(rejectAudit.get("after"));
         assertKeys(rejectAfter, "status", "acceptance_record_id", "result", "comment",
                 "rework_reason", "new_permit_version", "accepted_acceptance_at", "equipment_status");
-        assertFields(rejectAfter, "status", "returned", "acceptance_record_id", firstAcceptanceRecordId,
+        JsonAssertions.assertFields(rejectAfter, "status", "returned", "acceptance_record_id", firstAcceptanceRecordId,
                 "result", "rejected", "comment", "压力回升过快", "rework_reason", "返工排查密封",
                 "new_permit_version", 3, "accepted_acceptance_at", "2026-12-17T01:10:00Z",
                 "equipment_status", "down");
         List<Map<String, Object>> historyAfterReject = historyRows(workOrderId);
         assertThat(historyAfterReject).hasSize(6);
-        assertFields(historyAfterReject.getLast(), "from_status", "pending_acceptance",
+        JdbcRowAssertions.assertFields(historyAfterReject.getLast(), "from_status", "pending_acceptance",
                 "to_status", "returned");
 
         clock.setInstant(T3);
@@ -486,7 +488,7 @@ class WorkOrderAcceptanceMySqlIntegrationTest extends MySqlTestSupport {
                 "mysql-r-start-0002", Map.of());
         assertThat(reworkStarted.statusCode()).isEqualTo(200);
         Map<String, Object> reworkCycleBody = map(json(reworkStarted).get("repair_cycle"));
-        assertFields(reworkCycleBody, "cycle_no", 2, "is_rework", true,
+        JsonAssertions.assertFields(reworkCycleBody, "cycle_no", 2, "is_rework", true,
                 "started_at", "2026-12-17T01:18:00Z");
         long secondCycleId = longValue(reworkCycleBody, "id");
         assertThat(jdbcTemplate.queryForObject(
@@ -500,17 +502,17 @@ class WorkOrderAcceptanceMySqlIntegrationTest extends MySqlTestSupport {
         assertThat(postJson("/api/work-orders/" + workOrderId + "/submit-acceptance", null,
                 technicianToken, "mysql-r-submit-0002", Map.of()).statusCode()).isEqualTo(200);
         Map<String, Object> orderAfterSecondSubmit = workOrderRow(workOrderId);
-        assertFields(orderAfterSecondSubmit, "status", "pending_acceptance");
+        JdbcRowAssertions.assertFields(orderAfterSecondSubmit, "status", "pending_acceptance");
         assertTimestamps(orderAfterSecondSubmit, "submit_acceptance_at", T5,
                 "first_submitted_at", T1, "accepted_acceptance_at", T2);
         List<Map<String, Object>> cycles = jdbcTemplate.queryForList(
                 "select * from repair_cycle where work_order_id = ? order by cycle_no asc", workOrderId);
         assertThat(cycles).hasSize(2);
-        assertFields(cycles.get(0), "id", firstCycleId, "cycle_no", 1);
+        JdbcRowAssertions.assertFields(cycles.get(0), "id", firstCycleId, "cycle_no", 1);
         assertTimestamps(cycles.get(0), "ended_at", T1);
-        assertThat(flag(cycles.get(0).get("is_rework"))).isFalse();
-        assertFields(cycles.get(1), "id", secondCycleId, "cycle_no", 2);
-        assertThat(flag(cycles.get(1).get("is_rework"))).isTrue();
+        JdbcRowAssertions.assertBooleanColumn(cycles.get(0), "is_rework", false);
+        JdbcRowAssertions.assertFields(cycles.get(1), "id", secondCycleId, "cycle_no", 2);
+        JdbcRowAssertions.assertBooleanColumn(cycles.get(1), "is_rework", true);
         assertTimestamps(cycles.get(1), "started_at", T4, "ended_at", T5);
         assertThat(countWhere("audit_log",
                 "action = 'work_order.submitted_for_acceptance' and object_id = " + workOrderId))
@@ -528,7 +530,7 @@ class WorkOrderAcceptanceMySqlIntegrationTest extends MySqlTestSupport {
                 "select repair_cycle_id from acceptance_record where id = ?",
                 Long.class, secondAcceptanceRecordId)).isEqualTo(secondCycleId);
         Map<String, Object> downtimeRow = latestDowntimeRow("CP-01-001");
-        assertFields(downtimeRow, "status", "ended");
+        JdbcRowAssertions.assertFields(downtimeRow, "status", "ended");
         assertTimestamps(downtimeRow, "ended_at", T6);
         assertThat(jdbcTemplate.queryForObject(
                 "select status from equipment where id = ?", String.class, equipmentId("CP-01-001")))
@@ -539,7 +541,7 @@ class WorkOrderAcceptanceMySqlIntegrationTest extends MySqlTestSupport {
                 supervisorToken, "mysql-r-close-0001", Map.of());
         assertThat(closed.statusCode()).isEqualTo(200);
         Map<String, Object> completedRow = workOrderRow(workOrderId);
-        assertFields(completedRow, "status", "completed", "closed_by", supervisorId);
+        JdbcRowAssertions.assertFields(completedRow, "status", "completed", "closed_by", supervisorId);
         assertTimestamps(completedRow, "closed_at", T7);
         List<Map<String, Object>> finalHistory = historyRows(workOrderId);
         assertThat(finalHistory.stream().map(row -> row.get("to_status")).toList())
@@ -572,8 +574,8 @@ class WorkOrderAcceptanceMySqlIntegrationTest extends MySqlTestSupport {
                 supervisorToken, "mysql-c-release-0001", Map.of()).statusCode()).isEqualTo(200);
         assertThat(postJson(activeClosePath, null, supervisorToken,
                 "mysql-c-active-0002", Map.of()).statusCode()).isEqualTo(200);
-        assertFields(reservationRow(activeReservationId), "status", "released",
-                "issued_quantity", "0.00", "released_quantity", "1.00", "returned_quantity", "0.00");
+        JdbcRowAssertions.assertFields(reservationRow(activeReservationId), "status", "released",
+                "issued_quantity", decimal("0.00"), "released_quantity", decimal("1.00"), "returned_quantity", decimal("0.00"));
 
         // partially_issued blocks close; after releasing remaining, issued stock stays consumed.
         long partialOrderId = startCInProgressOrder("overheat");
@@ -589,10 +591,10 @@ class WorkOrderAcceptanceMySqlIntegrationTest extends MySqlTestSupport {
                 supervisorToken, "mysql-c-partial-release", Map.of()).statusCode()).isEqualTo(200);
         assertThat(postJson(partialClosePath, null, supervisorToken,
                 "mysql-c-partial-0002", Map.of()).statusCode()).isEqualTo(200);
-        assertFields(reservationRow(partialReservationId), "status", "released",
-                "issued_quantity", "1.00", "released_quantity", "1.00", "returned_quantity", "0.00");
-        assertFields(partRow(partId), "on_hand_quantity", "2.00", "reserved_quantity", "0.00",
-                "issued_quantity", "1.00", "returned_quantity", "0.00");
+        JdbcRowAssertions.assertFields(reservationRow(partialReservationId), "status", "released",
+                "issued_quantity", decimal("1.00"), "released_quantity", decimal("1.00"), "returned_quantity", decimal("0.00"));
+        JdbcRowAssertions.assertFields(partRow(partId), "on_hand_quantity", decimal("2.00"), "reserved_quantity", decimal("0.00"),
+                "issued_quantity", decimal("1.00"), "returned_quantity", decimal("0.00"));
 
         // issued reservation does not block close and is not auto-returned.
         long issuedOrderId = startCInProgressOrder("vibration");
@@ -603,10 +605,10 @@ class WorkOrderAcceptanceMySqlIntegrationTest extends MySqlTestSupport {
         submitAndPassC(issuedOrderId);
         assertThat(postJson("/api/work-orders/" + issuedOrderId + "/close", null,
                 supervisorToken, "mysql-c-issued-close", Map.of()).statusCode()).isEqualTo(200);
-        assertFields(reservationRow(issuedReservationId), "status", "issued",
-                "issued_quantity", "1.00", "released_quantity", "0.00", "returned_quantity", "0.00");
-        assertFields(partRow(partId), "on_hand_quantity", "1.00", "reserved_quantity", "0.00",
-                "issued_quantity", "2.00", "returned_quantity", "0.00");
+        JdbcRowAssertions.assertFields(reservationRow(issuedReservationId), "status", "issued",
+                "issued_quantity", decimal("1.00"), "released_quantity", decimal("0.00"), "returned_quantity", decimal("0.00"));
+        JdbcRowAssertions.assertFields(partRow(partId), "on_hand_quantity", decimal("1.00"), "reserved_quantity", decimal("0.00"),
+                "issued_quantity", decimal("2.00"), "returned_quantity", decimal("0.00"));
         assertThat(countWhere("stock_movement",
                 "part_id = " + partId + " and `type` = 'issue'")).isEqualTo(2);
         assertThat(countWhere("stock_movement",
@@ -690,7 +692,7 @@ class WorkOrderAcceptanceMySqlIntegrationTest extends MySqlTestSupport {
         assertThat(error.code()).isEqualTo("IDEMPOTENCY_OWNER_LOST");
 
         Map<String, Object> orderAfter = workOrderRow(workOrderId);
-        assertFields(orderAfter, "status", "pending_acceptance", "accepted_acceptance_at", null);
+        JdbcRowAssertions.assertFields(orderAfter, "status", "pending_acceptance", "accepted_acceptance_at", null);
         assertTimestamps(orderAfter, "updated_at", T1);
         assertThat(countWhere("acceptance_record", "work_order_id = " + workOrderId)).isZero();
         assertThat(countWhere("safety_permit", "work_order_id = " + workOrderId))
@@ -710,25 +712,8 @@ class WorkOrderAcceptanceMySqlIntegrationTest extends MySqlTestSupport {
                 "select * from idempotency_record where actor_id = ? and endpoint = ? "
                         + "and idempotency_key = ?",
                 operatorId, WorkOrderAcceptanceController.ACCEPTANCE_ENDPOINT, key);
-        assertFields(idem, "state", "processing", "owner_token", "takeover-owner-token",
+        JdbcRowAssertions.assertFields(idem, "state", "processing", "owner_token", "takeover-owner-token",
                 "response_status", null);
-    }
-
-    private void assertFields(Map<String, Object> map, Object... keyValues) {
-        assertThat(keyValues.length % 2).as("key/value pairs").isZero();
-        for (int i = 0; i < keyValues.length; i += 2) {
-            String key = (String) keyValues[i];
-            Object expected = keyValues[i + 1];
-            Object actual = map.get(key);
-            if (actual instanceof BigDecimal decimal && expected instanceof String expectedText) {
-                assertThat(decimal).as(key).isEqualByComparingTo(expectedText);
-            } else if (expected instanceof Number expectedNumber && actual instanceof Number actualNumber) {
-                assertThat(new BigDecimal(actualNumber.toString())).as(key)
-                        .isEqualByComparingTo(expectedNumber.toString());
-            } else {
-                assertThat(actual).as(key).isEqualTo(expected);
-            }
-        }
     }
 
     private static void assertKeys(Map<String, Object> map, String... keys) {
@@ -934,6 +919,10 @@ class WorkOrderAcceptanceMySqlIntegrationTest extends MySqlTestSupport {
         body.put("test_result", testResult);
         body.put("labor_hours", laborHours);
         return jsonMapper.writeValueAsString(body);
+    }
+
+    private static BigDecimal decimal(String value) {
+        return new BigDecimal(value);
     }
 
     @TestConfiguration(proxyBeanMethods = false)

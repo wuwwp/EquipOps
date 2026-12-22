@@ -25,6 +25,7 @@ import com.equipops.testsupport.RecordingAuditRecorder;
 import com.equipops.workorder.DuplicateDedupKeyException;
 import com.equipops.workorder.OrderNoAllocator;
 import com.equipops.workorder.WorkOrderRepository;
+import com.equipops.testsupport.DomainAssertions;
 
 import tools.jackson.databind.json.JsonMapper;
 
@@ -76,7 +77,7 @@ class IntakeServiceTest {
                         + "\"is_downtime\":true}");
 
         assertThat(racingRepository.insertAttempts).isEqualTo(1);
-        assertValues(result.status(), 200, result.merged(), true, result.duplicate(), false,
+        DomainAssertions.assertValues(result.status(), 200, result.merged(), true, result.duplicate(), false,
                 result.workOrderId(), 5L, result.orderNo(), "WO-20261217-0001",
                 result.workOrderStatus(), "pending_dispatch", result.dedupReviewStatus(), "none",
                 result.dedupReviewReason(), null);
@@ -89,7 +90,7 @@ class IntakeServiceTest {
         assertThat(catalogRepository.findEquipmentById(100L).orElseThrow().updatedAt())
                 .isEqualTo(finalTime);
         AuditEntry audit = auditRecorder.entries().getFirst();
-        assertValues(audit.action(), "work_order.merged", audit.objectId(), 5L);
+        DomainAssertions.assertValues(audit.action(), "work_order.merged", audit.objectId(), 5L);
         assertThat(audit.before()).containsEntry("work_order_id", 5L)
                 .containsEntry("status", "pending_dispatch");
         assertThat(audit.after()).containsEntry("order_no", "WO-20261217-0001")
@@ -108,7 +109,7 @@ class IntakeServiceTest {
                 "{\"equipment_id\":100,\"fault_type_code\":\"overheat\",\"description\":\"缺省时间并入\","
                         + "\"is_downtime\":true}");
 
-        assertValues(result.status(), 200, result.merged(), true, result.workOrderId(), 5L);
+        DomainAssertions.assertValues(result.status(), 200, result.merged(), true, result.workOrderId(), 5L);
         assertDownstreamUsesFinalTime(finalTime);
         assertThat(auditRecorder.entries().getFirst().action()).isEqualTo("work_order.merged");
     }
@@ -123,14 +124,14 @@ class IntakeServiceTest {
                 "{\"equipment_id\":100,\"fault_type_code\":\"overheat\","
                         + "\"description\":\"300秒边界\","
                         + "\"occurred_at\":\"2026-12-17T09:05:00+08:00\"}");
-        assertValues(atBoundary.status(), 200, atBoundary.merged(), true,
+        DomainAssertions.assertValues(atBoundary.status(), 200, atBoundary.merged(), true,
                 atBoundary.dedupReviewStatus(), "none", atBoundary.dedupReviewReason(), null);
 
         IntakeResult afterBoundary = report(service,
                 "{\"equipment_id\":100,\"fault_type_code\":\"overheat\","
                         + "\"description\":\"300秒后1毫秒\","
                         + "\"occurred_at\":\"2026-12-17T09:05:00.001+08:00\"}");
-        assertValues(afterBoundary.status(), 200, afterBoundary.merged(), true,
+        DomainAssertions.assertValues(afterBoundary.status(), 200, afterBoundary.merged(), true,
                 afterBoundary.dedupReviewStatus(), "pending", afterBoundary.dedupReviewReason(), "over_300s");
         assertThat(workOrderDelegate.allOrders()).hasSize(1);
         assertThat(intakeRepository.sourceEvents()).hasSize(2);
@@ -173,19 +174,6 @@ class IntakeServiceTest {
                 5L, "WO-20261217-0001", 100L, "air_compressor", "A", "manual_report",
                 "overheat", null, "urgent", "pending_dispatch", "CP-01-001 排气温度高", "原报修",
                 true, 1L, T0);
-    }
-
-    private void assertValues(Object... actualExpected) {
-        assertThat(actualExpected.length % 2).as("actual/expected pairs").isZero();
-        for (int index = 0; index < actualExpected.length; index += 2) {
-            Object actual = actualExpected[index];
-            Object expected = actualExpected[index + 1];
-            if (expected == null) {
-                assertThat(actual).as("value #" + (index / 2)).isNull();
-            } else {
-                assertThat(actual).as("value #" + (index / 2)).isEqualTo(expected);
-            }
-        }
     }
 
     private void assertDownstreamUsesFinalTime(Instant finalTime) {

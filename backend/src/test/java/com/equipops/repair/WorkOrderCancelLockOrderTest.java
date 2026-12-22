@@ -33,6 +33,7 @@ import com.equipops.testsupport.RecordingAuditRecorder;
 import com.equipops.workorder.WorkOrderActor;
 import com.equipops.workorder.WorkOrderRepository.WorkOrderActionState;
 import com.equipops.workorder.WorkOrderRepository.WorkOrderRecord;
+import com.equipops.testsupport.TestValues;
 
 import tools.jackson.databind.json.JsonMapper;
 
@@ -148,7 +149,7 @@ class WorkOrderCancelLockOrderTest {
         assertThat(cancelAudits).hasSize(1);
         List<Long> releasedIds = ((List<?>) cancelAudits.getFirst().after().get("released_reservation_ids"))
                 .stream()
-                .map(item -> ((Number) item).longValue())
+                .map(item -> TestValues.integralLong(item, "released_reservation_ids"))
                 .toList();
         assertThat(releasedIds).containsExactlyInAnyOrder(firstReservation, secondReservation);
     }

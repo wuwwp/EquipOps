@@ -34,6 +34,8 @@ import com.equipops.testsupport.InMemoryHttpTestSupport;
 import com.equipops.testsupport.OpenApiSchemaValidator;
 import com.equipops.testsupport.TransactionalHttpTestConfig;
 import com.equipops.workorder.WorkOrderRepository.WorkOrderRecord;
+import com.equipops.testsupport.JsonAssertions;
+import com.equipops.testsupport.DomainAssertions;
 
 @SpringBootTest(
         webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT,
@@ -126,10 +128,10 @@ class SparePartsHttpIntegrationTest extends InMemoryHttpTestSupport {
         assertThat(technicianItems).hasSize(2);
         assertThat(technicianItems).allSatisfy(item -> assertThat(item.keySet()).containsExactlyInAnyOrder(
                 "id", "part_code", "name", "unit", "available_quantity"));
-        assertThat(technicianItems).anySatisfy(item -> assertFields(item, "id", oilPartId,
+        assertThat(technicianItems).anySatisfy(item -> JsonAssertions.assertFields(item, "id", oilPartId,
                 "part_code", "SP-OIL-001", "name", "空压机油", "unit", "桶",
                 "available_quantity", "3.00"));
-        assertThat(technicianItems).anySatisfy(item -> assertFields(item, "id", filterPartId, "available_quantity", "0.00"));
+        assertThat(technicianItems).anySatisfy(item -> JsonAssertions.assertFields(item, "id", filterPartId, "available_quantity", "0.00"));
         HttpResponse<String> supervisorFirstPage = get("/api/spare-parts?page=1&size=1", supervisorToken);
         assertStatus(supervisorFirstPage, 200);
         Map<String, Object> supervisorFirstBody = json(supervisorFirstPage);
@@ -138,7 +140,7 @@ class SparePartsHttpIntegrationTest extends InMemoryHttpTestSupport {
         assertThat(firstPageItems).hasSize(1);
         Map<String, Object> oilItem = firstPageItems.getFirst();
         assertThat(oilItem.keySet()).containsExactlyInAnyOrder(PART_KEYS);
-        assertFields(oilItem, "id", oilPartId, "part_code", "SP-OIL-001", "name", "空压机油", "specification", "20L/桶",
+        JsonAssertions.assertFields(oilItem, "id", oilPartId, "part_code", "SP-OIL-001", "name", "空压机油", "specification", "20L/桶",
                 "unit", "桶", "warehouse", "备件库", "on_hand_quantity", "3.00",
                 "reserved_quantity", "0.00", "available_quantity", "3.00",
                 "issued_quantity", "0.00", "returned_quantity", "0.00",
@@ -182,7 +184,7 @@ class SparePartsHttpIntegrationTest extends InMemoryHttpTestSupport {
         assertThat(movementItems).hasSize(1);
         Map<String, Object> movementItem = movementItems.getFirst();
         assertThat(movementItem.keySet()).containsExactlyInAnyOrder(MOVEMENT_KEYS);
-        assertFields(movementItem, "id", movementId, "part_id", filterPartId,
+        JsonAssertions.assertFields(movementItem, "id", movementId, "part_id", filterPartId,
                 "work_order_id", null, "reservation_id", null, "type", "receive",
                 "quantity", "1.00", "operator_id", storekeeperId, "note", "测试补货",
                 "created_at", "2026-12-17T01:01:00Z");
@@ -212,7 +214,7 @@ class SparePartsHttpIntegrationTest extends InMemoryHttpTestSupport {
         assertThat(supervisorReservationItems).hasSize(1);
         Map<String, Object> fullReservation = supervisorReservationItems.getFirst();
         assertThat(fullReservation.keySet()).containsExactlyInAnyOrder(RESERVATION_FULL_KEYS);
-        assertFields(fullReservation, "id", reservationId, "work_order_id", orderWorkshop1, "part_id", oilPartId,
+        JsonAssertions.assertFields(fullReservation, "id", reservationId, "work_order_id", orderWorkshop1, "part_id", oilPartId,
                 "created_by", technicianId, "part_code", "SP-OIL-001", "name", "空压机油", "unit", "桶",
                 "quantity", "1.00", "issued_quantity", "0.50", "released_quantity", "0.00",
                 "returned_quantity", "0.00", "status", "partially_issued",
@@ -221,7 +223,7 @@ class SparePartsHttpIntegrationTest extends InMemoryHttpTestSupport {
         List<Map<String, Object>> supervisorMovementItems = mapList(supervisorReservationsBody.get("movements"));
         assertThat(supervisorMovementItems).hasSize(1);
         assertThat(supervisorMovementItems.getFirst().keySet()).containsExactlyInAnyOrder(MOVEMENT_KEYS);
-        assertFields(supervisorMovementItems.getFirst(), "type", "issue", "quantity", "0.50");
+        JsonAssertions.assertFields(supervisorMovementItems.getFirst(), "type", "issue", "quantity", "0.50");
         HttpResponse<String> storekeeperReservations = get(reservationsPath(orderWorkshop1), storekeeperToken);
         assertStatus(storekeeperReservations, 200);
         assertThat(json(storekeeperReservations)).isEqualTo(supervisorReservationsBody);
@@ -243,7 +245,7 @@ class SparePartsHttpIntegrationTest extends InMemoryHttpTestSupport {
         assertThat(operatorReservationItems).hasSize(1);
         Map<String, Object> operatorReservation = operatorReservationItems.getFirst();
         assertThat(operatorReservation.keySet()).containsExactlyInAnyOrder(RESERVATION_OPERATOR_KEYS);
-        assertFields(operatorReservation, "quantity", "1.00", "issued_quantity", "0.50", "status", "partially_issued");
+        JsonAssertions.assertFields(operatorReservation, "quantity", "1.00", "issued_quantity", "0.50", "status", "partially_issued");
         assertStatus(get(reservationsPath(orderWorkshop1), otherOperatorToken), 404);
         assertStatus(get(reservationsPath(orderWorkshop1), otherTechnicianToken), 404);
         assertStatus(get(reservationsPath(orderWorkshop2), operatorToken), 404);
@@ -297,14 +299,14 @@ class SparePartsHttpIntegrationTest extends InMemoryHttpTestSupport {
         assertThat(receivedBody.keySet()).containsExactlyInAnyOrder("spare_part", "movement");
         Map<String, Object> receivedPart = map(receivedBody.get("spare_part"));
         assertThat(receivedPart.keySet()).containsExactlyInAnyOrder(PART_KEYS);
-        assertFields(receivedPart, "id", filterPartId, "part_code", "SP-FILTER-001", "on_hand_quantity", "2.00",
+        JsonAssertions.assertFields(receivedPart, "id", filterPartId, "part_code", "SP-FILTER-001", "on_hand_quantity", "2.00",
                 "reserved_quantity", "0.00", "available_quantity", "2.00",
                 "issued_quantity", "0.00", "returned_quantity", "0.00",
                 "updated_at", "2026-12-17T01:00:00Z");
         Map<String, Object> receivedMovement = map(receivedBody.get("movement"));
         long movementId = longValue(receivedMovement, "id");
         assertThat(receivedMovement.keySet()).containsExactlyInAnyOrder(MOVEMENT_KEYS);
-        assertFields(receivedMovement, "part_id", filterPartId, "work_order_id", null,
+        JsonAssertions.assertFields(receivedMovement, "part_id", filterPartId, "work_order_id", null,
                 "reservation_id", null, "operator_id", storekeeperId,
                 "type", "receive", "quantity", "2.00", "note", "补货",
                 "created_at", "2026-12-17T01:00:00Z");
@@ -337,21 +339,21 @@ class SparePartsHttpIntegrationTest extends InMemoryHttpTestSupport {
         assertStatus(retried, 200);
         assertThat(retried.headers().firstValue("Idempotent-Replay")).isEmpty();
         Map<String, Object> retriedMovement = map(json(retried).get("movement"));
-        assertFields(retriedMovement, "quantity", "0.50", "created_at", "2026-12-17T01:00:00Z");
-        assertThat(retriedMovement.get("note")).isNull();
+        JsonAssertions.assertFields(retriedMovement, "quantity", "0.50", "created_at", "2026-12-17T01:00:00Z");
+        assertThat(retriedMovement).containsEntry("note", null);
         clock.setInstant(T0_PLUS_5M);
         HttpResponse<String> thirdReceive = postJson(receivePath,
                 "{\"quantity\":\"1.230\",\"note\":\"\"}", storekeeperToken, "receive-key-0002", Map.of());
         assertStatus(thirdReceive, 200);
         Map<String, Object> thirdMovement = map(json(thirdReceive).get("movement"));
-        assertFields(thirdMovement, "quantity", "1.23", "note", "", "created_at", "2026-12-17T01:05:00Z");
+        JsonAssertions.assertFields(thirdMovement, "quantity", "1.23", "note", "", "created_at", "2026-12-17T01:05:00Z");
         assertThat(json(thirdReceive).get("spare_part")).isNotNull();
-        assertFields(map(json(thirdReceive).get("spare_part")), "on_hand_quantity", "3.73", "available_quantity", "3.73");
+        JsonAssertions.assertFields(map(json(thirdReceive).get("spare_part")), "on_hand_quantity", "3.73", "available_quantity", "3.73");
         List<AuditEntry> allReceiveAudits = auditsWithAction("spare_part.received");
         assertThat(allReceiveAudits).hasSize(3);
         AuditEntry thirdAudit = allReceiveAudits.get(2);
-        assertFields(thirdAudit.before(), "on_hand_quantity", amount("2.50"));
-        assertFields(thirdAudit.after(), "on_hand_quantity", amount("3.73"), "note", "", "quantity", amount("1.23"));
+        DomainAssertions.assertFields(thirdAudit.before(), "on_hand_quantity", amount("2.50"));
+        DomainAssertions.assertFields(thirdAudit.after(), "on_hand_quantity", amount("3.73"), "note", "", "quantity", amount("1.23"));
         assertThat(inventoryRepository.countMovementsByPartId(filterPartId)).isEqualTo(3);
         assertThat(inventoryRepository.countMovementsByPartId(oilPartId)).isEqualTo(1);
         assertThat(workOrderRepository.findByIdForUpdate(pausedOrderId).orElseThrow().status()).isEqualTo("paused");
@@ -412,8 +414,8 @@ class SparePartsHttpIntegrationTest extends InMemoryHttpTestSupport {
             assertError(postJson(reservationsPath(orderId), reserveBody,
                     technicianToken, "reserve-state-" + index, Map.of()), 409, "INVALID_TRANSITION");
             AuditEntry rejectedAudit = auditsWithAction("work_order.transition_rejected").getLast();
-            assertFields(rejectedAudit.before(), "status", invalidStatus);
-            assertFields(rejectedAudit.after(), "attempted_action", "reserve",
+            DomainAssertions.assertFields(rejectedAudit.before(), "status", invalidStatus);
+            DomainAssertions.assertFields(rejectedAudit.after(), "attempted_action", "reserve",
                     "expected_from", "accepted/in_progress/paused/returned", "to_status", null,
                     "error_code", "INVALID_TRANSITION");
         }
@@ -432,7 +434,7 @@ class SparePartsHttpIntegrationTest extends InMemoryHttpTestSupport {
         assertThat(reservedBody.keySet()).containsExactlyInAnyOrder(RESERVATION_TECH_KEYS);
         assertThat(reservedBody).doesNotContainKeys("unit_price", "currency");
         long reservationId = longValue(reservedBody, "id");
-        assertFields(reservedBody, "work_order_id", acceptedOrder, "part_id", oilPartId,
+        JsonAssertions.assertFields(reservedBody, "work_order_id", acceptedOrder, "part_id", oilPartId,
                 "created_by", technicianId, "part_code", "SP-OIL-001", "name", "空压机油", "unit", "桶",
                 "quantity", "1.50", "issued_quantity", "0.00", "released_quantity", "0.00",
                 "returned_quantity", "0.00", "status", "active",
@@ -670,7 +672,7 @@ class SparePartsHttpIntegrationTest extends InMemoryHttpTestSupport {
                 "expiry-receive-0001", Map.of());
         assertStatus(renewedReceive, 200);
         assertThat(renewedReceive.headers().firstValue("Idempotent-Replay")).isEmpty();
-        assertFields(map(json(renewedReceive).get("movement")), "quantity", "1.00", "note", "过期后新请求");
+        JsonAssertions.assertFields(map(json(renewedReceive).get("movement")), "quantity", "1.00", "note", "过期后新请求");
         assertThat(part(filterPartId).onHandQuantity()).isEqualByComparingTo("3.00");
         assertThat(inventoryRepository.countMovementsByPartId(filterPartId)).isEqualTo(2);
         assertThat(auditsWithAction("spare_part.received")).hasSize(2);
@@ -759,16 +761,16 @@ class SparePartsHttpIntegrationTest extends InMemoryHttpTestSupport {
         assertThat(issuedBody.keySet()).containsExactlyInAnyOrder("reservation", "movement", "spare_part");
         Map<String, Object> issuedReservation = map(issuedBody.get("reservation"));
         assertThat(issuedReservation.keySet()).containsExactlyInAnyOrder(RESERVATION_FULL_KEYS);
-        assertFields(issuedReservation, "id", reservationId, "quantity", "2.00", "issued_quantity", "1.00",
+        JsonAssertions.assertFields(issuedReservation, "id", reservationId, "quantity", "2.00", "issued_quantity", "1.00",
                 "released_quantity", "0.00", "returned_quantity", "0.00",
                 "status", "partially_issued", "updated_at", "2026-12-17T01:00:00Z");
         Map<String, Object> issuedMovement = map(issuedBody.get("movement"));
         long issueMovementId = longValue(issuedMovement, "id");
         assertThat(issuedMovement.keySet()).containsExactlyInAnyOrder(MOVEMENT_KEYS);
-        assertFields(issuedMovement, "part_id", oilPartId, "work_order_id", orderId,
+        JsonAssertions.assertFields(issuedMovement, "part_id", oilPartId, "work_order_id", orderId,
                 "reservation_id", reservationId, "operator_id", storekeeperId, "note", null,
                 "type", "issue", "quantity", "1.00", "created_at", "2026-12-17T01:00:00Z");
-        assertFields(map(issuedBody.get("spare_part")), "on_hand_quantity", "2.00",
+        JsonAssertions.assertFields(map(issuedBody.get("spare_part")), "on_hand_quantity", "2.00",
                 "reserved_quantity", "1.00", "available_quantity", "1.00",
                 "issued_quantity", "1.00", "returned_quantity", "0.00",
                 "updated_at", "2026-12-17T01:00:00Z");
@@ -811,13 +813,13 @@ class SparePartsHttpIntegrationTest extends InMemoryHttpTestSupport {
         HttpResponse<String> fullIssue = postJson(path, mutationBody("1.00"), storekeeperToken, "issue-retry-0001", Map.of());
         assertStatus(fullIssue, 200);
         assertThat(fullIssue.headers().firstValue("Idempotent-Replay")).isEmpty();
-        assertFields(map(json(fullIssue).get("reservation")), "issued_quantity", "2.00", "status", "issued");
-        assertFields(map(json(fullIssue).get("spare_part")), "on_hand_quantity", "1.00",
+        JsonAssertions.assertFields(map(json(fullIssue).get("reservation")), "issued_quantity", "2.00", "status", "issued");
+        JsonAssertions.assertFields(map(json(fullIssue).get("spare_part")), "on_hand_quantity", "1.00",
                 "reserved_quantity", "0.00", "available_quantity", "1.00", "issued_quantity", "2.00");
         List<AuditEntry> twoIssues = auditsWithAction("spare_part.issued");
         assertThat(twoIssues).hasSize(2);
-        assertFields(twoIssues.get(1).before(), "reservation_status", "partially_issued");
-        assertFields(twoIssues.get(1).after(), "reservation_status", "issued");
+        DomainAssertions.assertFields(twoIssues.get(1).before(), "reservation_status", "partially_issued");
+        DomainAssertions.assertFields(twoIssues.get(1).after(), "reservation_status", "issued");
         assertError(postJson(path, mutationBody("0.50"), storekeeperToken,
                 "issue-after-full-0001", Map.of()), 409, "RESERVATION_EXCEEDED");
         assertThat(auditsWithAction("spare_part.issued")).hasSize(2);
@@ -862,14 +864,14 @@ class SparePartsHttpIntegrationTest extends InMemoryHttpTestSupport {
         assertThat(firstReturn.headers().firstValue("Idempotent-Replay")).isEmpty();
         OpenApiSchemaValidator.validate("ReservationMutationResponse", firstReturn.body());
         Map<String, Object> firstBodyJson = json(firstReturn);
-        assertFields(map(firstBodyJson.get("reservation")), "issued_quantity", "1.00",
+        JsonAssertions.assertFields(map(firstBodyJson.get("reservation")), "issued_quantity", "1.00",
                 "returned_quantity", "0.50", "released_quantity", "0.00",
                 "status", "partially_issued");
         Map<String, Object> firstMovement = map(firstBodyJson.get("movement"));
         long firstMovementId = longValue(firstMovement, "id");
-        assertFields(firstMovement, "work_order_id", orderId, "reservation_id", reservationId,
+        JsonAssertions.assertFields(firstMovement, "work_order_id", orderId, "reservation_id", reservationId,
                 "operator_id", storekeeperId, "type", "return", "quantity", "0.50");
-        assertFields(map(firstBodyJson.get("spare_part")), "on_hand_quantity", "2.50",
+        JsonAssertions.assertFields(map(firstBodyJson.get("spare_part")), "on_hand_quantity", "2.50",
                 "reserved_quantity", "1.00", "available_quantity", "1.50",
                 "issued_quantity", "1.00", "returned_quantity", "0.50");
         AuditEntry firstAudit = singleAudit("spare_part.returned", storekeeperId, "storekeeper",
@@ -906,14 +908,14 @@ class SparePartsHttpIntegrationTest extends InMemoryHttpTestSupport {
         assertThat(auditsWithAction("spare_part.returned")).hasSize(1);
         HttpResponse<String> secondReturn = postJson(path, mutationBody("0.50"), storekeeperToken, "return-key-0002", Map.of());
         assertStatus(secondReturn, 200);
-        assertFields(map(json(secondReturn).get("reservation")), "returned_quantity", "1.00",
+        JsonAssertions.assertFields(map(json(secondReturn).get("reservation")), "returned_quantity", "1.00",
                 "released_quantity", "1.00", "status", "returned");
         List<AuditEntry> twoReturns = auditsWithAction("spare_part.returned");
         assertThat(twoReturns).hasSize(2);
         AuditEntry secondReturnAudit = twoReturns.get(1);
-        assertFields(secondReturnAudit.before(), "reservation_released_quantity", amount("0.00"));
-        assertFields(secondReturnAudit.after(), "reservation_released_quantity", amount("1.00"));
-        assertFields(map(json(secondReturn).get("spare_part")), "on_hand_quantity", "3.00",
+        DomainAssertions.assertFields(secondReturnAudit.before(), "reservation_released_quantity", amount("0.00"));
+        DomainAssertions.assertFields(secondReturnAudit.after(), "reservation_released_quantity", amount("1.00"));
+        JsonAssertions.assertFields(map(json(secondReturn).get("spare_part")), "on_hand_quantity", "3.00",
                 "reserved_quantity", "0.00", "available_quantity", "3.00",
                 "returned_quantity", "1.00");
         assertError(postJson(path, mutationBody("0.25"), storekeeperToken,
@@ -923,11 +925,11 @@ class SparePartsHttpIntegrationTest extends InMemoryHttpTestSupport {
         assertStatus(issue(reservation2, "1.00", "return2-setup-issue"), 200);
         HttpResponse<String> partialOfIssued = returnStock(reservation2, "0.25", "return2-partial-0001");
         assertStatus(partialOfIssued, 200);
-        assertFields(map(json(partialOfIssued).get("reservation")), "status", "issued", "returned_quantity", "0.25");
+        JsonAssertions.assertFields(map(json(partialOfIssued).get("reservation")), "status", "issued", "returned_quantity", "0.25");
         HttpResponse<String> fullOfIssued = returnStock(reservation2, "0.75", "return2-full-0001");
         assertStatus(fullOfIssued, 200);
-        assertFields(map(json(fullOfIssued).get("reservation")), "status", "returned", "released_quantity", "0.00");
-        assertFields(map(json(fullOfIssued).get("spare_part")), "on_hand_quantity", "3.00");
+        JsonAssertions.assertFields(map(json(fullOfIssued).get("reservation")), "status", "returned", "released_quantity", "0.00");
+        JsonAssertions.assertFields(map(json(fullOfIssued).get("spare_part")), "on_hand_quantity", "3.00");
         long activeOrder = seedOrder(913L, "accepted", technicianId, operatorId, "vibration");
         long activeReservation = reserve(activeOrder, oilPartId, "1.00", "return-active-reserve");
         assertError(returnStock(activeReservation, "0.50", "return-active-0001"), 409, "RETURN_EXCEEDED");
@@ -937,10 +939,10 @@ class SparePartsHttpIntegrationTest extends InMemoryHttpTestSupport {
         assertStatus(issue(releasedReservation, "1.00", "return-released-issue"), 200);
         HttpResponse<String> released = release(releasedReservation, "return-released-release");
         assertStatus(released, 200);
-        assertFields(map(json(released).get("reservation")), "status", "released");
+        JsonAssertions.assertFields(map(json(released).get("reservation")), "status", "released");
         HttpResponse<String> releasedReturn = returnStock(releasedReservation, "1.00", "return-released-return");
         assertStatus(releasedReturn, 200);
-        assertFields(map(json(releasedReturn).get("reservation")), "status", "returned",
+        JsonAssertions.assertFields(map(json(releasedReturn).get("reservation")), "status", "returned",
                 "released_quantity", "1.00", "issued_quantity", "1.00", "returned_quantity", "1.00");
         assertThat(auditsWithAction("spare_part.returned")).hasSize(5);
         assertInventoryInvariants();
@@ -966,11 +968,11 @@ class SparePartsHttpIntegrationTest extends InMemoryHttpTestSupport {
         OpenApiSchemaValidator.validate("ReservationMutationResponse", released.body());
         Map<String, Object> releasedBody = json(released);
         assertThat(releasedBody.keySet()).containsExactlyInAnyOrder("reservation", "movement", "spare_part");
-        assertThat(releasedBody.get("movement")).isNull();
-        assertFields(map(releasedBody.get("reservation")), "status", "released",
+        assertThat(releasedBody).containsEntry("movement", null);
+        JsonAssertions.assertFields(map(releasedBody.get("reservation")), "status", "released",
                 "quantity", "2.00", "issued_quantity", "0.00", "released_quantity", "2.00",
                 "returned_quantity", "0.00");
-        assertFields(map(releasedBody.get("spare_part")), "on_hand_quantity", "3.00",
+        JsonAssertions.assertFields(map(releasedBody.get("spare_part")), "on_hand_quantity", "3.00",
                 "reserved_quantity", "0.00", "available_quantity", "3.00",
                 "issued_quantity", "0.00", "returned_quantity", "0.00");
         AuditEntry releaseAudit = singleAudit("spare_part.released", supervisorId, "supervisor",
@@ -1006,9 +1008,9 @@ class SparePartsHttpIntegrationTest extends InMemoryHttpTestSupport {
         assertStatus(issue(partialReservation, "1.00", "release3-setup-issue"), 200);
         HttpResponse<String> partialRelease = release(partialReservation, "release3-key-0001");
         assertStatus(partialRelease, 200);
-        assertFields(map(json(partialRelease).get("reservation")), "status", "released",
+        JsonAssertions.assertFields(map(json(partialRelease).get("reservation")), "status", "released",
                 "issued_quantity", "1.00", "released_quantity", "1.00");
-        assertFields(map(json(partialRelease).get("spare_part")), "on_hand_quantity", "2.00",
+        JsonAssertions.assertFields(map(json(partialRelease).get("spare_part")), "on_hand_quantity", "2.00",
                 "reserved_quantity", "1.00", "available_quantity", "1.00", "issued_quantity", "1.00");
         assertStatus(postJson(reservationPath(partialReservation, "release"), null, supervisorToken,
                 "release3-key-0002", Map.of()), 409);
@@ -1180,11 +1182,11 @@ class SparePartsHttpIntegrationTest extends InMemoryHttpTestSupport {
         List<AuditEntry> issueAudits = auditsWithAction("spare_part.issued");
         assertThat(issueAudits).hasSize(2);
         AuditEntry secondIssue = issueAudits.get(1);
-        assertFields(secondIssue.before(), "issued_quantity", amount("1.00"), "reservation_issued_quantity", amount("0.00"),
+        DomainAssertions.assertFields(secondIssue.before(), "issued_quantity", amount("1.00"), "reservation_issued_quantity", amount("0.00"),
                 "reservation_returned_quantity", amount("0.00"),
                 "reservation_released_quantity", amount("0.00"),
                 "reservation_status", "active", "on_hand_quantity", amount("2.00"));
-        assertFields(secondIssue.after(), "issued_quantity", amount("2.00"), "reservation_issued_quantity", amount("1.00"),
+        DomainAssertions.assertFields(secondIssue.after(), "issued_quantity", amount("2.00"), "reservation_issued_quantity", amount("1.00"),
                 "reservation_returned_quantity", amount("0.00"),
                 "reservation_released_quantity", amount("0.00"),
                 "reservation_status", "issued", "on_hand_quantity", amount("1.00"));
@@ -1192,11 +1194,11 @@ class SparePartsHttpIntegrationTest extends InMemoryHttpTestSupport {
         assertStatus(postJson(reservationPath(secondReservation, "return"),
                 "{\"quantity\":\"0.50\"}", storekeeperToken, "audit-r2-return", Map.of()), 200);
         AuditEntry returnAudit = auditsWithAction("spare_part.returned").getLast();
-        assertFields(returnAudit.before(), "issued_quantity", amount("2.00"),
+        DomainAssertions.assertFields(returnAudit.before(), "issued_quantity", amount("2.00"),
                 "returned_quantity", amount("0.00"), "reservation_issued_quantity", amount("1.00"),
                 "reservation_returned_quantity", amount("0.00"),
                 "reservation_released_quantity", amount("0.00"));
-        assertFields(returnAudit.after(), "issued_quantity", amount("2.00"),
+        DomainAssertions.assertFields(returnAudit.after(), "issued_quantity", amount("2.00"),
                 "returned_quantity", amount("0.50"), "reservation_issued_quantity", amount("1.00"),
                 "reservation_returned_quantity", amount("0.50"),
                 "reservation_released_quantity", amount("0.00"));
@@ -1207,13 +1209,13 @@ class SparePartsHttpIntegrationTest extends InMemoryHttpTestSupport {
         assertStatus(postJson(workOrderPath(cancelOrder, "cancel"),
                 "{\"reason\":\"审计取消\"}", supervisorToken, "audit-cancel-0001", Map.of()), 200);
         AuditEntry releasedAudit = auditsWithAction("spare_part.released").getLast();
-        assertFields(releasedAudit.after(), "on_hand_quantity", amount("1.00"),
+        DomainAssertions.assertFields(releasedAudit.after(), "on_hand_quantity", amount("1.00"),
                 "reserved_quantity", amount("0.00"), "issued_quantity", amount("2.50"),
                 "returned_quantity", amount("0.50"), "reservation_issued_quantity", amount("0.50"),
                 "reservation_returned_quantity", amount("0.00"),
                 "reservation_released_quantity", amount("0.50"), "reservation_status", "released");
         AuditEntry autoReturnAudit = auditsWithAction("spare_part.returned").getLast();
-        assertFields(autoReturnAudit.after(), "on_hand_quantity", amount("1.50"),
+        DomainAssertions.assertFields(autoReturnAudit.after(), "on_hand_quantity", amount("1.50"),
                 "reserved_quantity", amount("0.00"), "issued_quantity", amount("2.50"),
                 "returned_quantity", amount("1.00"), "reservation_issued_quantity", amount("0.50"),
                 "reservation_returned_quantity", amount("0.50"),
@@ -1381,7 +1383,7 @@ class SparePartsHttpIntegrationTest extends InMemoryHttpTestSupport {
     }
 
     private static int wholeQuantity(int step, BigDecimal available) {
-        int maxWhole = Math.min(2, available.intValue());
+        int maxWhole = Math.min(2, available.intValueExact());
         return (step % Math.max(1, maxWhole)) + 1;
     }
 
@@ -1644,25 +1646,11 @@ class SparePartsHttpIntegrationTest extends InMemoryHttpTestSupport {
         return responses.stream().filter(response -> response.statusCode() == status).toList();
     }
 
-    private static void assertFields(Map<String, Object> actual, Object... keyValues) {
-        for (int index = 0; index < keyValues.length; index += 2) {
-            String key = (String) keyValues[index];
-            Object expected = keyValues[index + 1];
-            Object value = actual.get(key);
-            if (expected instanceof Number expectedNumber && value instanceof Number valueNumber
-                    && !(expected instanceof BigDecimal)) {
-                assertThat(valueNumber.longValue()).as(key).isEqualTo(expectedNumber.longValue());
-            } else {
-                assertThat(actual).containsEntry(key, expected);
-            }
-        }
-    }
-
     private static void assertStockAuditBefore(AuditEntry audit, Object... keyValues) {
         assertThat(audit.before().keySet()).containsExactlyInAnyOrder(
                 "on_hand_quantity", "reserved_quantity", "available_quantity",
                 "issued_quantity", "returned_quantity");
-        assertFields(audit.before(), keyValues);
+        DomainAssertions.assertFields(audit.before(), keyValues);
     }
 
     private static void assertReservationAuditBefore(AuditEntry audit, Object... keyValues) {
@@ -1671,14 +1659,14 @@ class SparePartsHttpIntegrationTest extends InMemoryHttpTestSupport {
                 "issued_quantity", "returned_quantity", "reservation_status",
                 "reservation_issued_quantity", "reservation_returned_quantity",
                 "reservation_released_quantity");
-        assertFields(audit.before(), keyValues);
+        DomainAssertions.assertFields(audit.before(), keyValues);
     }
 
     private static void assertReceiveAuditAfter(AuditEntry audit, Object... keyValues) {
         assertThat(audit.after().keySet()).containsExactlyInAnyOrder("part_id", "quantity", "note", "movement_id",
                 "on_hand_quantity", "reserved_quantity", "available_quantity",
                 "issued_quantity", "returned_quantity");
-        assertFields(audit.after(), keyValues);
+        DomainAssertions.assertFields(audit.after(), keyValues);
     }
 
     private static void assertReserveAuditAfter(AuditEntry audit, Object... keyValues) {
@@ -1686,7 +1674,7 @@ class SparePartsHttpIntegrationTest extends InMemoryHttpTestSupport {
                 "part_id", "reservation_id", "quantity", "reservation_status",
                 "on_hand_quantity", "reserved_quantity", "available_quantity",
                 "issued_quantity", "returned_quantity");
-        assertFields(audit.after(), keyValues);
+        DomainAssertions.assertFields(audit.after(), keyValues);
     }
 
     private static void assertMovementAuditAfter(AuditEntry audit, Object... keyValues) {
@@ -1696,7 +1684,7 @@ class SparePartsHttpIntegrationTest extends InMemoryHttpTestSupport {
                 "reservation_issued_quantity", "reservation_returned_quantity",
                 "reservation_released_quantity",
                 "part_id", "reservation_id", "quantity", "movement_id");
-        assertFields(audit.after(), keyValues);
+        DomainAssertions.assertFields(audit.after(), keyValues);
     }
 
     private static void assertReleaseAuditAfter(AuditEntry audit, Object... keyValues) {
@@ -1706,7 +1694,7 @@ class SparePartsHttpIntegrationTest extends InMemoryHttpTestSupport {
                 "reservation_issued_quantity", "reservation_returned_quantity",
                 "reservation_released_quantity",
                 "part_id", "reservation_id", "quantity");
-        assertFields(audit.after(), keyValues);
+        DomainAssertions.assertFields(audit.after(), keyValues);
     }
 
     private void assertPartQty(long partId, String... fieldValues) {

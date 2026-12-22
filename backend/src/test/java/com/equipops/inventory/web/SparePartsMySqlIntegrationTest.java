@@ -45,6 +45,8 @@ import com.equipops.testsupport.MutableClock;
 import com.equipops.testsupport.MySqlTestSupport;
 import com.equipops.testsupport.OpenApiSchemaValidator;
 import com.equipops.testsupport.OwnerExpiringIdempotencyStore;
+import com.equipops.testsupport.JsonAssertions;
+import com.equipops.testsupport.JdbcRowAssertions;
 
 /**
  * Real MySQL 8.4 verification of spare-part read projections, opening stock
@@ -121,18 +123,18 @@ class SparePartsMySqlIntegrationTest extends MySqlTestSupport {
         assertThat(countWhere("audit_log", "action = 'spare_part.received'")).isEqualTo(1);
         Map<String, Object> openingMovement = jdbcTemplate.queryForMap("select m.*, p.part_code from stock_movement m "
                         + "join spare_part p on p.id = m.part_id");
-        long openingMovementId = ((Number) openingMovement.get("id")).longValue();
-        assertFields(openingMovement, "part_code", "SP-OIL-001", "work_order_id", null,
+        long openingMovementId = JdbcRowAssertions.longValue(openingMovement, "id");
+        JdbcRowAssertions.assertFields(openingMovement, "part_code", "SP-OIL-001", "work_order_id", null,
                 "reservation_id", null, "type", "receive", "operator_id", storekeeperId,
                 "note", "期初库存");
         assertThat((BigDecimal) openingMovement.get("quantity")).isEqualByComparingTo("3.00");
         assertThat(countWhere("stock_movement", "part_id = " + filterId)).isZero();
         Map<String, Object> openingAudit = jdbcTemplate.queryForMap(
                 "select * from audit_log where action = 'spare_part.received'");
-        assertFields(openingAudit, "actor_id", storekeeperId, "actor_role", "storekeeper",
+        JdbcRowAssertions.assertFields(openingAudit, "actor_id", storekeeperId, "actor_role", "storekeeper",
                 "object_type", "spare_part", "object_id", oilId);
         Map<String, Object> openingAfter = parseJson(openingAudit.get("after"));
-        assertFields(openingAfter, "part_id", oilId, "movement_id", openingMovementId, "quantity", "3.00", "note", "期初库存",
+        JsonAssertions.assertFields(openingAfter, "part_id", oilId, "movement_id", openingMovementId, "quantity", "3.00", "note", "期初库存",
                 "on_hand_quantity", "3.00", "reserved_quantity", "0.00",
                 "available_quantity", "3.00");
         Map<String, Object> oilPart = partRow(oilId);
@@ -148,9 +150,9 @@ class SparePartsMySqlIntegrationTest extends MySqlTestSupport {
         assertThat(technicianItems).hasSize(2);
         assertThat(technicianItems).allSatisfy(item -> assertThat(item.keySet()).containsExactlyInAnyOrder(
                 "id", "part_code", "name", "unit", "available_quantity"));
-        assertThat(technicianItems).anySatisfy(item -> assertFields(item,
+        assertThat(technicianItems).anySatisfy(item -> JsonAssertions.assertFields(item,
                 "part_code", "SP-OIL-001", "available_quantity", "3.00"));
-        assertThat(technicianItems).anySatisfy(item -> assertFields(item,
+        assertThat(technicianItems).anySatisfy(item -> JsonAssertions.assertFields(item,
                 "part_code", "SP-FILTER-001", "available_quantity", "0.00"));
         Map<String, Object> supervisorBody = jsonOf(get("/api/spare-parts?page=1&size=1", supervisorToken), 200);
         assertPage(supervisorBody, 1, 1, 2);
@@ -166,7 +168,7 @@ class SparePartsMySqlIntegrationTest extends MySqlTestSupport {
         assertThat((String) supervisorItem.get("created_at")).endsWith("Z");
         Map<String, Object> allSupervisor = jsonOf(get("/api/spare-parts", supervisorToken), 200);
         List<Map<String, Object>> allItems = mapList(allSupervisor.get("items"));
-        assertThat(allItems).anySatisfy(item -> assertFields(item, "id", oilId, "part_code", "SP-OIL-001", "name", "空压机油",
+        assertThat(allItems).anySatisfy(item -> JsonAssertions.assertFields(item, "id", oilId, "part_code", "SP-OIL-001", "name", "空压机油",
                 "specification", "20L/桶", "unit", "桶", "warehouse", "备件库",
                 "on_hand_quantity", "3.00", "reserved_quantity", "0.00",
                 "available_quantity", "3.00", "issued_quantity", "0.00",
@@ -195,7 +197,7 @@ class SparePartsMySqlIntegrationTest extends MySqlTestSupport {
         Map<String, Object> movementItem = movementItems.getFirst();
         assertThat(movementItem.keySet()).containsExactlyInAnyOrder("id", "part_id", "work_order_id", "reservation_id", "type",
                 "quantity", "operator_id", "note", "created_at");
-        assertFields(movementItem, "id", openingMovementId, "part_id", oilId,
+        JsonAssertions.assertFields(movementItem, "id", openingMovementId, "part_id", oilId,
                 "work_order_id", null, "reservation_id", null, "type", "receive",
                 "quantity", "3.00", "operator_id", storekeeperId, "note", "期初库存");
         assertThat(movementItem.get("created_at")).isNotNull();
@@ -231,36 +233,36 @@ class SparePartsMySqlIntegrationTest extends MySqlTestSupport {
         Map<String, Object> receivedBody = json(received);
         assertThat(receivedBody.keySet()).containsExactlyInAnyOrder("spare_part", "movement");
         Map<String, Object> receivedPart = map(receivedBody.get("spare_part"));
-        assertFields(receivedPart, "part_code", "SP-FILTER-001", "on_hand_quantity", "2.00",
+        JsonAssertions.assertFields(receivedPart, "part_code", "SP-FILTER-001", "on_hand_quantity", "2.00",
                 "reserved_quantity", "0.00", "available_quantity", "2.00");
         Map<String, Object> receivedMovement = map(receivedBody.get("movement"));
         long movementId = longValue(receivedMovement, "id");
-        assertFields(receivedMovement, "type", "receive", "quantity", "2.00", "note", "补货",
+        JsonAssertions.assertFields(receivedMovement, "type", "receive", "quantity", "2.00", "note", "补货",
                 "created_at", "2026-12-17T01:00:00Z", "work_order_id", null,
                 "reservation_id", null, "operator_id", storekeeperId);
         Map<String, Object> filterRow = partRow(filterId);
         assertDecimals(filterRow, "on_hand_quantity", "2.00", "reserved_quantity", "0.00", "available_quantity", "2.00");
         assertThat(timestamp(filterRow.get("updated_at"))).isEqualTo(T0);
         Map<String, Object> filterMovementRow = jdbcTemplate.queryForMap("select * from stock_movement where id = ?", movementId);
-        assertFields(filterMovementRow, "part_id", filterId, "work_order_id", null,
+        JdbcRowAssertions.assertFields(filterMovementRow, "part_id", filterId, "work_order_id", null,
                 "reservation_id", null, "type", "receive", "operator_id", storekeeperId,
                 "note", "补货");
         assertDecimals(filterMovementRow, "quantity", "2.00");
         assertThat(timestamp(filterMovementRow.get("created_at"))).isEqualTo(T0);
         Map<String, Object> filterAudit = jdbcTemplate.queryForMap(
                 "select * from audit_log where action = 'spare_part.received' and object_id = ?", filterId);
-        assertFields(filterAudit, "actor_id", storekeeperId, "actor_role", "storekeeper",
+        JdbcRowAssertions.assertFields(filterAudit, "actor_id", storekeeperId, "actor_role", "storekeeper",
                 "object_type", "spare_part", "trace_id", "trace-mysql-receive-0001");
         assertThat(filterAudit.get("ip")).isNotNull();
         assertThat(timestamp(filterAudit.get("created_at"))).isEqualTo(T0);
-        assertFields(parseJson(filterAudit.get("before")), "on_hand_quantity", "0.00",
+        JsonAssertions.assertFields(parseJson(filterAudit.get("before")), "on_hand_quantity", "0.00",
                 "available_quantity", "0.00", "reserved_quantity", "0.00");
-        assertFields(parseJson(filterAudit.get("after")), "part_id", filterId,
+        JsonAssertions.assertFields(parseJson(filterAudit.get("after")), "part_id", filterId,
                 "movement_id", movementId, "quantity", "2.00", "note", "补货",
                 "on_hand_quantity", "2.00", "reserved_quantity", "0.00",
                 "available_quantity", "2.00");
         Map<String, Object> idem = idempotencyRow(storekeeperId, RECEIVE_ENDPOINT, "mysql-receive-0001");
-        assertFields(idem, "state", "completed", "request_hash", HashService.requestHash("POST", filterPath, null, filterBody),
+        JdbcRowAssertions.assertFields(idem, "state", "completed", "request_hash", HashService.requestHash("POST", filterPath, null, filterBody),
                 "response_status", 200, "completed_at", T0, "expires_at", T0.plusSeconds(86400));
         assertThat(jsonText(idem.get("response_body"))).contains("SP-FILTER-001");
         HttpResponse<String> replay = postJson(filterPath, "{ \"note\" : \"补货\", \"quantity\" : \"2.00\" }",
@@ -344,7 +346,7 @@ class SparePartsMySqlIntegrationTest extends MySqlTestSupport {
                         + "and object_id = ?", assignedOrderId);
         assertThat(parseJson(assignedRejectAudit.get("before")).get("status")).isEqualTo("assigned");
         Map<String, Object> assignedRejectAfter = parseJson(assignedRejectAudit.get("after"));
-        assertFields(assignedRejectAfter, "attempted_action", "reserve", "expected_from", "accepted/in_progress/paused/returned",
+        JsonAssertions.assertFields(assignedRejectAfter, "attempted_action", "reserve", "expected_from", "accepted/in_progress/paused/returned",
                 "error_code", "INVALID_TRANSITION", "to_status", null);
         long selfReportedOrderId = createManualOrder(technicianToken, "CP-01-002", "noise", "维修工自报");
         assertThat(jdbcTemplate.queryForObject("select status from work_order where id = ?", String.class, selfReportedOrderId))
@@ -366,7 +368,7 @@ class SparePartsMySqlIntegrationTest extends MySqlTestSupport {
                 "status", "created_by", "created_at", "updated_at");
         assertThat(reservedBody).doesNotContainKeys("unit_price", "currency");
         long reservationId = longValue(reservedBody, "id");
-        assertFields(reservedBody, "work_order_id", acceptedOrderId, "part_id", oilId,
+        JsonAssertions.assertFields(reservedBody, "work_order_id", acceptedOrderId, "part_id", oilId,
                 "part_code", "SP-OIL-001", "name", "空压机油", "unit", "桶",
                 "quantity", "1.50", "issued_quantity", "0.00", "released_quantity", "0.00",
                 "returned_quantity", "0.00", "status", "active", "created_by", technicianId,
@@ -375,7 +377,7 @@ class SparePartsMySqlIntegrationTest extends MySqlTestSupport {
         assertDecimals(oilAfter, "on_hand_quantity", "3.00", "reserved_quantity", "1.50", "available_quantity", "1.50");
         assertThat(timestamp(oilAfter.get("updated_at"))).isEqualTo(T0);
         Map<String, Object> reservationRow = reservationRow(reservationId);
-        assertFields(reservationRow, "work_order_id", acceptedOrderId, "part_id", oilId,
+        JdbcRowAssertions.assertFields(reservationRow, "work_order_id", acceptedOrderId, "part_id", oilId,
                 "status", "active", "created_by", technicianId);
         assertDecimals(reservationRow, "quantity", "1.50", "issued_quantity", "0.00",
                 "released_quantity", "0.00", "returned_quantity", "0.00");
@@ -384,16 +386,16 @@ class SparePartsMySqlIntegrationTest extends MySqlTestSupport {
         Map<String, Object> reservedAudit = jdbcTemplate.queryForMap(
                 "select * from audit_log where action = 'spare_part.reserved' and object_id = ?",
                 acceptedOrderId);
-        assertFields(reservedAudit, "actor_id", technicianId, "actor_role", "technician",
+        JdbcRowAssertions.assertFields(reservedAudit, "actor_id", technicianId, "actor_role", "technician",
                 "object_type", "work_order", "trace_id", "trace-mysql-reserve-0001");
         assertThat(timestamp(reservedAudit.get("created_at"))).isEqualTo(T0);
-        assertFields(parseJson(reservedAudit.get("before")), "on_hand_quantity", "3.00",
+        JsonAssertions.assertFields(parseJson(reservedAudit.get("before")), "on_hand_quantity", "3.00",
                 "reserved_quantity", "0.00", "available_quantity", "3.00");
-        assertFields(parseJson(reservedAudit.get("after")), "part_id", oilId, "reservation_id", reservationId, "quantity", "1.50",
+        JsonAssertions.assertFields(parseJson(reservedAudit.get("after")), "part_id", oilId, "reservation_id", reservationId, "quantity", "1.50",
                 "reservation_status", "active", "on_hand_quantity", "3.00",
                 "reserved_quantity", "1.50", "available_quantity", "1.50");
         Map<String, Object> idem = idempotencyRow(technicianId, RESERVE_ENDPOINT, "mysql-reserve-0001");
-        assertFields(idem, "state", "completed", "request_hash", HashService.requestHash("POST", reservePath, null, reserveBody),
+        JdbcRowAssertions.assertFields(idem, "state", "completed", "request_hash", HashService.requestHash("POST", reservePath, null, reserveBody),
                 "response_status", 201, "completed_at", T0);
         assertThat(jsonText(idem.get("response_body"))).contains("SP-OIL-001");
         HttpResponse<String> replay = postJson(reservePath, "{\"quantity\":\"1.50\",\"part_id\":" + oilId + "}", technicianToken,
@@ -408,7 +410,7 @@ class SparePartsMySqlIntegrationTest extends MySqlTestSupport {
         assertError(postJson(reservePath, "{\"part_id\":" + oilId + ".0,\"quantity\":\"1.50\"}",
                 technicianToken, "mysql-reserve-0001", Map.of()), 400, "VALIDATION_ERROR");
         Map<String, Object> intactIdem = idempotencyRow(technicianId, RESERVE_ENDPOINT, "mysql-reserve-0001");
-        assertFields(intactIdem, "state", "completed", "response_status", 201, "request_hash",
+        JdbcRowAssertions.assertFields(intactIdem, "state", "completed", "response_status", 201, "request_hash",
                 HashService.requestHash("POST", reservePath, null, reserveBody));
         assertThat(jsonText(intactIdem.get("response_body"))).contains("SP-OIL-001");
         assertThat(countWhere("spare_part_reservation", "work_order_id = " + acceptedOrderId)).isEqualTo(1);
@@ -662,7 +664,7 @@ class SparePartsMySqlIntegrationTest extends MySqlTestSupport {
         assertPartQuantity(filterId, "on_hand_quantity", "0.00");
         assertThat(countWhere("stock_movement", "part_id = " + filterId)).isZero();
         assertThat(countWhere("audit_log", "action = 'spare_part.received' and object_id = " + filterId)).isZero();
-        assertFields(idempotencyRow(storekeeperId, SparePartController.RECEIVE_ENDPOINT,
+        JdbcRowAssertions.assertFields(idempotencyRow(storekeeperId, SparePartController.RECEIVE_ENDPOINT,
                 "mysql-fence-receive-0001"), "state", "processing",
                 "owner_token", "takeover-owner-token");
         IdempotencyResult<StockMutationResponse> receiveResult = executor.execute(receiveRequest, StockMutationResponse.class,
@@ -675,7 +677,7 @@ class SparePartsMySqlIntegrationTest extends MySqlTestSupport {
         assertThat(countWhere("audit_log", "action = 'spare_part.received' and object_id = " + filterId)).isEqualTo(1);
         Map<String, Object> receiveCompleted = idempotencyRow(
                 storekeeperId, SparePartController.RECEIVE_ENDPOINT, "mysql-fence-receive-0001");
-        assertFields(receiveCompleted, "state", "completed", "response_status", 200);
+        JdbcRowAssertions.assertFields(receiveCompleted, "state", "completed", "response_status", 200);
         assertThat(receiveCompleted.get("owner_token")).isNotEqualTo("takeover-owner-token");
         assertThat(jsonText(receiveCompleted.get("response_body"))).contains("SP-FILTER-001");
         InventoryActor technician = new InventoryActor(technicianId, "technician", "workshop_1");
@@ -694,7 +696,7 @@ class SparePartsMySqlIntegrationTest extends MySqlTestSupport {
         assertPartQuantity(oilId, "reserved_quantity", "0.00");
         assertThat(countWhere("spare_part_reservation", "part_id = " + oilId)).isZero();
         assertThat(countWhere("audit_log", "action = 'spare_part.reserved'")).isZero();
-        assertFields(idempotencyRow(technicianId, ReservationController.CREATE_ENDPOINT,
+        JdbcRowAssertions.assertFields(idempotencyRow(technicianId, ReservationController.CREATE_ENDPOINT,
                 "mysql-fence-reserve-0001"), "state", "processing",
                 "owner_token", "takeover-owner-token");
         IdempotencyResult<ReservationTechnicianResponse> reserveResult = executor.execute(
@@ -708,7 +710,7 @@ class SparePartsMySqlIntegrationTest extends MySqlTestSupport {
         assertThat(countWhere("audit_log", "action = 'spare_part.reserved'")).isEqualTo(1);
         Map<String, Object> reserveCompleted = idempotencyRow(
                 technicianId, ReservationController.CREATE_ENDPOINT, "mysql-fence-reserve-0001");
-        assertFields(reserveCompleted, "state", "completed", "response_status", 201);
+        JdbcRowAssertions.assertFields(reserveCompleted, "state", "completed", "response_status", 201);
         assertThat(reserveCompleted.get("owner_token")).isNotEqualTo("takeover-owner-token");
         assertThat(jsonText(reserveCompleted.get("response_body"))).contains("SP-OIL-001");
         assertInventoryInvariants();
@@ -740,11 +742,11 @@ class SparePartsMySqlIntegrationTest extends MySqlTestSupport {
         assertThat(issued.headers().firstValue("Idempotent-Replay")).isEmpty();
         OpenApiSchemaValidator.validate("ReservationMutationResponse", issued.body());
         Map<String, Object> issuedBody = json(issued);
-        assertFields(map(issuedBody.get("reservation")), "status", "partially_issued", "issued_quantity", "1.00");
-        assertFields(map(issuedBody.get("spare_part")), "on_hand_quantity", "2.00", "reserved_quantity", "1.00");
+        JsonAssertions.assertFields(map(issuedBody.get("reservation")), "status", "partially_issued", "issued_quantity", "1.00");
+        JsonAssertions.assertFields(map(issuedBody.get("spare_part")), "on_hand_quantity", "2.00", "reserved_quantity", "1.00");
         Map<String, Object> issueMovement = map(issuedBody.get("movement"));
         long issueMovementId = longValue(issueMovement, "id");
-        assertFields(issueMovement, "type", "issue", "quantity", "1.00", "created_at", "2026-12-17T01:00:00Z", "note", null,
+        JsonAssertions.assertFields(issueMovement, "type", "issue", "quantity", "1.00", "created_at", "2026-12-17T01:00:00Z", "note", null,
                 "work_order_id", orderId, "reservation_id", reservationId,
                 "operator_id", storekeeperId);
         Map<String, Object> oilAfterIssue = partRow(oilId);
@@ -753,19 +755,19 @@ class SparePartsMySqlIntegrationTest extends MySqlTestSupport {
                 "returned_quantity", "0.00");
         assertThat(timestamp(oilAfterIssue.get("updated_at"))).isEqualTo(T0);
         Map<String, Object> reservationAfterIssue = reservationRow(reservationId);
-        assertFields(reservationAfterIssue, "status", "partially_issued");
+        JdbcRowAssertions.assertFields(reservationAfterIssue, "status", "partially_issued");
         assertDecimals(reservationAfterIssue, "issued_quantity", "1.00",
                 "released_quantity", "0.00", "returned_quantity", "0.00");
         assertThat(timestamp(reservationAfterIssue.get("updated_at"))).isEqualTo(T0);
         Map<String, Object> issueMovementRow = jdbcTemplate.queryForMap(
                 "select * from stock_movement where id = ?", issueMovementId);
-        assertFields(issueMovementRow, "part_id", oilId, "work_order_id", orderId,
+        JdbcRowAssertions.assertFields(issueMovementRow, "part_id", oilId, "work_order_id", orderId,
                 "reservation_id", reservationId, "type", "issue",
                 "operator_id", storekeeperId, "note", null);
         assertDecimals(issueMovementRow, "quantity", "1.00");
         assertThat(timestamp(issueMovementRow.get("created_at"))).isEqualTo(T0);
         Map<String, Object> issueAudit = latestAudit("spare_part.issued", orderId);
-        assertFields(issueAudit, "actor_id", storekeeperId, "actor_role", "storekeeper",
+        JdbcRowAssertions.assertFields(issueAudit, "actor_id", storekeeperId, "actor_role", "storekeeper",
                 "object_type", "work_order", "trace_id", "trace-mysql-issue-0001");
         assertThat(timestamp(issueAudit.get("created_at"))).isEqualTo(T0);
         assertAuditBefore(issueAudit, "on_hand_quantity", "3.00", "reserved_quantity", "2.00",
@@ -784,7 +786,7 @@ class SparePartsMySqlIntegrationTest extends MySqlTestSupport {
                 "select * from idempotency_record where actor_id = ? and endpoint = ? "
                         + "and idempotency_key = 'mysql-i20-issue-key-0001'",
                 storekeeperId, "POST /api/reservations/{id}/issue");
-        assertFields(issueIdem, "state", "completed", "response_status", 200,
+        JdbcRowAssertions.assertFields(issueIdem, "state", "completed", "response_status", 200,
                 "request_hash", HashService.requestHash("POST", issuePath, null, issueBody),
                 "completed_at", T0);
         assertThat(jsonText(issueIdem.get("response_body"))).contains("partially_issued");
@@ -803,17 +805,17 @@ class SparePartsMySqlIntegrationTest extends MySqlTestSupport {
         assertStatus(partialReturn, 200);
         OpenApiSchemaValidator.validate("ReservationMutationResponse", partialReturn.body());
         Map<String, Object> partialReturnBody = json(partialReturn);
-        assertFields(map(partialReturnBody.get("reservation")), "status", "partially_issued", "returned_quantity", "0.50");
-        assertFields(map(partialReturnBody.get("spare_part")), "on_hand_quantity", "2.50", "returned_quantity", "0.50");
+        JsonAssertions.assertFields(map(partialReturnBody.get("reservation")), "status", "partially_issued", "returned_quantity", "0.50");
+        JsonAssertions.assertFields(map(partialReturnBody.get("spare_part")), "on_hand_quantity", "2.50", "returned_quantity", "0.50");
         Map<String, Object> returnMovement = map(partialReturnBody.get("movement"));
         long returnMovementId = longValue(returnMovement, "id");
-        assertFields(returnMovement, "type", "return", "quantity", "0.50");
+        JsonAssertions.assertFields(returnMovement, "type", "return", "quantity", "0.50");
         Map<String, Object> oilAfterReturn = partRow(oilId);
         assertDecimals(oilAfterReturn, "on_hand_quantity", "2.50", "returned_quantity", "0.50",
                 "issued_quantity", "1.00", "reserved_quantity", "1.00");
         assertThat(timestamp(oilAfterReturn.get("updated_at"))).isEqualTo(T0);
         Map<String, Object> returnAudit = latestAudit("spare_part.returned", orderId);
-        assertFields(returnAudit, "actor_id", storekeeperId, "actor_role", "storekeeper",
+        JdbcRowAssertions.assertFields(returnAudit, "actor_id", storekeeperId, "actor_role", "storekeeper",
                 "object_type", "work_order", "trace_id", "trace-mysql-return-0001");
         assertAuditBefore(returnAudit, "on_hand_quantity", "2.00", "reserved_quantity", "1.00",
                 "available_quantity", "1.00", "issued_quantity", "1.00",
@@ -839,13 +841,13 @@ class SparePartsMySqlIntegrationTest extends MySqlTestSupport {
         assertStatus(released, 200);
         OpenApiSchemaValidator.validate("ReservationMutationResponse", released.body());
         Map<String, Object> releasedBody = json(released);
-        assertThat(releasedBody.get("movement")).isNull();
-        assertFields(map(releasedBody.get("reservation")), "status", "released",
+        assertThat(releasedBody).containsEntry("movement", null);
+        JsonAssertions.assertFields(map(releasedBody.get("reservation")), "status", "released",
                 "issued_quantity", "1.00", "released_quantity", "1.00", "returned_quantity", "0.50");
         assertDecimals(partRow(oilId), "reserved_quantity", "0.00", "on_hand_quantity", "2.50",
                 "issued_quantity", "1.00", "returned_quantity", "0.50");
         Map<String, Object> releaseAudit = latestAudit("spare_part.released", orderId);
-        assertFields(releaseAudit, "actor_id", supervisorId, "actor_role", "supervisor",
+        JdbcRowAssertions.assertFields(releaseAudit, "actor_id", supervisorId, "actor_role", "supervisor",
                 "object_type", "work_order", "trace_id", "trace-mysql-release-0001");
         assertAuditBefore(releaseAudit, "on_hand_quantity", "2.50", "reserved_quantity", "1.00",
                 "available_quantity", "1.50", "issued_quantity", "1.00",
@@ -866,14 +868,14 @@ class SparePartsMySqlIntegrationTest extends MySqlTestSupport {
                 "select * from idempotency_record where actor_id = ? and endpoint = ? "
                         + "and idempotency_key = 'mysql-i20-release-key-0001'",
                 supervisorId, "POST /api/reservations/{id}/release");
-        assertFields(releaseIdem, "state", "completed", "request_hash", HashService.requestHash("POST", releasePath, null, null));
+        JdbcRowAssertions.assertFields(releaseIdem, "state", "completed", "request_hash", HashService.requestHash("POST", releasePath, null, null));
         HttpResponse<String> releasedReturn = postJson(returnPath, mutationBody("0.50"),
                 storekeeperToken, "mysql-i20-return-key-0002", Map.of());
         assertStatus(releasedReturn, 200);
         OpenApiSchemaValidator.validate("ReservationMutationResponse", releasedReturn.body());
-        assertFields(map(json(releasedReturn).get("reservation")), "status", "returned",
+        JsonAssertions.assertFields(map(json(releasedReturn).get("reservation")), "status", "returned",
                 "returned_quantity", "1.00", "released_quantity", "1.00");
-        assertFields(map(json(releasedReturn).get("spare_part")), "on_hand_quantity", "3.00",
+        JsonAssertions.assertFields(map(json(releasedReturn).get("spare_part")), "on_hand_quantity", "3.00",
                 "returned_quantity", "1.00", "issued_quantity", "1.00", "reserved_quantity", "0.00");
         assertThat(countWhere("stock_movement", "reservation_id = " + reservationId + " and `type` = 'return'")).isEqualTo(2);
         assertThat(countWhere("audit_log", "action = 'spare_part.returned' and object_id = " + orderId)).isEqualTo(2);
@@ -923,7 +925,7 @@ class SparePartsMySqlIntegrationTest extends MySqlTestSupport {
         assertDecimals(partRow(oilId), "on_hand_quantity", "1.00", "issued_quantity", "3.00",
                 "returned_quantity", "1.00", "reserved_quantity", "0.00");
         Map<String, Object> c16ReservationRow = reservationRow(c16Reservation);
-        assertFields(c16ReservationRow, "status", "returned");
+        JdbcRowAssertions.assertFields(c16ReservationRow, "status", "returned");
         assertDecimals(c16ReservationRow, "returned_quantity", "1.00");
         assertThat(countWhere("stock_movement", "reservation_id = " + c16Reservation + " and `type` = 'return'")).isEqualTo(1);
         assertThat(countWhere("audit_log", "action = 'spare_part.returned' and object_id = " + orderId)).isEqualTo(1);
@@ -953,14 +955,14 @@ class SparePartsMySqlIntegrationTest extends MySqlTestSupport {
         assertThat(remaining).isEqualByComparingTo("0.00");
         if (issueResponse.statusCode() == 200) {
             assertThat(json(releaseResponse).get("code")).isEqualTo("INVALID_TRANSITION");
-            assertFields(reservation, "status", "issued");
+            JdbcRowAssertions.assertFields(reservation, "status", "issued");
             assertDecimals(reservation, "issued_quantity", "2.00", "released_quantity", "0.00");
             assertDecimals(part, "on_hand_quantity", "1.00", "issued_quantity", "2.00");
             assertThat(countWhere("audit_log", "action = 'spare_part.issued' and object_id = " + orderId)).isEqualTo(2);
             assertThat(countWhere("audit_log", "action = 'spare_part.released' and object_id = " + orderId)).isZero();
         } else {
             assertThat(json(issueResponse).get("code")).isEqualTo("RESERVATION_EXCEEDED");
-            assertFields(reservation, "status", "released");
+            JdbcRowAssertions.assertFields(reservation, "status", "released");
             assertDecimals(reservation, "issued_quantity", "1.00", "released_quantity", "1.00");
             assertDecimals(part, "on_hand_quantity", "2.00", "reserved_quantity", "0.00", "issued_quantity", "1.00");
             assertThat(countWhere("audit_log", "action = 'spare_part.issued' and object_id = " + orderId)).isEqualTo(1);
@@ -981,17 +983,17 @@ class SparePartsMySqlIntegrationTest extends MySqlTestSupport {
         assertStatus(returned, 200);
         OpenApiSchemaValidator.validate("ReservationMutationResponse", returned.body());
         Map<String, Object> returnedBody = json(returned);
-        assertFields(map(returnedBody.get("reservation")), "status", "returned",
+        JsonAssertions.assertFields(map(returnedBody.get("reservation")), "status", "returned",
                 "quantity", "2.00", "issued_quantity", "1.00", "returned_quantity", "1.00",
                 "released_quantity", "1.00");
-        assertFields(map(returnedBody.get("spare_part")), "on_hand_quantity", "3.00",
+        JsonAssertions.assertFields(map(returnedBody.get("spare_part")), "on_hand_quantity", "3.00",
                 "reserved_quantity", "0.00", "available_quantity", "3.00",
                 "issued_quantity", "1.00", "returned_quantity", "1.00");
         Map<String, Object> returnedMovement = map(returnedBody.get("movement"));
         long movementId = longValue(returnedMovement, "id");
-        assertFields(returnedMovement, "type", "return", "quantity", "1.00");
+        JsonAssertions.assertFields(returnedMovement, "type", "return", "quantity", "1.00");
         Map<String, Object> reservationRow = reservationRow(reservationId);
-        assertFields(reservationRow, "status", "returned");
+        JdbcRowAssertions.assertFields(reservationRow, "status", "returned");
         assertDecimals(reservationRow, "quantity", "2.00", "issued_quantity", "1.00",
                 "returned_quantity", "1.00", "released_quantity", "1.00");
         assertThat(((BigDecimal) reservationRow.get("quantity")).subtract((BigDecimal) reservationRow.get("issued_quantity"))
@@ -1005,9 +1007,9 @@ class SparePartsMySqlIntegrationTest extends MySqlTestSupport {
         assertThat(returnAudit.get("trace_id")).isEqualTo("trace-mysql-partial-return");
         Map<String, Object> before = parseJson(returnAudit.get("before"));
         Map<String, Object> after = parseJson(returnAudit.get("after"));
-        assertFields(before, "reservation_released_quantity", "0.00", "reservation_issued_quantity", "1.00",
+        JsonAssertions.assertFields(before, "reservation_released_quantity", "0.00", "reservation_issued_quantity", "1.00",
                 "reservation_returned_quantity", "0.00", "reservation_status", "partially_issued");
-        assertFields(after, "reservation_released_quantity", "1.00", "reservation_returned_quantity", "1.00",
+        JsonAssertions.assertFields(after, "reservation_released_quantity", "1.00", "reservation_returned_quantity", "1.00",
                 "reservation_issued_quantity", "1.00", "issued_quantity", "1.00",
                 "reservation_status", "returned", "on_hand_quantity", "3.00",
                 "reserved_quantity", "0.00", "movement_id", movementId);
@@ -1096,29 +1098,13 @@ class SparePartsMySqlIntegrationTest extends MySqlTestSupport {
         }
     }
 
-    private static void assertFields(Map<String, Object> actual, Object... keyValues) {
-        for (int index = 0; index < keyValues.length; index += 2) {
-            String key = (String) keyValues[index];
-            Object expected = keyValues[index + 1];
-            Object value = actual.get(key);
-            if (expected instanceof Number expectedNumber && value instanceof Number valueNumber
-                    && !(expected instanceof BigDecimal)) {
-                assertThat(valueNumber.longValue()).as(key).isEqualTo(expectedNumber.longValue());
-            } else if (expected instanceof Instant instant) {
-                assertThat(timestamp(value)).as(key).isEqualTo(instant);
-            } else {
-                assertThat(actual).containsEntry(key, expected);
-            }
-        }
-    }
-
     private void assertAuditBefore(Map<String, Object> audit, Object... keyValues) {
         Map<String, Object> before = parseJson(audit.get("before"));
         assertThat(before.keySet()).containsExactlyInAnyOrder("on_hand_quantity", "reserved_quantity", "available_quantity",
                 "issued_quantity", "returned_quantity", "reservation_status",
                 "reservation_issued_quantity", "reservation_returned_quantity",
                 "reservation_released_quantity");
-        assertFields(before, keyValues);
+        JsonAssertions.assertFields(before, keyValues);
     }
 
     private void assertMovementAuditAfter(Map<String, Object> audit, Object... keyValues) {
@@ -1128,7 +1114,7 @@ class SparePartsMySqlIntegrationTest extends MySqlTestSupport {
                 "reservation_issued_quantity", "reservation_returned_quantity",
                 "reservation_released_quantity",
                 "part_id", "reservation_id", "quantity", "movement_id");
-        assertFields(after, keyValues);
+        JsonAssertions.assertFields(after, keyValues);
     }
 
     private void assertReleaseAuditAfter(Map<String, Object> audit, Object... keyValues) {
@@ -1138,13 +1124,13 @@ class SparePartsMySqlIntegrationTest extends MySqlTestSupport {
                 "reservation_issued_quantity", "reservation_returned_quantity",
                 "reservation_released_quantity",
                 "part_id", "reservation_id", "quantity");
-        assertFields(after, keyValues);
+        JsonAssertions.assertFields(after, keyValues);
     }
 
     private void assertInventoryInvariants() {
         List<Map<String, Object>> parts = jdbcTemplate.queryForList("select * from spare_part order by id");
         for (Map<String, Object> part : parts) {
-            long partId = ((Number) part.get("id")).longValue();
+            long partId = JdbcRowAssertions.longValue(part, "id");
             BigDecimal onHand = (BigDecimal) part.get("on_hand_quantity");
             BigDecimal reserved = (BigDecimal) part.get("reserved_quantity");
             BigDecimal available = (BigDecimal) part.get("available_quantity");

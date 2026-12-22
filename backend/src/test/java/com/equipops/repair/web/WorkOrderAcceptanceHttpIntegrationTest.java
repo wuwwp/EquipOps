@@ -40,6 +40,8 @@ import com.equipops.testsupport.OpenApiSchemaValidator;
 import com.equipops.testsupport.TransactionalHttpTestConfig;
 import com.equipops.workorder.WorkOrderRepository.WorkOrderLifecycleState;
 import com.equipops.workorder.WorkOrderRepository.WorkOrderRecord;
+import com.equipops.testsupport.JsonAssertions;
+import com.equipops.testsupport.DomainAssertions;
 
 @SpringBootTest(
         webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT,
@@ -171,19 +173,19 @@ class WorkOrderAcceptanceHttpIntegrationTest extends InMemoryHttpTestSupport {
         OpenApiSchemaValidator.validate("WorkOrderActionResult", submitted.body());
         Map<String, Object> submitBody = json(submitted);
         assertKeys(submitBody, "work_order_id", "order_no", "status", "updated_at", "repair_cycle");
-        assertFields(submitBody, "work_order_id", workOrderId, "order_no", orderNo,
+        JsonAssertions.assertFields(submitBody, "work_order_id", workOrderId, "order_no", orderNo,
                 "status", "pending_acceptance", "updated_at", "2026-12-17T01:05:00Z");
         Map<String, Object> submittedCycle = map(submitBody.get("repair_cycle"));
-        assertFields(submittedCycle, "id", cycleId, "cycle_no", 1, "started_at", "2026-12-17T01:00:00Z",
+        JsonAssertions.assertFields(submittedCycle, "id", cycleId, "cycle_no", 1, "started_at", "2026-12-17T01:00:00Z",
                 "ended_at", "2026-12-17T01:05:00Z", "pause_seconds", 0L, "is_rework", false,
                 "created_at", "2026-12-17T01:00:00Z");
-        assertFields(map(submittedCycle.get("repair_record")), "cause", "轴承磨损", "labor_hours", "1.50");
+        JsonAssertions.assertFields(map(submittedCycle.get("repair_record")), "cause", "轴承磨损", "labor_hours", "1.50");
 
         RepairCycleRecord endedCycle = repairRepository.findLatestCycle(workOrderId).orElseThrow();
         assertThat(endedCycle.endedAt()).isEqualTo(submitAt);
         WorkOrderLifecycleState submittedState =
                 workOrderRepository.findLifecycleForUpdate(workOrderId).orElseThrow();
-        assertValues(submittedState.status(), "pending_acceptance",
+        DomainAssertions.assertValues(submittedState.status(), "pending_acceptance",
                 submittedState.submitAcceptanceAt(), submitAt, submittedState.firstSubmittedAt(), submitAt);
         assertThat(submittedState.acceptedAcceptanceAt()).isNull();
         assertEquipmentState(EQUIPMENT_A, "down", submitAt);
@@ -201,7 +203,7 @@ class WorkOrderAcceptanceHttpIntegrationTest extends InMemoryHttpTestSupport {
                 Map.of("status", "in_progress"));
         assertKeys(submitAudit.after(), "status", "repair_cycle_id",
                 "submit_acceptance_at", "first_submitted_at");
-        assertFields(submitAudit.after(), "status", "pending_acceptance", "repair_cycle_id", cycleId,
+        DomainAssertions.assertFields(submitAudit.after(), "status", "pending_acceptance", "repair_cycle_id", cycleId,
                 "submit_acceptance_at", submitAt, "first_submitted_at", submitAt);
         assertThat(submitAudit.traceId()).isEqualTo("trace-e2e-submit-0001");
         assertThat(submitAudit.ip()).isNotBlank();
@@ -228,7 +230,7 @@ class WorkOrderAcceptanceHttpIntegrationTest extends InMemoryHttpTestSupport {
                 409, "INVALID_TRANSITION");
         AuditEntry submitRejectedAudit = auditsWithAction("work_order.transition_rejected").getLast();
         assertThat(submitRejectedAudit.before()).containsEntry("status", "pending_acceptance");
-        assertFields(submitRejectedAudit.after(), "attempted_action", "submit_acceptance",
+        DomainAssertions.assertFields(submitRejectedAudit.after(), "attempted_action", "submit_acceptance",
                 "expected_from", "in_progress", "to_status", null, "error_code", "INVALID_TRANSITION");
 
         Instant acceptAt = T2;
@@ -249,12 +251,12 @@ class WorkOrderAcceptanceHttpIntegrationTest extends InMemoryHttpTestSupport {
         Map<String, Object> acceptResponseBody = json(accepted);
         assertKeys(acceptResponseBody, "work_order_id", "order_no", "status", "updated_at",
                 "acceptance_record_id");
-        assertFields(acceptResponseBody, "status", "pending_close",
+        JsonAssertions.assertFields(acceptResponseBody, "status", "pending_close",
                 "updated_at", "2026-12-17T01:10:00Z");
         long acceptanceRecordId = longValue(acceptResponseBody, "acceptance_record_id");
         AcceptanceRecordRecord acceptanceRecord =
                 repairRepository.findAcceptanceRecordByCycle(cycleId).orElseThrow();
-        assertValues(acceptanceRecord.id(), acceptanceRecordId, acceptanceRecord.workOrderId(), workOrderId,
+        DomainAssertions.assertValues(acceptanceRecord.id(), acceptanceRecordId, acceptanceRecord.workOrderId(), workOrderId,
                 acceptanceRecord.result(), "passed", acceptanceRecord.comment(), "验收通过",
                 acceptanceRecord.acceptedBy(), operatorId, acceptanceRecord.acceptedAt(), acceptAt);
         assertThat(acceptanceRecord.reworkReason()).isNull();
@@ -262,11 +264,11 @@ class WorkOrderAcceptanceHttpIntegrationTest extends InMemoryHttpTestSupport {
 
         WorkOrderLifecycleState passedState =
                 workOrderRepository.findLifecycleForUpdate(workOrderId).orElseThrow();
-        assertValues(passedState.status(), "pending_close", passedState.acceptedAcceptanceAt(), acceptAt,
+        DomainAssertions.assertValues(passedState.status(), "pending_close", passedState.acceptedAcceptanceAt(), acceptAt,
                 passedState.submitAcceptanceAt(), submitAt, passedState.firstSubmittedAt(), submitAt);
         assertThat(passedState.closedAt()).isNull();
         DowntimeRecord endedDowntime = downtimeRepository.downtimes().getFirst();
-        assertValues(endedDowntime.status(), "ended", endedDowntime.endedAt(), acceptAt);
+        DomainAssertions.assertValues(endedDowntime.status(), "ended", endedDowntime.endedAt(), acceptAt);
         assertThat(catalogRepository.findActiveDowntime(EQUIPMENT_A)).isEmpty();
         assertEquipmentState(EQUIPMENT_A, "running", acceptAt);
         List<StatusHistoryEntry> historyAfterPass = historyFor(workOrderId);
@@ -281,7 +283,7 @@ class WorkOrderAcceptanceHttpIntegrationTest extends InMemoryHttpTestSupport {
                 Map.of("status", "pending_acceptance"));
         assertKeys(passAudit.after(), "status", "acceptance_record_id", "result", "comment",
                 "accepted_acceptance_at", "downtime_ended", "equipment_status");
-        assertFields(passAudit.after(), "status", "pending_close", "acceptance_record_id", acceptanceRecordId,
+        DomainAssertions.assertFields(passAudit.after(), "status", "pending_close", "acceptance_record_id", acceptanceRecordId,
                 "result", "passed", "comment", "验收通过", "accepted_acceptance_at", acceptAt,
                 "downtime_ended", true, "equipment_status", "running");
         assertThat(passAudit.traceId()).isEqualTo("trace-e2e-pass-0001");
@@ -338,13 +340,13 @@ class WorkOrderAcceptanceHttpIntegrationTest extends InMemoryHttpTestSupport {
         Map<String, Object> closedBody = json(closed);
         assertKeys(closedBody, "work_order_id", "order_no", "status", "updated_at",
                 "closed_at", "closed_by");
-        assertFields(closedBody, "work_order_id", workOrderId, "order_no", orderNo,
+        JsonAssertions.assertFields(closedBody, "work_order_id", workOrderId, "order_no", orderNo,
                 "status", "completed", "updated_at", "2026-12-17T01:15:00Z",
                 "closed_at", "2026-12-17T01:15:00Z", "closed_by", supervisorId);
 
         WorkOrderLifecycleState completedState =
                 workOrderRepository.findLifecycleForUpdate(workOrderId).orElseThrow();
-        assertValues(completedState.status(), "completed", completedState.closedAt(), closeAt,
+        DomainAssertions.assertValues(completedState.status(), "completed", completedState.closedAt(), closeAt,
                 completedState.closedBy(), supervisorId);
         List<StatusHistoryEntry> historyAfterClose = historyFor(workOrderId);
         assertThat(historyAfterClose).hasSize(7);
@@ -389,7 +391,7 @@ class WorkOrderAcceptanceHttpIntegrationTest extends InMemoryHttpTestSupport {
                 "2.00", "0.00", "2.00", "1.00", "0.00");
         List<StockMovementRecord> movements = inventoryRepository.allMovements();
         assertThat(movements).extracting(StockMovementRecord::type).containsExactly("receive", "issue");
-        assertValues(movements.getFirst().workOrderId(), null, movements.get(1).workOrderId(), workOrderId,
+        DomainAssertions.assertValues(movements.getFirst().workOrderId(), null, movements.get(1).workOrderId(), workOrderId,
                 movements.get(1).reservationId(), reservationId);
         assertThat(auditsWithAction("work_order.acceptance_passed")).hasSize(1);
         assertThat(auditsWithAction("work_order.acceptance_rejected")).isEmpty();
@@ -403,7 +405,7 @@ class WorkOrderAcceptanceHttpIntegrationTest extends InMemoryHttpTestSupport {
         Instant firstSubmitAt = T1;
         WorkOrderLifecycleState initialState =
                 workOrderRepository.findLifecycleForUpdate(workOrderId).orElseThrow();
-        assertValues(initialState.submitAcceptanceAt(), firstSubmitAt, initialState.firstSubmittedAt(), firstSubmitAt);
+        DomainAssertions.assertValues(initialState.submitAcceptanceAt(), firstSubmitAt, initialState.firstSubmittedAt(), firstSubmitAt);
 
         Instant rejectAt = T2;
         clock.setInstant(rejectAt);
@@ -416,23 +418,23 @@ class WorkOrderAcceptanceHttpIntegrationTest extends InMemoryHttpTestSupport {
         Map<String, Object> rejectedBody = json(rejected);
         assertKeys(rejectedBody, "work_order_id", "order_no", "status", "updated_at",
                 "acceptance_record_id");
-        assertFields(rejectedBody, "status", "returned", "updated_at", "2026-12-17T01:10:00Z");
+        JsonAssertions.assertFields(rejectedBody, "status", "returned", "updated_at", "2026-12-17T01:10:00Z");
         long acceptanceRecordId = longValue(rejectedBody, "acceptance_record_id");
 
         AcceptanceRecordRecord record =
                 repairRepository.findAcceptanceRecordByCycle(firstCycleId).orElseThrow();
-        assertValues(record.id(), acceptanceRecordId, record.workOrderId(), workOrderId,
+        DomainAssertions.assertValues(record.id(), acceptanceRecordId, record.workOrderId(), workOrderId,
                 record.repairCycleId(), firstCycleId, record.result(), "rejected",
                 record.comment(), "测试不达标", record.reworkReason(), "压力回升过快",
                 record.acceptedBy(), operatorId, record.acceptedAt(), rejectAt, record.createdAt(), rejectAt);
 
         WorkOrderLifecycleState rejectedState =
                 workOrderRepository.findLifecycleForUpdate(workOrderId).orElseThrow();
-        assertValues(rejectedState.status(), "returned", rejectedState.submitAcceptanceAt(), firstSubmitAt,
+        DomainAssertions.assertValues(rejectedState.status(), "returned", rejectedState.submitAcceptanceAt(), firstSubmitAt,
                 rejectedState.firstSubmittedAt(), firstSubmitAt, rejectedState.acceptedAcceptanceAt(), rejectAt);
         assertEquipmentState(EQUIPMENT_A, "down", null);
         PermitRecord resetPermit = permitRepository.findLatestPermit(workOrderId).orElseThrow();
-        assertValues(resetPermit.version(), 3, resetPermit.result(), "HOLD", resetPermit.riskLevel(), "full",
+        DomainAssertions.assertValues(resetPermit.version(), 3, resetPermit.result(), "HOLD", resetPermit.riskLevel(), "full",
                 resetPermit.createdBy(), operatorId, resetPermit.evaluatedAt(), rejectAt);
         assertThat(resetPermit.checks()).hasSize(7);
         assertThat(resetPermit.checks()).allSatisfy(check -> {
@@ -456,7 +458,7 @@ class WorkOrderAcceptanceHttpIntegrationTest extends InMemoryHttpTestSupport {
                 Map.of("status", "pending_acceptance"));
         assertKeys(rejectAudit.after(), "status", "acceptance_record_id", "result", "comment",
                 "rework_reason", "new_permit_version", "accepted_acceptance_at", "equipment_status");
-        assertFields(rejectAudit.after(), "status", "returned", "acceptance_record_id", acceptanceRecordId,
+        DomainAssertions.assertFields(rejectAudit.after(), "status", "returned", "acceptance_record_id", acceptanceRecordId,
                 "result", "rejected", "comment", "测试不达标", "rework_reason", "压力回升过快",
                 "new_permit_version", 3, "accepted_acceptance_at", rejectAt, "equipment_status", "down");
         assertThat(rejectAudit.traceId()).isEqualTo("trace-reject-0001");
@@ -483,7 +485,7 @@ class WorkOrderAcceptanceHttpIntegrationTest extends InMemoryHttpTestSupport {
                 technicianToken, "e2e-rework-start-0001", Map.of());
         assertThat(reworkStarted.statusCode()).isEqualTo(200);
         Map<String, Object> reworkCycle = map(json(reworkStarted).get("repair_cycle"));
-        assertFields(reworkCycle, "cycle_no", 2, "is_rework", true, "started_at", "2026-12-17T01:15:00Z");
+        JsonAssertions.assertFields(reworkCycle, "cycle_no", 2, "is_rework", true, "started_at", "2026-12-17T01:15:00Z");
         long secondCycleId = longValue(reworkCycle, "id");
         assertEquipmentStatus(EQUIPMENT_A, "maintenance");
 
@@ -499,12 +501,12 @@ class WorkOrderAcceptanceHttpIntegrationTest extends InMemoryHttpTestSupport {
         assertThat(secondSubmit.statusCode()).isEqualTo(200);
         WorkOrderLifecycleState afterSecondSubmit =
                 workOrderRepository.findLifecycleForUpdate(workOrderId).orElseThrow();
-        assertValues(afterSecondSubmit.status(), "pending_acceptance",
+        DomainAssertions.assertValues(afterSecondSubmit.status(), "pending_acceptance",
                 afterSecondSubmit.submitAcceptanceAt(), secondSubmitAt,
                 afterSecondSubmit.firstSubmittedAt(), firstSubmitAt,
                 afterSecondSubmit.acceptedAcceptanceAt(), rejectAt);
         RepairCycleRecord cycle2 = repairRepository.findLatestCycle(workOrderId).orElseThrow();
-        assertValues(cycle2.id(), secondCycleId, cycle2.cycleNo(), 2, cycle2.isRework(), true,
+        DomainAssertions.assertValues(cycle2.id(), secondCycleId, cycle2.cycleNo(), 2, cycle2.isRework(), true,
                 cycle2.endedAt(), secondSubmitAt);
         assertThat(repairRepository.findLatestCycle(workOrderId).orElseThrow().id())
                 .isNotEqualTo(firstCycleId);
@@ -521,10 +523,10 @@ class WorkOrderAcceptanceHttpIntegrationTest extends InMemoryHttpTestSupport {
         assertThat(repairRepository.findAcceptanceRecordByCycle(secondCycleId).orElseThrow().id())
                 .isEqualTo(secondAcceptanceRecordId);
         DowntimeRecord endedReworkDowntime = downtimeRepository.downtimes().getFirst();
-        assertValues(endedReworkDowntime.status(), "ended", endedReworkDowntime.endedAt(), passAt);
+        DomainAssertions.assertValues(endedReworkDowntime.status(), "ended", endedReworkDowntime.endedAt(), passAt);
         assertEquipmentStatus(EQUIPMENT_A, "running");
         AuditEntry passAudit = auditsWithAction("work_order.acceptance_passed").getFirst();
-        assertFields(passAudit.after(), "status", "pending_close", "result", "passed",
+        DomainAssertions.assertFields(passAudit.after(), "status", "pending_close", "result", "passed",
                 "comment", "返工验收通过", "downtime_ended", true, "equipment_status", "running",
                 "accepted_acceptance_at", passAt);
 
@@ -536,11 +538,11 @@ class WorkOrderAcceptanceHttpIntegrationTest extends InMemoryHttpTestSupport {
         OpenApiSchemaValidator.validate("WorkOrderActionResult", closed.body());
         Map<String, Object> closedBody = json(closed);
         assertKeys(closedBody, "work_order_id", "order_no", "status", "updated_at", "closed_at", "closed_by");
-        assertFields(closedBody, "status", "completed", "closed_at", "2026-12-17T01:28:00Z",
+        JsonAssertions.assertFields(closedBody, "status", "completed", "closed_at", "2026-12-17T01:28:00Z",
                 "closed_by", supervisorId);
         WorkOrderLifecycleState completedState =
                 workOrderRepository.findLifecycleForUpdate(workOrderId).orElseThrow();
-        assertValues(completedState.status(), "completed", completedState.closedAt(), closeAt,
+        DomainAssertions.assertValues(completedState.status(), "completed", completedState.closedAt(), closeAt,
                 completedState.closedBy(), supervisorId);
         AuditEntry closeAudit = auditsWithAction("work_order.closed").getFirst();
         assertAuditActor(closeAudit, supervisorId, "supervisor", workOrderId);
@@ -646,7 +648,7 @@ class WorkOrderAcceptanceHttpIntegrationTest extends InMemoryHttpTestSupport {
         long acceptanceRecordId = longValue(firstBody, "acceptance_record_id");
         assertThat(firstBody.get("status")).isEqualTo("pending_close");
         AcceptanceRecordRecord saved = repairRepository.findAcceptanceRecordByCycle(cycleId).orElseThrow();
-        assertValues(saved.id(), acceptanceRecordId, saved.result(), "passed", saved.comment(), "验收通过");
+        DomainAssertions.assertValues(saved.id(), acceptanceRecordId, saved.result(), "passed", saved.comment(), "验收通过");
         assertThat(saved.reworkReason()).isNull();
         assertThat(repairRepository.allAcceptanceRecords()).hasSize(3);
         IdempotencyRecord savedIdempotency = idempotencyRecord(
@@ -676,7 +678,7 @@ class WorkOrderAcceptanceHttpIntegrationTest extends InMemoryHttpTestSupport {
                 409, "INVALID_TRANSITION");
         AuditEntry rejectedTransition = auditsWithAction("work_order.transition_rejected").getLast();
         assertThat(rejectedTransition.before()).containsEntry("status", "pending_close");
-        assertFields(rejectedTransition.after(), "attempted_action", "acceptance",
+        DomainAssertions.assertFields(rejectedTransition.after(), "attempted_action", "acceptance",
                 "expected_from", "pending_acceptance", "to_status", null,
                 "error_code", "INVALID_TRANSITION");
         assertThat(repairRepository.allAcceptanceRecords()).hasSize(3);
@@ -738,10 +740,10 @@ class WorkOrderAcceptanceHttpIntegrationTest extends InMemoryHttpTestSupport {
                 "submit-key-0001", Map.of("X-Trace-Id", "trace-submit-0001"));
         assertThat(submitted.statusCode()).isEqualTo(200);
         Map<String, Object> submittedBody = json(submitted);
-        assertFields(submittedBody, "status", "pending_acceptance", "updated_at", "2026-12-17T01:05:00Z");
+        JsonAssertions.assertFields(submittedBody, "status", "pending_acceptance", "updated_at", "2026-12-17T01:05:00Z");
         WorkOrderLifecycleState state =
                 workOrderRepository.findLifecycleForUpdate(workOrderId).orElseThrow();
-        assertValues(state.status(), "pending_acceptance", state.submitAcceptanceAt(), T1,
+        DomainAssertions.assertValues(state.status(), "pending_acceptance", state.submitAcceptanceAt(), T1,
                 state.firstSubmittedAt(), T1);
         assertThat(repairRepository.findLatestCycle(workOrderId).orElseThrow().endedAt()).isEqualTo(T1);
         AuditEntry audit = auditsWithAction("work_order.submitted_for_acceptance").getFirst();
@@ -809,10 +811,10 @@ class WorkOrderAcceptanceHttpIntegrationTest extends InMemoryHttpTestSupport {
                 supervisorToken, "close-partial-0002", Map.of()).statusCode()).isEqualTo(200);
         ReservationRecord releasedReservation =
                 inventoryRepository.findReservationById(partialReservationId).orElseThrow();
-        assertValues(releasedReservation.status(), "released", releasedReservation.issuedQuantity(), "1.00",
+        DomainAssertions.assertValues(releasedReservation.status(), "released", releasedReservation.issuedQuantity(), "1.00",
                 releasedReservation.returnedQuantity(), "0.00");
         SparePartRecord partAfterPartial = inventoryRepository.findSparePartById(partId).orElseThrow();
-        assertValues(partAfterPartial.onHandQuantity(), "9.00", partAfterPartial.issuedQuantity(), "1.00",
+        DomainAssertions.assertValues(partAfterPartial.onHandQuantity(), "9.00", partAfterPartial.issuedQuantity(), "1.00",
                 partAfterPartial.returnedQuantity(), "0.00");
         assertThat(inventoryRepository.allMovements()).isEmpty();
 
@@ -828,10 +830,10 @@ class WorkOrderAcceptanceHttpIntegrationTest extends InMemoryHttpTestSupport {
                 supervisorToken, "close-issued-0001", Map.of()).statusCode()).isEqualTo(200);
         ReservationRecord issuedReservation =
                 inventoryRepository.findReservationById(issuedReservationId).orElseThrow();
-        assertValues(issuedReservation.status(), "issued", issuedReservation.issuedQuantity(), "1.00",
+        DomainAssertions.assertValues(issuedReservation.status(), "issued", issuedReservation.issuedQuantity(), "1.00",
                 issuedReservation.returnedQuantity(), "0.00");
         SparePartRecord partAfterIssued = inventoryRepository.findSparePartById(partId).orElseThrow();
-        assertValues(partAfterIssued.onHandQuantity(), "8.00", partAfterIssued.issuedQuantity(), "2.00",
+        DomainAssertions.assertValues(partAfterIssued.onHandQuantity(), "8.00", partAfterIssued.issuedQuantity(), "2.00",
                 partAfterIssued.returnedQuantity(), "0.00");
         assertThat(inventoryRepository.allMovements()).isEmpty();
 
@@ -1017,44 +1019,16 @@ class WorkOrderAcceptanceHttpIntegrationTest extends InMemoryHttpTestSupport {
                                            String faultTypeCode) {
     }
 
-    private void assertFields(Map<String, Object> map, Object... keyValues) {
-        assertThat(keyValues.length % 2).as("key/value pairs").isZero();
-        for (int i = 0; i < keyValues.length; i += 2) {
-            String key = (String) keyValues[i];
-            Object expected = keyValues[i + 1];
-            Object actual = map.get(key);
-            if (expected instanceof Number expectedNumber && actual instanceof Number actualNumber) {
-                assertThat(new BigDecimal(actualNumber.toString())).as(key)
-                        .isEqualByComparingTo(expectedNumber.toString());
-            } else {
-                assertThat(actual).as(key).isEqualTo(expected);
-            }
-        }
-    }
-
-    private void assertValues(Object... actualExpected) {
-        assertThat(actualExpected.length % 2).as("actual/expected pairs").isZero();
-        for (int i = 0; i < actualExpected.length; i += 2) {
-            Object actual = actualExpected[i];
-            Object expected = actualExpected[i + 1];
-            if (actual instanceof BigDecimal decimal && expected instanceof String expectedText) {
-                assertThat(decimal).as("value #" + (i / 2)).isEqualByComparingTo(expectedText);
-            } else {
-                assertThat(actual).as("value #" + (i / 2)).isEqualTo(expected);
-            }
-        }
-    }
-
     private void assertReservation(ReservationRecord reservation, String status, String quantity,
                                    String issued, String released, String returned) {
-        assertValues(reservation.status(), status, reservation.quantity(), quantity,
+        DomainAssertions.assertValues(reservation.status(), status, reservation.quantity(), quantity,
                 reservation.issuedQuantity(), issued, reservation.releasedQuantity(), released,
                 reservation.returnedQuantity(), returned);
     }
 
     private void assertPart(SparePartRecord part, String onHand, String reserved, String available,
                             String issued, String returned) {
-        assertValues(part.onHandQuantity(), onHand, part.reservedQuantity(), reserved,
+        DomainAssertions.assertValues(part.onHandQuantity(), onHand, part.reservedQuantity(), reserved,
                 part.availableQuantity(), available, part.issuedQuantity(), issued,
                 part.returnedQuantity(), returned);
     }

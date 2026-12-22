@@ -180,9 +180,16 @@ public abstract class HttpTestSupport {
     }
 
     protected Map<String, Object> assertError(HttpResponse<String> response, int status, String code) {
-        assertThat(response.statusCode()).isEqualTo(status);
-        Map<String, Object> body = json(response);
-        assertThat(body.get("code")).isEqualTo(code);
+        return assertError(response, status, code, null);
+    }
+
+    protected Map<String, Object> assertError(HttpResponse<String> response, int status, String code,
+                                              String scenario) {
+        String description = scenario == null ? "error response" : scenario;
+        assertThat(response.statusCode()).as("%s: HTTP status", description).isEqualTo(status);
+        Map<String, Object> body = json(response, description);
+        assertThat(body).as("%s: JSON body must contain code", description).containsKey("code");
+        assertThat(body.get("code")).as("%s: error code", description).isEqualTo(code);
         return body;
     }
 
@@ -213,9 +220,19 @@ public abstract class HttpTestSupport {
         }
     }
 
-    @SuppressWarnings("unchecked")
     protected Map<String, Object> json(HttpResponse<String> response) {
-        return jsonMapper.readValue(response.body(), Map.class);
+        return json(response, null);
+    }
+
+    @SuppressWarnings("unchecked")
+    protected Map<String, Object> json(HttpResponse<String> response, String scenario) {
+        try {
+            return jsonMapper.readValue(response.body(), Map.class);
+        } catch (RuntimeException exception) {
+            String description = scenario == null ? "JSON response" : scenario + ": JSON response";
+            throw new AssertionError(description + " could not be parsed (HTTP "
+                    + response.statusCode() + ")", exception);
+        }
     }
 
     @SuppressWarnings("unchecked")
@@ -237,14 +254,17 @@ public abstract class HttpTestSupport {
     }
 
     protected static long longValue(Map<String, Object> map, String key) {
-        return ((Number) map.get(key)).longValue();
+        return JsonAssertions.longValue(map, key);
     }
 
     protected static int intValue(Map<String, Object> map, String key) {
-        return ((Number) map.get(key)).intValue();
+        return JsonAssertions.intValue(map, key);
     }
 
     protected static String stringValue(Map<String, Object> map, String key) {
-        return (String) map.get(key);
+        assertThat(map).as("JSON object must contain field '%s'", key).containsKey(key);
+        Object value = map.get(key);
+        assertThat(value).as("field %s must be a String", key).isInstanceOf(String.class);
+        return (String) value;
     }
 }

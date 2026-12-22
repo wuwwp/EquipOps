@@ -28,6 +28,8 @@ import org.testcontainers.mysql.MySQLContainer;
 
 import com.equipops.testsupport.MutableClock;
 import com.equipops.testsupport.MySqlTestSupport;
+import com.equipops.testsupport.JsonAssertions;
+import com.equipops.testsupport.JdbcRowAssertions;
 
 /**
  * Real MySQL 8.4 verification of login persistence, row locking, lock
@@ -79,7 +81,7 @@ class AuthMySqlIntegrationTest extends MySqlTestSupport {
         Map<String, Object> row = jdbcTemplate.queryForMap(
                 "select failed_login_count, locked_until, last_login_at from `user` where id = ?", userId);
         assertThat(intValue(row, "failed_login_count")).isZero();
-        assertThat(row.get("locked_until")).isNull();
+        assertThat(row).containsEntry("locked_until", null);
         LocalDateTime lastLoginAt = jdbcTemplate.queryForObject(
                 "select last_login_at from `user` where id = ?",
                 (resultSet, rowNumber) -> resultSet.getObject("last_login_at", LocalDateTime.class),
@@ -89,7 +91,7 @@ class AuthMySqlIntegrationTest extends MySqlTestSupport {
         assertThat(me.statusCode()).isEqualTo(200);
         Map<String, Object> body = json(me);
         assertThat(longValue(body, "id")).isEqualTo(userId);
-        assertFields(body, "username", "mysql_ok", "display_name", "演示维修工",
+        JsonAssertions.assertFields(body, "username", "mysql_ok", "display_name", "演示维修工",
                 "role", "technician", "workshop", "workshop_1");
         assertThat(countWhere("audit_log", "action = 'auth.login_failed' and object_id = " + userId)).isZero();
     }
@@ -100,13 +102,13 @@ class AuthMySqlIntegrationTest extends MySqlTestSupport {
         HttpResponse<String> login = login("mysql_null_ws", PASSWORD);
         assertThat(login.statusCode()).isEqualTo(200);
         Map<String, Object> loginBody = json(login);
-        assertThat(map(loginBody.get("user")).get("workshop")).isNull();
+        assertThat(map(loginBody.get("user"))).containsEntry("workshop", null);
         String token = stringValue(loginBody, "access_token");
         HttpResponse<String> me = get("/api/auth/me", token);
         assertThat(me.statusCode()).isEqualTo(200);
         Map<String, Object> meBody = json(me);
-        assertThat(meBody.get("workshop")).isNull();
-        assertFields(meBody, "role", "supervisor", "display_name", "演示主管");
+        assertThat(meBody).containsEntry("workshop", null);
+        JsonAssertions.assertFields(meBody, "role", "supervisor", "display_name", "演示主管");
         assertThat(jdbcTemplate.queryForObject(
                 "select failed_login_count from `user` where id = ?", Integer.class, userId)).isZero();
     }
@@ -138,9 +140,9 @@ class AuthMySqlIntegrationTest extends MySqlTestSupport {
                 userId);
         assertThat(auditRows).hasSize(6);
         Map<String, Object> fifthAudit = auditRows.get(4);
-        assertThat(fifthAudit.get("actor_id")).isNull();
-        assertThat(fifthAudit.get("actor_role")).isNull();
-        assertFields(fifthAudit, "action", "auth.login_failed", "object_type", "user");
+        assertThat(fifthAudit).containsEntry("actor_id", null);
+        assertThat(fifthAudit).containsEntry("actor_role", null);
+        JdbcRowAssertions.assertFields(fifthAudit, "action", "auth.login_failed", "object_type", "user");
         assertThat(longValue(fifthAudit, "object_id")).isEqualTo(userId);
         assertThat((String) fifthAudit.get("trace_id")).isNotBlank();
         assertThat((String) fifthAudit.get("ip")).isNotBlank();
@@ -148,11 +150,11 @@ class AuthMySqlIntegrationTest extends MySqlTestSupport {
         Map<String, Object> fifthAfter = parseJson(fifthAudit.get("after"));
         assertThat(fifthAfter.keySet())
                 .containsExactlyInAnyOrder("username", "reason", "failed_login_count", "locked_until");
-        assertFields(fifthAfter, "username", "mysql_lock", "reason", "invalid_credentials",
+        JsonAssertions.assertFields(fifthAfter, "username", "mysql_lock", "reason", "invalid_credentials",
                 "locked_until", "2026-12-17T01:15:00Z");
         assertThat(intValue(fifthAfter, "failed_login_count")).isEqualTo(5);
         Map<String, Object> sixthAfter = parseJson(auditRows.get(5).get("after"));
-        assertFields(sixthAfter, "reason", "account_locked");
+        JsonAssertions.assertFields(sixthAfter, "reason", "account_locked");
         assertThat(intValue(sixthAfter, "failed_login_count")).isEqualTo(5);
         String auditText = jdbcTemplate.queryForObject(
                 "select concat(coalesce(`before`, ''), coalesce(`after`, '')) from audit_log "
@@ -169,7 +171,7 @@ class AuthMySqlIntegrationTest extends MySqlTestSupport {
         Map<String, Object> clearedRow = jdbcTemplate.queryForMap(
                 "select failed_login_count, locked_until from `user` where id = ?", userId);
         assertThat(intValue(clearedRow, "failed_login_count")).isZero();
-        assertThat(clearedRow.get("locked_until")).isNull();
+        assertThat(clearedRow).containsEntry("locked_until", null);
         assertThat(countWhere("audit_log", "action = 'auth.login_failed' and object_id = " + userId)).isEqualTo(6);
         long expireUserId = createUser("mysql_expire", "过期用户", "operator", "workshop_1", true);
         for (int attempt = 1; attempt <= 5; attempt++) {
@@ -181,7 +183,7 @@ class AuthMySqlIntegrationTest extends MySqlTestSupport {
         Map<String, Object> newRoundRow = jdbcTemplate.queryForMap(
                 "select failed_login_count, locked_until from `user` where id = ?", expireUserId);
         assertThat(intValue(newRoundRow, "failed_login_count")).isEqualTo(1);
-        assertThat(newRoundRow.get("locked_until")).isNull();
+        assertThat(newRoundRow).containsEntry("locked_until", null);
     }
 
     @Test
@@ -219,12 +221,6 @@ class AuthMySqlIntegrationTest extends MySqlTestSupport {
         return postJson("/api/auth/login",
                 "{\"username\":\"" + username + "\",\"password\":\"" + password + "\"}",
                 Map.of(), null);
-    }
-
-    private static void assertFields(Map<String, Object> map, Object... keyValues) {
-        for (int index = 0; index < keyValues.length; index += 2) {
-            assertThat(map.get((String) keyValues[index])).isEqualTo(keyValues[index + 1]);
-        }
     }
 
     @TestConfiguration(proxyBeanMethods = false)

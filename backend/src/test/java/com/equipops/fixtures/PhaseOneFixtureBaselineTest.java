@@ -151,9 +151,9 @@ class PhaseOneFixtureBaselineTest {
     void otherFixtureSkeletonsAreComplete() throws Exception {
         JsonNode idempotency = readJson("idempotency-cases.json");
         assertThat(idempotency.get("cases").size()).isEqualTo(10);
-        assertThat(idempotency.get("constants").get("lease_seconds").intValue()).isEqualTo(300);
-        assertThat(idempotency.get("constants").get("retention_seconds").intValue()).isEqualTo(86400);
-        assertThat(idempotency.get("constants").get("idempotent_write_count").intValue()).isEqualTo(20);
+        assertThat(integralIntNode(idempotency.get("constants").get("lease_seconds"), "lease_seconds")).isEqualTo(300);
+        assertThat(integralIntNode(idempotency.get("constants").get("retention_seconds"), "retention_seconds")).isEqualTo(86400);
+        assertThat(integralIntNode(idempotency.get("constants").get("idempotent_write_count"), "idempotent_write_count")).isEqualTo(20);
         JsonNode permit = readJson("safety-permit-cases.json");
         assertThat(permit.get("check_sets").get("full_A_B").get("blocking").size()).isEqualTo(5);
         assertThat(permit.get("check_sets").get("full_A_B").get("approval").size()).isEqualTo(2);
@@ -184,4 +184,9 @@ class PhaseOneFixtureBaselineTest {
     private static JsonNode readJson(String fileName) throws Exception {
         return MAPPER.readTree(Files.readString(FIXTURE_DIR.resolve(fileName), StandardCharsets.UTF_8));
     }
+    private static int integralIntNode(JsonNode node, String field) {
+        assertThat(node.isIntegralNumber()).as("%s must be an integral JSON node", field).isTrue();
+        return node.intValue();
+    }
+
 }

@@ -26,6 +26,8 @@ import com.equipops.testsupport.InMemoryWorkOrderRepository.StatusHistoryEntry;
 import com.equipops.testsupport.QueryIntegrationTestConfig;
 import com.equipops.workorder.WorkOrderRepository.WorkOrderActionState;
 import com.equipops.workorder.WorkOrderRepository.WorkOrderRecord;
+import com.equipops.testsupport.JsonAssertions;
+import com.equipops.testsupport.DomainAssertions;
 
 @SpringBootTest(
         webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT,
@@ -154,7 +156,7 @@ class WorkOrderDispatchAcceptHttpIntegrationTest extends InMemoryHttpTestSupport
         assertThat(dispatchedBody.keySet()).containsExactlyInAnyOrder(
                 "work_order_id", "order_no", "status", "assigned_to",
                 "assigned_at", "accepted_at", "updated_at");
-        assertFields(dispatchedBody,
+        JsonAssertions.assertFields(dispatchedBody,
                 "work_order_id", workOrderId, "order_no", "WO-20261217-0001",
                 "status", "assigned", "assigned_to", technicianId,
                 "assigned_at", "2026-12-17T01:00:00Z", "accepted_at", null,
@@ -174,7 +176,7 @@ class WorkOrderDispatchAcceptHttpIntegrationTest extends InMemoryHttpTestSupport
         List<AuditEntry> dispatchAudits = auditsWithAction("work_order.dispatched");
         assertThat(dispatchAudits).hasSize(1);
         AuditEntry dispatchAudit = dispatchAudits.getFirst();
-        assertValues(dispatchAudit.actorId(), supervisorId,
+        DomainAssertions.assertValues(dispatchAudit.actorId(), supervisorId,
                 dispatchAudit.actorRole(), "supervisor",
                 dispatchAudit.objectType(), "work_order",
                 dispatchAudit.objectId(), workOrderId,
@@ -195,7 +197,7 @@ class WorkOrderDispatchAcceptHttpIntegrationTest extends InMemoryHttpTestSupport
         IdempotencyRecord dispatchRecord = idempotencyStore.allRecords().stream()
                 .filter(record -> record.endpoint().equals("POST /api/work-orders/{id}/dispatch"))
                 .findFirst().orElseThrow();
-        assertValues(dispatchRecord.endpoint(), "POST /api/work-orders/{id}/dispatch",
+        DomainAssertions.assertValues(dispatchRecord.endpoint(), "POST /api/work-orders/{id}/dispatch",
                 dispatchRecord.idempotencyKey(), "dispatch-key-0001",
                 dispatchRecord.responseStatus(), 200);
         assertThat(dispatchRecord.requestHash()).isEqualTo(HashService.requestHash(
@@ -236,7 +238,7 @@ class WorkOrderDispatchAcceptHttpIntegrationTest extends InMemoryHttpTestSupport
         List<AuditEntry> rejectedAudits = auditsWithAction("work_order.transition_rejected");
         assertThat(rejectedAudits).hasSize(1);
         AuditEntry rejectedAudit = rejectedAudits.getFirst();
-        assertValues(rejectedAudit.actorId(), supervisorId,
+        DomainAssertions.assertValues(rejectedAudit.actorId(), supervisorId,
                 rejectedAudit.actorRole(), "supervisor",
                 rejectedAudit.objectType(), "work_order",
                 rejectedAudit.objectId(), workOrderId);
@@ -290,7 +292,7 @@ class WorkOrderDispatchAcceptHttpIntegrationTest extends InMemoryHttpTestSupport
         assertThat(acceptedBody.keySet()).containsExactlyInAnyOrder(
                 "work_order_id", "order_no", "status", "assigned_to",
                 "assigned_at", "accepted_at", "updated_at");
-        assertFields(acceptedBody,
+        JsonAssertions.assertFields(acceptedBody,
                 "work_order_id", workOrderId, "order_no", "WO-20261217-0001",
                 "status", "accepted", "assigned_to", technicianId,
                 "assigned_at", "2026-12-17T01:00:00Z", "accepted_at", "2026-12-17T01:00:00Z",
@@ -310,7 +312,7 @@ class WorkOrderDispatchAcceptHttpIntegrationTest extends InMemoryHttpTestSupport
         List<AuditEntry> acceptAudits = auditsWithAction("work_order.accepted");
         assertThat(acceptAudits).hasSize(1);
         AuditEntry acceptAudit = acceptAudits.getFirst();
-        assertValues(acceptAudit.actorId(), technicianId,
+        DomainAssertions.assertValues(acceptAudit.actorId(), technicianId,
                 acceptAudit.actorRole(), "technician",
                 acceptAudit.objectType(), "work_order",
                 acceptAudit.objectId(), workOrderId,
@@ -327,7 +329,7 @@ class WorkOrderDispatchAcceptHttpIntegrationTest extends InMemoryHttpTestSupport
         IdempotencyRecord acceptRecord = idempotencyStore.allRecords().stream()
                 .filter(record -> record.idempotencyKey().equals("accept-key-0001"))
                 .findFirst().orElseThrow();
-        assertValues(acceptRecord.endpoint(), "POST /api/work-orders/{id}/accept",
+        DomainAssertions.assertValues(acceptRecord.endpoint(), "POST /api/work-orders/{id}/accept",
                 acceptRecord.responseStatus(), 200);
         assertThat(acceptRecord.requestHash()).isEqualTo(HashService.requestHash(
                 "POST", acceptPath, null, null));
@@ -367,7 +369,7 @@ class WorkOrderDispatchAcceptHttpIntegrationTest extends InMemoryHttpTestSupport
         List<AuditEntry> rejectedAudits = auditsWithAction("work_order.transition_rejected");
         assertThat(rejectedAudits).hasSize(1);
         AuditEntry rejectedAudit = rejectedAudits.getFirst();
-        assertValues(rejectedAudit.actorId(), technicianId,
+        DomainAssertions.assertValues(rejectedAudit.actorId(), technicianId,
                 rejectedAudit.actorRole(), "technician",
                 rejectedAudit.objectId(), workOrderId);
         assertThat(rejectedAudit.before()).containsEntry("status", "accepted");
@@ -396,7 +398,7 @@ class WorkOrderDispatchAcceptHttpIntegrationTest extends InMemoryHttpTestSupport
                 "/api/work-orders/" + seededOrderId + "/accept",
                 null, technicianToken, "accept-reassign-0001");
         Map<String, Object> body = assertJson(response, 200);
-        assertFields(body,
+        JsonAssertions.assertFields(body,
                 "status", "accepted", "assigned_to", technicianId,
                 "assigned_at", "2026-12-17T00:50:00Z", "accepted_at", "2026-12-17T00:15:00Z",
                 "updated_at", "2026-12-17T01:00:00Z");
@@ -474,7 +476,7 @@ class WorkOrderDispatchAcceptHttpIntegrationTest extends InMemoryHttpTestSupport
         HttpResponse<String> response = postJson("/api/work-orders",
                 jsonMapper.writeValueAsString(body), operatorToken, nextKey("create"));
         assertThat(response.statusCode()).isEqualTo(201);
-        return ((Number) json(response).get("work_order_id")).longValue();
+        return longValue(json(response), "work_order_id");
     }
 
     private HttpResponse<String> dispatch(long workOrderId, long technicianId, String key) throws Exception {
@@ -500,44 +502,5 @@ class WorkOrderDispatchAcceptHttpIntegrationTest extends InMemoryHttpTestSupport
     private Map<String, Object> assertJson(HttpResponse<String> response, int status) {
         assertThat(response.statusCode()).isEqualTo(status);
         return json(response);
-    }
-
-    private void assertError(HttpResponse<String> response, int status, String code, String label) {
-        assertThat(response.statusCode()).as(label).isEqualTo(status);
-        assertThat(json(response).get("code")).as(label).isEqualTo(code);
-    }
-
-    private static void assertFields(Map<String, Object> actual, Object... keyValues) {
-        for (int index = 0; index < keyValues.length; index += 2) {
-            String key = (String) keyValues[index];
-            Object expected = keyValues[index + 1];
-            Object value = actual.get(key);
-            if (expected == null) {
-                assertThat(value).as(key).isNull();
-            } else if (expected instanceof Number expectedNumber && value instanceof Number valueNumber
-                    && isIntegral(expectedNumber) && isIntegral(valueNumber)) {
-                assertThat(valueNumber.longValue()).as(key).isEqualTo(expectedNumber.longValue());
-            } else {
-                assertThat(actual).containsEntry(key, expected);
-            }
-        }
-    }
-
-    private static void assertValues(Object... actualExpected) {
-        assertThat(actualExpected.length % 2).as("actual/expected pairs").isZero();
-        for (int index = 0; index < actualExpected.length; index += 2) {
-            Object actual = actualExpected[index];
-            Object expected = actualExpected[index + 1];
-            if (expected == null) {
-                assertThat(actual).as("value #" + (index / 2)).isNull();
-            } else {
-                assertThat(actual).as("value #" + (index / 2)).isEqualTo(expected);
-            }
-        }
-    }
-
-    private static boolean isIntegral(Number number) {
-        return number instanceof Byte || number instanceof Short
-                || number instanceof Integer || number instanceof Long;
     }
 }

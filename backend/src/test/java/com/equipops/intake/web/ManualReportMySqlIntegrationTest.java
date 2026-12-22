@@ -11,7 +11,9 @@ import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.UUID;
+import java.util.concurrent.atomic.AtomicInteger;
 
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -21,6 +23,7 @@ import org.springframework.boot.test.context.TestConfiguration;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Import;
 import org.springframework.context.annotation.Primary;
+import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
 import org.testcontainers.junit.jupiter.Container;
@@ -31,6 +34,11 @@ import com.equipops.shared.canonical.HashService;
 import com.equipops.shared.security.Role;
 import com.equipops.testsupport.MySqlTestSupport;
 import com.equipops.testsupport.MutableClock;
+import com.equipops.testsupport.JsonAssertions;
+import com.equipops.testsupport.JdbcRowAssertions;
+import com.equipops.workorder.JdbcWorkOrderRepository;
+import com.equipops.workorder.WorkOrderRepository.NewWorkOrder;
+import com.equipops.workorder.WorkOrderRepository.WorkOrderRecord;
 
 /**
  * Real MySQL 8.4 verification of manual report intake: transaction atomicity,
@@ -44,7 +52,8 @@ import com.equipops.testsupport.MutableClock;
         properties = {
                 "JWT_SECRET=mysql-intake-jwt-secret-at-least-32-bytes-long"
         })
-@Import(ManualReportMySqlIntegrationTest.TestClockConfig.class)
+@Import({ManualReportMySqlIntegrationTest.TestClockConfig.class,
+        ManualReportMySqlIntegrationTest.RacingRepositoryConfig.class})
 class ManualReportMySqlIntegrationTest extends MySqlTestSupport {
 
     private static final Instant T0 = Instant.parse("2026-12-17T01:00:00Z");
@@ -64,6 +73,9 @@ class ManualReportMySqlIntegrationTest extends MySqlTestSupport {
 
     @Autowired
     private MutableClock clock;
+
+    @Autowired
+    private RacingWorkOrderRepository racingWorkOrderRepository;
 
     private long openingAuditId;
 
@@ -97,14 +109,14 @@ class ManualReportMySqlIntegrationTest extends MySqlTestSupport {
         long workOrderId = longValue(responseBody, "work_order_id");
         String sourceEventId = stringValue(responseBody, "source_event_id");
         assertThat(UUID.fromString(sourceEventId).toString()).isEqualTo(sourceEventId);
-        assertFields(responseBody,
+        JsonAssertions.assertFields(responseBody,
                 "order_no", "WO-20261217-0001", "status", "pending_dispatch",
                 "merged", false, "duplicate", false,
                 "dedup_review_status", "none", "dedup_review_reason", null);
 
         Map<String, Object> workOrder = jdbcTemplate.queryForMap(
                 "select * from work_order where id = ?", workOrderId);
-        assertFields(workOrder,
+        JdbcRowAssertions.assertFields(workOrder,
                 "order_no", "WO-20261217-0001", "equipment_id", equipmentId,
                 "equipment_type", "air_compressor", "sla_class", "A",
                 "source_type", "manual_report", "source_fault_code", null,
@@ -122,7 +134,7 @@ class ManualReportMySqlIntegrationTest extends MySqlTestSupport {
                 "select * from equipment_event where source_type = 'manual_report' and source_event_id = ?",
                 sourceEventId);
         long equipmentEventId = longValue(event, "id");
-        assertFields(event,
+        JdbcRowAssertions.assertFields(event,
                 "equipment_id", equipmentId, "source_type", "manual_report",
                 "event_type", "report", "occurred_at", T0,
                 "received_at", T0, "created_at", T0);
@@ -140,7 +152,7 @@ class ManualReportMySqlIntegrationTest extends MySqlTestSupport {
         Map<String, Object> storedPayload = parseJson(event.get("payload"));
         assertThat(storedPayload.keySet()).containsExactlyInAnyOrder(
                 "equipment_id", "fault_type_code", "description", "is_downtime", "reporter_id");
-        assertFields(storedPayload,
+        JsonAssertions.assertFields(storedPayload,
                 "equipment_id", equipmentId, "fault_type_code", "overheat",
                 "description", "空压机排气温度高", "is_downtime", true,
                 "reporter_id", operatorId);
@@ -148,7 +160,7 @@ class ManualReportMySqlIntegrationTest extends MySqlTestSupport {
         Map<String, Object> sourceEvent = jdbcTemplate.queryForMap(
                 "select * from work_order_source_event where source_type = 'manual_report' and source_event_id = ?",
                 sourceEventId);
-        assertFields(sourceEvent,
+        JdbcRowAssertions.assertFields(sourceEvent,
                 "work_order_id", workOrderId, "equipment_event_id", equipmentEventId,
                 "source_type", "manual_report", "event_type", "report",
                 "event_time", T0, "payload_hash", expectedPayloadHash,
@@ -159,7 +171,7 @@ class ManualReportMySqlIntegrationTest extends MySqlTestSupport {
                 "select * from work_order_status_history where work_order_id = ?", workOrderId);
         assertThat(histories).hasSize(1);
         Map<String, Object> history = histories.getFirst();
-        assertFields(history,
+        JdbcRowAssertions.assertFields(history,
                 "from_status", null, "to_status", "pending_dispatch",
                 "operator_id", operatorId, "entered_at", T0, "left_at", null);
 
@@ -168,7 +180,7 @@ class ManualReportMySqlIntegrationTest extends MySqlTestSupport {
         assertThat(downtimes).hasSize(1);
         Map<String, Object> downtime = downtimes.getFirst();
         long downtimeId = longValue(downtime, "id");
-        assertFields(downtime,
+        JdbcRowAssertions.assertFields(downtime,
                 "started_at", T0, "reason", "排气温度高",
                 "source", "manual_report", "status", "active");
         Map<String, Object> downtimeLink = jdbcTemplate.queryForMap(
@@ -179,7 +191,7 @@ class ManualReportMySqlIntegrationTest extends MySqlTestSupport {
 
         Map<String, Object> audit = jdbcTemplate.queryForMap(
                 "select * from audit_log where action = 'work_order.created' and object_id = ?", workOrderId);
-        assertFields(audit,
+        JdbcRowAssertions.assertFields(audit,
                 "actor_id", operatorId, "actor_role", "operator",
                 "object_type", "work_order", "trace_id", "trace-mysql-0001",
                 "created_at", T0);
@@ -191,7 +203,7 @@ class ManualReportMySqlIntegrationTest extends MySqlTestSupport {
         assertThat(auditAfter.keySet()).containsExactlyInAnyOrder(
                 "order_no", "status", "equipment_id", "fault_type_code", "source_type",
                 "reporter_id", "priority", "is_downtime", "downtime_id", "downtime_role");
-        assertFields(auditAfter,
+        JsonAssertions.assertFields(auditAfter,
                 "order_no", "WO-20261217-0001", "status", "pending_dispatch",
                 "equipment_id", equipmentId, "fault_type_code", "overheat",
                 "source_type", "manual_report", "reporter_id", operatorId,
@@ -211,7 +223,7 @@ class ManualReportMySqlIntegrationTest extends MySqlTestSupport {
                 .isEqualTo("6f095c4de22945cf76f9afb68a74afb8827800f7af0bf4ea56f9673f36aff5c2");
         assertThat(intValue(idempotency, "response_status")).isEqualTo(201);
         assertThat(jsonText(idempotency.get("response_body"))).contains("WO-20261217-0001");
-        assertFields(idempotency, "completed_at", T0, "expires_at", T0.plusSeconds(86400));
+        JdbcRowAssertions.assertFields(idempotency, "completed_at", T0, "expires_at", T0.plusSeconds(86400));
         assertThat((String) idempotency.get("owner_token")).matches("[A-Za-z0-9_-]{22}");
 
         String reorderedBody = "{\"occurred_at\":\"2026-12-17T09:00:00+08:00\",\"is_downtime\":true,"
@@ -255,7 +267,7 @@ class ManualReportMySqlIntegrationTest extends MySqlTestSupport {
                         "2026-12-17T09:02:00+08:00", null, null),
                 token, Map.of());
         Map<String, Object> withinBody = assertJsonStatus(withinWindow, 200);
-        assertFields(withinBody,
+        JsonAssertions.assertFields(withinBody,
                 "work_order_id", workOrderId, "order_no", "WO-20261217-0001",
                 "merged", true, "duplicate", false,
                 "dedup_review_status", "none", "dedup_review_reason", null);
@@ -266,7 +278,7 @@ class ManualReportMySqlIntegrationTest extends MySqlTestSupport {
                         "2026-12-17T08:59:59+08:00", null, null),
                 token, Map.of());
         Map<String, Object> over300Body = assertJsonStatus(over300, 200);
-        assertFields(over300Body,
+        JsonAssertions.assertFields(over300Body,
                 "work_order_id", workOrderId, "dedup_review_status", "pending",
                 "dedup_review_reason", "over_300s");
 
@@ -275,7 +287,7 @@ class ManualReportMySqlIntegrationTest extends MySqlTestSupport {
                         "2026-12-17T09:00:00+08:00", null, null),
                 token, Map.of());
         Map<String, Object> conflictBody = assertJsonStatus(contentConflict, 200);
-        assertFields(conflictBody,
+        JsonAssertions.assertFields(conflictBody,
                 "work_order_id", workOrderId, "dedup_review_status", "pending",
                 "dedup_review_reason", "content_conflict");
 
@@ -298,10 +310,10 @@ class ManualReportMySqlIntegrationTest extends MySqlTestSupport {
                 .containsExactly("work_order.created", "work_order.merged",
                         "work_order.merged", "work_order.merged");
         Map<String, Object> over300AuditAfter = parseJson(audits.get(2).get("after"));
-        assertFields(over300AuditAfter,
+        JsonAssertions.assertFields(over300AuditAfter,
                 "dedup_review_status", "pending", "dedup_review_reason", "over_300s");
         Map<String, Object> over300AuditBefore = parseJson(audits.get(2).get("before"));
-        assertFields(over300AuditBefore, "work_order_id", workOrderId, "status", "pending_dispatch");
+        JsonAssertions.assertFields(over300AuditBefore, "work_order_id", workOrderId, "status", "pending_dispatch");
         Map<String, Object> conflictAuditAfter = parseJson(audits.get(3).get("after"));
         assertThat(conflictAuditAfter.get("dedup_review_reason")).isEqualTo("content_conflict");
 
@@ -328,7 +340,7 @@ class ManualReportMySqlIntegrationTest extends MySqlTestSupport {
         Map<String, Object> secondCreatedAfter = parseJson(jdbcTemplate.queryForMap(
                 "select `after` from audit_log where action = 'work_order.created' and object_id = ?",
                 secondWorkOrderId).get("after"));
-        assertFields(secondCreatedAfter, "downtime_role", "linked", "is_downtime", false);
+        JsonAssertions.assertFields(secondCreatedAfter, "downtime_role", "linked", "is_downtime", false);
     }
 
     @Test
@@ -483,7 +495,7 @@ class ManualReportMySqlIntegrationTest extends MySqlTestSupport {
         assertTableCounts("work_order", 2, "downtime", 1);
         Map<String, Object> downtime = jdbcTemplate.queryForMap(
                 "select * from downtime where equipment_id = ? and status = 'active'", equipmentId);
-        assertFields(downtime, "started_at", Instant.parse("2026-12-17T00:58:00Z"));
+        JdbcRowAssertions.assertFields(downtime, "started_at", Instant.parse("2026-12-17T00:58:00Z"));
         long downtimeId = longValue(downtime, "id");
         List<String> relations = jdbcTemplate.queryForList(
                 "select relation_type from downtime_work_order where downtime_id = ? order by id",
@@ -513,31 +525,6 @@ class ManualReportMySqlIntegrationTest extends MySqlTestSupport {
             int expected = (Integer) tableCountPairs[index + 1];
             assertThat(count(table)).as(table).isEqualTo(expected);
         }
-    }
-
-    private void assertFields(Map<String, Object> actual, Object... keyValues) {
-        for (int index = 0; index < keyValues.length; index += 2) {
-            String key = (String) keyValues[index];
-            Object expected = keyValues[index + 1];
-            Object value = actual.get(key);
-            if (expected == null) {
-                assertThat(value).as(key).isNull();
-            } else if (expected instanceof Boolean expectedFlag) {
-                assertThat(flag(value)).as(key).isEqualTo(expectedFlag);
-            } else if (expected instanceof Instant instant) {
-                assertThat(timestamp(value)).as(key).isEqualTo(instant);
-            } else if (expected instanceof Number expectedNumber && value instanceof Number valueNumber
-                    && isIntegral(expectedNumber) && isIntegral(valueNumber)) {
-                assertThat(valueNumber.longValue()).as(key).isEqualTo(expectedNumber.longValue());
-            } else {
-                assertThat(actual).containsEntry(key, expected);
-            }
-        }
-    }
-
-    private static boolean isIntegral(Number number) {
-        return number instanceof Byte || number instanceof Short
-                || number instanceof Integer || number instanceof Long;
     }
 
     private int auditCount(String action) {
@@ -591,9 +578,118 @@ class ManualReportMySqlIntegrationTest extends MySqlTestSupport {
         return jsonMapper.writeValueAsString(body);
     }
 
+    @Test
+    void duplicateActiveDedupKeyRaceUpdatesEquipmentEventTimesInMysql() throws Exception {
+        long operatorId = userId("operator1");
+        long equipmentId = equipmentId("CP-01-001");
+        String token = token(operatorId, "operator1", Role.OPERATOR, "workshop_1");
+        String existingOrderNo = "WO-20261217-9001";
+        jdbcTemplate.update("insert into work_order "
+                        + "(order_no, equipment_id, equipment_type, sla_class, source_type, fault_type_code, "
+                        + "priority, status, title, dedup_key, created_at, updated_at) "
+                        + "values (?, ?, 'air_compressor', 'A', 'manual_report', 'overheat', "
+                        + "'urgent', 'pending_dispatch', '并发前已开放工单', ?, ?, ?)",
+                existingOrderNo, equipmentId, equipmentId + ":overheat",
+                LocalDateTime.ofInstant(T0, ZoneOffset.UTC), LocalDateTime.ofInstant(T0, ZoneOffset.UTC));
+        long existingOrderId = jdbcTemplate.queryForObject(
+                "select id from work_order where order_no = ?", Long.class, existingOrderNo);
+        Instant finalTime = T0.plusSeconds(45);
+
+        racingWorkOrderRepository.armHiddenOpenLookup(finalTime);
+        HttpResponse<String> response;
+        try {
+            response = postManual("mysql-dedup-race-0001",
+                    reportBody(equipmentId, "overheat", "并发重复报修", false, null, null, null),
+                    token, Map.of());
+        } finally {
+            racingWorkOrderRepository.disarm();
+        }
+
+        Map<String, Object> body = assertJsonStatus(response, 200);
+        JsonAssertions.assertFields(body, "work_order_id", existingOrderId,
+                "order_no", existingOrderNo, "status", "pending_dispatch",
+                "merged", true, "duplicate", false,
+                "dedup_review_status", "none", "dedup_review_reason", null);
+        assertThat(racingWorkOrderRepository.hiddenLookups()).isEqualTo(1);
+
+        assertTableCounts("work_order", 1, "equipment_event", 1,
+                "work_order_source_event", 1, "downtime", 0, "downtime_work_order", 0);
+        Map<String, Object> eventRow = jdbcTemplate.queryForMap(
+                "select occurred_at, received_at, created_at from equipment_event");
+        assertThat(timestamp(eventRow.get("occurred_at"))).isEqualTo(finalTime);
+        assertThat(timestamp(eventRow.get("received_at"))).isEqualTo(finalTime);
+        assertThat(timestamp(eventRow.get("created_at"))).isEqualTo(finalTime);
+        Map<String, Object> sourceEventRow = jdbcTemplate.queryForMap(
+                "select work_order_id, event_time from work_order_source_event");
+        JdbcRowAssertions.assertFields(sourceEventRow, "work_order_id", existingOrderId);
+        assertThat(timestamp(sourceEventRow.get("event_time"))).isEqualTo(finalTime);
+        Map<String, Object> mergeAudit = jdbcTemplate.queryForMap(
+                "select created_at from audit_log where action = 'work_order.merged' and object_id = ?",
+                existingOrderId);
+        assertThat(timestamp(mergeAudit.get("created_at"))).isEqualTo(finalTime);
+        assertThat(lastSeq()).isEqualTo(1);
+    }
+
     private HttpResponse<String> postManual(String idempotencyKey, String body, String bearerToken,
                                             Map<String, String> headers) throws Exception {
         return postJson("/api/work-orders", body, bearerToken, idempotencyKey, headers);
+    }
+
+    static class RacingWorkOrderRepository extends JdbcWorkOrderRepository {
+
+        private final AtomicInteger hiddenLookups = new AtomicInteger();
+        private final AtomicInteger hiddenLookupsApplied = new AtomicInteger();
+        private volatile Instant raceInstant;
+
+        private final MutableClock racingClock;
+
+        RacingWorkOrderRepository(JdbcTemplate jdbcTemplate, MutableClock racingClock) {
+            super(jdbcTemplate);
+            this.racingClock = racingClock;
+        }
+
+        void armHiddenOpenLookup(Instant instant) {
+            raceInstant = instant;
+            hiddenLookups.set(1);
+            hiddenLookupsApplied.set(0);
+        }
+
+        void disarm() {
+            raceInstant = null;
+            hiddenLookups.set(0);
+        }
+
+        int hiddenLookups() {
+            return hiddenLookupsApplied.get();
+        }
+
+        @Override
+        public Optional<WorkOrderRecord> findOpenByDedupKeyForUpdate(long equipmentId, String faultTypeCode) {
+            if (hiddenLookups.getAndUpdate(value -> value > 0 ? value - 1 : 0) > 0) {
+                hiddenLookupsApplied.incrementAndGet();
+                return Optional.empty();
+            }
+            return super.findOpenByDedupKeyForUpdate(equipmentId, faultTypeCode);
+        }
+
+        @Override
+        public long insert(NewWorkOrder workOrder) {
+            Instant race = raceInstant;
+            if (race != null) {
+                racingClock.setInstant(race);
+            }
+            return super.insert(workOrder);
+        }
+    }
+
+    @TestConfiguration(proxyBeanMethods = false)
+    static class RacingRepositoryConfig {
+
+        @Bean
+        @Primary
+        RacingWorkOrderRepository racingWorkOrderRepository(JdbcTemplate jdbcTemplate, MutableClock clock) {
+            return new RacingWorkOrderRepository(jdbcTemplate, clock);
+        }
     }
 
     @TestConfiguration(proxyBeanMethods = false)

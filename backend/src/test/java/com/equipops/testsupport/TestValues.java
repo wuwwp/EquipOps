@@ -1,5 +1,6 @@
 package com.equipops.testsupport;
 
+import java.math.BigInteger;
 import java.nio.charset.StandardCharsets;
 import java.sql.Timestamp;
 import java.time.Instant;
@@ -9,8 +10,9 @@ import java.time.ZoneOffset;
 import java.util.Arrays;
 
 /**
- * Shared conversions for values read back from MySQL rows and malformed HTTP
- * request bytes. Behaviour is verified against the former per-class copies.
+ * Shared strict conversions for values read back from JDBC rows and malformed
+ * HTTP request bytes. Conversions reject missing/incompatible representations
+ * instead of silently coercing them.
  */
 public final class TestValues {
 
@@ -34,17 +36,67 @@ public final class TestValues {
         if (value instanceof OffsetDateTime offsetDateTime) {
             return offsetDateTime.toInstant();
         }
-        throw new IllegalArgumentException("Unsupported timestamp value: " + value);
+        throw new IllegalArgumentException("Unsupported timestamp value: " + describe(value));
     }
 
-    public static boolean flag(Object value) {
+    /** Strict JDBC boolean conversion for MySQL TINYINT(1)/BIT columns. */
+    public static boolean jdbcBoolean(Object value, String field) {
         if (value instanceof Boolean bool) {
             return bool;
         }
-        if (value instanceof Number number) {
-            return number.intValue() != 0;
+        if (isIntegral(value)) {
+            BigInteger integral = toBigInteger(value);
+            if (integral.equals(BigInteger.ZERO)) {
+                return false;
+            }
+            if (integral.equals(BigInteger.ONE)) {
+                return true;
+            }
         }
-        return Boolean.parseBoolean(String.valueOf(value));
+        throw new IllegalArgumentException(
+                "Expected JDBC boolean (Boolean or 0/1) for " + field + " but was " + describe(value));
+    }
+
+    public static boolean isIntegral(Object value) {
+        return value instanceof Byte || value instanceof Short
+                || value instanceof Integer || value instanceof Long
+                || value instanceof BigInteger;
+    }
+
+    public static BigInteger toBigInteger(Object value) {
+        if (value instanceof BigInteger bigInteger) {
+            return bigInteger;
+        }
+        if (isIntegral(value)) {
+            return BigInteger.valueOf(((Number) value).longValue());
+        }
+        throw new IllegalArgumentException("Expected integral number but was " + describe(value));
+    }
+
+    public static long integralLong(Object value, String field) {
+        if (!isIntegral(value)) {
+            throw new IllegalArgumentException(
+                    "Expected integral number for " + field + " but was " + describe(value));
+        }
+        try {
+            return toBigInteger(value).longValueExact();
+        } catch (ArithmeticException exception) {
+            throw new IllegalArgumentException(
+                    "Integral number out of long range for " + field + ": " + value, exception);
+        }
+    }
+
+    public static int integralInt(Object value, String field) {
+        long integral = integralLong(value, field);
+        if (integral < Integer.MIN_VALUE || integral > Integer.MAX_VALUE) {
+            throw new IllegalArgumentException(
+                    "Integral number out of int range for " + field + ": " + value);
+        }
+        return (int) integral;
+    }
+
+    private static String describe(Object value) {
+        return value == null ? "null" : value.getClass().getSimpleName() + "(" + value + ")";
     }
 
     public static byte[] jsonWithInvalidUtf8Byte(String prefix, String suffix) {

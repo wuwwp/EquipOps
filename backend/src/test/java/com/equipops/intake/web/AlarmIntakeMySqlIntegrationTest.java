@@ -32,6 +32,8 @@ import com.equipops.shared.security.Role;
 import com.equipops.testsupport.AlarmRequestBodies;
 import com.equipops.testsupport.MySqlTestSupport;
 import com.equipops.testsupport.MutableClock;
+import com.equipops.testsupport.JsonAssertions;
+import com.equipops.testsupport.JdbcRowAssertions;
 
 /**
  * Real MySQL 8.4 verification of alarm reception, X-Alarm-Key rotation/audit,
@@ -97,7 +99,7 @@ class AlarmIntakeMySqlIntegrationTest extends MySqlTestSupport {
                 Map.of("X-Trace-Id", "trace-mysql-alarm-0001"));
         Map<String, Object> responseBody = assertJsonStatus(response, 201);
         long workOrderId = longValue(responseBody, "work_order_id");
-        assertFields(responseBody,
+        JsonAssertions.assertFields(responseBody,
                 "order_no", "WO-20261217-0001", "status", "pending_dispatch",
                 "source_event_id", "00000000-0000-4000-8000-000000000101",
                 "merged", false, "duplicate", false,
@@ -105,7 +107,7 @@ class AlarmIntakeMySqlIntegrationTest extends MySqlTestSupport {
 
         Map<String, Object> workOrder = jdbcTemplate.queryForMap(
                 "select * from work_order where id = ?", workOrderId);
-        assertFields(workOrder,
+        JdbcRowAssertions.assertFields(workOrder,
                 "order_no", "WO-20261217-0001", "equipment_id", equipmentId,
                 "equipment_type", "air_compressor", "sla_class", "A",
                 "source_type", "alarm", "source_fault_code", "E057",
@@ -119,7 +121,7 @@ class AlarmIntakeMySqlIntegrationTest extends MySqlTestSupport {
         Map<String, Object> event = jdbcTemplate.queryForMap(
                 "select * from equipment_event where source_type = 'alarm' and source_event_id = ?",
                 "00000000-0000-4000-8000-000000000101");
-        assertFields(event,
+        JdbcRowAssertions.assertFields(event,
                 "event_type", "alarm", "occurred_at", T0,
                 "received_at", T0, "payload_hash", V07_PAYLOAD_HASH);
         assertThat(HashService.payloadHash(jsonText(event.get("payload")))).isEqualTo(V07_PAYLOAD_HASH);
@@ -127,44 +129,44 @@ class AlarmIntakeMySqlIntegrationTest extends MySqlTestSupport {
         assertThat(payload.keySet()).containsExactlyInAnyOrder(
                 "equipment_code", "occurred_at", "alarm_code", "fault_type_code",
                 "raw_fault_text", "temperature_c", "vibration_mm_s", "current_a", "is_downtime");
-        assertFields(payload,
+        JsonAssertions.assertFields(payload,
                 "equipment_code", "CP-01-001", "occurred_at", "2026-12-17T09:00:00+08:00",
                 "alarm_code", "E057", "raw_fault_text", "排气温度高", "is_downtime", true);
 
         Map<String, Object> sourceEvent = jdbcTemplate.queryForMap(
                 "select * from work_order_source_event where source_type = 'alarm' and source_event_id = ?",
                 "00000000-0000-4000-8000-000000000101");
-        assertFields(sourceEvent,
+        JdbcRowAssertions.assertFields(sourceEvent,
                 "work_order_id", workOrderId, "event_type", "alarm",
                 "event_time", T0, "payload_hash", V07_PAYLOAD_HASH,
                 "dedup_review_status", "none", "dedup_review_reason", null);
 
         Map<String, Object> history = jdbcTemplate.queryForMap(
                 "select * from work_order_status_history where work_order_id = ?", workOrderId);
-        assertFields(history,
+        JdbcRowAssertions.assertFields(history,
                 "from_status", null, "to_status", "pending_dispatch",
                 "operator_id", null, "entered_at", T0, "left_at", null);
 
         Map<String, Object> downtime = jdbcTemplate.queryForMap(
                 "select * from downtime where equipment_id = ? and status = 'active'", equipmentId);
         long downtimeId = longValue(downtime, "id");
-        assertFields(downtime, "started_at", T0, "reason", "排气温度高", "source", "alarm");
+        JdbcRowAssertions.assertFields(downtime, "started_at", T0, "reason", "排气温度高", "source", "alarm");
         Map<String, Object> link = jdbcTemplate.queryForMap(
                 "select * from downtime_work_order where downtime_id = ? and work_order_id = ?",
                 downtimeId, workOrderId);
-        assertFields(link, "relation_type", "primary");
+        JdbcRowAssertions.assertFields(link, "relation_type", "primary");
         assertThat(equipmentStatus(equipmentId)).isEqualTo("down");
 
         Map<String, Object> audit = jdbcTemplate.queryForMap(
                 "select * from audit_log where action = 'work_order.created' and object_id = ?", workOrderId);
-        assertFields(audit,
+        JdbcRowAssertions.assertFields(audit,
                 "actor_id", null, "actor_role", null,
                 "object_type", "work_order", "trace_id", "trace-mysql-alarm-0001");
         assertThat(jdbcTemplate.queryForObject(
                 "select `before` from audit_log where action = 'work_order.created' and object_id = ?",
                 String.class, workOrderId)).isNull();
         Map<String, Object> auditAfter = parseJson(audit.get("after"));
-        assertFields(auditAfter,
+        JsonAssertions.assertFields(auditAfter,
                 "order_no", "WO-20261217-0001", "status", "pending_dispatch",
                 "equipment_id", equipmentId, "fault_type_code", "overheat",
                 "source_type", "alarm", "reporter_id", null,
@@ -175,7 +177,7 @@ class AlarmIntakeMySqlIntegrationTest extends MySqlTestSupport {
 
         HttpResponse<String> duplicate = postAlarm(PREVIOUS_KEY, body, Map.of());
         Map<String, Object> duplicateBody = assertJsonStatus(duplicate, 200);
-        assertFields(duplicateBody,
+        JsonAssertions.assertFields(duplicateBody,
                 "work_order_id", workOrderId, "duplicate", true, "merged", false);
         assertTableCounts(
                 "work_order", 1, "equipment_event", 1, "work_order_source_event", 1,
@@ -211,7 +213,7 @@ class AlarmIntakeMySqlIntegrationTest extends MySqlTestSupport {
         List<Map<String, Object>> audits = jdbcTemplate.queryForList(
                 "select * from audit_log where action = 'alarm.auth_failed' order by id");
         assertThat(audits).hasSize(11);
-        assertFields(audits.get(0), "actor_id", null, "object_type", "integration");
+        JdbcRowAssertions.assertFields(audits.get(0), "actor_id", null, "object_type", "integration");
         assertThat(parseJson(audits.get(0).get("after")).get("reason")).isEqualTo("missing_key");
         assertThat(parseJson(audits.get(1).get("after")).get("reason")).isEqualTo("invalid_key");
         assertThat(parseJson(audits.get(10).get("after")).get("reason")).isEqualTo("rate_limited");
@@ -247,7 +249,7 @@ class AlarmIntakeMySqlIntegrationTest extends MySqlTestSupport {
         long aliasOrderId = longValue(aliasBody, "work_order_id");
         Map<String, Object> aliasOrder = jdbcTemplate.queryForMap(
                 "select * from work_order where id = ?", aliasOrderId);
-        assertFields(aliasOrder,
+        JdbcRowAssertions.assertFields(aliasOrder,
                 "fault_type_code", "low_pressure", "source_fault_code", "E021",
                 "priority", "high", "title", "CP-01-002 排气压力低告警");
 
@@ -265,7 +267,7 @@ class AlarmIntakeMySqlIntegrationTest extends MySqlTestSupport {
                         "105.5", null, null, false, null, null),
                 Map.of());
         Map<String, Object> over300Body = assertJsonStatus(over300, 200);
-        assertFields(over300Body,
+        JsonAssertions.assertFields(over300Body,
                 "dedup_review_status", "pending", "dedup_review_reason", "over_300s");
 
         HttpResponse<String> conflict = postAlarm(CURRENT_KEY,
@@ -274,7 +276,7 @@ class AlarmIntakeMySqlIntegrationTest extends MySqlTestSupport {
                         "105.5", null, null, false, null, null),
                 Map.of());
         Map<String, Object> conflictBody = assertJsonStatus(conflict, 200);
-        assertFields(conflictBody,
+        JsonAssertions.assertFields(conflictBody,
                 "dedup_review_status", "pending", "dedup_review_reason", "content_conflict");
 
         HttpResponse<String> ambiguous = postAlarm(CURRENT_KEY,
@@ -310,7 +312,7 @@ class AlarmIntakeMySqlIntegrationTest extends MySqlTestSupport {
         Map<String, Object> conflictItem = items.stream()
                 .filter(item -> longValue(item, "event_row_id") == rowConflict)
                 .findFirst().orElseThrow();
-        assertFields(conflictItem,
+        JsonAssertions.assertFields(conflictItem,
                 "work_order_id", workOrderId, "source_type", "alarm",
                 "event_type", "alarm", "event_time", "2026-12-17T01:00:00Z",
                 "source_fault_code", "E057", "raw_fault_text", "同时发现漏油",
@@ -331,32 +333,32 @@ class AlarmIntakeMySqlIntegrationTest extends MySqlTestSupport {
                 "/api/source-events/" + rowOver300 + "/dedup-review",
                 over300ReviewBody, Map.of("Idempotency-Key", "mysql-review-0001"), supervisorToken);
         Map<String, Object> reviewedBody = assertJsonStatus(reviewed, 200);
-        assertFields(reviewedBody,
+        JsonAssertions.assertFields(reviewedBody,
                 "event_row_id", rowOver300, "work_order_id", workOrderId,
                 "dedup_review_status", "resolved_merged", "reviewed_by", supervisorId,
                 "reviewed_at", "2026-12-17T01:00:00Z", "review_comment", "确认并入");
 
         Map<String, Object> reviewedRow = jdbcTemplate.queryForMap(
                 "select * from work_order_source_event where id = ?", rowOver300);
-        assertFields(reviewedRow,
+        JdbcRowAssertions.assertFields(reviewedRow,
                 "dedup_review_status", "resolved_merged", "reviewed_by", supervisorId,
                 "reviewed_at", T0, "review_comment", "确认并入");
         Map<String, Object> reviewAudit = jdbcTemplate.queryForMap(
                 "select * from audit_log where action = 'work_order.dedup_reviewed' order by id limit 1");
-        assertFields(reviewAudit,
+        JdbcRowAssertions.assertFields(reviewAudit,
                 "object_type", "work_order", "object_id", workOrderId,
                 "actor_id", supervisorId, "actor_role", "supervisor");
         assertThat(parseJson(reviewAudit.get("before")).get("dedup_review_status"))
                 .isEqualTo("pending");
         Map<String, Object> reviewAuditAfter = parseJson(reviewAudit.get("after"));
-        assertFields(reviewAuditAfter,
+        JsonAssertions.assertFields(reviewAuditAfter,
                 "dedup_review_status", "resolved_merged", "review_comment", "确认并入");
         Map<String, Object> idem = jdbcTemplate.queryForMap(
                 "select * from idempotency_record where endpoint = 'POST /api/source-events/{event_row_id}/dedup-review' "
                         + "and idempotency_key = 'mysql-review-0001'");
-        assertFields(idem, "state", "completed", "response_status", 200);
+        JdbcRowAssertions.assertFields(idem, "state", "completed", "response_status", 200);
         Map<String, Object> cachedResponse = parseJson(idem.get("response_body"));
-        assertFields(cachedResponse,
+        JsonAssertions.assertFields(cachedResponse,
                 "reviewed_by", supervisorId, "dedup_review_status", "resolved_merged");
 
         HttpResponse<String> replay = postJson(
@@ -376,7 +378,7 @@ class AlarmIntakeMySqlIntegrationTest extends MySqlTestSupport {
         assertThat(separateBody.get("dedup_review_status")).isEqualTo("resolved_separate");
         Map<String, Object> separateRow = jdbcTemplate.queryForMap(
                 "select * from work_order_source_event where id = ?", rowConflict);
-        assertFields(separateRow,
+        JdbcRowAssertions.assertFields(separateRow,
                 "work_order_id", workOrderId, "dedup_review_status", "resolved_separate",
                 "review_comment", "不是重复故障");
         assertTableCounts("work_order", 2, "work_order_source_event", 4);
@@ -425,25 +427,25 @@ class AlarmIntakeMySqlIntegrationTest extends MySqlTestSupport {
         long workOrderId = longValue(createdBody, "work_order_id");
         String sourceEventId = stringValue(createdBody, "source_event_id");
         assertThat(UUID.fromString(sourceEventId).toString()).isEqualTo(sourceEventId);
-        assertFields(createdBody, "order_no", "WO-20261217-0001", "merged", false);
+        JsonAssertions.assertFields(createdBody, "order_no", "WO-20261217-0001", "merged", false);
 
         Map<String, Object> order = jdbcTemplate.queryForMap(
                 "select * from work_order where id = ?", workOrderId);
-        assertFields(order,
+        JdbcRowAssertions.assertFields(order,
                 "source_type", "alarm", "source_fault_code", "E057",
                 "fault_type_code", "overheat", "reporter_id", null,
                 "title", "CP-01-001 排气温度高告警", "description", null);
         Map<String, Object> event = jdbcTemplate.queryForMap(
                 "select * from equipment_event where source_event_id = ?", sourceEventId);
-        assertFields(event, "source_type", "alarm", "event_type", "alarm");
+        JdbcRowAssertions.assertFields(event, "source_type", "alarm", "event_type", "alarm");
         assertThat(parseJson(event.get("payload")).get("equipment_code")).isEqualTo("CP-01-001");
         Map<String, Object> createdAudit = jdbcTemplate.queryForMap(
                 "select * from audit_log where action = 'work_order.created' and object_id = ?", workOrderId);
-        assertFields(createdAudit, "actor_id", supervisorId, "actor_role", "supervisor");
-        assertThat(parseJson(createdAudit.get("after")).get("reporter_id")).isNull();
+        JdbcRowAssertions.assertFields(createdAudit, "actor_id", supervisorId, "actor_role", "supervisor");
+        assertThat(parseJson(createdAudit.get("after"))).containsEntry("reporter_id", null);
         Map<String, Object> idem = jdbcTemplate.queryForMap(
                 "select * from idempotency_record where idempotency_key = 'mysql-sim-0001'");
-        assertFields(idem,
+        JdbcRowAssertions.assertFields(idem,
                 "endpoint", "POST /api/equipment/{id}/simulated-alarms",
                 "state", "completed", "response_status", 201);
         // Independently computed fixed expectation (seeded CP-01-001 id is deterministic; reference hash outside HashService).
@@ -469,7 +471,7 @@ class AlarmIntakeMySqlIntegrationTest extends MySqlTestSupport {
         HttpResponse<String> merged = postJson(path, body,
                 Map.of("Idempotency-Key", "mysql-sim-0002"), supervisorToken);
         Map<String, Object> mergedBody = assertJsonStatus(merged, 201);
-        assertFields(mergedBody, "work_order_id", workOrderId, "merged", true);
+        JsonAssertions.assertFields(mergedBody, "work_order_id", workOrderId, "merged", true);
         assertTableCounts(
                 "work_order", 1, "equipment_event", 2, "work_order_source_event", 2);
         assertThat(auditCount("work_order.created")).isEqualTo(1);
@@ -585,31 +587,6 @@ class AlarmIntakeMySqlIntegrationTest extends MySqlTestSupport {
             int expected = (Integer) tableCountPairs[index + 1];
             assertThat(count(table)).as(table).isEqualTo(expected);
         }
-    }
-
-    private void assertFields(Map<String, Object> actual, Object... keyValues) {
-        for (int index = 0; index < keyValues.length; index += 2) {
-            String key = (String) keyValues[index];
-            Object expected = keyValues[index + 1];
-            Object value = actual.get(key);
-            if (expected == null) {
-                assertThat(value).as(key).isNull();
-            } else if (expected instanceof Boolean expectedFlag) {
-                assertThat(flag(value)).as(key).isEqualTo(expectedFlag);
-            } else if (expected instanceof Instant instant) {
-                assertThat(timestamp(value)).as(key).isEqualTo(instant);
-            } else if (expected instanceof Number expectedNumber && value instanceof Number valueNumber
-                    && isIntegral(expectedNumber) && isIntegral(valueNumber)) {
-                assertThat(valueNumber.longValue()).as(key).isEqualTo(expectedNumber.longValue());
-            } else {
-                assertThat(actual).containsEntry(key, expected);
-            }
-        }
-    }
-
-    private static boolean isIntegral(Number number) {
-        return number instanceof Byte || number instanceof Short
-                || number instanceof Integer || number instanceof Long;
     }
 
     private int auditCount(String action) {

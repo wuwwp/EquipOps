@@ -41,6 +41,7 @@ import com.equipops.testsupport.MutableClock;
 import com.equipops.testsupport.MySqlTestSupport;
 import com.equipops.testsupport.OwnerExpiringIdempotencyStore;
 import com.equipops.workorder.WorkOrderActor;
+import com.equipops.testsupport.JdbcRowAssertions;
 
 /**
  * Real MySQL 8.4 verification of start/rework cycles, repair record upsert,
@@ -137,9 +138,9 @@ class WorkOrderProgressMySqlIntegrationTest extends MySqlTestSupport {
         assertThat(timestamp(workOrderRow.get("start_repair_at"))).isEqualTo(T0);
         assertThat(timestamp(workOrderRow.get("updated_at"))).isEqualTo(T0);
         assertThat(timestamp(workOrderRow.get("accepted_at"))).isEqualTo(T0);
-        assertThat(workOrderRow.get("pause_started_at")).isNull();
-        assertThat(workOrderRow.get("submit_acceptance_at")).isNull();
-        assertThat(workOrderRow.get("first_submitted_at")).isNull();
+        assertThat(workOrderRow).containsEntry("pause_started_at", null);
+        assertThat(workOrderRow).containsEntry("submit_acceptance_at", null);
+        assertThat(workOrderRow).containsEntry("first_submitted_at", null);
 
         List<Map<String, Object>> cycleRows = jdbcTemplate.queryForList(
                 "select * from repair_cycle where work_order_id = ? order by cycle_no asc", workOrderId);
@@ -148,9 +149,9 @@ class WorkOrderProgressMySqlIntegrationTest extends MySqlTestSupport {
         assertThat(longValue(cycleRow, "id")).isEqualTo(cycleId);
         assertThat(cycleRow.get("cycle_no")).isEqualTo(1);
         assertThat(timestamp(cycleRow.get("started_at"))).isEqualTo(T0);
-        assertThat(cycleRow.get("ended_at")).isNull();
+        assertThat(cycleRow).containsEntry("ended_at", null);
         assertThat(longValue(cycleRow, "pause_seconds")).isZero();
-        assertThat(flag(cycleRow.get("is_rework"))).isFalse();
+        JdbcRowAssertions.assertBooleanColumn(cycleRow, "is_rework", false);
         assertThat(timestamp(cycleRow.get("created_at"))).isEqualTo(T0);
 
         Map<String, Object> equipmentRow = equipmentRow(equipmentId("CP-01-001"));
@@ -165,7 +166,7 @@ class WorkOrderProgressMySqlIntegrationTest extends MySqlTestSupport {
         assertThat(lastHistory.get("from_status")).isEqualTo("accepted");
         assertThat(longValue(lastHistory, "operator_id")).isEqualTo(technicianId);
         assertThat(timestamp(lastHistory.get("entered_at"))).isEqualTo(T0);
-        assertThat(lastHistory.get("left_at")).isNull();
+        assertThat(lastHistory).containsEntry("left_at", null);
         assertThat(timestamp(historyRows.get(2).get("left_at"))).isEqualTo(T0);
 
         Map<String, Object> startAudit = auditRow("work_order.started", workOrderId);
@@ -247,7 +248,7 @@ class WorkOrderProgressMySqlIntegrationTest extends MySqlTestSupport {
 
         Map<String, Object> recordAudit = firstAudit("work_order.repair_record_saved", workOrderId);
         assertAuditRowHeader(recordAudit, technicianId, "technician", "trace-mysql-record-0001", T0);
-        assertThat(recordAudit.get("before")).isNull();
+        assertThat(recordAudit).containsEntry("before", null);
         Map<String, Object> recordAfter = parseJson(recordAudit.get("after"));
         assertThat(recordAfter.keySet()).containsExactlyInAnyOrder(
                 "repair_record_id", "repair_cycle_id", "cycle_no", "cause",
@@ -449,11 +450,11 @@ class WorkOrderProgressMySqlIntegrationTest extends MySqlTestSupport {
         assertThat(timestamp(reworkCycles.get(0).get("ended_at"))).isEqualTo(T1);
         Map<String, Object> cycle2Row = reworkCycles.get(1);
         assertThat(cycle2Row.get("cycle_no")).isEqualTo(2);
-        assertThat(flag(cycle2Row.get("is_rework"))).isTrue();
+        JdbcRowAssertions.assertBooleanColumn(cycle2Row, "is_rework", true);
         assertThat(timestamp(cycle2Row.get("started_at"))).isEqualTo(T2);
         assertThat(timestamp(cycle2Row.get("started_at")))
                 .isAfter(timestamp(reworkCycles.get(0).get("ended_at")));
-        assertThat(cycle2Row.get("ended_at")).isNull();
+        assertThat(cycle2Row).containsEntry("ended_at", null);
         assertThat(longValue(cycle2Row, "pause_seconds")).isZero();
         Map<String, Object> reworkOrderRow = workOrderRow(firstOrderId);
         assertThat(timestamp(reworkOrderRow.get("start_repair_at"))).isEqualTo(T2);
@@ -474,7 +475,7 @@ class WorkOrderProgressMySqlIntegrationTest extends MySqlTestSupport {
         Map<String, Object> lastReworkHistory = reworkHistory.getLast();
         assertThat(lastReworkHistory.get("from_status")).isEqualTo("returned");
         assertThat(lastReworkHistory.get("to_status")).isEqualTo("in_progress");
-        assertThat(lastReworkHistory.get("left_at")).isNull();
+        assertThat(lastReworkHistory).containsEntry("left_at", null);
 
         long noPermitOrderId = prepareAcceptedOrder(operatorToken, supervisorToken, technicianToken,
                 technicianId, "CP-01-003", "overheat", "无许可");
@@ -788,8 +789,8 @@ class WorkOrderProgressMySqlIntegrationTest extends MySqlTestSupport {
         assertThat(orderAfterPause.get("pause_reason")).isEqualTo("waiting_parts");
         assertThat(orderAfterPause.get("pause_note")).isEqualTo("缺滤芯");
         assertThat(timestamp(orderAfterPause.get("pause_started_at"))).isEqualTo(T0);
-        assertThat(orderAfterPause.get("pause_ended_at")).isNull();
-        assertThat(orderAfterPause.get("start_repair_at")).isNull();
+        assertThat(orderAfterPause).containsEntry("pause_ended_at", null);
+        assertThat(orderAfterPause).containsEntry("start_repair_at", null);
         assertThat(timestamp(orderAfterPause.get("accepted_at"))).isEqualTo(T0);
         assertThat(timestamp(orderAfterPause.get("updated_at"))).isEqualTo(T0);
         Map<String, Object> pauseRow = workOrderPauseRow(pauseId);
@@ -812,7 +813,7 @@ class WorkOrderProgressMySqlIntegrationTest extends MySqlTestSupport {
         assertThat(pausedHistory.get("from_status")).isEqualTo("accepted");
         assertThat(longValue(pausedHistory, "operator_id")).isEqualTo(technicianId);
         assertThat(timestamp(pausedHistory.get("entered_at"))).isEqualTo(T0);
-        assertThat(pausedHistory.get("left_at")).isNull();
+        assertThat(pausedHistory).containsEntry("left_at", null);
 
         Map<String, Object> pauseAudit = auditRow("work_order.paused", workOrderId);
         assertAuditRowHeader(pauseAudit, technicianId, "technician", "trace-mysql-pause-0001", T0);
@@ -924,18 +925,18 @@ class WorkOrderProgressMySqlIntegrationTest extends MySqlTestSupport {
         assertThat(timestamp(orderAfterResume.get("pause_started_at"))).isEqualTo(T0);
         assertThat(timestamp(orderAfterResume.get("accepted_at"))).isEqualTo(T0);
         assertThat(timestamp(orderAfterResume.get("updated_at"))).isEqualTo(T2);
-        assertThat(orderAfterResume.get("submit_acceptance_at")).isNull();
-        assertThat(orderAfterResume.get("first_submitted_at")).isNull();
-        assertThat(orderAfterResume.get("accepted_acceptance_at")).isNull();
+        assertThat(orderAfterResume).containsEntry("submit_acceptance_at", null);
+        assertThat(orderAfterResume).containsEntry("first_submitted_at", null);
+        assertThat(orderAfterResume).containsEntry("accepted_acceptance_at", null);
         Map<String, Object> closedPause = workOrderPauseRow(pauseId);
         assertThat(timestamp(closedPause.get("ended_at"))).isEqualTo(T2);
         assertThat(longValue(closedPause, "duration_seconds")).isEqualTo(600L);
         Map<String, Object> cycleRow = repairCycleRow(cycleId);
         assertThat(cycleRow.get("cycle_no")).isEqualTo(1);
         assertThat(timestamp(cycleRow.get("started_at"))).isEqualTo(T2);
-        assertThat(cycleRow.get("ended_at")).isNull();
+        assertThat(cycleRow).containsEntry("ended_at", null);
         assertThat(longValue(cycleRow, "pause_seconds")).isZero();
-        assertThat(flag(cycleRow.get("is_rework"))).isFalse();
+        JdbcRowAssertions.assertBooleanColumn(cycleRow, "is_rework", false);
         assertThat(countWhere("repair_cycle", "work_order_id = " + workOrderId)).isEqualTo(1);
         Map<String, Object> equipmentRow = equipmentRow(equipmentId);
         assertThat(equipmentRow.get("status")).isEqualTo("maintenance");
@@ -951,7 +952,7 @@ class WorkOrderProgressMySqlIntegrationTest extends MySqlTestSupport {
         assertThat(resumedHistory.get("from_status")).isEqualTo("paused");
         assertThat(longValue(resumedHistory, "operator_id")).isEqualTo(technicianId);
         assertThat(timestamp(resumedHistory.get("entered_at"))).isEqualTo(T2);
-        assertThat(resumedHistory.get("left_at")).isNull();
+        assertThat(resumedHistory).containsEntry("left_at", null);
 
         Map<String, Object> resumeAudit = auditRow("work_order.resumed", workOrderId);
         assertAuditRowHeader(resumeAudit, technicianId, "technician", "trace-mysql-continue-0001", T2);
@@ -1176,7 +1177,7 @@ class WorkOrderProgressMySqlIntegrationTest extends MySqlTestSupport {
                         "paused", "in_progress");
         assertThat(timestamp(firstHistory.get(3).get("left_at"))).isEqualTo(T1);
         assertThat(timestamp(firstHistory.get(4).get("left_at"))).isEqualTo(T2);
-        assertThat(firstHistory.get(5).get("left_at")).isNull();
+        assertThat(firstHistory.get(5)).containsEntry("left_at", null);
 
         clock.setInstant(T0.plusSeconds(600));
         HttpResponse<String> secondPause = postJson(pausePath,
@@ -1277,7 +1278,7 @@ class WorkOrderProgressMySqlIntegrationTest extends MySqlTestSupport {
                 "select * from repair_cycle where work_order_id = ?", workOrderId);
         assertThat(cycles).hasSize(1);
         assertThat(cycles.getFirst().get("cycle_no")).isEqualTo(1);
-        assertThat(cycles.getFirst().get("ended_at")).isNull();
+        assertThat(cycles.getFirst()).containsEntry("ended_at", null);
         assertThat(longValue(cycles.getFirst(), "pause_seconds")).isZero();
         Map<String, Object> closedPause = jdbcTemplate.queryForMap(
                 "select * from work_order_pause where work_order_id = ?", workOrderId);
@@ -1376,7 +1377,7 @@ class WorkOrderProgressMySqlIntegrationTest extends MySqlTestSupport {
 
         Map<String, Object> orderAfter = workOrderRow(workOrderId);
         assertThat(orderAfter.get("status")).isEqualTo("accepted");
-        assertThat(orderAfter.get("start_repair_at")).isNull();
+        assertThat(orderAfter).containsEntry("start_repair_at", null);
         assertThat(timestamp(orderAfter.get("updated_at")))
                 .isEqualTo(timestamp(orderBefore.get("updated_at")));
         assertThat(countWhere("repair_cycle", "work_order_id = " + workOrderId)).isZero();
@@ -1394,7 +1395,7 @@ class WorkOrderProgressMySqlIntegrationTest extends MySqlTestSupport {
                 technicianId, WorkOrderProgressController.START_ENDPOINT, key);
         assertThat(idem.get("state")).isEqualTo("processing");
         assertThat(idem.get("owner_token")).isEqualTo("takeover-owner-token");
-        assertThat(idem.get("response_status")).isNull();
+        assertThat(idem).containsEntry("response_status", null);
     }
 
     private String orderStatus(long workOrderId) {
@@ -1524,7 +1525,7 @@ class WorkOrderProgressMySqlIntegrationTest extends MySqlTestSupport {
         HttpResponse<String> reserved = postJson("/api/work-orders/" + workOrderId + "/reservations",
                 reserveBody(partId, "1.00"), technicianToken, nextKey(keyPrefix + "-reserve"), Map.of());
         assertThat(reserved.statusCode()).isEqualTo(201);
-        long reservationId = ((Number) json(reserved).get("id")).longValue();
+        long reservationId = longValue(json(reserved), "id");
         HttpResponse<String> issued = postJson("/api/reservations/" + reservationId + "/issue",
                 "{\"quantity\":\"1.00\"}", storekeeperToken, nextKey(keyPrefix + "-issue"), Map.of());
         assertThat(issued.statusCode()).isEqualTo(200);
@@ -1597,7 +1598,7 @@ class WorkOrderProgressMySqlIntegrationTest extends MySqlTestSupport {
         assertThat(historyAfter).hasSameSizeAs(historyBefore);
         assertThat(historyAfter.stream().map(row -> row.get("to_status")).toList())
                 .isEqualTo(historyBefore.stream().map(row -> row.get("to_status")).toList());
-        assertThat(historyAfter.getLast().get("left_at")).isNull();
+        assertThat(historyAfter.getLast()).containsEntry("left_at", null);
     }
 
     private void assertAcceptedHistoryUnchanged(long workOrderId) {
@@ -1607,7 +1608,7 @@ class WorkOrderProgressMySqlIntegrationTest extends MySqlTestSupport {
         assertThat(history).hasSize(3);
         assertThat(history.stream().map(row -> row.get("to_status")).toList())
                 .containsExactly("pending_dispatch", "assigned", "accepted");
-        assertThat(history.getLast().get("left_at")).isNull();
+        assertThat(history.getLast()).containsEntry("left_at", null);
     }
 
     private List<Map<String, Object>> startRejectedAudits(long workOrderId) {
@@ -1631,7 +1632,7 @@ class WorkOrderProgressMySqlIntegrationTest extends MySqlTestSupport {
                                           String errorCode, int expectedPermitVersion,
                                           int latestPermitVersion, String permitResult) {
         long technicianId = userId("technician1");
-        assertThat(((Number) row.get("actor_id")).longValue()).isEqualTo(technicianId);
+        assertThat(JdbcRowAssertions.longValue(row, "actor_id")).isEqualTo(technicianId);
         assertThat(row.get("actor_role")).isEqualTo("technician");
         assertThat(row.get("object_type")).isEqualTo("work_order");
         assertThat(parseJson(row.get("before")).get("status")).isEqualTo(currentStatus);
@@ -1641,7 +1642,7 @@ class WorkOrderProgressMySqlIntegrationTest extends MySqlTestSupport {
                 "expected_permit_version", "latest_permit_version", "permit_result");
         assertThat(after.get("attempted_action")).isEqualTo("start");
         assertThat(after.get("expected_from")).isEqualTo("accepted/returned");
-        assertThat(after.get("to_status")).isNull();
+        assertThat(after).containsEntry("to_status", null);
         assertThat(after.get("error_code")).isEqualTo(errorCode);
         assertThat(after.get("expected_permit_version")).isEqualTo(expectedPermitVersion);
         assertThat(after.get("latest_permit_version")).isEqualTo(latestPermitVersion);
@@ -1699,7 +1700,7 @@ class WorkOrderProgressMySqlIntegrationTest extends MySqlTestSupport {
         HttpResponse<String> response = postJson("/api/work-orders",
                 jsonMapper.writeValueAsString(body), reporterToken, nextKey("mysql-create"), Map.of());
         assertThat(response.statusCode()).isEqualTo(201);
-        return ((Number) json(response).get("work_order_id")).longValue();
+        return longValue(json(response), "work_order_id");
     }
 
     private void dispatchOrder(String supervisorToken, long workOrderId, long technicianId) throws Exception {

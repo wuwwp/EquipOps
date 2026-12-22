@@ -28,6 +28,7 @@ import com.equipops.testsupport.InMemoryHttpTestSupport;
 import com.equipops.testsupport.OpenApiSchemaValidator;
 import com.equipops.testsupport.QueryIntegrationTestConfig;
 import com.equipops.workorder.WorkOrderRepository.WorkOrderRecord;
+import com.equipops.testsupport.JsonAssertions;
 
 @SpringBootTest(
         webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT,
@@ -158,7 +159,7 @@ class WorkOrderQueryHttpIntegrationTest extends InMemoryHttpTestSupport {
         OpenApiSchemaValidator.validate("WorkOrderListResponse", supervisorAll.body());
         Map<String, Object> supervisorBody = assertJson(supervisorAll, 200);
         assertThat(supervisorBody.keySet()).containsExactlyInAnyOrder("items", "page", "size", "total");
-        assertFields(supervisorBody, "page", 1, "size", 20, "total", 6L);
+        JsonAssertions.assertFields(supervisorBody, "page", 1, "size", 20, "total", 6L);
         assertThat(ids(supervisorBody)).containsExactly(
                 ORDER_CANCELLED, ORDER_EMPTY, ORDER_TECH_REPORTED,
                 ORDER_W2_REPORTED_BY_OP1, ORDER_W2_NOISE, ORDER_RICH);
@@ -168,14 +169,14 @@ class WorkOrderQueryHttpIntegrationTest extends InMemoryHttpTestSupport {
         HttpResponse<String> pageTwo = get("/api/work-orders?page=2&size=2", supervisorToken);
         OpenApiSchemaValidator.validate("WorkOrderListResponse", pageTwo.body());
         Map<String, Object> pageTwoBody = assertJson(pageTwo, 200);
-        assertFields(pageTwoBody, "page", 2, "size", 2, "total", 6L);
+        JsonAssertions.assertFields(pageTwoBody, "page", 2, "size", 2, "total", 6L);
         assertThat(ids(pageTwoBody)).containsExactly(ORDER_TECH_REPORTED, ORDER_W2_REPORTED_BY_OP1);
 
         HttpResponse<String> beyond = get("/api/work-orders?page=99&size=2", supervisorToken);
         OpenApiSchemaValidator.validate("WorkOrderListResponse", beyond.body());
         Map<String, Object> beyondBody = assertJson(beyond, 200);
         assertThat(ids(beyondBody)).isEmpty();
-        assertFields(beyondBody, "total", 6L, "page", 99);
+        JsonAssertions.assertFields(beyondBody, "total", 6L, "page", 99);
 
         assertListedIds(operator1Token, ORDER_CANCELLED, ORDER_EMPTY, ORDER_TECH_REPORTED,
                 ORDER_W2_REPORTED_BY_OP1, ORDER_RICH);
@@ -187,7 +188,7 @@ class WorkOrderQueryHttpIntegrationTest extends InMemoryHttpTestSupport {
         OpenApiSchemaValidator.validate("WorkOrderListResponse", storekeeper.body());
         Map<String, Object> storekeeperBody = assertJson(storekeeper, 200);
         assertThat(ids(storekeeperBody)).containsExactly(ORDER_W2_REPORTED_BY_OP1, ORDER_RICH);
-        assertFields(storekeeperBody, "total", 2L);
+        JsonAssertions.assertFields(storekeeperBody, "total", 2L);
         assertThat(mapList(storekeeperBody.get("items")))
                 .allSatisfy(item -> assertThat(item.keySet()).isEqualTo(BASIC_STOREKEEPER_FIELDS));
     }
@@ -213,10 +214,10 @@ class WorkOrderQueryHttpIntegrationTest extends InMemoryHttpTestSupport {
         OpenApiSchemaValidator.validate("WorkOrderListResponse", noMatch.body());
         Map<String, Object> noMatchBody = assertJson(noMatch, 200);
         assertThat(ids(noMatchBody)).isEmpty();
-        assertThat(((Number) noMatchBody.get("total")).longValue()).isZero();
+        assertThat(longValue(noMatchBody, "total")).isZero();
 
         HttpResponse<String> maxSize = get("/api/work-orders?page=1&size=100", supervisorToken);
-        assertFields(assertJson(maxSize, 200), "size", 100);
+        JsonAssertions.assertFields(assertJson(maxSize, 200), "size", 100);
 
         List<String> invalidQueries = List.of(
                 "status=bogus",
@@ -302,7 +303,7 @@ class WorkOrderQueryHttpIntegrationTest extends InMemoryHttpTestSupport {
                 BASIC_FULL_FIELDS, "source_events", "safety_permits", "repair_cycles",
                 "acceptance_records", "reservations"));
         assertNoPostPhaseFields(body);
-        assertFields(body,
+        JsonAssertions.assertFields(body,
                 "id", ORDER_RICH, "order_no", "WO-20261217-0101",
                 "equipment_id", EQUIPMENT_W1_A, "equipment_asset_code", "CP-01-001",
                 "equipment_name", "1号空压机", "workshop", "workshop_1",
@@ -324,7 +325,7 @@ class WorkOrderQueryHttpIntegrationTest extends InMemoryHttpTestSupport {
         assertThat(sourceEvents).allSatisfy(event ->
                 assertThat(event.keySet()).isEqualTo(SOURCE_EVENT_FULL_FIELDS));
         Map<String, Object> manualEvent = sourceEvents.get(0);
-        assertFields(manualEvent,
+        JsonAssertions.assertFields(manualEvent,
                 "work_order_id", ORDER_RICH, "source_type", "manual_report",
                 "source_event_id", "11111111-1111-4111-8111-111111111111",
                 "event_type", "report", "event_time", T0.toString(),
@@ -332,7 +333,7 @@ class WorkOrderQueryHttpIntegrationTest extends InMemoryHttpTestSupport {
                 "dedup_review_status", "none", "dedup_review_reason", null,
                 "reviewed_by", null, "reviewed_at", null, "review_comment", null);
         Map<String, Object> alarmEvent = sourceEvents.get(1);
-        assertFields(alarmEvent,
+        JsonAssertions.assertFields(alarmEvent,
                 "source_type", "alarm", "event_type", "alarm",
                 "event_time", T0.plusSeconds(300).toString(), "source_fault_code", "E057",
                 "raw_fault_text", "高温报警", "dedup_review_status", "resolved_merged",
@@ -343,8 +344,8 @@ class WorkOrderQueryHttpIntegrationTest extends InMemoryHttpTestSupport {
         assertThat(permits).hasSize(2);
         assertThat(permits).allSatisfy(permit ->
                 assertThat(permit.keySet()).isEqualTo(PERMIT_VERSION_FIELDS));
-        assertFields(permits.get(0), "version", 1, "result", "HOLD");
-        assertFields(permits.get(1), "version", 2, "result", "RELEASE");
+        JsonAssertions.assertFields(permits.get(0), "version", 1, "result", "HOLD");
+        JsonAssertions.assertFields(permits.get(1), "version", 2, "result", "RELEASE");
         List<Map<String, Object>> checks = mapList(permits.get(1).get("checks"));
         assertThat(checks).hasSize(2);
         assertThat(checks).allSatisfy(check ->
@@ -352,7 +353,7 @@ class WorkOrderQueryHttpIntegrationTest extends InMemoryHttpTestSupport {
         Map<String, Object> approvalCheck = checks.stream()
                 .filter(check -> "shutdown_window".equals(check.get("check_code")))
                 .findFirst().orElseThrow();
-        assertFields(approvalCheck, "check_type", "approval", "status", "approved",
+        JsonAssertions.assertFields(approvalCheck, "check_type", "approval", "status", "approved",
                 "review_comment", "批准停机窗口", "reviewed_by", supervisorId);
 
         List<Map<String, Object>> cycles = mapList(body.get("repair_cycles"));
@@ -360,28 +361,28 @@ class WorkOrderQueryHttpIntegrationTest extends InMemoryHttpTestSupport {
         assertThat(cycles).allSatisfy(cycle ->
                 assertThat(cycle.keySet()).isEqualTo(REPAIR_CYCLE_FIELDS));
         Map<String, Object> firstCycle = cycles.get(0);
-        assertFields(firstCycle,
+        JsonAssertions.assertFields(firstCycle,
                 "cycle_no", 1, "started_at", T3.toString(), "ended_at", T4.toString(),
                 "pause_seconds", 120L, "is_rework", false);
         Map<String, Object> repairRecord = map(firstCycle.get("repair_record"));
         assertThat(repairRecord.keySet()).isEqualTo(REPAIR_RECORD_FIELDS);
-        assertFields(repairRecord,
+        JsonAssertions.assertFields(repairRecord,
                 "cause", "轴承过热", "measures", "更换润滑脂",
                 "test_result", "温度恢复正常", "labor_hours", "2.50",
                 "submitted_by", technician1Id);
         Map<String, Object> secondCycle = cycles.get(1);
-        assertFields(secondCycle, "cycle_no", 2, "is_rework", true);
+        JsonAssertions.assertFields(secondCycle, "cycle_no", 2, "is_rework", true);
         assertThat(secondCycle).containsKey("repair_record");
-        assertThat(secondCycle.get("repair_record")).isNull();
+        assertThat(secondCycle).containsEntry("repair_record", null);
 
         List<Map<String, Object>> acceptances = mapList(body.get("acceptance_records"));
         assertThat(acceptances).hasSize(2);
         assertThat(acceptances).allSatisfy(acceptance ->
                 assertThat(acceptance.keySet()).isEqualTo(ACCEPTANCE_RECORD_FIELDS));
-        assertFields(acceptances.get(0),
+        JsonAssertions.assertFields(acceptances.get(0),
                 "result", "rejected", "comment", "仍有异响", "rework_reason", "复检仍有异响",
                 "accepted_by", operator1Id, "accepted_at", T4.toString());
-        assertFields(acceptances.get(1),
+        JsonAssertions.assertFields(acceptances.get(1),
                 "result", "passed", "comment", "合格", "rework_reason", null);
 
         List<Map<String, Object>> reservations = mapList(body.get("reservations"));
@@ -389,14 +390,14 @@ class WorkOrderQueryHttpIntegrationTest extends InMemoryHttpTestSupport {
         assertThat(reservations).allSatisfy(reservation ->
                 assertThat(reservation.keySet()).isEqualTo(RESERVATION_FULL_FIELDS));
         Map<String, Object> priceReservation = reservations.get(0);
-        assertFields(priceReservation,
+        JsonAssertions.assertFields(priceReservation,
                 "part_code", "SP-SEAL-001", "name", "密封圈", "unit", "件",
                 "quantity", "5.00", "issued_quantity", "2.00",
                 "released_quantity", "1.00", "returned_quantity", "1.00",
                 "status", "partially_issued", "unit_price", "12.50",
                 "currency", "CNY", "created_by", technician1Id);
         Map<String, Object> nullPriceReservation = reservations.get(1);
-        assertFields(nullPriceReservation,
+        JsonAssertions.assertFields(nullPriceReservation,
                 "part_code", "SP-PIPE-002", "quantity", "1.00",
                 "unit_price", null, "currency", null);
     }
@@ -416,15 +417,15 @@ class WorkOrderQueryHttpIntegrationTest extends InMemoryHttpTestSupport {
         assertThat(sourceEvents).hasSize(2);
         assertThat(sourceEvents).allSatisfy(event ->
                 assertThat(event.keySet()).isEqualTo(SOURCE_EVENT_BRIEF_FIELDS));
-        assertFields(sourceEvents.get(0),
+        JsonAssertions.assertFields(sourceEvents.get(0),
                 "source_type", "manual_report", "event_time", T0.toString());
-        assertFields(sourceEvents.get(1),
+        JsonAssertions.assertFields(sourceEvents.get(1),
                 "source_type", "alarm", "event_time", T0.plusSeconds(300).toString());
 
         List<Map<String, Object>> permits = mapList(body.get("safety_permits"));
         assertThat(permits).hasSize(1);
         assertThat(permits.get(0).keySet()).isEqualTo(PERMIT_SUMMARY_FIELDS);
-        assertFields(permits.get(0),
+        JsonAssertions.assertFields(permits.get(0),
                 "version", 2, "result", "RELEASE", "evaluated_at", T3.toString());
         assertThat(response.body()).doesNotContain("evidence", "review_comment", "check_code", "checks");
 
@@ -437,7 +438,7 @@ class WorkOrderQueryHttpIntegrationTest extends InMemoryHttpTestSupport {
         assertThat(reservations).hasSize(2);
         assertThat(reservations).allSatisfy(reservation ->
                 assertThat(reservation.keySet()).isEqualTo(RESERVATION_SUMMARY_FIELDS));
-        assertFields(reservations.get(0),
+        JsonAssertions.assertFields(reservations.get(0),
                 "part_code", "SP-SEAL-001", "quantity", "5.00", "status", "partially_issued");
         assertThat(response.body()).doesNotContain("unit_price", "currency", "12.50", "created_by");
     }
@@ -464,14 +465,14 @@ class WorkOrderQueryHttpIntegrationTest extends InMemoryHttpTestSupport {
         Map<String, Object> approvalCheck = mapList(permits.get(1).get("checks")).stream()
                 .filter(check -> "shutdown_window".equals(check.get("check_code")))
                 .findFirst().orElseThrow();
-        assertFields(approvalCheck, "status", "approved", "reviewed_by", supervisorId);
+        JsonAssertions.assertFields(approvalCheck, "status", "approved", "reviewed_by", supervisorId);
         assertThat(response.body()).doesNotContain("同意", "批准停机窗口");
         assertThat(jsonMapper.writeValueAsString(permits)).doesNotContain("review_comment");
 
         List<Map<String, Object>> cycles = mapList(body.get("repair_cycles"));
         assertThat(cycles).hasSize(2);
         assertThat(cycles.get(0).get("repair_record")).isNotNull();
-        assertThat(cycles.get(1).get("repair_record")).isNull();
+        assertThat(cycles.get(1)).containsEntry("repair_record", null);
         assertThat(mapList(body.get("acceptance_records"))).hasSize(2);
 
         List<Map<String, Object>> reservations = mapList(body.get("reservations"));
@@ -484,7 +485,7 @@ class WorkOrderQueryHttpIntegrationTest extends InMemoryHttpTestSupport {
 
         HttpResponse<String> ownReported = get("/api/work-orders/" + ORDER_TECH_REPORTED, technician1Token);
         OpenApiSchemaValidator.validate("WorkOrderDetailResponse", ownReported.body());
-        assertFields(assertJson(ownReported, 200),
+        JsonAssertions.assertFields(assertJson(ownReported, 200),
                 "reporter_id", technician1Id,
                 "assigned_to", technician2Id,
                 "description", "发现漏油");
@@ -503,8 +504,8 @@ class WorkOrderQueryHttpIntegrationTest extends InMemoryHttpTestSupport {
         assertThat(reservations).hasSize(2);
         assertThat(reservations).allSatisfy(reservation ->
                 assertThat(reservation.keySet()).isEqualTo(RESERVATION_FULL_FIELDS));
-        assertFields(reservations.get(0), "unit_price", "12.50", "currency", "CNY");
-        assertThat(reservations.get(1).get("unit_price")).isNull();
+        JsonAssertions.assertFields(reservations.get(0), "unit_price", "12.50", "currency", "CNY");
+        assertThat(reservations.get(1)).containsEntry("unit_price", null);
 
         HttpResponse<String> movementLinked = get(
                 "/api/work-orders/" + ORDER_W2_REPORTED_BY_OP1, storekeeperToken);
@@ -522,7 +523,7 @@ class WorkOrderQueryHttpIntegrationTest extends InMemoryHttpTestSupport {
         HttpResponse<String> supervisorEmpty = get("/api/work-orders/" + ORDER_W2_NOISE, supervisorToken);
         OpenApiSchemaValidator.validate("WorkOrderDetailResponse", supervisorEmpty.body());
         Map<String, Object> body = assertJson(supervisorEmpty, 200);
-        assertFields(body,
+        JsonAssertions.assertFields(body,
                 "description", null,
                 "accepted_at", null,
                 "start_repair_at", null,
@@ -542,7 +543,7 @@ class WorkOrderQueryHttpIntegrationTest extends InMemoryHttpTestSupport {
         HttpResponse<String> operatorEmpty = get("/api/work-orders/" + ORDER_EMPTY, operator1Token);
         OpenApiSchemaValidator.validate("WorkOrderDetailResponse", operatorEmpty.body());
         Map<String, Object> operatorBody = assertJson(operatorEmpty, 200);
-        assertFields(operatorBody,
+        JsonAssertions.assertFields(operatorBody,
                 "status", "pending_dispatch",
                 "assigned_to", null,
                 "assigned_by", null,
@@ -556,7 +557,7 @@ class WorkOrderQueryHttpIntegrationTest extends InMemoryHttpTestSupport {
 
         HttpResponse<String> cancelled = get("/api/work-orders/" + ORDER_CANCELLED, operator1Token);
         OpenApiSchemaValidator.validate("WorkOrderDetailResponse", cancelled.body());
-        assertFields(assertJson(cancelled, 200),
+        JsonAssertions.assertFields(assertJson(cancelled, 200),
                 "status", "cancelled", "cancel_reason", "报修信息有误");
     }
 
@@ -575,7 +576,7 @@ class WorkOrderQueryHttpIntegrationTest extends InMemoryHttpTestSupport {
         OpenApiSchemaValidator.validate("SafetyPermitSummaryResponse", operatorPermits.body());
         Map<String, Object> operatorPermitsBody = assertJson(operatorPermits, 200);
         assertThat(operatorPermitsBody.keySet()).containsExactlyInAnyOrder("latest_version", "current");
-        assertFields(operatorPermitsBody, "latest_version", 2);
+        JsonAssertions.assertFields(operatorPermitsBody, "latest_version", 2);
         assertThat(map(operatorPermitsBody.get("current")).keySet()).isEqualTo(PERMIT_SUMMARY_FIELDS);
         assertThat(operatorPermits.body()).doesNotContain("evidence", "checks", "review_comment");
 
@@ -604,7 +605,7 @@ class WorkOrderQueryHttpIntegrationTest extends InMemoryHttpTestSupport {
         OpenApiSchemaValidator.validate("SafetyPermitSummaryResponse", emptyOperatorPermits.body());
         Map<String, Object> emptyOperatorBody = assertJson(emptyOperatorPermits, 200);
         assertThat(emptyOperatorBody.get("latest_version")).isEqualTo(0);
-        assertThat(emptyOperatorBody.get("current")).isNull();
+        assertThat(emptyOperatorBody).containsEntry("current", null);
         HttpResponse<String> emptySupervisorPermits = get(
                 "/api/work-orders/" + ORDER_W2_NOISE + "/safety-permits", supervisorToken);
         OpenApiSchemaValidator.validate("SafetyPermitHistoryFullResponse", emptySupervisorPermits.body());
@@ -641,7 +642,7 @@ class WorkOrderQueryHttpIntegrationTest extends InMemoryHttpTestSupport {
         List<Map<String, Object>> techMovements = mapList(technicianReservationsBody.get("movements"));
         assertThat(techMovements).hasSize(1);
         assertThat(techMovements.get(0).keySet()).isEqualTo(STOCK_MOVEMENT_FIELDS);
-        assertFields(techMovements.get(0), "type", "issue", "quantity", "2.00");
+        JsonAssertions.assertFields(techMovements.get(0), "type", "issue", "quantity", "2.00");
         assertThat(technicianReservations.body()).doesNotContain("unit_price", "currency", "12.50");
 
         for (HttpResponse<String> fullResponse : List.of(
@@ -652,7 +653,7 @@ class WorkOrderQueryHttpIntegrationTest extends InMemoryHttpTestSupport {
             assertThat(fullBody.keySet()).containsExactlyInAnyOrder("reservations", "movements");
             Map<String, Object> firstReservation = mapList(fullBody.get("reservations")).get(0);
             assertThat(firstReservation.keySet()).isEqualTo(RESERVATION_FULL_FIELDS);
-            assertFields(firstReservation, "unit_price", "12.50", "currency", "CNY");
+            JsonAssertions.assertFields(firstReservation, "unit_price", "12.50", "currency", "CNY");
             assertThat(mapList(fullBody.get("movements"))).hasSize(1);
         }
 
@@ -822,7 +823,7 @@ class WorkOrderQueryHttpIntegrationTest extends InMemoryHttpTestSupport {
     private List<Long> ids(Map<String, Object> pageBody) {
         List<Long> ids = new ArrayList<>();
         for (Map<String, Object> item : mapList(pageBody.get("items"))) {
-            ids.add(((Number) item.get("id")).longValue());
+            ids.add(longValue(item, "id"));
         }
         return ids;
     }
@@ -838,26 +839,5 @@ class WorkOrderQueryHttpIntegrationTest extends InMemoryHttpTestSupport {
                 "attachments", "transfers", "ai_runs", "ai_reviews", "notifications", "audit_logs",
                 "active_dedup_key", "dedup_key", "due_response_at", "due_resolve_at",
                 "response_sla_result", "resolve_sla_result", "password_hash", "owner_token");
-    }
-
-    private static void assertFields(Map<String, Object> actual, Object... keyValues) {
-        for (int index = 0; index < keyValues.length; index += 2) {
-            String key = (String) keyValues[index];
-            Object expected = keyValues[index + 1];
-            Object value = actual.get(key);
-            if (expected == null) {
-                assertThat(value).as(key).isNull();
-            } else if (expected instanceof Number expectedNumber && value instanceof Number valueNumber
-                    && isIntegral(expectedNumber) && isIntegral(valueNumber)) {
-                assertThat(valueNumber.longValue()).as(key).isEqualTo(expectedNumber.longValue());
-            } else {
-                assertThat(actual).containsEntry(key, expected);
-            }
-        }
-    }
-
-    private static boolean isIntegral(Number number) {
-        return number instanceof Byte || number instanceof Short
-                || number instanceof Integer || number instanceof Long;
     }
 }

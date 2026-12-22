@@ -23,6 +23,7 @@ import com.equipops.shared.security.Role;
 import com.equipops.testsupport.InMemoryHttpTestSupport;
 import com.equipops.testsupport.QueryIntegrationTestConfig;
 import com.equipops.workorder.WorkOrderRepository.WorkOrderRecord;
+import com.equipops.testsupport.JsonAssertions;
 
 @SpringBootTest(
         webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT,
@@ -107,7 +108,7 @@ class SafetyPermitHttpIntegrationTest extends InMemoryHttpTestSupport {
         Map<String, Object> initialOperatorBody = json(initialOperator);
         assertThat(initialOperatorBody.keySet()).containsExactlyInAnyOrder("latest_version", "current");
         assertThat(intValue(initialOperatorBody, "latest_version")).isZero();
-        assertThat(initialOperatorBody.get("current")).isNull();
+        assertThat(initialOperatorBody).containsEntry("current", null);
 
         HttpResponse<String> initialTechnician = get(listPath, technicianToken);
         assertThat(initialTechnician.statusCode()).isEqualTo(200);
@@ -138,14 +139,14 @@ class SafetyPermitHttpIntegrationTest extends InMemoryHttpTestSupport {
         Map<String, Object> confirmedBody = json(confirmed);
         assertThat(confirmedBody.keySet()).containsExactlyInAnyOrder(
                 "work_order_id", "order_no", "status", "permit");
-        assertFields(confirmedBody,
+        JsonAssertions.assertFields(confirmedBody,
                 "work_order_id", workOrderId, "order_no", "WO-20261217-0001", "status", "accepted");
         Map<String, Object> version1 = map(confirmedBody.get("permit"));
         assertThat(version1.keySet()).containsExactlyInAnyOrder(
                 "id", "work_order_id", "version", "risk_level", "result",
                 "evaluated_at", "created_by", "created_at", "checks");
         long permitId1 = longValue(version1, "id");
-        assertFields(version1,
+        JsonAssertions.assertFields(version1,
                 "work_order_id", workOrderId, "version", 1,
                 "risk_level", "full", "result", "APPROVAL_REQUIRED",
                 "evaluated_at", "2026-12-17T01:00:00Z", "created_by", technicianId,
@@ -245,7 +246,7 @@ class SafetyPermitHttpIntegrationTest extends InMemoryHttpTestSupport {
         Map<String, Object> version2 = map(reviewedBody.get("permit"));
         long permitId2 = longValue(version2, "id");
         assertThat(permitId2).isGreaterThan(permitId1);
-        assertFields(version2,
+        JsonAssertions.assertFields(version2,
                 "version", 2, "risk_level", "full",
                 "result", "RELEASE", "created_by", supervisorId,
                 "evaluated_at", "2026-12-17T01:00:00Z");
@@ -264,7 +265,7 @@ class SafetyPermitHttpIntegrationTest extends InMemoryHttpTestSupport {
         assertThat(emergencyDecision.get("status")).isEqualTo("approved");
         assertThat(emergencyDecision.get("reviewed_by"))
                 .isEqualTo(supervisorId == 0 ? null : (int) supervisorId);
-        assertFields(emergencyDecision,
+        JsonAssertions.assertFields(emergencyDecision,
                 "reviewed_at", "2026-12-17T01:00:00Z", "review_comment", null);
 
         List<AuditEntry> reviewedAudits = auditsWithAction("work_order.safety_reviewed");
@@ -315,7 +316,7 @@ class SafetyPermitHttpIntegrationTest extends InMemoryHttpTestSupport {
                 fullConfirmBody(2, resubmitChecks), technicianToken, "confirm-key-0003", Map.of());
         assertThat(resubmitted.statusCode()).isEqualTo(200);
         Map<String, Object> version3 = map(json(resubmitted).get("permit"));
-        assertFields(version3, "version", 3, "result", "APPROVAL_REQUIRED");
+        JsonAssertions.assertFields(version3, "version", 3, "result", "APPROVAL_REQUIRED");
         List<Map<String, Object>> version3Checks = mapList(version3.get("checks"));
         assertThat(checkByCode(version3Checks, "loto").get("evidence")).isEqualTo("重新确认-loto");
         for (String code : FULL_APPROVAL) {
@@ -338,7 +339,7 @@ class SafetyPermitHttpIntegrationTest extends InMemoryHttpTestSupport {
         assertThat(intValue(operatorAfterBody, "latest_version")).isEqualTo(3);
         assertThat(map(operatorAfterBody.get("current")).keySet())
                 .containsExactlyInAnyOrder("version", "result", "evaluated_at");
-        assertFields(map(operatorAfterBody.get("current")),
+        JsonAssertions.assertFields(map(operatorAfterBody.get("current")),
                 "version", 3, "result", "APPROVAL_REQUIRED");
 
         HttpResponse<String> technicianHistory = get(listPath, technicianToken);
@@ -346,7 +347,7 @@ class SafetyPermitHttpIntegrationTest extends InMemoryHttpTestSupport {
         assertThat(intValue(technicianHistoryBody, "latest_version")).isEqualTo(3);
         List<Map<String, Object>> technicianPermits = mapList(technicianHistoryBody.get("permits"));
         assertThat(technicianPermits).hasSize(3);
-        assertThat(technicianPermits.stream().map(p -> ((Number) p.get("version")).intValue()).toList())
+        assertThat(technicianPermits.stream().map(p -> JsonAssertions.intValue(p, "version")).toList())
                 .containsExactly(1, 2, 3);
         for (Map<String, Object> permit : technicianPermits) {
             for (Map<String, Object> check : mapList(permit.get("checks"))) {
@@ -387,14 +388,14 @@ class SafetyPermitHttpIntegrationTest extends InMemoryHttpTestSupport {
                 fullConfirmBody(1, fullSatisfiedChecks()), technicianToken, "hold-key-0002", Map.of());
         assertThat(recovered.statusCode()).isEqualTo(200);
         Map<String, Object> version2 = map(json(recovered).get("permit"));
-        assertFields(version2, "version", 2, "result", "APPROVAL_REQUIRED");
+        JsonAssertions.assertFields(version2, "version", 2, "result", "APPROVAL_REQUIRED");
 
         HttpResponse<String> partialReview = postJson(reviewPath,
                 reviewBody(2, List.of(decision("shutdown_window", "approve", "同意"))),
                 supervisorToken, "hold-key-0003", Map.of());
         assertThat(partialReview.statusCode()).isEqualTo(200);
         Map<String, Object> version3 = map(json(partialReview).get("permit"));
-        assertFields(version3, "version", 3, "result", "APPROVAL_REQUIRED");
+        JsonAssertions.assertFields(version3, "version", 3, "result", "APPROVAL_REQUIRED");
         assertCheckFields(mapList(version3.get("checks")), "shutdown_window", "status", "approved");
         assertCheckFields(mapList(version3.get("checks")), "emergency_work_escalation", "status", "pending");
 
@@ -403,7 +404,7 @@ class SafetyPermitHttpIntegrationTest extends InMemoryHttpTestSupport {
                 supervisorToken, "hold-key-0004", Map.of());
         assertThat(release.statusCode()).isEqualTo(200);
         Map<String, Object> version4 = map(json(release).get("permit"));
-        assertFields(version4, "version", 4, "result", "RELEASE");
+        JsonAssertions.assertFields(version4, "version", 4, "result", "RELEASE");
 
         long returnedOrderId = seedOrder(700L, EQUIPMENT_B, "noise", "returned", technicianId, operatorId);
         String returnedConfirmPath = confirmPath(returnedOrderId);
@@ -437,7 +438,7 @@ class SafetyPermitHttpIntegrationTest extends InMemoryHttpTestSupport {
                 fullConfirmBody(2, fullSatisfiedChecks()), technicianToken, "returned-key-0003", Map.of());
         assertThat(resetConfirm.statusCode()).isEqualTo(200);
         Map<String, Object> resetPermit = map(json(resetConfirm).get("permit"));
-        assertFields(resetPermit, "version", 3, "result", "APPROVAL_REQUIRED");
+        JsonAssertions.assertFields(resetPermit, "version", 3, "result", "APPROVAL_REQUIRED");
         for (String code : FULL_APPROVAL) {
             assertCheckFields(mapList(resetPermit.get("checks")), code,
                     "status", "pending", "reviewed_by", null,
@@ -461,14 +462,14 @@ class SafetyPermitHttpIntegrationTest extends InMemoryHttpTestSupport {
         HttpResponse<String> created = postJson(confirmPath, cBody, technicianToken, "c-key-0002", Map.of());
         assertThat(created.statusCode()).isEqualTo(200);
         Map<String, Object> version1 = map(json(created).get("permit"));
-        assertFields(version1, "version", 1, "risk_level", "simplified", "result", "RELEASE");
+        JsonAssertions.assertFields(version1, "version", 1, "risk_level", "simplified", "result", "RELEASE");
         List<Map<String, Object>> checks = mapList(version1.get("checks"));
         assertThat(checks).hasSize(1);
         assertThat(checks.getFirst().keySet()).containsExactlyInAnyOrder(
                 "id", "permit_id", "check_code", "check_type", "required", "status",
                 "evidence", "submitted_by", "submitted_at", "reviewed_by", "reviewed_at",
                 "review_comment", "created_at", "updated_at");
-        assertFields(checks.getFirst(),
+        JsonAssertions.assertFields(checks.getFirst(),
                 "check_code", "loto", "check_type", "blocking",
                 "status", "satisfied", "evidence", "已挂牌");
 
@@ -955,23 +956,8 @@ class SafetyPermitHttpIntegrationTest extends InMemoryHttpTestSupport {
         return "/api/work-orders/" + workOrderId + "/safety-permits/review";
     }
 
-    private static void assertFields(Map<String, Object> map, Object... keyValues) {
-        for (int i = 0; i < keyValues.length; i += 2) {
-            String key = (String) keyValues[i];
-            Object expected = keyValues[i + 1];
-            Object actual = map.get(key);
-            if (expected == null) {
-                assertThat(actual).as(key).isNull();
-            } else if (expected instanceof Long expectedLong && actual instanceof Number actualNumber) {
-                assertThat(actualNumber.longValue()).as(key).isEqualTo(expectedLong);
-            } else {
-                assertThat(actual).as(key).isEqualTo(expected);
-            }
-        }
-    }
-
     private void assertCheckFields(List<Map<String, Object>> checks, String code, Object... keyValues) {
-        assertFields(checkByCode(checks, code), keyValues);
+        JsonAssertions.assertFields(checkByCode(checks, code), keyValues);
     }
 
     private void assertAuditIdentity(AuditEntry audit, long actorId, String actorRole,
@@ -1076,7 +1062,7 @@ class SafetyPermitHttpIntegrationTest extends InMemoryHttpTestSupport {
         HttpResponse<String> response = postJson("/api/work-orders",
                 jsonMapper.writeValueAsString(body), reporterToken, nextKey("setup-create"), Map.of());
         assertThat(response.statusCode()).isEqualTo(201);
-        return ((Number) json(response).get("work_order_id")).longValue();
+        return JsonAssertions.longValue(json(response), "work_order_id");
     }
 
     private long seedOrder(long id, long equipmentId, String faultTypeCode, String status,

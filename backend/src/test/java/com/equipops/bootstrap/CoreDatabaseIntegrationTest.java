@@ -26,6 +26,8 @@ import org.testcontainers.junit.jupiter.Testcontainers;
 import org.testcontainers.mysql.MySQLContainer;
 
 import com.equipops.testsupport.TestValues;
+import com.equipops.testsupport.JsonAssertions;
+import com.equipops.testsupport.JdbcRowAssertions;
 
 import tools.jackson.databind.json.JsonMapper;
 
@@ -135,13 +137,13 @@ class CoreDatabaseIntegrationTest {
         Map<String, Object> movement = jdbcTemplate.queryForMap(
                 "select m.*, p.part_code from stock_movement m "
                         + "join spare_part p on p.id = m.part_id");
-        long movementId = ((Number) movement.get("id")).longValue();
-        assertFields(movement, "part_code", "SP-OIL-001", "type", "receive", "note", "期初库存");
-        assertThat(((Number) movement.get("part_id")).longValue()).isEqualTo(oilPartId);
-        assertThat(movement.get("work_order_id")).isNull();
-        assertThat(movement.get("reservation_id")).isNull();
+        long movementId = JdbcRowAssertions.longValue(movement, "id");
+        JdbcRowAssertions.assertFields(movement, "part_code", "SP-OIL-001", "type", "receive", "note", "期初库存");
+        assertThat(JdbcRowAssertions.longValue(movement, "part_id")).isEqualTo(oilPartId);
+        assertThat(movement).containsEntry("work_order_id", null);
+        assertThat(movement).containsEntry("reservation_id", null);
         assertDecimal(movement.get("quantity"), "3.00");
-        assertThat(((Number) movement.get("operator_id")).longValue()).isEqualTo(storekeeperId);
+        assertThat(JdbcRowAssertions.longValue(movement, "operator_id")).isEqualTo(storekeeperId);
         assertThat(movement.get("created_at")).isNotNull();
         Map<String, Object> oilPart = jdbcTemplate.queryForMap(
                 "select * from spare_part where id = ?", oilPartId);
@@ -159,18 +161,18 @@ class CoreDatabaseIntegrationTest {
                 + "and quantity = 3.00 and note = '期初库存'", oilPartId)).isEqualTo(1);
         assertThat(filterMovements).isZero();
         Map<String, Object> audit = jdbcTemplate.queryForMap("select * from audit_log");
-        assertFields(audit, "action", "spare_part.received", "actor_role", "storekeeper",
+        JdbcRowAssertions.assertFields(audit, "action", "spare_part.received", "actor_role", "storekeeper",
                 "object_type", "spare_part");
-        assertThat(((Number) audit.get("actor_id")).longValue()).isEqualTo(storekeeperId);
-        assertThat(((Number) audit.get("object_id")).longValue()).isEqualTo(oilPartId);
-        assertThat(audit.get("trace_id")).isNull();
-        assertThat(audit.get("ip")).isNull();
+        assertThat(JdbcRowAssertions.longValue(audit, "actor_id")).isEqualTo(storekeeperId);
+        assertThat(JdbcRowAssertions.longValue(audit, "object_id")).isEqualTo(oilPartId);
+        assertThat(audit).containsEntry("trace_id", null);
+        assertThat(audit).containsEntry("ip", null);
         Map<String, Object> before = parseJson(audit.get("before"));
         Map<String, Object> after = parseJson(audit.get("after"));
-        assertFields(before, "on_hand_quantity", "0.00", "available_quantity", "0.00");
-        assertThat(((Number) after.get("part_id")).longValue()).isEqualTo(oilPartId);
-        assertThat(((Number) after.get("movement_id")).longValue()).isEqualTo(movementId);
-        assertFields(after, "quantity", "3.00", "note", "期初库存", "on_hand_quantity", "3.00",
+        JsonAssertions.assertFields(before, "on_hand_quantity", "0.00", "available_quantity", "0.00");
+        assertThat(JsonAssertions.longValue(after, "part_id")).isEqualTo(oilPartId);
+        assertThat(JsonAssertions.longValue(after, "movement_id")).isEqualTo(movementId);
+        JsonAssertions.assertFields(after, "quantity", "3.00", "note", "期初库存", "on_hand_quantity", "3.00",
                 "reserved_quantity", "0.00", "available_quantity", "3.00");
     }
 
@@ -312,13 +314,7 @@ class CoreDatabaseIntegrationTest {
     private void assertCounts(Object... tableAndExpected) {
         for (int index = 0; index < tableAndExpected.length; index += 2) {
             assertThat(count((String) tableAndExpected[index]))
-                    .isEqualTo(((Number) tableAndExpected[index + 1]).intValue());
-        }
-    }
-
-    private static void assertFields(Map<String, Object> map, Object... keyValues) {
-        for (int index = 0; index < keyValues.length; index += 2) {
-            assertThat(map.get((String) keyValues[index])).isEqualTo(keyValues[index + 1]);
+                    .isEqualTo(TestValues.integralInt(tableAndExpected[index + 1], "expected count"));
         }
     }
 
