@@ -3,9 +3,6 @@ package com.equipops.shared.config;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import java.math.BigDecimal;
-import java.net.URI;
-import java.net.http.HttpClient;
-import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.time.Clock;
 import java.time.Instant;
@@ -15,7 +12,6 @@ import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.context.TestConfiguration;
-import org.springframework.boot.test.web.server.LocalServerPort;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Import;
 import org.springframework.context.annotation.Primary;
@@ -23,11 +19,9 @@ import org.springframework.core.env.Environment;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 
-import com.equipops.shared.security.JwtTokenService;
 import com.equipops.shared.web.TraceIdFilter;
+import com.equipops.testsupport.HttpTestSupport;
 import com.equipops.testsupport.TestTransactionRunner;
-
-import tools.jackson.databind.json.JsonMapper;
 
 @SpringBootTest(
         webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT,
@@ -50,7 +44,7 @@ import tools.jackson.databind.json.JsonMapper;
                 "ALARM_API_KEY_PREVIOUS=old-alarm-key"
         })
 @Import(ApplicationContextSmokeTest.TestConfig.class)
-class ApplicationContextSmokeTest {
+class ApplicationContextSmokeTest extends HttpTestSupport {
 
     @TestConfiguration(proxyBeanMethods = false)
     static class TestConfig {
@@ -65,9 +59,6 @@ class ApplicationContextSmokeTest {
     record Sample(Instant occurredAt, BigDecimal quantity) {
     }
 
-    @LocalServerPort
-    private int port;
-
     @Autowired
     private Environment environment;
 
@@ -76,12 +67,6 @@ class ApplicationContextSmokeTest {
 
     @Autowired
     private Clock clock;
-
-    @Autowired
-    private JsonMapper jsonMapper;
-
-    @Autowired
-    private JwtTokenService jwtTokenService;
 
     @MockitoBean
     private JdbcTemplate jdbcTemplate;
@@ -119,7 +104,7 @@ class ApplicationContextSmokeTest {
 
     @Test
     void actuatorHealthRespondsWithTraceIdHeader() throws Exception {
-        HttpResponse<String> response = get("/actuator/health");
+        HttpResponse<String> response = get("/actuator/health", null);
 
         assertThat(response.statusCode()).isEqualTo(200);
         assertThat(response.headers().firstValue(TraceIdFilter.TRACE_ID_HEADER)).isPresent();
@@ -128,7 +113,7 @@ class ApplicationContextSmokeTest {
     @Test
     void unknownPathWithAuthenticationReturns404ErrorSkeletonWithTraceId() throws Exception {
         String token = jwtTokenService.issue(1L, "operator1", "operator", "workshop_1").value();
-        HttpResponse<String> response = get("/api/does-not-exist", "Bearer " + token);
+        HttpResponse<String> response = get("/api/does-not-exist", token);
 
         assertThat(response.statusCode()).isEqualTo(404);
         assertThat(response.headers().firstValue(TraceIdFilter.TRACE_ID_HEADER)).isPresent();
@@ -139,25 +124,12 @@ class ApplicationContextSmokeTest {
 
     @Test
     void unknownPathWithoutAuthenticationReturns401ErrorSkeletonWithTraceId() throws Exception {
-        HttpResponse<String> response = get("/api/does-not-exist");
+        HttpResponse<String> response = get("/api/does-not-exist", null);
 
         assertThat(response.statusCode()).isEqualTo(401);
         assertThat(response.headers().firstValue(TraceIdFilter.TRACE_ID_HEADER)).isPresent();
         String traceId = response.headers().firstValue(TraceIdFilter.TRACE_ID_HEADER).orElseThrow();
         assertThat(response.body()).contains("\"trace_id\":\"" + traceId + "\"");
         assertThat(response.body()).contains("\"code\":\"AUTH_INVALID_CREDENTIALS\"");
-    }
-
-    private HttpResponse<String> get(String path) throws Exception {
-        return get(path, null);
-    }
-
-    private HttpResponse<String> get(String path, String authorization) throws Exception {
-        HttpClient client = HttpClient.newHttpClient();
-        HttpRequest.Builder builder = HttpRequest.newBuilder(URI.create("http://localhost:" + port + path)).GET();
-        if (authorization != null) {
-            builder.header("Authorization", authorization);
-        }
-        return client.send(builder.build(), HttpResponse.BodyHandlers.ofString());
     }
 }

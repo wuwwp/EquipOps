@@ -26,6 +26,7 @@ import com.equipops.shared.idempotency.IdempotencyKeys;
 import com.equipops.shared.idempotency.IdempotencyRequest;
 import com.equipops.shared.idempotency.IdempotencyResult;
 import com.equipops.shared.idempotency.IdempotentCommandExecutor;
+import com.equipops.shared.web.IdempotentResponses;
 import com.equipops.shared.web.StrictRequestBody;
 import com.equipops.workorder.InvalidTransitionException;
 import com.equipops.workorder.WorkOrderActionService;
@@ -78,9 +79,7 @@ public class ReservationController {
                         return new CommandResult<>(201,
                                 ReservationTechnicianResponse.from(outcome.reservation()));
                     });
-            ResponseEntity.BodyBuilder builder = ResponseEntity.status(result.status());
-            result.headers().forEach(builder::header);
-            return builder.body(result.body());
+            return IdempotentResponses.toResponse(result);
         } catch (InvalidTransitionException exception) {
             workOrderActionService.recordTransitionRejected(
                     exception, new WorkOrderActor(actor.userId(), actor.role()), ip);

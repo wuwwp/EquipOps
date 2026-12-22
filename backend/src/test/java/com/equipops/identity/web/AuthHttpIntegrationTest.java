@@ -2,9 +2,6 @@ package com.equipops.identity.web;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
-import java.net.URI;
-import java.net.http.HttpClient;
-import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.time.Duration;
 import java.time.Instant;
@@ -19,7 +16,6 @@ import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.context.TestConfiguration;
-import org.springframework.boot.test.web.server.LocalServerPort;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Import;
 import org.springframework.context.annotation.Primary;
@@ -40,13 +36,12 @@ import org.springframework.web.bind.annotation.RestController;
 import com.equipops.shared.audit.AuditEntry;
 import com.equipops.shared.security.JwtKeyRing;
 import com.equipops.shared.security.Role;
+import com.equipops.testsupport.HttpTestSupport;
 import com.equipops.testsupport.InMemoryUserRepository;
 import com.equipops.testsupport.MutableClock;
 import com.equipops.testsupport.NoOpTransactionManager;
 import com.equipops.testsupport.RecordingAuditRecorder;
 import com.equipops.testsupport.TestTransactionRunner;
-
-import tools.jackson.databind.json.JsonMapper;
 
 @SpringBootTest(
         webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT,
@@ -57,17 +52,12 @@ import tools.jackson.databind.json.JsonMapper;
                 "JWT_SECRET=test-http-jwt-secret-at-least-32-bytes-long"
         })
 @Import({AuthHttpIntegrationTest.TestConfig.class, AuthHttpIntegrationTest.SupervisorOnlyController.class})
-class AuthHttpIntegrationTest {
+class AuthHttpIntegrationTest extends HttpTestSupport {
 
     private static final Instant T0 = Instant.parse("2026-12-17T01:00:00Z");
     private static final String PASSWORD = "DemoPass123";
     private static final String WRONG_PASSWORD = "WrongPass123";
     private static final String JWT_SECRET = "test-http-jwt-secret-at-least-32-bytes-long";
-
-    @LocalServerPort
-    private int port;
-
-    private final HttpClient httpClient = HttpClient.newHttpClient();
 
     @Autowired
     private MutableClock clock;
@@ -77,9 +67,6 @@ class AuthHttpIntegrationTest {
 
     @Autowired
     private RecordingAuditRecorder audits;
-
-    @Autowired
-    private JsonMapper jsonMapper;
 
     @Autowired
     private JwtDecoder jwtDecoder;
@@ -96,10 +83,7 @@ class AuthHttpIntegrationTest {
     @Test
     void loginSuccessReturnsContractResponseSecurityHeadersAndMeWorks() throws Exception {
         long userId = users.addUser("http_ok", "演示维修工", PASSWORD, Role.TECHNICIAN, "workshop_1", true);
-
-        HttpResponse<String> login = postJson("/api/auth/login",
-                "{\"username\":\"http_ok\",\"password\":\"" + PASSWORD + "\"}", Map.of());
-
+        HttpResponse<String> login = postLogin(credentials("http_ok", PASSWORD), Map.of());
         assertThat(login.statusCode()).isEqualTo(200);
         assertThat(login.headers().firstValue("Content-Type")).hasValueSatisfying(
                 value -> assertThat(value).startsWith("application/json"));
@@ -108,113 +92,86 @@ class AuthHttpIntegrationTest {
         assertThat(login.headers().firstValue("X-Content-Type-Options")).contains("nosniff");
         assertThat(login.headers().firstValue("X-Frame-Options")).contains("DENY");
         assertThat(login.headers().firstValue("Referrer-Policy")).isPresent();
-
         Map<String, Object> body = json(login);
         assertThat(body.keySet()).containsExactlyInAnyOrder("access_token", "token_type", "expires_in", "user");
-        assertThat(body.get("token_type")).isEqualTo("Bearer");
-        assertThat(((Number) body.get("expires_in")).intValue()).isEqualTo(1800);
-        String token = (String) body.get("access_token");
+        assertFields(body, "token_type", "Bearer");
+        assertThat(intValue(body, "expires_in")).isEqualTo(1800);
+        String token = stringValue(body, "access_token");
         assertThat(token).isNotBlank();
-
-        @SuppressWarnings("unchecked")
-        Map<String, Object> user = (Map<String, Object>) body.get("user");
+        Map<String, Object> user = map(body.get("user"));
         assertThat(user.keySet()).containsExactlyInAnyOrder("id", "username", "display_name", "role", "workshop");
-        assertThat(((Number) user.get("id")).longValue()).isEqualTo(userId);
-        assertThat(user.get("username")).isEqualTo("http_ok");
-        assertThat(user.get("display_name")).isEqualTo("演示维修工");
-        assertThat(user.get("role")).isEqualTo("technician");
-        assertThat(user.get("workshop")).isEqualTo("workshop_1");
-
+        assertThat(longValue(user, "id")).isEqualTo(userId);
+        assertFields(user, "username", "http_ok", "display_name", "演示维修工",
+                "role", "technician", "workshop", "workshop_1");
         Jwt jwt = jwtDecoder.decode(token);
         assertThat(jwt.getHeaders()).containsEntry("alg", "HS256");
         assertThat(jwt.getClaimAsString("role")).isEqualTo("technician");
         assertThat(jwt.getClaims()).doesNotContainKey("roles");
         assertThat(jwt.getSubject()).isEqualTo(Long.toString(userId));
-
-        HttpResponse<String> me = get("/api/auth/me", token, Map.of());
+        HttpResponse<String> me = get("/api/auth/me", token);
         assertThat(me.statusCode()).isEqualTo(200);
         assertThat(me.headers().firstValue("Set-Cookie")).isEmpty();
         Map<String, Object> meBody = json(me);
         assertThat(meBody.keySet()).containsExactlyInAnyOrder("id", "username", "display_name", "role", "workshop");
-        assertThat(meBody.get("username")).isEqualTo("http_ok");
-        assertThat(meBody.get("display_name")).isEqualTo("演示维修工");
-        assertThat(meBody.get("role")).isEqualTo("technician");
-        assertThat(meBody.get("workshop")).isEqualTo("workshop_1");
+        assertFields(meBody, "username", "http_ok", "display_name", "演示维修工",
+                "role", "technician", "workshop", "workshop_1");
     }
 
     @Test
     void loginFailureBoundaryLockAuditAndExpiryWorkThroughHttp() throws Exception {
         long userId = users.addUser("http_lock", "锁定用户", PASSWORD, Role.OPERATOR, "workshop_1", true);
-
         for (int attempt = 1; attempt <= 4; attempt++) {
-            HttpResponse<String> response = postJson("/api/auth/login",
-                    "{\"username\":\"http_lock\",\"password\":\"" + WRONG_PASSWORD + "\"}", Map.of());
-            assertUnauthorizedEnvelope(response);
+            assertUnauthorizedEnvelope(postLogin(credentials("http_lock", WRONG_PASSWORD), Map.of()));
         }
-
-        HttpResponse<String> fifth = postJson("/api/auth/login",
-                "{\"username\":\"http_lock\",\"password\":\"" + WRONG_PASSWORD + "\"}",
+        HttpResponse<String> fifth = postLogin(credentials("http_lock", WRONG_PASSWORD),
                 Map.of("X-Trace-Id", "trace-lock-0001"));
         assertUnauthorizedEnvelope(fifth);
         assertThat(fifth.headers().firstValue("X-Trace-Id")).contains("trace-lock-0001");
         assertThat(json(fifth).get("trace_id")).isEqualTo("trace-lock-0001");
-
-        assertThat(users.findById(userId).orElseThrow().failedLoginCount()).isEqualTo(5);
-        assertThat(users.findById(userId).orElseThrow().lockedUntil()).isEqualTo(T0.plusSeconds(900));
+        assertAccountState(userId, 5, T0.plusSeconds(900));
         AuditEntry fifthAudit = audits.entries().get(4);
-        assertThat(fifthAudit.action()).isEqualTo("auth.login_failed");
-        assertThat(fifthAudit.objectType()).isEqualTo("user");
-        assertThat(fifthAudit.objectId()).isEqualTo(userId);
-        assertThat(fifthAudit.traceId()).isEqualTo("trace-lock-0001");
+        assertThat(fifthAudit).extracting(AuditEntry::action, AuditEntry::objectType,
+                        AuditEntry::objectId, AuditEntry::traceId)
+                .containsExactly("auth.login_failed", "user", userId, "trace-lock-0001");
         assertThat(fifthAudit.after())
                 .containsEntry("failed_login_count", 5)
                 .containsEntry("locked_until", "2026-12-17T01:15:00Z");
-
-        HttpResponse<String> sixth = postJson("/api/auth/login",
-                "{\"username\":\"http_lock\",\"password\":\"" + PASSWORD + "\"}", Map.of());
+        HttpResponse<String> sixth = postLogin(credentials("http_lock", PASSWORD), Map.of());
         assertThat(sixth.statusCode()).isEqualTo(429);
         assertThat(sixth.headers().firstValue("Retry-After")).contains("900");
         Map<String, Object> sixthBody = json(sixth);
         assertThat(sixthBody.get("code")).isEqualTo("AUTH_ACCOUNT_LOCKED");
         assertTraceEnvelope(sixth, sixthBody);
         assertThat(audits.entries().get(5).after()).containsEntry("reason", "account_locked");
-
         clock.advance(Duration.ofMinutes(15));
-        HttpResponse<String> afterExpiry = postJson("/api/auth/login",
-                "{\"username\":\"http_lock\",\"password\":\"" + PASSWORD + "\"}", Map.of());
+        HttpResponse<String> afterExpiry = postLogin(credentials("http_lock", PASSWORD), Map.of());
         assertThat(afterExpiry.statusCode()).isEqualTo(200);
-        assertThat(users.findById(userId).orElseThrow().failedLoginCount()).isZero();
-        assertThat(users.findById(userId).orElseThrow().lockedUntil()).isNull();
+        assertAccountState(userId, 0, null);
         assertThat(users.lastLoginAt(userId)).contains(T0.plusSeconds(900));
     }
 
     @Test
     void rateLimitReturns429WithRetryAfterAndNoAuditAfterTenAttempts() throws Exception {
         users.addUser("http_rate", "限流用户", PASSWORD, Role.STOREKEEPER, null, true);
-        String wrongBody = "{\"username\":\"http_rate\",\"password\":\"" + WRONG_PASSWORD + "\"}";
-
+        String wrongBody = credentials("http_rate", WRONG_PASSWORD);
         for (int attempt = 1; attempt <= 5; attempt++) {
-            assertUnauthorizedEnvelope(postJson("/api/auth/login", wrongBody, Map.of()));
+            assertUnauthorizedEnvelope(postLogin(wrongBody, Map.of()));
         }
         for (int attempt = 6; attempt <= 10; attempt++) {
-            HttpResponse<String> locked = postJson("/api/auth/login", wrongBody, Map.of());
+            HttpResponse<String> locked = postLogin(wrongBody, Map.of());
             assertThat(locked.statusCode()).isEqualTo(429);
             assertThat(json(locked).get("code")).isEqualTo("AUTH_ACCOUNT_LOCKED");
         }
         int auditsBeforeRateLimit = audits.entries().size();
-
-        HttpResponse<String> rateLimited = postJson("/api/auth/login",
-                "{\"username\":\"http_rate\",\"password\":\"" + PASSWORD + "\"}", Map.of());
+        HttpResponse<String> rateLimited = postLogin(credentials("http_rate", PASSWORD), Map.of());
         assertThat(rateLimited.statusCode()).isEqualTo(429);
         assertThat(rateLimited.headers().firstValue("Retry-After")).contains("60");
         Map<String, Object> rateLimitedBody = json(rateLimited);
         assertThat(rateLimitedBody.get("code")).isEqualTo("AUTH_RATE_LIMITED");
         assertTraceEnvelope(rateLimited, rateLimitedBody);
         assertThat(audits.entries()).hasSize(auditsBeforeRateLimit);
-
         clock.advance(Duration.ofMinutes(1));
-        HttpResponse<String> afterWindow = postJson("/api/auth/login",
-                "{\"username\":\"http_rate\",\"password\":\"" + PASSWORD + "\"}", Map.of());
+        HttpResponse<String> afterWindow = postLogin(credentials("http_rate", PASSWORD), Map.of());
         assertThat(afterWindow.statusCode()).isEqualTo(429);
         assertThat(afterWindow.headers().firstValue("Retry-After")).contains("840");
         assertThat(json(afterWindow).get("code")).isEqualTo("AUTH_ACCOUNT_LOCKED");
@@ -223,19 +180,13 @@ class AuthHttpIntegrationTest {
     @Test
     void invalidLoginRequestsReturn400ValidationErrorEnvelope() throws Exception {
         List<String> invalidBodies = List.of(
-                "{\"username\":\"BadUser\",\"password\":\"" + PASSWORD + "\"}",
-                "{\"username\":\"http_ok\",\"password\":\"short\"}",
+                credentials("BadUser", PASSWORD),
+                credentials("http_ok", "short"),
                 "{\"username\":\"http_ok\",\"password\":\"" + PASSWORD + "\",\"extra\":true}",
                 "{\"username\":\"http_ok\"}",
                 "{");
-
         for (String invalidBody : invalidBodies) {
-            HttpResponse<String> response = postJson("/api/auth/login", invalidBody, Map.of());
-            assertThat(response.statusCode()).as(invalidBody).isEqualTo(400);
-            Map<String, Object> body = json(response);
-            assertThat(body.get("code")).isEqualTo("VALIDATION_ERROR");
-            assertThat(body).containsKeys("message", "details", "trace_id");
-            assertTraceEnvelope(response, body);
+            assertErrorEnvelope(postLogin(invalidBody, Map.of()), 400, "VALIDATION_ERROR");
         }
         assertThat(users.findByUsernameForUpdate("http_ok")).isEmpty();
     }
@@ -244,31 +195,23 @@ class AuthHttpIntegrationTest {
     void missingInvalidTamperedWrongIssuerAndWrongAudienceTokensReturn401Envelope() throws Exception {
         long userId = users.addUser("http_token", "令牌用户", PASSWORD, Role.OPERATOR, "workshop_1", true);
         String validToken = loginToken("http_token", PASSWORD);
-
-        HttpResponse<String> noToken = get("/api/auth/me", null, Map.of());
+        HttpResponse<String> noToken = get("/api/auth/me", null);
         assertUnauthorizedEnvelope(noToken);
         assertThat(noToken.headers().firstValue("Set-Cookie")).isEmpty();
-
-        HttpResponse<String> invalidToken = get("/api/auth/me", "not-a-jwt", Map.of());
-        assertUnauthorizedEnvelope(invalidToken);
-
+        assertUnauthorizedEnvelope(get("/api/auth/me", "not-a-jwt"));
         String tampered = validToken.substring(0, validToken.length() - 1)
                 + (validToken.endsWith("a") ? "b" : "a");
-        assertUnauthorizedEnvelope(get("/api/auth/me", tampered, Map.of()));
-
+        assertUnauthorizedEnvelope(get("/api/auth/me", tampered));
         String wrongIssuer = signedToken(userId, "http_token", "operator", "workshop_1",
                 "someone-else", "equipops-api", T0, T0.plusSeconds(1800));
-        assertUnauthorizedEnvelope(get("/api/auth/me", wrongIssuer, Map.of()));
-
+        assertUnauthorizedEnvelope(get("/api/auth/me", wrongIssuer));
         String wrongAudience = signedToken(userId, "http_token", "operator", "workshop_1",
                 "equipops", "other-api", T0, T0.plusSeconds(1800));
-        assertUnauthorizedEnvelope(get("/api/auth/me", wrongAudience, Map.of()));
-
+        assertUnauthorizedEnvelope(get("/api/auth/me", wrongAudience));
         String expired = signedToken(userId, "http_token", "operator", "workshop_1",
                 "equipops", "equipops-api", T0.minusSeconds(3600), T0.minusSeconds(61));
-        assertUnauthorizedEnvelope(get("/api/auth/me", expired, Map.of()));
-
-        HttpResponse<String> valid = get("/api/auth/me", validToken, Map.of());
+        assertUnauthorizedEnvelope(get("/api/auth/me", expired));
+        HttpResponse<String> valid = get("/api/auth/me", validToken);
         assertThat(valid.statusCode()).isEqualTo(200);
     }
 
@@ -278,19 +221,11 @@ class AuthHttpIntegrationTest {
         users.addUser("http_supervisor", "主管", PASSWORD, Role.SUPERVISOR, null, true);
         String operatorToken = loginToken("http_operator", PASSWORD);
         String supervisorToken = loginToken("http_supervisor", PASSWORD);
-
-        HttpResponse<String> forbidden = get("/test/supervisor-only", operatorToken, Map.of());
-        assertThat(forbidden.statusCode()).isEqualTo(403);
-        Map<String, Object> forbiddenBody = json(forbidden);
-        assertThat(forbiddenBody.get("code")).isEqualTo("FORBIDDEN");
-        assertThat(forbiddenBody).containsKeys("message", "details", "trace_id");
-        assertTraceEnvelope(forbidden, forbiddenBody);
-
-        HttpResponse<String> allowed = get("/test/supervisor-only", supervisorToken, Map.of());
+        assertErrorEnvelope(get("/test/supervisor-only", operatorToken), 403, "FORBIDDEN");
+        HttpResponse<String> allowed = get("/test/supervisor-only", supervisorToken);
         assertThat(allowed.statusCode()).isEqualTo(200);
         assertThat(allowed.body()).isEqualTo("{\"ok\":true}");
-
-        HttpResponse<String> supervisorMe = get("/api/auth/me", supervisorToken, Map.of());
+        HttpResponse<String> supervisorMe = get("/api/auth/me", supervisorToken);
         assertThat(supervisorMe.statusCode()).isEqualTo(200);
         Map<String, Object> supervisorBody = json(supervisorMe);
         assertThat(supervisorBody).containsKey("workshop");
@@ -302,14 +237,7 @@ class AuthHttpIntegrationTest {
     void authenticatedUnknownPathReturns404NotFoundEnvelope() throws Exception {
         users.addUser("http_missing", "资源用户", PASSWORD, Role.STOREKEEPER, null, true);
         String token = loginToken("http_missing", PASSWORD);
-
-        HttpResponse<String> response = get("/api/does-not-exist", token, Map.of());
-
-        assertThat(response.statusCode()).isEqualTo(404);
-        Map<String, Object> body = json(response);
-        assertThat(body.get("code")).isEqualTo("NOT_FOUND");
-        assertThat(body).containsKeys("message", "details", "trace_id");
-        assertTraceEnvelope(response, body);
+        assertErrorEnvelope(get("/api/does-not-exist", token), 404, "NOT_FOUND");
     }
 
     @Test
@@ -318,38 +246,39 @@ class AuthHttpIntegrationTest {
         users.addUser("me_technician", "维修工", PASSWORD, Role.TECHNICIAN, "workshop_1", true);
         users.addUser("me_supervisor", "主管", PASSWORD, Role.SUPERVISOR, null, true);
         users.addUser("me_storekeeper", "备件员", PASSWORD, Role.STOREKEEPER, null, true);
-        Map<String, String> expectedWorkshop = Map.of(
-                "me_operator", "workshop_1",
-                "me_technician", "workshop_1",
-                "me_supervisor", "",
-                "me_storekeeper", "");
-        Map<String, String> expectedRole = Map.of(
-                "me_operator", "operator",
-                "me_technician", "technician",
-                "me_supervisor", "supervisor",
-                "me_storekeeper", "storekeeper");
-        for (String username : expectedRole.keySet()) {
+        Map<String, String[]> expected = Map.of(
+                "me_operator", new String[] {"operator", "workshop_1"},
+                "me_technician", new String[] {"technician", "workshop_1"},
+                "me_supervisor", new String[] {"supervisor", ""},
+                "me_storekeeper", new String[] {"storekeeper", ""});
+        for (String username : expected.keySet()) {
             String token = loginToken(username, PASSWORD);
-            HttpResponse<String> me = get("/api/auth/me", token, Map.of());
+            HttpResponse<String> me = get("/api/auth/me", token);
             assertThat(me.statusCode()).as(username).isEqualTo(200);
             Map<String, Object> body = json(me);
             assertThat(body.keySet()).containsExactlyInAnyOrder(
                     "id", "username", "display_name", "role", "workshop");
-            assertThat(body.get("username")).isEqualTo(username);
-            assertThat(body.get("role")).isEqualTo(expectedRole.get(username));
-            if (expectedWorkshop.get(username).isEmpty()) {
+            assertFields(body, "username", username, "role", expected.get(username)[0]);
+            if (expected.get(username)[1].isEmpty()) {
                 assertThat(body.get("workshop")).isNull();
             } else {
-                assertThat(body.get("workshop")).isEqualTo(expectedWorkshop.get(username));
+                assertThat(body.get("workshop")).isEqualTo(expected.get(username)[1]);
             }
         }
     }
 
     private String loginToken(String username, String password) throws Exception {
-        HttpResponse<String> login = postJson("/api/auth/login",
-                "{\"username\":\"" + username + "\",\"password\":\"" + password + "\"}", Map.of());
+        HttpResponse<String> login = postLogin(credentials(username, password), Map.of());
         assertThat(login.statusCode()).isEqualTo(200);
-        return (String) json(login).get("access_token");
+        return stringValue(json(login), "access_token");
+    }
+
+    private HttpResponse<String> postLogin(String body, Map<String, String> headers) throws Exception {
+        return postJson("/api/auth/login", body, headers, null);
+    }
+
+    private static String credentials(String username, String password) {
+        return "{\"username\":\"" + username + "\",\"password\":\"" + password + "\"}";
     }
 
     private String signedToken(long userId, String username, String role, String workshop,
@@ -370,32 +299,12 @@ class AuthHttpIntegrationTest {
         return encoder.encode(JwtEncoderParameters.from(builder.build())).getTokenValue();
     }
 
-    private HttpResponse<String> postJson(String path, String body, Map<String, String> headers) throws Exception {
-        HttpRequest.Builder builder = HttpRequest.newBuilder(URI.create("http://localhost:" + port + path))
-                .header("Content-Type", "application/json")
-                .POST(HttpRequest.BodyPublishers.ofString(body));
-        headers.forEach(builder::header);
-        return httpClient.send(builder.build(), HttpResponse.BodyHandlers.ofString());
-    }
-
-    private HttpResponse<String> get(String path, String bearerToken, Map<String, String> headers) throws Exception {
-        HttpRequest.Builder builder = HttpRequest.newBuilder(URI.create("http://localhost:" + port + path)).GET();
-        if (bearerToken != null) {
-            builder.header("Authorization", "Bearer " + bearerToken);
-        }
-        headers.forEach(builder::header);
-        return httpClient.send(builder.build(), HttpResponse.BodyHandlers.ofString());
-    }
-
-    @SuppressWarnings("unchecked")
-    private Map<String, Object> json(HttpResponse<String> response) {
-        return jsonMapper.readValue(response.body(), Map.class);
-    }
-
     private void assertUnauthorizedEnvelope(HttpResponse<String> response) {
-        assertThat(response.statusCode()).isEqualTo(401);
-        Map<String, Object> body = json(response);
-        assertThat(body.get("code")).isEqualTo("AUTH_INVALID_CREDENTIALS");
+        assertErrorEnvelope(response, 401, "AUTH_INVALID_CREDENTIALS");
+    }
+
+    private void assertErrorEnvelope(HttpResponse<String> response, int status, String code) {
+        Map<String, Object> body = assertError(response, status, code);
         assertThat(body).containsKeys("message", "details", "trace_id");
         assertTraceEnvelope(response, body);
     }
@@ -408,6 +317,17 @@ class AuthHttpIntegrationTest {
         assertThat((String) body.get("message")).isNotBlank();
     }
 
+    private void assertAccountState(long userId, int failedLoginCount, Instant lockedUntil) {
+        assertThat(users.findById(userId).orElseThrow().failedLoginCount()).isEqualTo(failedLoginCount);
+        assertThat(users.findById(userId).orElseThrow().lockedUntil()).isEqualTo(lockedUntil);
+    }
+
+    private static void assertFields(Map<String, Object> map, Object... keyValues) {
+        for (int index = 0; index < keyValues.length; index += 2) {
+            assertThat(map.get((String) keyValues[index])).isEqualTo(keyValues[index + 1]);
+        }
+    }
+
     @TestConfiguration(proxyBeanMethods = false)
     static class TestConfig {
 
@@ -416,24 +336,20 @@ class AuthHttpIntegrationTest {
         MutableClock mutableClock() {
             return new MutableClock(T0, ZoneOffset.UTC);
         }
-
         @Bean
         @Primary
         InMemoryUserRepository inMemoryUserRepository() {
             return new InMemoryUserRepository();
         }
-
         @Bean
         @Primary
         RecordingAuditRecorder recordingAuditRecorder() {
             return new RecordingAuditRecorder();
         }
-
         @Bean
         PlatformTransactionManager platformTransactionManager() {
             return new NoOpTransactionManager();
         }
-
         @Bean
         @Primary
         TestTransactionRunner testTransactionRunner() {

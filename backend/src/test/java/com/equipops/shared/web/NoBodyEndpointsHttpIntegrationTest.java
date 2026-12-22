@@ -5,48 +5,24 @@ import static org.assertj.core.api.Assertions.assertThat;
 import java.io.ByteArrayInputStream;
 import java.math.BigDecimal;
 import java.net.URI;
-import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.nio.charset.StandardCharsets;
-import java.time.Instant;
-import java.time.LocalDate;
-import java.time.ZoneOffset;
 import java.util.List;
-import java.util.Map;
 
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
-import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
-import org.springframework.boot.test.context.TestConfiguration;
-import org.springframework.boot.test.web.server.LocalServerPort;
-import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Import;
-import org.springframework.context.annotation.Primary;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 
-import com.equipops.catalog.CatalogRepository.EquipmentRecord;
 import com.equipops.shared.canonical.HashService;
 import com.equipops.shared.idempotency.IdempotencyRecord;
-import com.equipops.shared.security.JwtTokenService;
 import com.equipops.shared.security.Role;
-import com.equipops.testsupport.InMemoryCatalogRepository;
-import com.equipops.testsupport.InMemoryDowntimeRepository;
-import com.equipops.testsupport.InMemoryIdempotencyStore;
-import com.equipops.testsupport.InMemoryIntakeRepository;
-import com.equipops.testsupport.InMemoryInventoryRepository;
-import com.equipops.testsupport.InMemoryPermitRepository;
-import com.equipops.testsupport.InMemoryRepairRepository;
-import com.equipops.testsupport.InMemoryUserRepository;
-import com.equipops.testsupport.InMemoryWorkOrderRepository;
-import com.equipops.testsupport.MutableClock;
-import com.equipops.testsupport.RecordingAuditRecorder;
-import com.equipops.testsupport.TestTransactionRunner;
+import com.equipops.testsupport.InMemoryHttpTestSupport;
+import com.equipops.testsupport.QueryIntegrationTestConfig;
 import com.equipops.workorder.WorkOrderRepository.WorkOrderRecord;
-
-import tools.jackson.databind.json.JsonMapper;
 
 @SpringBootTest(
         webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT,
@@ -56,43 +32,10 @@ import tools.jackson.databind.json.JsonMapper;
                         + "com.baomidou.mybatisplus.autoconfigure.MybatisPlusAutoConfiguration",
                 "JWT_SECRET=test-no-body-jwt-secret-at-least-32-bytes"
         })
-@Import(NoBodyEndpointsHttpIntegrationTest.TestConfig.class)
-class NoBodyEndpointsHttpIntegrationTest {
+@Import(QueryIntegrationTestConfig.class)
+class NoBodyEndpointsHttpIntegrationTest extends InMemoryHttpTestSupport {
 
-    private static final Instant T0 = Instant.parse("2026-12-17T01:00:00Z");
     private static final long EQUIPMENT_ID = 100L;
-
-    @LocalServerPort
-    private int port;
-
-    private final HttpClient httpClient = HttpClient.newHttpClient();
-
-    @Autowired
-    private MutableClock clock;
-
-    @Autowired
-    private InMemoryCatalogRepository catalogRepository;
-
-    @Autowired
-    private InMemoryUserRepository userRepository;
-
-    @Autowired
-    private InMemoryWorkOrderRepository workOrderRepository;
-
-    @Autowired
-    private InMemoryInventoryRepository inventoryRepository;
-
-    @Autowired
-    private InMemoryRepairRepository repairRepository;
-
-    @Autowired
-    private InMemoryIdempotencyStore idempotencyStore;
-
-    @Autowired
-    private JwtTokenService jwtTokenService;
-
-    @Autowired
-    private JsonMapper jsonMapper;
 
     @MockitoBean
     private JdbcTemplate jdbcTemplate;
@@ -106,26 +49,15 @@ class NoBodyEndpointsHttpIntegrationTest {
 
     @BeforeEach
     void resetData() {
-        clock.setInstant(T0);
-        catalogRepository.clear();
-        userRepository.clear();
-        workOrderRepository.clear();
-        inventoryRepository.clear();
-        repairRepository.clear();
-        idempotencyStore.clear();
+        resetInMemoryBackend();
 
-        long operatorId = userRepository.addUser(
-                "operator1", "演示操作工", "DemoPass123", Role.OPERATOR, "workshop_1", true);
-        technicianId = userRepository.addUser(
-                "technician1", "演示维修工", "DemoPass123", Role.TECHNICIAN, "workshop_1", true);
-        supervisorId = userRepository.addUser(
-                "supervisor1", "演示维修主管", "DemoPass123", Role.SUPERVISOR, null, true);
+        long operatorId = addUser("operator1", "演示操作工", Role.OPERATOR, "workshop_1");
+        technicianId = addUser("technician1", "演示维修工", Role.TECHNICIAN, "workshop_1");
+        supervisorId = addUser("supervisor1", "演示维修主管", Role.SUPERVISOR, null);
         technicianToken = token(technicianId, "technician1", Role.TECHNICIAN, "workshop_1");
         supervisorToken = token(supervisorId, "supervisor1", Role.SUPERVISOR, null);
 
-        catalogRepository.addEquipment(new EquipmentRecord(
-                EQUIPMENT_ID, "CP-01-001", "1号空压机", "air_compressor", "workshop_1",
-                "动力站房", "A", "running", LocalDate.of(2024, 1, 15), T0, T0));
+        catalogRepository.addEquipment(equipment(EQUIPMENT_ID, "CP-01-001", "1号空压机", "A"));
 
         seedOrder(500L, "assigned", technicianId, operatorId);
         seedOrder(501L, "in_progress", technicianId, operatorId);
@@ -147,12 +79,7 @@ class NoBodyEndpointsHttpIntegrationTest {
     @Test
     void nonEmptyRawBytesOnAllFourNoBodyEndpointsReturn400ValidationErrorRegardlessOfContentType()
             throws Exception {
-        List<NoBodyEndpoint> endpoints = List.of(
-                new NoBodyEndpoint("accept", "/api/work-orders/500/accept", technicianToken),
-                new NoBodyEndpoint("submit", "/api/work-orders/501/submit-acceptance", technicianToken),
-                new NoBodyEndpoint("close", "/api/work-orders/502/close", supervisorToken),
-                new NoBodyEndpoint("release", "/api/reservations/" + reservationId + "/release",
-                        supervisorToken));
+        List<NoBodyEndpoint> endpoints = noBodyEndpoints();
         List<BodyVariant> variants = List.of(
                 new BodyVariant("missing-ct", null, "{}"),
                 new BodyVariant("text-plain", "text/plain", "{}"),
@@ -165,22 +92,12 @@ class NoBodyEndpointsHttpIntegrationTest {
                 String key = "nobody-" + endpoint.name() + "-" + variant.name() + "-" + (++sequence);
                 int claimsBefore = idempotencyStore.claimCalls();
                 int ordersBefore = workOrderRepository.allOrders().size();
-                int auditsBefore = auditLogSize();
+                int auditsBefore = auditRecorderSize();
                 HttpResponse<String> response = sendRaw(
                         endpoint.path(), variant.body(), variant.contentType(), endpoint.token(), key);
-                assertThat(response.statusCode())
-                        .as("%s %s", endpoint.name(), variant.name())
-                        .isEqualTo(400);
-                assertThat(json(response).get("code"))
-                        .as("%s %s", endpoint.name(), variant.name())
-                        .isEqualTo("VALIDATION_ERROR");
-                assertThat(idempotencyStore.claimCalls()).isEqualTo(claimsBefore);
-                assertThat(idempotencyStore.allRecords())
-                        .noneMatch(record -> record.idempotencyKey().equals(key));
+                assertRejected(endpoint.name() + " " + variant.name(), response, key, claimsBefore);
                 assertThat(workOrderRepository.allOrders()).hasSize(ordersBefore);
-                assertThat(inventoryRepository.findReservationById(reservationId).orElseThrow().status())
-                        .isEqualTo("active");
-                assertThat(auditLogSize()).isEqualTo(auditsBefore);
+                assertNoSideEffects(auditsBefore);
             }
         }
     }
@@ -188,12 +105,7 @@ class NoBodyEndpointsHttpIntegrationTest {
     @Test
     void formMultipartChunkedAndMalformedBodiesOnAllFourNoBodyEndpointsReturn400BeforeClaim()
             throws Exception {
-        List<NoBodyEndpoint> endpoints = List.of(
-                new NoBodyEndpoint("accept", "/api/work-orders/500/accept", technicianToken),
-                new NoBodyEndpoint("submit", "/api/work-orders/501/submit-acceptance", technicianToken),
-                new NoBodyEndpoint("close", "/api/work-orders/502/close", supervisorToken),
-                new NoBodyEndpoint("release", "/api/reservations/" + reservationId + "/release",
-                        supervisorToken));
+        List<NoBodyEndpoint> endpoints = noBodyEndpoints();
         String multipartEmptyFile = "--EquipOpsBoundary\r\n"
                 + "Content-Disposition: form-data; name=\"file\"; filename=\"empty.txt\"\r\n"
                 + "Content-Type: text/plain\r\n\r\n\r\n"
@@ -219,25 +131,13 @@ class NoBodyEndpointsHttpIntegrationTest {
             for (RawBodyCase variant : cases) {
                 String key = "nobody-raw-" + endpoint.name() + "-" + variant.name() + "-" + (++sequence);
                 int claimsBefore = idempotencyStore.claimCalls();
-                int auditsBefore = auditLogSize();
+                int auditsBefore = auditRecorderSize();
                 HttpResponse<String> response = sendStreamBody(
                         endpoint.path(), variant.body(), variant.contentType(),
                         endpoint.token(), key, variant.chunked());
-                assertThat(response.statusCode())
-                        .as("%s %s", endpoint.name(), variant.name())
-                        .isEqualTo(400);
-                assertThat(json(response).get("code"))
-                        .as("%s %s", endpoint.name(), variant.name())
-                        .isEqualTo("VALIDATION_ERROR");
-                assertThat(idempotencyStore.claimCalls())
-                        .as("%s %s", endpoint.name(), variant.name())
-                        .isEqualTo(claimsBefore);
-                assertThat(idempotencyStore.allRecords())
-                        .noneMatch(record -> record.idempotencyKey().equals(key));
+                assertRejected(endpoint.name() + " " + variant.name(), response, key, claimsBefore);
                 assertThat(orderStatuses()).isEqualTo(orderStatusesBefore);
-                assertThat(inventoryRepository.findReservationById(reservationId).orElseThrow().status())
-                        .isEqualTo("active");
-                assertThat(auditLogSize()).isEqualTo(auditsBefore);
+                assertNoSideEffects(auditsBefore);
             }
         }
     }
@@ -278,28 +178,18 @@ class NoBodyEndpointsHttpIntegrationTest {
                     NoBodyEndpoint endpoint = noBodyEndpoints().get(endpointIndex);
                     String key = "zero-hostile-" + mode.name() + "-" + contentType.name()
                             + "-" + endpoint.name() + "-" + (++sequence);
-                    HttpResponse<String> first = mode.chunked()
-                            ? sendStreamBody(endpoint.path(), "", contentType.value(),
-                                    endpoint.token(), key, true)
-                            : sendRaw(endpoint.path(), "", contentType.value(),
-                                    endpoint.token(), key);
+                    HttpResponse<String> first = sendEmptyBody(
+                            endpoint, contentType.value(), key, mode.chunked());
                     assertThat(first.statusCode())
                             .as("%s %s %s", endpoint.name(), mode.name(), contentType.name())
                             .isEqualTo(200);
                     assertThat(first.headers().firstValue("Idempotent-Replay")).isEmpty();
-                    IdempotencyRecord record = idempotencyStore.allRecords().stream()
-                            .filter(item -> item.idempotencyKey().equals(key))
-                            .findFirst().orElseThrow();
-                    assertThat(record.requestHash()).isEqualTo(
-                            HashService.requestHash("POST", endpoint.path(), null, null));
+                    assertRequestHashRecorded(key, endpoint.path());
                     assertApplied(endpoint);
                     int auditsAfterFirst = auditRecorderSize();
 
-                    HttpResponse<String> replay = mode.chunked()
-                            ? sendStreamBody(endpoint.path(), "", contentType.value(),
-                                    endpoint.token(), key, true)
-                            : sendRaw(endpoint.path(), "", contentType.value(),
-                                    endpoint.token(), key);
+                    HttpResponse<String> replay = sendEmptyBody(
+                            endpoint, contentType.value(), key, mode.chunked());
                     assertThat(replay.statusCode())
                             .as("%s %s %s replay", endpoint.name(), mode.name(), contentType.name())
                             .isEqualTo(200);
@@ -340,6 +230,25 @@ class NoBodyEndpointsHttpIntegrationTest {
         HttpResponse<String> response = sendStreamBody(
                 path, "", "application/x-www-form-urlencoded", token, key, true);
         assertThat(response.statusCode()).as(endpoint).isEqualTo(200);
+        assertRequestHashRecorded(key, path);
+    }
+
+    private void assertRejected(String label, HttpResponse<String> response, String key,
+                                int claimsBefore) throws Exception {
+        assertThat(response.statusCode()).as(label).isEqualTo(400);
+        assertThat(json(response).get("code")).as(label).isEqualTo("VALIDATION_ERROR");
+        assertThat(idempotencyStore.claimCalls()).as(label).isEqualTo(claimsBefore);
+        assertThat(idempotencyStore.allRecords())
+                .noneMatch(record -> record.idempotencyKey().equals(key));
+    }
+
+    private void assertNoSideEffects(int auditsBefore) throws Exception {
+        assertThat(inventoryRepository.findReservationById(reservationId).orElseThrow().status())
+                .isEqualTo("active");
+        assertThat(auditRecorderSize()).isEqualTo(auditsBefore);
+    }
+
+    private void assertRequestHashRecorded(String key, String path) {
         IdempotencyRecord record = idempotencyStore.allRecords().stream()
                 .filter(item -> item.idempotencyKey().equals(key))
                 .findFirst().orElseThrow();
@@ -379,20 +288,10 @@ class NoBodyEndpointsHttpIntegrationTest {
 
     private void assertEmptyBodySuccess(String endpoint, String path, String token, String key)
             throws Exception {
-        HttpResponse<String> response = sendNoBody(path, token, key);
+        HttpResponse<String> response = sendRaw(path, null, null, token, key);
         assertThat(response.statusCode()).as(path).isEqualTo(200);
-        IdempotencyRecord record = idempotencyStore.allRecords().stream()
-                .filter(item -> item.idempotencyKey().equals(key))
-                .findFirst().orElseThrow();
-        assertThat(record.requestHash()).isEqualTo(HashService.requestHash("POST", path, null, null));
+        assertRequestHashRecorded(key, path);
     }
-
-    private int auditLogSize() {
-        return auditRecorderSize();
-    }
-
-    @Autowired
-    private RecordingAuditRecorder auditRecorder;
 
     private int auditRecorderSize() {
         return auditRecorder.entries().size();
@@ -407,21 +306,10 @@ class NoBodyEndpointsHttpIntegrationTest {
         workOrderRepository.insertInitialStatusHistory(id, status, reporterId, T0);
     }
 
-    private String token(long userId, String username, Role role, String workshop) {
-        return jwtTokenService.issue(userId, username, role.code(), workshop).value();
-    }
-
     private HttpResponse<String> sendRaw(String path, String body, String contentType,
                                          String token, String key) throws Exception {
-        HttpRequest.Builder builder = HttpRequest.newBuilder(
-                        URI.create("http://localhost:" + port + path))
-                .header("Idempotency-Key", key)
-                .header("Authorization", "Bearer " + token)
-                .POST(HttpRequest.BodyPublishers.ofString(body, StandardCharsets.UTF_8));
-        if (contentType != null) {
-            builder.header("Content-Type", contentType);
-        }
-        return httpClient.send(builder.build(), HttpResponse.BodyHandlers.ofString());
+        return sendRaw("POST", path, body, contentType, null,
+                headers("Idempotency-Key", key, "Authorization", "Bearer " + token));
     }
 
     private HttpResponse<String> sendStreamBody(String path, String body, String contentType,
@@ -441,18 +329,11 @@ class NoBodyEndpointsHttpIntegrationTest {
         return httpClient.send(builder.build(), HttpResponse.BodyHandlers.ofString());
     }
 
-    private HttpResponse<String> sendNoBody(String path, String token, String key) throws Exception {
-        HttpRequest.Builder builder = HttpRequest.newBuilder(
-                        URI.create("http://localhost:" + port + path))
-                .header("Idempotency-Key", key)
-                .header("Authorization", "Bearer " + token)
-                .POST(HttpRequest.BodyPublishers.noBody());
-        return httpClient.send(builder.build(), HttpResponse.BodyHandlers.ofString());
-    }
-
-    @SuppressWarnings("unchecked")
-    private Map<String, Object> json(HttpResponse<String> response) {
-        return jsonMapper.readValue(response.body(), Map.class);
+    private HttpResponse<String> sendEmptyBody(NoBodyEndpoint endpoint, String contentType,
+                                               String key, boolean chunked) throws Exception {
+        return chunked
+                ? sendStreamBody(endpoint.path(), "", contentType, endpoint.token(), key, true)
+                : sendRaw(endpoint.path(), "", contentType, endpoint.token(), key);
     }
 
     private record NoBodyEndpoint(String name, String path, String token) {
@@ -468,84 +349,5 @@ class NoBodyEndpointsHttpIntegrationTest {
     }
 
     private record ZeroByteMode(String name, boolean chunked) {
-    }
-
-    @TestConfiguration(proxyBeanMethods = false)
-    static class TestConfig {
-
-        @Bean
-        @Primary
-        MutableClock mutableClock() {
-            return new MutableClock(T0, ZoneOffset.UTC);
-        }
-
-        @Bean
-        @Primary
-        InMemoryCatalogRepository inMemoryCatalogRepository() {
-            return new InMemoryCatalogRepository();
-        }
-
-        @Bean
-        @Primary
-        InMemoryUserRepository inMemoryUserRepository() {
-            return new InMemoryUserRepository();
-        }
-
-        @Bean
-        @Primary
-        InMemoryWorkOrderRepository inMemoryWorkOrderRepository() {
-            return new InMemoryWorkOrderRepository();
-        }
-
-        @Bean
-        @Primary
-        InMemoryIntakeRepository inMemoryIntakeRepository() {
-            return new InMemoryIntakeRepository();
-        }
-
-        @Bean
-        @Primary
-        InMemoryDowntimeRepository inMemoryDowntimeRepository(
-                InMemoryWorkOrderRepository workOrderRepository,
-                InMemoryCatalogRepository catalogRepository) {
-            return new InMemoryDowntimeRepository(workOrderRepository, catalogRepository);
-        }
-
-        @Bean
-        @Primary
-        InMemoryPermitRepository inMemoryPermitRepository(InMemoryWorkOrderRepository workOrderRepository,
-                                                          InMemoryCatalogRepository catalogRepository) {
-            return new InMemoryPermitRepository(workOrderRepository, catalogRepository);
-        }
-
-        @Bean
-        @Primary
-        InMemoryRepairRepository inMemoryRepairRepository() {
-            return new InMemoryRepairRepository();
-        }
-
-        @Bean
-        @Primary
-        InMemoryInventoryRepository inMemoryInventoryRepository() {
-            return new InMemoryInventoryRepository();
-        }
-
-        @Bean
-        @Primary
-        RecordingAuditRecorder recordingAuditRecorder() {
-            return new RecordingAuditRecorder();
-        }
-
-        @Bean
-        @Primary
-        InMemoryIdempotencyStore inMemoryIdempotencyStore() {
-            return new InMemoryIdempotencyStore();
-        }
-
-        @Bean
-        @Primary
-        TestTransactionRunner testTransactionRunner() {
-            return new TestTransactionRunner();
-        }
     }
 }

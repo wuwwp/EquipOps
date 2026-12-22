@@ -117,16 +117,14 @@ public class InMemoryWorkOrderRepository implements WorkOrderRepository, TestTra
         if (order == null || !"pending_dispatch".equals(order.status())) {
             return 0;
         }
-        orders.put(workOrderId, withStatus(order, "assigned"));
         AssignmentState current = assignments.getOrDefault(workOrderId, defaultAssignment(updatedAt));
-        assignments.put(workOrderId, new AssignmentState(
+        return transition(workOrderId, order, "assigned", new AssignmentState(
                 technicianId, assignedBy, assignedAt,
                 current.acceptedAt(), current.startRepairAt(), updatedAt,
                 current.pausedFromStatus(), current.pauseReason(), current.pauseNote(),
                 current.pauseStartedAt(), current.pauseEndedAt(),
                 current.submitAcceptanceAt(), current.firstSubmittedAt(),
                 current.acceptedAcceptanceAt(), current.closedAt(), current.closedBy()));
-        return 1;
     }
 
     @Override
@@ -138,16 +136,14 @@ public class InMemoryWorkOrderRepository implements WorkOrderRepository, TestTra
                 || current.assignedTo() == null || current.assignedTo() != technicianId) {
             return 0;
         }
-        orders.put(workOrderId, withStatus(order, "accepted"));
         Instant effectiveAcceptedAt = current.acceptedAt() == null ? acceptedAt : current.acceptedAt();
-        assignments.put(workOrderId, new AssignmentState(
+        return transition(workOrderId, order, "accepted", new AssignmentState(
                 current.assignedTo(), current.assignedBy(), current.assignedAt(),
                 effectiveAcceptedAt, current.startRepairAt(), updatedAt,
                 current.pausedFromStatus(), current.pauseReason(), current.pauseNote(),
                 current.pauseStartedAt(), current.pauseEndedAt(),
                 current.submitAcceptanceAt(), current.firstSubmittedAt(),
                 current.acceptedAcceptanceAt(), current.closedAt(), current.closedBy()));
-        return 1;
     }
 
     @Override
@@ -158,15 +154,13 @@ public class InMemoryWorkOrderRepository implements WorkOrderRepository, TestTra
         if (order == null || current == null || !fromStatus.equals(order.status())) {
             return 0;
         }
-        orders.put(workOrderId, withStatus(order, "in_progress"));
-        assignments.put(workOrderId, new AssignmentState(
+        return transition(workOrderId, order, "in_progress", new AssignmentState(
                 current.assignedTo(), current.assignedBy(), current.assignedAt(),
                 current.acceptedAt(), startRepairAt, updatedAt,
                 current.pausedFromStatus(), current.pauseReason(), current.pauseNote(),
                 current.pauseStartedAt(), current.pauseEndedAt(),
                 current.submitAcceptanceAt(), current.firstSubmittedAt(),
                 current.acceptedAcceptanceAt(), current.closedAt(), current.closedBy()));
-        return 1;
     }
 
     @Override
@@ -177,14 +171,12 @@ public class InMemoryWorkOrderRepository implements WorkOrderRepository, TestTra
         if (order == null || current == null || !fromStatus.equals(order.status())) {
             return 0;
         }
-        orders.put(workOrderId, withStatus(order, "paused"));
-        assignments.put(workOrderId, new AssignmentState(
+        return transition(workOrderId, order, "paused", new AssignmentState(
                 current.assignedTo(), current.assignedBy(), current.assignedAt(),
                 current.acceptedAt(), current.startRepairAt(), updatedAt,
                 fromStatus, reason, note, pauseStartedAt, null,
                 current.submitAcceptanceAt(), current.firstSubmittedAt(),
                 current.acceptedAcceptanceAt(), current.closedAt(), current.closedBy()));
-        return 1;
     }
 
     @Override
@@ -195,15 +187,13 @@ public class InMemoryWorkOrderRepository implements WorkOrderRepository, TestTra
         if (order == null || current == null || !"paused".equals(order.status())) {
             return 0;
         }
-        orders.put(workOrderId, withStatus(order, "in_progress"));
-        assignments.put(workOrderId, new AssignmentState(
+        return transition(workOrderId, order, "in_progress", new AssignmentState(
                 current.assignedTo(), current.assignedBy(), current.assignedAt(),
                 current.acceptedAt(), startRepairAt, updatedAt,
                 current.pausedFromStatus(), current.pauseReason(), current.pauseNote(),
                 current.pauseStartedAt(), pauseEndedAt,
                 current.submitAcceptanceAt(), current.firstSubmittedAt(),
                 current.acceptedAcceptanceAt(), current.closedAt(), current.closedBy()));
-        return 1;
     }
 
     @Override
@@ -214,17 +204,15 @@ public class InMemoryWorkOrderRepository implements WorkOrderRepository, TestTra
         if (order == null || current == null || !"in_progress".equals(order.status())) {
             return 0;
         }
-        orders.put(workOrderId, withStatus(order, "pending_acceptance"));
         Instant effectiveFirstSubmittedAt =
                 current.firstSubmittedAt() == null ? submitAcceptanceAt : current.firstSubmittedAt();
-        assignments.put(workOrderId, new AssignmentState(
+        return transition(workOrderId, order, "pending_acceptance", new AssignmentState(
                 current.assignedTo(), current.assignedBy(), current.assignedAt(),
                 current.acceptedAt(), current.startRepairAt(), updatedAt,
                 current.pausedFromStatus(), current.pauseReason(), current.pauseNote(),
                 current.pauseStartedAt(), current.pauseEndedAt(),
                 submitAcceptanceAt, effectiveFirstSubmittedAt,
                 current.acceptedAcceptanceAt(), current.closedAt(), current.closedBy()));
-        return 1;
     }
 
     @Override
@@ -235,15 +223,13 @@ public class InMemoryWorkOrderRepository implements WorkOrderRepository, TestTra
         if (order == null || current == null || !"pending_acceptance".equals(order.status())) {
             return 0;
         }
-        orders.put(workOrderId, withStatus(order, "pending_close"));
-        assignments.put(workOrderId, new AssignmentState(
+        return transition(workOrderId, order, "pending_close", new AssignmentState(
                 current.assignedTo(), current.assignedBy(), current.assignedAt(),
                 current.acceptedAt(), current.startRepairAt(), updatedAt,
                 current.pausedFromStatus(), current.pauseReason(), current.pauseNote(),
                 current.pauseStartedAt(), current.pauseEndedAt(),
                 current.submitAcceptanceAt(), current.firstSubmittedAt(),
                 acceptedAcceptanceAt, current.closedAt(), current.closedBy()));
-        return 1;
     }
 
     @Override
@@ -254,15 +240,13 @@ public class InMemoryWorkOrderRepository implements WorkOrderRepository, TestTra
         if (order == null || current == null || !"pending_acceptance".equals(order.status())) {
             return 0;
         }
-        orders.put(workOrderId, withStatus(order, "returned"));
-        assignments.put(workOrderId, new AssignmentState(
+        return transition(workOrderId, order, "returned", new AssignmentState(
                 current.assignedTo(), current.assignedBy(), current.assignedAt(),
                 current.acceptedAt(), current.startRepairAt(), updatedAt,
                 current.pausedFromStatus(), current.pauseReason(), current.pauseNote(),
                 current.pauseStartedAt(), current.pauseEndedAt(),
                 current.submitAcceptanceAt(), current.firstSubmittedAt(),
                 acceptedAcceptanceAt, current.closedAt(), current.closedBy()));
-        return 1;
     }
 
     @Override
@@ -273,15 +257,13 @@ public class InMemoryWorkOrderRepository implements WorkOrderRepository, TestTra
         if (order == null || current == null || !"pending_close".equals(order.status())) {
             return 0;
         }
-        orders.put(workOrderId, withStatus(order, "completed"));
-        assignments.put(workOrderId, new AssignmentState(
+        return transition(workOrderId, order, "completed", new AssignmentState(
                 current.assignedTo(), current.assignedBy(), current.assignedAt(),
                 current.acceptedAt(), current.startRepairAt(), updatedAt,
                 current.pausedFromStatus(), current.pauseReason(), current.pauseNote(),
                 current.pauseStartedAt(), current.pauseEndedAt(),
                 current.submitAcceptanceAt(), current.firstSubmittedAt(),
                 current.acceptedAcceptanceAt(), closedAt, closedBy));
-        return 1;
     }
 
     @Override
@@ -292,9 +274,8 @@ public class InMemoryWorkOrderRepository implements WorkOrderRepository, TestTra
         if (order == null || current == null || !order.status().equals(fromStatus)) {
             return 0;
         }
-        orders.put(workOrderId, withStatus(order, "cancelled"));
         cancelReasons.put(workOrderId, cancelReason);
-        assignments.put(workOrderId, new AssignmentState(
+        return transition(workOrderId, order, "cancelled", new AssignmentState(
                 current.assignedTo(), current.assignedBy(), current.assignedAt(),
                 current.acceptedAt(), current.startRepairAt(), updatedAt,
                 current.pausedFromStatus(), current.pauseReason(), current.pauseNote(),
@@ -302,6 +283,11 @@ public class InMemoryWorkOrderRepository implements WorkOrderRepository, TestTra
                 pauseEndedAt == null ? current.pauseEndedAt() : pauseEndedAt,
                 current.submitAcceptanceAt(), current.firstSubmittedAt(),
                 current.acceptedAcceptanceAt(), current.closedAt(), current.closedBy()));
+    }
+
+    private int transition(long workOrderId, WorkOrderRecord order, String status, AssignmentState next) {
+        orders.put(workOrderId, withStatus(order, status));
+        assignments.put(workOrderId, next);
         return 1;
     }
 

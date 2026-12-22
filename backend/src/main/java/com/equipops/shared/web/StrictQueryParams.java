@@ -6,7 +6,6 @@ import java.time.format.DateTimeFormatter;
 import java.time.format.DateTimeParseException;
 import java.util.LinkedHashMap;
 import java.util.Map;
-import java.util.Optional;
 import java.util.Set;
 import java.util.regex.Pattern;
 
@@ -46,10 +45,6 @@ public final class StrictQueryParams {
             parsed.put(name, value);
         }
         return new StrictQueryParams(parsed);
-    }
-
-    public Optional<String> value(String name) {
-        return Optional.ofNullable(values.get(name));
     }
 
     public String stringValue(String name) {

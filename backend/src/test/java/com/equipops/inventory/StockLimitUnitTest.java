@@ -6,7 +6,6 @@ import static org.assertj.core.api.Assertions.catchThrowable;
 import java.math.BigDecimal;
 import java.time.Instant;
 import java.time.ZoneOffset;
-import java.util.Optional;
 
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -40,12 +39,10 @@ class StockLimitUnitTest {
         inventory = new InMemoryInventoryRepository();
         workOrders = new InMemoryWorkOrderRepository();
         audit = new RecordingAuditRecorder();
-        service = new InventoryService(inventory, workOrders, audit,
-                new MutableClock(T0, ZoneOffset.UTC));
+        service = new InventoryService(inventory, workOrders, audit, new MutableClock(T0, ZoneOffset.UTC));
         storekeeper = new InventoryActor(4L, "storekeeper", null);
         technician = new InventoryActor(TECHNICIAN_ID, "technician", "workshop_1");
-        workOrders.seedExistingOrder(new WorkOrderRecord(
-                ORDER_ID, "WO-20261217-0500", 100L, "air_compressor", "A",
+        workOrders.seedExistingOrder(new WorkOrderRecord(ORDER_ID, "WO-20261217-0500", 100L, "air_compressor", "A",
                 "manual_report", "overheat", null, "urgent", "accepted",
                 "上限测试工单", "种子", false, 3L, T0));
         workOrders.seedActionState(ORDER_ID, TECHNICIAN_ID, 7L, T0, T0, T0);
@@ -54,24 +51,17 @@ class StockLimitUnitTest {
     @Test
     void receiveAtCumulativeBoundarySucceedsAndOverflowHasNoPartialWrite() {
         BigDecimal nearMax = MAX.subtract(new BigDecimal("0.01"));
-        long partId = inventory.addSparePart("SP-MAX-R", "入库上限件", null, "个", "备件库",
-                nearMax, BigDecimal.ZERO, BigDecimal.ZERO, BigDecimal.ZERO, BigDecimal.ZERO,
-                "CNY", BigDecimal.ONE, T0, T0);
+        long partId = addPart("SP-MAX-R", "入库上限件", nearMax, BigDecimal.ZERO, BigDecimal.ZERO);
         inventory.insertStockMovement(partId, null, null, "receive", nearMax, 4L, "期初库存", T0);
-
         service.receive(partId, "{\"quantity\":\"0.01\"}", storekeeper, "127.0.0.1");
-        assertThat(inventory.findSparePartById(partId).orElseThrow().onHandQuantity())
-                .isEqualByComparingTo(MAX);
+        assertQuantity(part(partId).onHandQuantity(), MAX);
         long movementsAfterSuccess = inventory.countMovementsByPartId(partId);
         int auditsAfterSuccess = audit.entries().size();
 
-        ApiException error = assertApi(() ->
-                service.receive(partId, "{\"quantity\":\"0.01\"}", storekeeper, "127.0.0.1"));
-        assertThat(error.status()).isEqualTo(HttpStatus.CONFLICT);
-        assertThat(error.code()).isEqualTo("STOCK_LIMIT_EXCEEDED");
+        ApiException error = assertStockLimitExceeded(
+                () -> service.receive(partId, "{\"quantity\":\"0.01\"}", storekeeper, "127.0.0.1"));
         assertThat(error.getMessage()).isEqualTo("库存累计数量超出上限");
-        SparePartRecord part = inventory.findSparePartById(partId).orElseThrow();
-        assertThat(part.onHandQuantity()).isEqualByComparingTo(MAX);
+        assertQuantity(part(partId).onHandQuantity(), MAX);
         assertThat(inventory.countMovementsByPartId(partId)).isEqualTo(movementsAfterSuccess);
         assertThat(audit.entries()).hasSize(auditsAfterSuccess);
     }
@@ -82,11 +72,10 @@ class StockLimitUnitTest {
         long successPart = seedIssuedPart("SP-MAX-T1", nearMax, new BigDecimal("0.01"), null);
         long successReservation = seedIssuedReservation(successPart, new BigDecimal("0.01"));
         service.returnStock(successReservation, "{\"quantity\":\"0.01\"}", storekeeper, "127.0.0.1");
-        SparePartRecord after = inventory.findSparePartById(successPart).orElseThrow();
-        assertThat(after.onHandQuantity()).isEqualByComparingTo(MAX);
-        assertThat(after.returnedQuantity()).isEqualByComparingTo("0.01");
-        assertThat(inventory.findReservationById(successReservation).orElseThrow().status())
-                .isEqualTo("returned");
+        SparePartRecord after = part(successPart);
+        assertQuantity(after.onHandQuantity(), MAX);
+        assertQuantity(after.returnedQuantity(), new BigDecimal("0.01"));
+        assertThat(reservation(successReservation).status()).isEqualTo("returned");
 
         long overflowPart = inventory.addSparePart("SP-MAX-T2", "退库上限件", null, "个", "备件库",
                 MAX, BigDecimal.ZERO, new BigDecimal("0.01"), BigDecimal.ZERO,
@@ -94,19 +83,13 @@ class StockLimitUnitTest {
         long overflowReservation = seedIssuedReservation(overflowPart, new BigDecimal("0.01"));
         long movementsBefore = inventory.countMovementsByPartId(overflowPart);
         int auditsBefore = audit.entries().size();
-        ApiException error = assertApi(() ->
-                service.returnStock(overflowReservation, "{\"quantity\":\"0.01\"}",
-                        storekeeper, "127.0.0.1"));
-        assertThat(error.status()).isEqualTo(HttpStatus.CONFLICT);
-        assertThat(error.code()).isEqualTo("STOCK_LIMIT_EXCEEDED");
-        assertThat(inventory.findSparePartById(overflowPart).orElseThrow().onHandQuantity())
-                .isEqualByComparingTo(MAX);
-        assertThat(inventory.findSparePartById(overflowPart).orElseThrow().returnedQuantity())
-                .isEqualByComparingTo("0.00");
-        ReservationRecord reservation =
-                inventory.findReservationById(overflowReservation).orElseThrow();
+        assertStockLimitExceeded(() -> service.returnStock(overflowReservation,
+                "{\"quantity\":\"0.01\"}", storekeeper, "127.0.0.1"));
+        assertQuantity(part(overflowPart).onHandQuantity(), MAX);
+        assertQuantity(part(overflowPart).returnedQuantity(), new BigDecimal("0.00"));
+        ReservationRecord reservation = reservation(overflowReservation);
         assertThat(reservation.status()).isEqualTo("issued");
-        assertThat(reservation.returnedQuantity()).isEqualByComparingTo("0.00");
+        assertQuantity(reservation.returnedQuantity(), new BigDecimal("0.00"));
         assertThat(inventory.countMovementsByPartId(overflowPart)).isEqualTo(movementsBefore);
         assertThat(audit.entries()).hasSize(auditsBefore);
     }
@@ -117,18 +100,10 @@ class StockLimitUnitTest {
                 MAX, BigDecimal.ZERO, MAX, BigDecimal.ZERO, BigDecimal.ZERO,
                 "CNY", BigDecimal.ONE, T0, T0);
         long reservationId = seedIssuedReservation(partId, new BigDecimal("0.01"));
-
-        ApiException error = assertApi(() ->
-                service.returnStock(reservationId, "{\"quantity\":\"0.01\"}",
-                        storekeeper, "127.0.0.1"));
-        assertThat(error.status()).isEqualTo(HttpStatus.CONFLICT);
-        assertThat(error.code()).isEqualTo("STOCK_LIMIT_EXCEEDED");
-        assertThat(inventory.findSparePartById(partId).orElseThrow().onHandQuantity())
-                .isEqualByComparingTo(MAX);
-        assertThat(inventory.findSparePartById(partId).orElseThrow().returnedQuantity())
-                .isEqualByComparingTo("0.00");
-        assertThat(inventory.findReservationById(reservationId).orElseThrow().returnedQuantity())
-                .isEqualByComparingTo("0.00");
+        assertStockLimitExceeded(() -> service.returnStock(reservationId, "{\"quantity\":\"0.01\"}", storekeeper, "127.0.0.1"));
+        assertQuantity(part(partId).onHandQuantity(), MAX);
+        assertQuantity(part(partId).returnedQuantity(), new BigDecimal("0.00"));
+        assertQuantity(reservation(reservationId).returnedQuantity(), new BigDecimal("0.00"));
     }
 
     @Test
@@ -136,14 +111,9 @@ class StockLimitUnitTest {
         long partId = inventory.addSparePart("SP-MAX-RV", "预占上限件", null, "个", "备件库",
                 MAX, MAX, BigDecimal.ZERO, BigDecimal.ZERO, BigDecimal.ZERO,
                 "CNY", BigDecimal.ONE, T0, T0);
-
-        ApiException error = assertApi(() -> service.reserve(ORDER_ID,
-                "{\"part_id\":" + partId + ",\"quantity\":\"0.01\"}",
-                technician, "127.0.0.1"));
-        assertThat(error.status()).isEqualTo(HttpStatus.CONFLICT);
-        assertThat(error.code()).isEqualTo("STOCK_LIMIT_EXCEEDED");
-        assertThat(inventory.findSparePartById(partId).orElseThrow().reservedQuantity())
-                .isEqualByComparingTo(MAX);
+        assertStockLimitExceeded(() -> service.reserve(ORDER_ID,
+                "{\"part_id\":" + partId + ",\"quantity\":\"0.01\"}", technician, "127.0.0.1"));
+        assertQuantity(part(partId).reservedQuantity(), MAX);
         assertThat(inventory.allReservations()).isEmpty();
         assertThat(audit.entries()).isEmpty();
     }
@@ -153,14 +123,11 @@ class StockLimitUnitTest {
         long partId = inventory.addSparePart("SP-LOW-RV", "库存不足件", null, "个", "备件库",
                 new BigDecimal("1.00"), BigDecimal.ZERO, BigDecimal.ZERO, BigDecimal.ZERO,
                 BigDecimal.ZERO, "CNY", BigDecimal.ONE, T0, T0);
-
         ApiException error = assertApi(() -> service.reserve(ORDER_ID,
-                "{\"part_id\":" + partId + ",\"quantity\":\"2.00\"}",
-                technician, "127.0.0.1"));
+                "{\"part_id\":" + partId + ",\"quantity\":\"2.00\"}", technician, "127.0.0.1"));
         assertThat(error.status()).isEqualTo(HttpStatus.CONFLICT);
         assertThat(error.code()).isEqualTo("INSUFFICIENT_STOCK");
-        assertThat(inventory.findSparePartById(partId).orElseThrow().reservedQuantity())
-                .isEqualByComparingTo("0.00");
+        assertQuantity(part(partId).reservedQuantity(), BigDecimal.ZERO);
         assertThat(inventory.allReservations()).isEmpty();
         assertThat(audit.entries()).isEmpty();
     }
@@ -173,26 +140,25 @@ class StockLimitUnitTest {
                 "CNY", BigDecimal.ONE, T0, T0);
         long reservationId = seedActiveReservation(partId, new BigDecimal("0.02"));
         int auditsBefore = audit.entries().size();
-
-        ApiException error = assertApi(() -> service.issue(reservationId,
-                "{\"quantity\":\"0.02\"}", storekeeper, "127.0.0.1"));
-        assertThat(error.status()).isEqualTo(HttpStatus.CONFLICT);
-        assertThat(error.code()).isEqualTo("STOCK_LIMIT_EXCEEDED");
-        SparePartRecord part = inventory.findSparePartById(partId).orElseThrow();
-        assertThat(part.onHandQuantity()).isEqualByComparingTo(MAX);
-        assertThat(part.reservedQuantity()).isEqualByComparingTo("0.02");
-        assertThat(part.issuedQuantity()).isEqualByComparingTo(issued);
-        ReservationRecord reservation = inventory.findReservationById(reservationId).orElseThrow();
+        assertStockLimitExceeded(() -> service.issue(reservationId, "{\"quantity\":\"0.02\"}", storekeeper, "127.0.0.1"));
+        SparePartRecord part = part(partId);
+        assertQuantity(part.onHandQuantity(), MAX);
+        assertQuantity(part.reservedQuantity(), new BigDecimal("0.02"));
+        assertQuantity(part.issuedQuantity(), issued);
+        ReservationRecord reservation = reservation(reservationId);
         assertThat(reservation.status()).isEqualTo("active");
-        assertThat(reservation.issuedQuantity()).isEqualByComparingTo("0.00");
+        assertQuantity(reservation.issuedQuantity(), BigDecimal.ZERO);
         assertThat(inventory.allMovements()).isEmpty();
         assertThat(audit.entries()).hasSize(auditsBefore);
     }
 
-    private long seedIssuedPart(String code, BigDecimal onHand, BigDecimal issued,
-                                BigDecimal returned) {
-        BigDecimal received = onHand.add(issued)
-                .subtract(returned == null ? BigDecimal.ZERO : returned);
+    private long addPart(String code, String name, BigDecimal onHand, BigDecimal reserved, BigDecimal issued) {
+        return inventory.addSparePart(code, name, null, "个", "备件库", onHand, reserved, issued,
+                BigDecimal.ZERO, BigDecimal.ZERO, "CNY", BigDecimal.ONE, T0, T0);
+    }
+
+    private long seedIssuedPart(String code, BigDecimal onHand, BigDecimal issued, BigDecimal returned) {
+        BigDecimal received = onHand.add(issued).subtract(returned == null ? BigDecimal.ZERO : returned);
         long partId = inventory.addSparePart(code, code, null, "个", "备件库",
                 onHand, BigDecimal.ZERO, issued, returned == null ? BigDecimal.ZERO : returned,
                 BigDecimal.ZERO, "CNY", BigDecimal.ONE, T0, T0);
@@ -205,15 +171,32 @@ class StockLimitUnitTest {
     }
 
     private long seedIssuedReservation(long partId, BigDecimal quantity) {
-        long reservationId = inventory.insertReservation(
-                ORDER_ID, partId, quantity, TECHNICIAN_ID, T0, T0);
-        inventory.setReservationProgress(reservationId, quantity, BigDecimal.ZERO,
-                BigDecimal.ZERO, "issued", T0);
+        long reservationId = inventory.insertReservation(ORDER_ID, partId, quantity, TECHNICIAN_ID, T0, T0);
+        inventory.setReservationProgress(reservationId, quantity, BigDecimal.ZERO, BigDecimal.ZERO, "issued", T0);
         return reservationId;
     }
 
     private long seedActiveReservation(long partId, BigDecimal quantity) {
         return inventory.insertReservation(ORDER_ID, partId, quantity, TECHNICIAN_ID, T0, T0);
+    }
+
+    private SparePartRecord part(long id) {
+        return inventory.findSparePartById(id).orElseThrow();
+    }
+
+    private ReservationRecord reservation(long id) {
+        return inventory.findReservationById(id).orElseThrow();
+    }
+
+    private static void assertQuantity(BigDecimal actual, BigDecimal expected) {
+        assertThat(actual).isEqualByComparingTo(expected);
+    }
+
+    private ApiException assertStockLimitExceeded(Runnable action) {
+        ApiException error = assertApi(action);
+        assertThat(error.status()).isEqualTo(HttpStatus.CONFLICT);
+        assertThat(error.code()).isEqualTo("STOCK_LIMIT_EXCEEDED");
+        return error;
     }
 
     private static ApiException assertApi(Runnable action) {

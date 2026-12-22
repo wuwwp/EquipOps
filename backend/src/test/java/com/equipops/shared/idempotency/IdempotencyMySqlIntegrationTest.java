@@ -6,7 +6,6 @@ import static org.assertj.core.api.Assertions.catchThrowable;
 
 import java.sql.Connection;
 import java.sql.SQLException;
-import java.time.Duration;
 import java.time.Instant;
 import java.time.ZoneOffset;
 import java.util.Map;
@@ -125,7 +124,7 @@ class IdempotencyMySqlIntegrationTest {
         assertThat(first.status()).isEqualTo(201);
         assertThat(first.replayed()).isFalse();
         assertThat(effectCount()).isEqualTo(1);
-        IdempotencyRecord completed = store.findByScope(actorId, ENDPOINT, "mysql-key-replay").orElseThrow();
+        IdempotencyRecord completed = record("mysql-key-replay");
         assertThat(completed.state()).isEqualTo("completed");
         assertThat(completed.requestHash()).isEqualTo(request.requestHash());
         assertThat(completed.responseStatus()).isEqualTo(201);
@@ -142,8 +141,7 @@ class IdempotencyMySqlIntegrationTest {
         assertThat(effectCount()).isEqualTo(1);
 
         ApiException conflict = assertThrowsApi(() -> execute(request("mysql-key-replay", "{\"a\":2}")));
-        assertThat(conflict.status()).isEqualTo(HttpStatus.CONFLICT);
-        assertThat(conflict.code()).isEqualTo("IDEMPOTENCY_KEY_CONFLICT");
+        assertApi(conflict, HttpStatus.CONFLICT, "IDEMPOTENCY_KEY_CONFLICT");
         assertThat(handler.executions()).isEqualTo(1);
 
         clock.advance(IdempotencyConstants.RETENTION_DURATION.plusSeconds(1));
@@ -154,7 +152,7 @@ class IdempotencyMySqlIntegrationTest {
         assertThat(renewed.body()).isEqualTo(Map.of("round", 2));
         assertThat(handler.executions()).isEqualTo(2);
         assertThat(effectCount()).isEqualTo(2);
-        IdempotencyRecord expiredReplaced = store.findByScope(actorId, ENDPOINT, "mysql-key-replay").orElseThrow();
+        IdempotencyRecord expiredReplaced = record("mysql-key-replay");
         assertThat(expiredReplaced.requestHash()).isEqualTo(request("mysql-key-replay", "{\"a\":3}").requestHash());
         assertThat(expiredReplaced.expiresAt()).isEqualTo(clock.instant().plus(IdempotencyConstants.RETENTION_DURATION));
     }
@@ -194,7 +192,7 @@ class IdempotencyMySqlIntegrationTest {
         handler.enqueueSuccess(201, Map.of("who", "B"));
 
         Future<IdempotencyResult<Map<String, Object>>> futureA =
-                pool.submit(() -> executeSupplier(request("mysql-key-fencing", "{\"a\":1}")));
+                pool.submit(() -> execute(request("mysql-key-fencing", "{\"a\":1}")));
         assertThat(enteredA.await(5, TimeUnit.SECONDS)).isTrue();
         clock.advance(IdempotencyConstants.LEASE_DURATION.plusSeconds(1));
 
@@ -209,10 +207,9 @@ class IdempotencyMySqlIntegrationTest {
         Throwable thrown = catchThrowable(() -> futureA.get(5, TimeUnit.SECONDS));
         assertThat(thrown).isInstanceOf(ExecutionException.class);
         ApiException ownerLost = (ApiException) thrown.getCause();
-        assertThat(ownerLost.status()).isEqualTo(HttpStatus.CONFLICT);
-        assertThat(ownerLost.code()).isEqualTo("IDEMPOTENCY_OWNER_LOST");
+        assertApi(ownerLost, HttpStatus.CONFLICT, "IDEMPOTENCY_OWNER_LOST");
         assertThat(effectCount()).isEqualTo(1);
-        IdempotencyRecord record = store.findByScope(actorId, ENDPOINT, "mysql-key-fencing").orElseThrow();
+        IdempotencyRecord record = record("mysql-key-fencing");
         assertThat(record.state()).isEqualTo("completed");
         assertThat(record.responseStatus()).isEqualTo(201);
 
@@ -240,25 +237,24 @@ class IdempotencyMySqlIntegrationTest {
         });
 
         Future<IdempotencyResult<Map<String, Object>>> futureA =
-                pool.submit(() -> executeSupplier(request("mysql-key-cleanup", "{\"a\":1}")));
+                pool.submit(() -> execute(request("mysql-key-cleanup", "{\"a\":1}")));
         assertThat(enteredA.await(5, TimeUnit.SECONDS)).isTrue();
         clock.advance(IdempotencyConstants.LEASE_DURATION.plusSeconds(1));
         Future<IdempotencyResult<Map<String, Object>>> futureB =
-                pool.submit(() -> executeSupplier(request("mysql-key-cleanup", "{\"a\":1}")));
+                pool.submit(() -> execute(request("mysql-key-cleanup", "{\"a\":1}")));
         assertThat(enteredB.await(5, TimeUnit.SECONDS)).isTrue();
 
-        IdempotencyRecord processingB = store.findByScope(actorId, ENDPOINT, "mysql-key-cleanup").orElseThrow();
+        IdempotencyRecord processingB = record("mysql-key-cleanup");
         assertThat(processingB.state()).isEqualTo("processing");
 
         releaseA.countDown();
         Throwable thrown = catchThrowable(() -> futureA.get(5, TimeUnit.SECONDS));
         assertThat(thrown).isInstanceOf(ExecutionException.class);
         ApiException ownerLost = (ApiException) thrown.getCause();
-        assertThat(ownerLost.status()).isEqualTo(HttpStatus.CONFLICT);
-        assertThat(ownerLost.code()).isEqualTo("IDEMPOTENCY_OWNER_LOST");
+        assertApi(ownerLost, HttpStatus.CONFLICT, "IDEMPOTENCY_OWNER_LOST");
         assertThat(effectCount()).isZero();
 
-        IdempotencyRecord stillProcessing = store.findByScope(actorId, ENDPOINT, "mysql-key-cleanup").orElseThrow();
+        IdempotencyRecord stillProcessing = record("mysql-key-cleanup");
         assertThat(stillProcessing.state()).isEqualTo("processing");
         assertThat(stillProcessing.ownerToken()).isEqualTo(processingB.ownerToken());
 
@@ -267,8 +263,7 @@ class IdempotencyMySqlIntegrationTest {
         assertThat(resultB.status()).isEqualTo(201);
         assertThat(resultB.body()).isEqualTo(Map.of("who", "B"));
         assertThat(effectCount()).isEqualTo(1);
-        assertThat(store.findByScope(actorId, ENDPOINT, "mysql-key-cleanup")
-                .orElseThrow().state()).isEqualTo("completed");
+        assertThat(record("mysql-key-cleanup").state()).isEqualTo("completed");
     }
 
     @Test
@@ -304,12 +299,12 @@ class IdempotencyMySqlIntegrationTest {
         String differentCaseOwner = ownerToken.toLowerCase();
         assertThat(store.complete(actorId, ENDPOINT, key, differentCaseOwner, 200, "{}", now)).isFalse();
         assertThat(store.deleteProcessing(actorId, ENDPOINT, key, differentCaseOwner)).isFalse();
-        IdempotencyRecord stillProcessing = store.findByScope(actorId, ENDPOINT, key).orElseThrow();
+        IdempotencyRecord stillProcessing = record(key);
         assertThat(stillProcessing.state()).isEqualTo("processing");
         assertThat(stillProcessing.ownerToken()).isEqualTo(ownerToken);
 
         assertThat(store.complete(actorId, ENDPOINT, key, ownerToken, 200, "{}", now)).isTrue();
-        assertThat(store.findByScope(actorId, ENDPOINT, key).orElseThrow().state()).isEqualTo("completed");
+        assertThat(record(key).state()).isEqualTo("completed");
 
         java.util.List<String> collations = jdbcTemplate.queryForList(
                 "select collation_name from information_schema.columns "
@@ -329,8 +324,7 @@ class IdempotencyMySqlIntegrationTest {
         assertThat(result.body()).isEqualTo(Map.of("ok", "retried"));
         assertThat(handler.executions()).isEqualTo(2);
         assertThat(effectCount()).isEqualTo(1);
-        assertThat(store.findByScope(actorId, ENDPOINT, "mysql-retry-ok").orElseThrow().state())
-                .isEqualTo("completed");
+        assertThat(record("mysql-retry-ok").state()).isEqualTo("completed");
 
         handler.enqueueThrow(new CannotAcquireLockException("lock wait timeout",
                 new SQLException("lock wait timeout", "HY000", 1205)));
@@ -342,18 +336,13 @@ class IdempotencyMySqlIntegrationTest {
 
         ApiException exhausted = assertThrowsApi(
                 () -> execute(request("mysql-retry-exhausted", "{\"a\":1}")));
-        assertThat(exhausted.status()).isEqualTo(HttpStatus.CONFLICT);
-        assertThat(exhausted.code()).isEqualTo("IDEMPOTENCY_IN_PROGRESS");
+        assertApi(exhausted, HttpStatus.CONFLICT, "IDEMPOTENCY_IN_PROGRESS");
         assertThat(handler.executions()).isEqualTo(5);
         assertThat(effectCount()).isEqualTo(1);
         assertThat(store.findByScope(actorId, ENDPOINT, "mysql-retry-exhausted")).isEmpty();
         assertThat(jdbcTemplate.queryForObject(
                 "select count(*) from idempotency_record where state = 'processing'", Integer.class))
                 .isZero();
-    }
-
-    private IdempotencyResult<Map<String, Object>> executeSupplier(IdempotencyRequest request) {
-        return execute(request);
     }
 
     @SuppressWarnings("unchecked")
@@ -365,6 +354,15 @@ class IdempotencyMySqlIntegrationTest {
     private IdempotencyRequest request(String key, String body) {
         return new IdempotencyRequest(
                 actorId, ENDPOINT, key, "POST", "/api/test-commands/1", "", body);
+    }
+
+    private IdempotencyRecord record(String key) {
+        return store.findByScope(actorId, ENDPOINT, key).orElseThrow();
+    }
+
+    private static void assertApi(ApiException error, HttpStatus status, String code) {
+        assertThat(error.status()).isEqualTo(status);
+        assertThat(error.code()).isEqualTo(code);
     }
 
     private int effectCount() {

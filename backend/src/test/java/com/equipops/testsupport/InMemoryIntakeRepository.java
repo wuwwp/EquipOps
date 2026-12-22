@@ -146,21 +146,8 @@ public class InMemoryIntakeRepository implements IntakeRepository, TestTransacti
         if (stored == null || !"pending".equals(stored.dedupReviewStatus())) {
             return false;
         }
-        StoredSourceEvent updated = new StoredSourceEvent(
-                stored.id(),
-                stored.workOrderId(),
-                stored.equipmentEventId(),
-                stored.sourceType(),
-                stored.sourceEventId(),
-                stored.eventType(),
-                stored.eventTime(),
-                stored.payloadHash(),
-                dedupReviewStatus,
-                stored.dedupReviewReason(),
-                stored.createdAt(),
-                reviewedBy,
-                reviewedAt,
-                reviewComment);
+        StoredSourceEvent updated = stored.reviewed(
+                dedupReviewStatus, reviewedBy, reviewedAt, reviewComment);
         String key = stored.sourceType() + ":" + stored.sourceEventId();
         sourceEventsBySource.put(key, updated);
         sourceEventsById.put(eventRowId, updated);
@@ -272,6 +259,13 @@ public class InMemoryIntakeRepository implements IntakeRepository, TestTransacti
             return new SourceEventRecord(
                     id, workOrderId, equipmentEventId, sourceType, sourceEventId, eventType,
                     eventTime, payloadHash, dedupReviewStatus, dedupReviewReason);
+        }
+
+        private StoredSourceEvent reviewed(String reviewStatus, long reviewedBy,
+                                           Instant reviewedAt, String reviewComment) {
+            return new StoredSourceEvent(id, workOrderId, equipmentEventId, sourceType,
+                    sourceEventId, eventType, eventTime, payloadHash, reviewStatus,
+                    dedupReviewReason, createdAt, reviewedBy, reviewedAt, reviewComment);
         }
     }
 }

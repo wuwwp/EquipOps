@@ -40,18 +40,14 @@ public class GlobalExceptionHandler {
             MethodArgumentTypeMismatchException.class})
     public ResponseEntity<ApiErrorResponse> handleBadRequest(Exception exception) {
         log.warn("Bad request [trace_id={}]: {}", TraceIdFilter.currentTraceId(), exception.getClass().getSimpleName());
-        return ResponseEntity.status(HttpStatus.BAD_REQUEST)
-                .contentType(MediaType.APPLICATION_JSON)
-                .body(ApiErrorResponse.of("VALIDATION_ERROR", "请求参数不合法", Map.of()));
+        return error(HttpStatus.BAD_REQUEST, "VALIDATION_ERROR", "请求参数不合法");
     }
 
     @ExceptionHandler(HttpMediaTypeNotAcceptableException.class)
     public ResponseEntity<ApiErrorResponse> handleMediaTypeNotAcceptable(
             HttpMediaTypeNotAcceptableException exception) {
         log.warn("Media type not acceptable [trace_id={}]", TraceIdFilter.currentTraceId());
-        return ResponseEntity.status(HttpStatus.NOT_ACCEPTABLE)
-                .contentType(MediaType.APPLICATION_JSON)
-                .body(ApiErrorResponse.of("NOT_ACCEPTABLE", "不支持的响应媒体类型", Map.of()));
+        return error(HttpStatus.NOT_ACCEPTABLE, "NOT_ACCEPTABLE", "不支持的响应媒体类型");
     }
 
     @ExceptionHandler(HttpMediaTypeNotSupportedException.class)
@@ -59,47 +55,41 @@ public class GlobalExceptionHandler {
             HttpMediaTypeNotSupportedException exception) {
         log.warn("Media type not supported [trace_id={}]: {}", TraceIdFilter.currentTraceId(),
                 exception.getContentType());
-        return ResponseEntity.status(HttpStatus.UNSUPPORTED_MEDIA_TYPE)
-                .contentType(MediaType.APPLICATION_JSON)
-                .body(ApiErrorResponse.of("UNSUPPORTED_MEDIA_TYPE", "不支持的请求媒体类型", Map.of()));
+        return error(HttpStatus.UNSUPPORTED_MEDIA_TYPE, "UNSUPPORTED_MEDIA_TYPE", "不支持的请求媒体类型");
     }
 
     @ExceptionHandler(AccessDeniedException.class)
     public ResponseEntity<ApiErrorResponse> handleAccessDenied(AccessDeniedException exception) {
         log.warn("Access denied [trace_id={}]", TraceIdFilter.currentTraceId());
-        return ResponseEntity.status(HttpStatus.FORBIDDEN)
-                .contentType(MediaType.APPLICATION_JSON)
-                .body(ApiErrorResponse.of("FORBIDDEN", "无权限执行该操作", Map.of()));
+        return error(HttpStatus.FORBIDDEN, "FORBIDDEN", "无权限执行该操作");
     }
 
     @ExceptionHandler(AuthenticationException.class)
     public ResponseEntity<ApiErrorResponse> handleAuthentication(AuthenticationException exception) {
-        return ResponseEntity.status(HttpStatus.UNAUTHORIZED)
-                .contentType(MediaType.APPLICATION_JSON)
-                .body(ApiErrorResponse.of("AUTH_INVALID_CREDENTIALS", "未登录或登录已失效", Map.of()));
+        return error(HttpStatus.UNAUTHORIZED, "AUTH_INVALID_CREDENTIALS", "未登录或登录已失效");
     }
 
     @ExceptionHandler({NoResourceFoundException.class, NoHandlerFoundException.class})
     public ResponseEntity<ApiErrorResponse> handleNotFound(Exception exception) {
         log.warn("Resource not found [trace_id={}]: {}", TraceIdFilter.currentTraceId(), exception.getMessage());
-        return ResponseEntity.status(HttpStatus.NOT_FOUND)
-                .contentType(MediaType.APPLICATION_JSON)
-                .body(ApiErrorResponse.of("NOT_FOUND", "资源不存在", Map.of()));
+        return error(HttpStatus.NOT_FOUND, "NOT_FOUND", "资源不存在");
     }
 
     @ExceptionHandler(HttpRequestMethodNotSupportedException.class)
     public ResponseEntity<ApiErrorResponse> handleMethodNotSupported(HttpRequestMethodNotSupportedException exception) {
         log.warn("Method not allowed [trace_id={}]: {}", TraceIdFilter.currentTraceId(), exception.getMessage());
-        return ResponseEntity.status(HttpStatus.METHOD_NOT_ALLOWED)
-                .contentType(MediaType.APPLICATION_JSON)
-                .body(ApiErrorResponse.of("METHOD_NOT_ALLOWED", "请求方法不被支持", Map.of()));
+        return error(HttpStatus.METHOD_NOT_ALLOWED, "METHOD_NOT_ALLOWED", "请求方法不被支持");
     }
 
     @ExceptionHandler(Exception.class)
     public ResponseEntity<ApiErrorResponse> handleUnexpected(Exception exception) {
         log.error("Unhandled exception [trace_id={}]", TraceIdFilter.currentTraceId(), exception);
-        return ResponseEntity.status(HttpStatus.INTERNAL_SERVER_ERROR)
+        return error(HttpStatus.INTERNAL_SERVER_ERROR, "INTERNAL_ERROR", "服务器内部错误");
+    }
+
+    private static ResponseEntity<ApiErrorResponse> error(HttpStatus status, String code, String message) {
+        return ResponseEntity.status(status)
                 .contentType(MediaType.APPLICATION_JSON)
-                .body(ApiErrorResponse.of("INTERNAL_ERROR", "服务器内部错误", Map.of()));
+                .body(ApiErrorResponse.of(code, message, Map.of()));
     }
 }

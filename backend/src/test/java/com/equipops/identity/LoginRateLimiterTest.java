@@ -10,6 +10,7 @@ import java.util.concurrent.Callable;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
+import java.util.stream.IntStream;
 
 import org.junit.jupiter.api.Test;
 
@@ -23,29 +24,23 @@ class LoginRateLimiterTest {
     void allowsTenAttemptsPerMinuteAndRejectsEleventhWithRetryAfter() {
         MutableClock clock = new MutableClock(T0, ZoneOffset.UTC);
         LoginRateLimiter limiter = new LoginRateLimiter(clock);
-
         for (int attempt = 1; attempt <= LoginRateLimiter.MAX_ATTEMPTS; attempt++) {
             assertThat(limiter.tryAcquire("operator1", "10.0.0.1").allowed()).isTrue();
         }
-
         LoginRateLimiter.RateLimitResult denied = limiter.tryAcquire("operator1", "10.0.0.1");
         assertThat(denied.allowed()).isFalse();
         assertThat(denied.retryAfterSeconds()).isEqualTo(60);
-
         clock.advance(Duration.ofSeconds(59));
         LoginRateLimiter.RateLimitResult almostReset = limiter.tryAcquire("operator1", "10.0.0.1");
         assertThat(almostReset.allowed()).isFalse();
         assertThat(almostReset.retryAfterSeconds()).isEqualTo(1);
-
         clock.advance(Duration.ofSeconds(1));
         assertThat(limiter.tryAcquire("operator1", "10.0.0.1").allowed()).isTrue();
     }
 
     @Test
     void isolatesCountersByUsernameAndIpAndDoesNotDependOnPassword() {
-        MutableClock clock = new MutableClock(T0, ZoneOffset.UTC);
-        LoginRateLimiter limiter = new LoginRateLimiter(clock);
-
+        LoginRateLimiter limiter = new LoginRateLimiter(new MutableClock(T0, ZoneOffset.UTC));
         for (int attempt = 1; attempt <= LoginRateLimiter.MAX_ATTEMPTS; attempt++) {
             assertThat(limiter.tryAcquire("operator1", "10.0.0.1").allowed()).isTrue();
         }
@@ -56,11 +51,10 @@ class LoginRateLimiterTest {
 
     @Test
     void concurrentAttemptsCannotExceedTheWindowLimit() throws Exception {
-        MutableClock clock = new MutableClock(T0, ZoneOffset.UTC);
-        LoginRateLimiter limiter = new LoginRateLimiter(clock);
+        LoginRateLimiter limiter = new LoginRateLimiter(new MutableClock(T0, ZoneOffset.UTC));
         ExecutorService executor = Executors.newFixedThreadPool(8);
         try {
-            List<Callable<Boolean>> tasks = java.util.stream.IntStream.range(0, 30)
+            List<Callable<Boolean>> tasks = IntStream.range(0, 30)
                     .mapToObj(index -> (Callable<Boolean>) () ->
                             limiter.tryAcquire("operator1", "10.0.0.1").allowed())
                     .toList();

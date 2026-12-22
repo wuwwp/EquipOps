@@ -5,7 +5,6 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.assertj.core.api.Assertions.catchThrowable;
 
 import java.sql.SQLException;
-import java.time.Duration;
 import java.time.Instant;
 import java.time.ZoneOffset;
 import java.util.ArrayDeque;
@@ -13,6 +12,7 @@ import java.util.Base64;
 import java.util.Deque;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutionException;
@@ -40,6 +40,8 @@ import tools.jackson.databind.json.JsonMapper;
 class IdempotentCommandExecutorTest {
 
     private static final Instant T0 = Instant.parse("2026-12-17T01:00:00Z");
+    private static final String ENDPOINT = "POST /api/test-commands/{id}";
+    private static final String PATH = "/api/test-commands/1";
 
     private MutableClock clock;
     private InMemoryIdempotencyStore store;
@@ -59,12 +61,7 @@ class IdempotentCommandExecutorTest {
             ownerTokens.add(context.ownerToken());
             transactions.recordEffect("command");
         });
-        executor = new IdempotentCommandExecutor(
-                store,
-                transactions,
-                JsonMapper.builder().build(),
-                clock,
-                new SequentialTokenSupplier());
+        executor = newExecutor();
         pool = Executors.newFixedThreadPool(4);
     }
 
@@ -77,8 +74,7 @@ class IdempotentCommandExecutorTest {
     void missingOrInvalidKeyReturns400IdempotencyKeyRequiredWithoutExecutingCommand() {
         for (String invalidKey : List.of("", "short", "bad key!", "a".repeat(65))) {
             ApiException error = assertThrowsApi(() -> execute(request(invalidKey, "{\"a\":1}")));
-            assertThat(error.status()).isEqualTo(HttpStatus.BAD_REQUEST);
-            assertThat(error.code()).isEqualTo("IDEMPOTENCY_KEY_REQUIRED");
+            assertApi(error, HttpStatus.BAD_REQUEST, "IDEMPOTENCY_KEY_REQUIRED");
         }
         ApiException nullKey = assertThrowsApi(() -> execute(request(null, "{\"a\":1}")));
         assertThat(nullKey.code()).isEqualTo("IDEMPOTENCY_KEY_REQUIRED");
@@ -119,17 +115,13 @@ class IdempotentCommandExecutorTest {
         handler.enqueueSuccess(201, firstBody);
 
         IdempotencyResult<Map<String, Object>> first = execute(request("key-replay", "{\"b\":2,\"a\":1}"));
-        assertThat(first.status()).isEqualTo(201);
-        assertThat(first.body()).isEqualTo(firstBody);
-        assertThat(first.replayed()).isFalse();
+        assertOutcome(first, 201, firstBody, false);
         assertThat(first.headers()).isEmpty();
         assertThat(handler.executions()).isEqualTo(1);
         assertThat(transactions.committedCount("command")).isEqualTo(1);
 
         IdempotencyResult<Map<String, Object>> replay = execute(request("key-replay", "{\"a\": 1, \"b\": 2}"));
-        assertThat(replay.status()).isEqualTo(201);
-        assertThat(replay.body()).isEqualTo(firstBody);
-        assertThat(replay.replayed()).isTrue();
+        assertOutcome(replay, 201, firstBody, true);
         assertThat(replay.headers()).containsEntry("Idempotent-Replay", "true");
         assertThat(handler.executions()).isEqualTo(1);
         assertThat(transactions.committedCount("command")).isEqualTo(1);
@@ -141,8 +133,7 @@ class IdempotentCommandExecutorTest {
 
         ApiException conflict = assertThrowsApi(() -> execute(request("key-conflict", "{\"a\":2}")));
 
-        assertThat(conflict.status()).isEqualTo(HttpStatus.CONFLICT);
-        assertThat(conflict.code()).isEqualTo("IDEMPOTENCY_KEY_CONFLICT");
+        assertApi(conflict, HttpStatus.CONFLICT, "IDEMPOTENCY_KEY_CONFLICT");
         assertThat(handler.executions()).isEqualTo(1);
         assertThat(transactions.committedCount("command")).isEqualTo(1);
     }
@@ -152,13 +143,11 @@ class IdempotentCommandExecutorTest {
         execute(request("key-scope", "{\"a\":1}"));
 
         IdempotencyRequest otherActor = new IdempotencyRequest(
-                2L, "POST /api/test-commands/{id}", "key-scope", "POST",
-                "/api/test-commands/1", "", "{\"a\":1}");
+                2L, ENDPOINT, "key-scope", "POST", PATH, "", "{\"a\":1}");
         execute(otherActor);
 
         IdempotencyRequest otherEndpoint = new IdempotencyRequest(
-                1L, "POST /api/other-commands/{id}", "key-scope", "POST",
-                "/api/test-commands/1", "", "{\"a\":1}");
+                1L, "POST /api/other-commands/{id}", "key-scope", "POST", PATH, "", "{\"a\":1}");
         execute(otherEndpoint);
 
         assertThat(handler.executions()).isEqualTo(3);
@@ -180,14 +169,12 @@ class IdempotentCommandExecutorTest {
         assertThat(entered.await(5, TimeUnit.SECONDS)).isTrue();
 
         ApiException inProgress = assertThrowsApi(() -> execute(request("key-in-progress", "{\"a\":1}")));
-        assertThat(inProgress.status()).isEqualTo(HttpStatus.CONFLICT);
-        assertThat(inProgress.code()).isEqualTo("IDEMPOTENCY_IN_PROGRESS");
+        assertApi(inProgress, HttpStatus.CONFLICT, "IDEMPOTENCY_IN_PROGRESS");
         assertThat(handler.executions()).isEqualTo(1);
 
         release.countDown();
         IdempotencyResult<Map<String, Object>> result = first.get(5, TimeUnit.SECONDS);
-        assertThat(result.status()).isEqualTo(201);
-        assertThat(result.replayed()).isFalse();
+        assertOutcome(result, 201, null, false);
         assertThat(transactions.committedCount("command")).isEqualTo(1);
     }
 
@@ -209,9 +196,7 @@ class IdempotentCommandExecutorTest {
 
         clock.advance(IdempotencyConstants.LEASE_DURATION.plusSeconds(1));
         IdempotencyResult<Map<String, Object>> b = execute(request("key-fencing", "{\"a\":1}"));
-        assertThat(b.status()).isEqualTo(201);
-        assertThat(b.body()).isEqualTo(Map.of("who", "B"));
-        assertThat(b.replayed()).isFalse();
+        assertOutcome(b, 201, Map.of("who", "B"), false);
         assertThat(handler.executions()).isEqualTo(2);
         assertThat(transactions.committedCount("command")).isEqualTo(1);
 
@@ -219,8 +204,7 @@ class IdempotentCommandExecutorTest {
         Throwable thrown = catchThrowable(() -> futureA.get(5, TimeUnit.SECONDS));
         assertThat(thrown).isInstanceOf(ExecutionException.class);
         ApiException ownerLost = (ApiException) thrown.getCause();
-        assertThat(ownerLost.status()).isEqualTo(HttpStatus.CONFLICT);
-        assertThat(ownerLost.code()).isEqualTo("IDEMPOTENCY_OWNER_LOST");
+        assertApi(ownerLost, HttpStatus.CONFLICT, "IDEMPOTENCY_OWNER_LOST");
         assertThat(transactions.committedCount("command")).isEqualTo(1);
 
         IdempotencyResult<Map<String, Object>> replay = execute(request("key-fencing", "{\"a\":1}"));
@@ -234,18 +218,14 @@ class IdempotentCommandExecutorTest {
         handler.enqueueFailure(409, Map.of("error", "business_conflict"));
 
         IdempotencyResult<Map<String, Object>> failed = execute(request("key-fail", "{\"a\":1}"));
-        assertThat(failed.status()).isEqualTo(409);
-        assertThat(failed.body()).isEqualTo(Map.of("error", "business_conflict"));
-        assertThat(failed.replayed()).isFalse();
+        assertOutcome(failed, 409, Map.of("error", "business_conflict"), false);
         assertThat(handler.executions()).isEqualTo(1);
         assertThat(transactions.committedCount("command")).isZero();
-        assertThat(store.findByScope(1L, "POST /api/test-commands/{id}", "key-fail")).isEmpty();
+        assertThat(stored("key-fail")).isEmpty();
 
         handler.enqueueSuccess(201, Map.of("ok", "retry"));
         IdempotencyResult<Map<String, Object>> retry = execute(request("key-fail", "{\"a\":2}"));
-        assertThat(retry.status()).isEqualTo(201);
-        assertThat(retry.body()).isEqualTo(Map.of("ok", "retry"));
-        assertThat(retry.replayed()).isFalse();
+        assertOutcome(retry, 201, Map.of("ok", "retry"), false);
         assertThat(handler.executions()).isEqualTo(2);
         assertThat(transactions.committedCount("command")).isEqualTo(1);
     }
@@ -259,7 +239,7 @@ class IdempotentCommandExecutorTest {
                 .hasMessage("boom");
         assertThat(transactions.committedCount("command")).isZero();
         assertThat(handler.executions()).isEqualTo(1);
-        assertThat(store.findByScope(1L, "POST /api/test-commands/{id}", "key-throw")).isEmpty();
+        assertThat(stored("key-throw")).isEmpty();
 
         handler.enqueueSuccess(200, Map.of("ok", true));
         IdempotencyResult<Map<String, Object>> retry = execute(request("key-throw", "{\"a\":1}"));
@@ -300,11 +280,9 @@ class IdempotentCommandExecutorTest {
         Throwable thrown = catchThrowable(() -> futureA.get(5, TimeUnit.SECONDS));
         assertThat(thrown).isInstanceOf(ExecutionException.class);
         ApiException ownerLost = (ApiException) thrown.getCause();
-        assertThat(ownerLost.status()).isEqualTo(HttpStatus.CONFLICT);
-        assertThat(ownerLost.code()).isEqualTo("IDEMPOTENCY_OWNER_LOST");
+        assertApi(ownerLost, HttpStatus.CONFLICT, "IDEMPOTENCY_OWNER_LOST");
 
-        IdempotencyRecord stillOwnedByB = store.findByScope(
-                1L, "POST /api/test-commands/{id}", "key-cleanup-fencing").orElseThrow();
+        IdempotencyRecord stillOwnedByB = storedRecord("key-cleanup-fencing");
         assertThat(stillOwnedByB.state()).isEqualTo("processing");
         assertThat(stillOwnedByB.ownerToken()).isEqualTo(ownerB);
         assertThat(transactions.committedCount("command")).isZero();
@@ -314,59 +292,47 @@ class IdempotentCommandExecutorTest {
         assertThat(resultB.status()).isEqualTo(201);
         assertThat(resultB.body()).isEqualTo(Map.of("who", "B"));
         assertThat(transactions.committedCount("command")).isEqualTo(1);
-        assertThat(store.findByScope(1L, "POST /api/test-commands/{id}", "key-cleanup-fencing")
-                .orElseThrow().state()).isEqualTo("completed");
+        assertThat(storedRecord("key-cleanup-fencing").state()).isEqualTo("completed");
     }
 
     @Test
     void retriesMysqlDeadlockAndLockWaitTimeoutUpToTwiceKeepingOwnerToken() {
-        handler.enqueueThrow(new DeadlockLoserDataAccessException("deadlock",
-                new SQLException("deadlock", "40001", 1213)));
-        handler.enqueueThrow(new CannotAcquireLockException("lock wait timeout",
-                new SQLException("lock wait timeout", "HY000", 1205)));
+        handler.enqueueThrow(deadlock());
+        handler.enqueueThrow(lockWaitTimeout());
         handler.enqueueSuccess(201, Map.of("ok", "after-retry"));
 
         IdempotencyResult<Map<String, Object>> result = execute(request("key-lock-retry-ok", "{\"a\":1}"));
 
-        assertThat(result.status()).isEqualTo(201);
-        assertThat(result.body()).isEqualTo(Map.of("ok", "after-retry"));
-        assertThat(result.replayed()).isFalse();
+        assertOutcome(result, 201, Map.of("ok", "after-retry"), false);
         assertThat(handler.executions()).isEqualTo(3);
         assertThat(ownerTokens).hasSize(3);
         assertThat(ownerTokens.stream().distinct().count()).isEqualTo(1);
         assertThat(transactions.committedCount("command")).isEqualTo(1);
-        IdempotencyRecord completed = store.findByScope(
-                1L, "POST /api/test-commands/{id}", "key-lock-retry-ok").orElseThrow();
+        IdempotencyRecord completed = storedRecord("key-lock-retry-ok");
         assertThat(completed.state()).isEqualTo("completed");
         assertThat(completed.responseStatus()).isEqualTo(201);
     }
 
     @Test
     void exhaustedMysqlLockRetriesCleanProcessingRecordAndReturn409() {
-        handler.enqueueThrow(new DeadlockLoserDataAccessException("deadlock",
-                new SQLException("deadlock", "40001", 1213)));
-        handler.enqueueThrow(new CannotAcquireLockException("lock wait timeout",
-                new SQLException("lock wait timeout", "HY000", 1205)));
-        handler.enqueueThrow(new DeadlockLoserDataAccessException("deadlock",
-                new SQLException("deadlock", "40001", 1213)));
+        handler.enqueueThrow(deadlock());
+        handler.enqueueThrow(lockWaitTimeout());
+        handler.enqueueThrow(deadlock());
         handler.enqueueSuccess(200, Map.of("ok", "later"));
 
         ApiException error = assertThrowsApi(() -> execute(request("key-lock-retry-exhausted", "{\"a\":1}")));
 
-        assertThat(error.status()).isEqualTo(HttpStatus.CONFLICT);
-        assertThat(error.code()).isEqualTo("IDEMPOTENCY_IN_PROGRESS");
+        assertApi(error, HttpStatus.CONFLICT, "IDEMPOTENCY_IN_PROGRESS");
         assertThat(handler.executions()).isEqualTo(3);
         assertThat(transactions.committedCount("command")).isZero();
-        assertThat(store.findByScope(1L, "POST /api/test-commands/{id}", "key-lock-retry-exhausted"))
-                .isEmpty();
+        assertThat(stored("key-lock-retry-exhausted")).isEmpty();
 
         IdempotencyResult<Map<String, Object>> retried = execute(
                 request("key-lock-retry-exhausted", "{\"a\":1}"));
         assertThat(retried.status()).isEqualTo(200);
         assertThat(retried.body()).isEqualTo(Map.of("ok", "later"));
         assertThat(handler.executions()).isEqualTo(4);
-        assertThat(store.findByScope(1L, "POST /api/test-commands/{id}", "key-lock-retry-exhausted")
-                .orElseThrow().state()).isEqualTo("completed");
+        assertThat(storedRecord("key-lock-retry-exhausted").state()).isEqualTo("completed");
     }
 
     @Test
@@ -378,16 +344,14 @@ class IdempotentCommandExecutorTest {
         assertThatThrownBy(() -> execute(request("key-non-lock-sql", "{\"a\":1}")))
                 .isInstanceOf(DataIntegrityViolationException.class);
         assertThat(handler.executions()).isEqualTo(1);
-        assertThat(store.findByScope(1L, "POST /api/test-commands/{id}", "key-non-lock-sql"))
-                .isEmpty();
+        assertThat(stored("key-non-lock-sql")).isEmpty();
     }
 
     @Test
     void only2xxResponsesAreCachedAnd24HourExpiryTreatsKeyAsNewRequest() {
         handler.enqueueSuccess(201, Map.of("round", 1));
         IdempotencyResult<Map<String, Object>> first = execute(request("key-expiry", "{\"a\":1}"));
-        assertThat(first.status()).isEqualTo(201);
-        assertThat(first.replayed()).isFalse();
+        assertOutcome(first, 201, null, false);
         IdempotencyResult<Map<String, Object>> replay = execute(request("key-expiry", "{\"a\":1}"));
         assertThat(replay.replayed()).isTrue();
         assertThat(handler.executions()).isEqualTo(1);
@@ -395,19 +359,16 @@ class IdempotentCommandExecutorTest {
         clock.advance(IdempotencyConstants.RETENTION_DURATION.plusSeconds(1));
         handler.enqueueSuccess(200, Map.of("round", 2));
         IdempotencyResult<Map<String, Object>> renewed = execute(request("key-expiry", "{\"a\":2}"));
-        assertThat(renewed.status()).isEqualTo(200);
-        assertThat(renewed.body()).isEqualTo(Map.of("round", 2));
-        assertThat(renewed.replayed()).isFalse();
+        assertOutcome(renewed, 200, Map.of("round", 2), false);
         assertThat(handler.executions()).isEqualTo(2);
         assertThat(transactions.committedCount("command")).isEqualTo(2);
-        IdempotencyRecord expiredRecord = store.findByScope(
-                1L, "POST /api/test-commands/{id}", "key-expiry").orElseThrow();
+        IdempotencyRecord expiredRecord = storedRecord("key-expiry");
         assertThat(expiredRecord.expiresAt()).isEqualTo(clock.instant().plus(IdempotencyConstants.RETENTION_DURATION));
 
         handler.enqueueSuccess(302, Map.of("redirect", true));
         IdempotencyResult<Map<String, Object>> redirect = execute(request("key-3xx-response", "{}"));
         assertThat(redirect.status()).isEqualTo(302);
-        assertThat(store.findByScope(1L, "POST /api/test-commands/{id}", "key-3xx-response")).isEmpty();
+        assertThat(stored("key-3xx-response")).isEmpty();
         assertThat(handler.executions()).isEqualTo(3);
     }
 
@@ -426,8 +387,7 @@ class IdempotentCommandExecutorTest {
     void rejectionFromCanonicalizationMapsToValidationError() {
         ApiException error = assertThrowsApi(() -> execute(request("key-bad-json", "{\"a\":\",}")));
 
-        assertThat(error.status()).isEqualTo(HttpStatus.BAD_REQUEST);
-        assertThat(error.code()).isEqualTo("VALIDATION_ERROR");
+        assertApi(error, HttpStatus.BAD_REQUEST, "VALIDATION_ERROR");
 
         ApiException badQuery = assertThrowsApi(() -> execute(
                 new IdempotencyRequest(1L, "POST /api/test", "key-bad-query", "POST",
@@ -444,13 +404,10 @@ class IdempotentCommandExecutorTest {
 
         IdempotencyResult<Map<String, Object>> result = execute(request("claim-retry-ok", "{\"a\":1}"));
 
-        assertThat(result.status()).isEqualTo(200);
-        assertThat(result.body()).isEqualTo(Map.of("ok", true, "endpoint", "POST /api/test-commands/{id}"));
-        assertThat(result.replayed()).isFalse();
+        assertOutcome(result, 200, Map.of("ok", true, "endpoint", ENDPOINT), false);
         assertThat(faultStore.claimCalls).isEqualTo(3);
         assertThat(handler.executions()).isEqualTo(1);
-        assertThat(store.findByScope(1L, "POST /api/test-commands/{id}", "claim-retry-ok")
-                .orElseThrow().state()).isEqualTo("completed");
+        assertThat(storedRecord("claim-retry-ok").state()).isEqualTo("completed");
     }
 
     @Test
@@ -462,8 +419,7 @@ class IdempotentCommandExecutorTest {
 
         ApiException error = assertThrowsApi(() -> execute(request("claim-retry-fail", "{\"a\":1}")));
 
-        assertThat(error.status()).isEqualTo(HttpStatus.CONFLICT);
-        assertThat(error.code()).isEqualTo("IDEMPOTENCY_IN_PROGRESS");
+        assertApi(error, HttpStatus.CONFLICT, "IDEMPOTENCY_IN_PROGRESS");
         assertThat(faultStore.claimCalls).isEqualTo(3);
         assertThat(handler.executions()).isZero();
         assertThat(store.allRecords()).isEmpty();
@@ -482,7 +438,7 @@ class IdempotentCommandExecutorTest {
         assertThat(result.body()).isEqualTo(Map.of("error", "business_conflict"));
         assertThat(faultStore.cleanupCalls).isEqualTo(3);
         assertThat(handler.executions()).isEqualTo(1);
-        assertThat(store.findByScope(1L, "POST /api/test-commands/{id}", "cleanup-retry-ok")).isEmpty();
+        assertThat(stored("cleanup-retry-ok")).isEmpty();
     }
 
     @Test
@@ -499,8 +455,7 @@ class IdempotentCommandExecutorTest {
 
         assertThat(faultStore.cleanupCalls).isEqualTo(3);
         assertThat(handler.executions()).isEqualTo(1);
-        IdempotencyRecord record = store.findByScope(
-                1L, "POST /api/test-commands/{id}", "cleanup-retry-fail").orElseThrow();
+        IdempotencyRecord record = storedRecord("cleanup-retry-fail");
         assertThat(record.state()).isEqualTo("processing");
         assertThat(record.ownerToken()).matches("[A-Za-z0-9_-]{22}");
         assertThat(transactions.committedCount("command")).isZero();
@@ -514,12 +469,10 @@ class IdempotentCommandExecutorTest {
 
         ApiException error = assertThrowsApi(
                 () -> execute(request("cleanup-owner-lost-exception", "{\"a\":1}")));
-        assertThat(error.status()).isEqualTo(HttpStatus.CONFLICT);
-        assertThat(error.code()).isEqualTo("IDEMPOTENCY_OWNER_LOST");
+        assertApi(error, HttpStatus.CONFLICT, "IDEMPOTENCY_OWNER_LOST");
 
         assertThat(faultStore.cleanupCalls).isEqualTo(1);
-        assertThat(store.findByScope(1L, "POST /api/test-commands/{id}", "cleanup-owner-lost-exception")
-                .orElseThrow().state()).isEqualTo("processing");
+        assertThat(storedRecord("cleanup-owner-lost-exception").state()).isEqualTo("processing");
     }
 
     @Test
@@ -535,20 +488,23 @@ class IdempotentCommandExecutorTest {
         assertThat(result.status()).isEqualTo(409);
         assertThat(result.body()).isEqualTo(Map.of("error", "business_conflict"));
         assertThat(faultStore.cleanupCalls).isEqualTo(3);
-        assertThat(store.findByScope(1L, "POST /api/test-commands/{id}", "cleanup-nonsuccess-fail")
-                .orElseThrow().state()).isEqualTo("processing");
+        assertThat(storedRecord("cleanup-nonsuccess-fail").state()).isEqualTo("processing");
     }
 
     private FaultInjectingIdempotencyStore useFaultInjectingStore() {
         FaultInjectingIdempotencyStore faultStore = new FaultInjectingIdempotencyStore();
         store = faultStore;
-        executor = new IdempotentCommandExecutor(
+        executor = newExecutor();
+        return faultStore;
+    }
+
+    private IdempotentCommandExecutor newExecutor() {
+        return new IdempotentCommandExecutor(
                 store,
                 transactions,
                 JsonMapper.builder().build(),
                 clock,
                 new SequentialTokenSupplier());
-        return faultStore;
     }
 
     private static DeadlockLoserDataAccessException deadlock() {
@@ -601,8 +557,29 @@ class IdempotentCommandExecutorTest {
     }
 
     private IdempotencyRequest request(String key, String body) {
-        return new IdempotencyRequest(
-                1L, "POST /api/test-commands/{id}", key, "POST", "/api/test-commands/1", "", body);
+        return new IdempotencyRequest(1L, ENDPOINT, key, "POST", PATH, "", body);
+    }
+
+    private Optional<IdempotencyRecord> stored(String key) {
+        return store.findByScope(1L, ENDPOINT, key);
+    }
+
+    private IdempotencyRecord storedRecord(String key) {
+        return stored(key).orElseThrow();
+    }
+
+    private static void assertOutcome(IdempotencyResult<Map<String, Object>> result, int status,
+                                      Map<String, Object> body, boolean replayed) {
+        assertThat(result.status()).isEqualTo(status);
+        if (body != null) {
+            assertThat(result.body()).isEqualTo(body);
+        }
+        assertThat(result.replayed()).isEqualTo(replayed);
+    }
+
+    private static void assertApi(ApiException error, HttpStatus status, String code) {
+        assertThat(error.status()).isEqualTo(status);
+        assertThat(error.code()).isEqualTo(code);
     }
 
     private <T> Future<T> submit(Supplier<T> supplier) {

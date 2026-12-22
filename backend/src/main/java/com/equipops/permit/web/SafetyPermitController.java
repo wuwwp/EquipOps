@@ -27,6 +27,7 @@ import com.equipops.shared.idempotency.IdempotencyKeys;
 import com.equipops.shared.idempotency.IdempotencyRequest;
 import com.equipops.shared.idempotency.IdempotencyResult;
 import com.equipops.shared.idempotency.IdempotentCommandExecutor;
+import com.equipops.shared.web.IdempotentResponses;
 import com.equipops.shared.web.StrictRequestBody;
 import com.equipops.workorder.InvalidTransitionException;
 import com.equipops.workorder.WorkOrderActionService;
@@ -85,7 +86,7 @@ public class SafetyPermitController {
                                 workOrderId, rawBody, actor, ip);
                         return new CommandResult<>(200, SafetyPermitActionResponse.from(outcome));
                     });
-            return toResponse(result);
+            return IdempotentResponses.toResponse(result);
         } catch (InvalidTransitionException exception) {
             workOrderActionService.recordTransitionRejected(
                     exception, new WorkOrderActor(user.id(), user.role()), ip);
@@ -124,7 +125,7 @@ public class SafetyPermitController {
                                 workOrderId, rawBody, actor, ip);
                         return new CommandResult<>(200, SafetyPermitActionResponse.from(outcome));
                     });
-            return toResponse(result);
+            return IdempotentResponses.toResponse(result);
         } catch (InvalidTransitionException exception) {
             workOrderActionService.recordTransitionRejected(
                     exception, new WorkOrderActor(user.id(), user.role()), ip);
@@ -148,12 +149,5 @@ public class SafetyPermitController {
             return SafetyPermitHistoryTechnicianResponse.from(history);
         }
         return SafetyPermitHistoryFullResponse.from(history);
-    }
-
-    private static ResponseEntity<SafetyPermitActionResponse> toResponse(
-            IdempotencyResult<SafetyPermitActionResponse> result) {
-        ResponseEntity.BodyBuilder builder = ResponseEntity.status(result.status());
-        result.headers().forEach(builder::header);
-        return builder.body(result.body());
     }
 }

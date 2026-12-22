@@ -27,7 +27,6 @@ class CoreSchemaMigrationTest {
         ClassPathResource resource = new ClassPathResource("db/migration/V1__core_schema.sql");
         assertThat(resource.exists()).isTrue();
         String sql = new String(resource.getInputStream().readAllBytes(), StandardCharsets.UTF_8);
-
         assertThat(countOccurrences(sql, "create table ")).isEqualTo(24);
         for (String table : CORE_TABLES) {
             if (table.equals("user")) {
@@ -46,23 +45,17 @@ class CoreSchemaMigrationTest {
     void coreSchemaContainsFrozenGeneratedColumnsAndKeyConstraints() throws Exception {
         ClassPathResource resource = new ClassPathResource("db/migration/V1__core_schema.sql");
         String sql = new String(resource.getInputStream().readAllBytes(), StandardCharsets.UTF_8);
-
-        assertThat(sql).contains("active_dedup_key varchar(128) generated always as");
-        assertThat(sql).contains("active_equipment_id bigint generated always as");
-        assertThat(sql).contains("active_primary_downtime_id bigint generated always as");
-        assertThat(sql).contains("available_quantity decimal(12,2) generated always as");
-        assertThat(sql).contains("unique key uk_work_order_active_dedup_key");
-        assertThat(sql).contains("unique key uk_qr_token_active_equipment");
-        assertThat(sql).contains("unique key uk_downtime_active_equipment");
-        assertThat(sql).contains("unique key uk_downtime_work_order_primary");
-        assertThat(sql).contains("unique key uk_safety_permit_work_order_version");
-        assertThat(sql).contains("unique key uk_repair_cycle_work_order_cycle");
-        assertThat(sql).contains("unique key uk_idempotency_scope");
-        assertThat(sql).contains("constraint chk_spare_part_returned_le_issued");
-        assertThat(sql).contains("constraint chk_reservation_returned_le_issued");
-        assertThat(sql).contains("constraint chk_acceptance_record_rework_reason");
-        assertThat(sql).contains("response_sla_result varchar(16) not null default 'pending'");
-        assertThat(sql).contains("resolve_sla_result varchar(16) not null default 'pending'");
+        assertThat(sql).contains(
+                "active_dedup_key varchar(128) generated always as", "active_equipment_id bigint generated always as",
+                "active_primary_downtime_id bigint generated always as",
+                "available_quantity decimal(12,2) generated always as", "unique key uk_work_order_active_dedup_key",
+                "unique key uk_qr_token_active_equipment", "unique key uk_downtime_active_equipment",
+                "unique key uk_downtime_work_order_primary", "unique key uk_safety_permit_work_order_version",
+                "unique key uk_repair_cycle_work_order_cycle", "unique key uk_idempotency_scope",
+                "constraint chk_spare_part_returned_le_issued", "constraint chk_reservation_returned_le_issued",
+                "constraint chk_acceptance_record_rework_reason",
+                "response_sla_result varchar(16) not null default 'pending'",
+                "resolve_sla_result varchar(16) not null default 'pending'");
     }
 
     private static int countOccurrences(String source, String token) {

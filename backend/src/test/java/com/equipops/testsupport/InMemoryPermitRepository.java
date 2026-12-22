@@ -123,9 +123,7 @@ public class InMemoryPermitRepository implements PermitRepository, TestTransacti
     @Override
     public synchronized Object snapshot() {
         Map<Long, List<PermitCheckRecord>> checkCopy = new LinkedHashMap<>();
-        for (Map.Entry<Long, List<PermitCheckRecord>> entry : checksByPermit.entrySet()) {
-            checkCopy.put(entry.getKey(), new ArrayList<>(entry.getValue()));
-        }
+        checksByPermit.forEach((key, value) -> checkCopy.put(key, new ArrayList<>(value)));
         return new Snapshot(permitIds.get(), checkIds.get(),
                 new LinkedHashMap<>(permits), checkCopy);
     }
@@ -139,9 +137,8 @@ public class InMemoryPermitRepository implements PermitRepository, TestTransacti
         permits.clear();
         permits.putAll(snapshot.permits());
         checksByPermit.clear();
-        for (Map.Entry<Long, List<PermitCheckRecord>> entry : snapshot.checksByPermit().entrySet()) {
-            checksByPermit.put(entry.getKey(), new ArrayList<>(entry.getValue()));
-        }
+        snapshot.checksByPermit().forEach(
+                (key, value) -> checksByPermit.put(key, new ArrayList<>(value)));
     }
 
     private record Snapshot(

@@ -1,54 +1,36 @@
 package com.equipops.intake.web;
 
+import static com.equipops.testsupport.TestValues.*;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import java.net.URI;
-import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
-import java.nio.charset.StandardCharsets;
 import java.time.Instant;
-import java.time.LocalDate;
-import java.time.ZoneOffset;
-import java.util.Arrays;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.UUID;
 
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
-import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
-import org.springframework.boot.test.context.TestConfiguration;
-import org.springframework.boot.test.web.server.LocalServerPort;
-import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Import;
-import org.springframework.context.annotation.Primary;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 
-import com.equipops.catalog.CatalogRepository.EquipmentRecord;
-import com.equipops.catalog.CatalogRepository.FaultTypeDetailRecord;
 import com.equipops.intake.IntakeRepository.SourceEventRecord;
 import com.equipops.shared.audit.AuditEntry;
 import com.equipops.shared.canonical.HashService;
 import com.equipops.shared.idempotency.IdempotencyRecord;
-import com.equipops.shared.security.JwtTokenService;
 import com.equipops.shared.security.Role;
 import com.equipops.shared.web.TraceIdFilter;
-import com.equipops.testsupport.InMemoryCatalogRepository;
 import com.equipops.testsupport.InMemoryDowntimeRepository;
-import com.equipops.testsupport.InMemoryIdempotencyStore;
-import com.equipops.testsupport.InMemoryIntakeRepository;
-import com.equipops.testsupport.InMemoryUserRepository;
+import com.equipops.testsupport.InMemoryHttpTestSupport;
 import com.equipops.testsupport.InMemoryWorkOrderRepository;
-import com.equipops.testsupport.MutableClock;
 import com.equipops.testsupport.OpenApiSchemaValidator;
-import com.equipops.testsupport.RecordingAuditRecorder;
-import com.equipops.testsupport.TestTransactionRunner;
+import com.equipops.testsupport.QueryIntegrationTestConfig;
 import com.equipops.workorder.WorkOrderRepository.WorkOrderRecord;
-
-import tools.jackson.databind.json.JsonMapper;
 
 @SpringBootTest(
         webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT,
@@ -58,52 +40,13 @@ import tools.jackson.databind.json.JsonMapper;
                         + "com.baomidou.mybatisplus.autoconfigure.MybatisPlusAutoConfiguration",
                 "JWT_SECRET=test-intake-jwt-secret-at-least-32-bytes-long"
         })
-@Import(ManualReportHttpIntegrationTest.TestConfig.class)
-class ManualReportHttpIntegrationTest {
+@Import(QueryIntegrationTestConfig.class)
+class ManualReportHttpIntegrationTest extends InMemoryHttpTestSupport {
 
-    private static final Instant T0 = Instant.parse("2026-12-17T01:00:00Z");
     private static final long EQUIPMENT_CP01_001 = 100L;
     private static final long EQUIPMENT_CP01_002 = 200L;
     private static final long EQUIPMENT_CP02_001 = 300L;
     private static final long EQUIPMENT_CP01_003 = 400L;
-
-    @LocalServerPort
-    private int port;
-
-    private final HttpClient httpClient = HttpClient.newHttpClient();
-
-    @Autowired
-    private MutableClock clock;
-
-    @Autowired
-    private InMemoryCatalogRepository catalogRepository;
-
-    @Autowired
-    private InMemoryUserRepository userRepository;
-
-    @Autowired
-    private InMemoryWorkOrderRepository workOrderRepository;
-
-    @Autowired
-    private InMemoryIntakeRepository intakeRepository;
-
-    @Autowired
-    private InMemoryDowntimeRepository downtimeRepository;
-
-    @Autowired
-    private RecordingAuditRecorder auditRecorder;
-
-    @Autowired
-    private InMemoryIdempotencyStore idempotencyStore;
-
-    @Autowired
-    private TestTransactionRunner transactionRunner;
-
-    @Autowired
-    private JwtTokenService jwtTokenService;
-
-    @Autowired
-    private JsonMapper jsonMapper;
 
     @MockitoBean
     private JdbcTemplate jdbcTemplate;
@@ -118,25 +61,11 @@ class ManualReportHttpIntegrationTest {
     private String storekeeperToken;
 
     @BeforeEach
-    void resetData() {
-        clock.setInstant(T0);
-        catalogRepository.clear();
-        userRepository.clear();
-        workOrderRepository.clear();
-        intakeRepository.clear();
-        downtimeRepository.clear();
-        auditRecorder.clear();
-        idempotencyStore.clear();
-        transactionRunner.clear();
-
-        operatorId = userRepository.addUser(
-                "operator1", "演示操作工", "DemoPass123", Role.OPERATOR, "workshop_1", true);
-        technicianId = userRepository.addUser(
-                "technician1", "演示维修工", "DemoPass123", Role.TECHNICIAN, "workshop_1", true);
-        supervisorId = userRepository.addUser(
-                "supervisor1", "演示维修主管", "DemoPass123", Role.SUPERVISOR, null, true);
-        storekeeperId = userRepository.addUser(
-                "storekeeper1", "演示备件员", "DemoPass123", Role.STOREKEEPER, null, true);
+    void seedFixtures() {
+        operatorId = addUser("operator1", "演示操作工", Role.OPERATOR, "workshop_1");
+        technicianId = addUser("technician1", "演示维修工", Role.TECHNICIAN, "workshop_1");
+        supervisorId = addUser("supervisor1", "演示维修主管", Role.SUPERVISOR, null);
+        storekeeperId = addUser("storekeeper1", "演示备件员", Role.STOREKEEPER, null);
         operatorToken = token(operatorId, "operator1", Role.OPERATOR, "workshop_1");
         technicianToken = token(technicianId, "technician1", Role.TECHNICIAN, "workshop_1");
         supervisorToken = token(supervisorId, "supervisor1", Role.SUPERVISOR, null);
@@ -147,26 +76,17 @@ class ManualReportHttpIntegrationTest {
         catalogRepository.addEquipment(equipment(EQUIPMENT_CP02_001, "CP-02-001", "1号空压机", "workshop_2", "B"));
         catalogRepository.addEquipment(equipment(EQUIPMENT_CP01_003, "CP-01-003", "3号空压机", "workshop_1", "B"));
 
-        catalogRepository.addFaultType(new FaultTypeDetailRecord(
-                "overheat", "排气温度高", "urgent", "air_compressor",
-                List.of("E057", "高温", "排气温度高")), true);
-        catalogRepository.addFaultType(new FaultTypeDetailRecord(
-                "low_pressure", "排气压力低", "high", "air_compressor",
-                List.of("E021", "低压", "排气压力低")), true);
-        catalogRepository.addFaultType(new FaultTypeDetailRecord(
-                "oil_leak", "润滑油泄漏", "high", "air_compressor",
-                List.of("E045", "漏油", "渗油")), true);
-        catalogRepository.addFaultType(new FaultTypeDetailRecord(
-                "noise", "异常噪声", "medium", "air_compressor",
-                List.of("E034", "异响", "噪声")), true);
-        catalogRepository.addFaultType(new FaultTypeDetailRecord(
-                "vibration", "振动异常", "medium", "air_compressor",
-                List.of("E058", "振动大", "振动异常")), true);
-        catalogRepository.addFaultType(new FaultTypeDetailRecord(
-                "other", "其他", "medium", "air_compressor",
-                List.of("其他", "未知")), true);
-        catalogRepository.addFaultType(new FaultTypeDetailRecord(
-                "inactive_type", "未启用", "low", "air_compressor", List.of()), false);
+        seedFaultType("overheat", "排气温度高", "urgent", "E057", "高温", "排气温度高");
+        seedFaultType("low_pressure", "排气压力低", "high", "E021", "低压", "排气压力低");
+        seedFaultType("oil_leak", "润滑油泄漏", "high", "E045", "漏油", "渗油");
+        seedFaultType("noise", "异常噪声", "medium", "E034", "异响", "噪声");
+        seedFaultType("vibration", "振动异常", "medium", "E058", "振动大", "振动异常");
+        seedFaultType("other", "其他", "medium", "其他", "未知");
+        catalogRepository.addFaultType(faultType("inactive_type", "未启用", "low"), false);
+    }
+
+    private void seedFaultType(String code, String name, String priority, String... keywords) {
+        catalogRepository.addFaultType(faultType(code, name, priority, keywords), true);
     }
 
     @Test
@@ -177,54 +97,40 @@ class ManualReportHttpIntegrationTest {
         HttpResponse<String> response = postManual(
                 "create-key-0001", body, operatorToken, Map.of("X-Trace-Id", "trace-intake-0001"));
 
-        assertThat(response.statusCode()).isEqualTo(201);
         assertThat(response.headers().firstValue("Idempotent-Replay")).isEmpty();
-        Map<String, Object> responseBody = json(response);
+        Map<String, Object> responseBody = assertJsonStatus(response, 201);
         assertThat(responseBody.keySet()).containsExactlyInAnyOrder(
                 "work_order_id", "order_no", "status", "source_event_id",
                 "merged", "duplicate", "dedup_review_status", "dedup_review_reason");
-        long workOrderId = ((Number) responseBody.get("work_order_id")).longValue();
-        String sourceEventId = (String) responseBody.get("source_event_id");
-        assertThat(responseBody.get("order_no")).isEqualTo("WO-20261217-0001");
-        assertThat(responseBody.get("status")).isEqualTo("pending_dispatch");
-        assertThat(responseBody.get("merged")).isEqualTo(false);
-        assertThat(responseBody.get("duplicate")).isEqualTo(false);
-        assertThat(responseBody.get("dedup_review_status")).isEqualTo("none");
-        assertThat(responseBody.get("dedup_review_reason")).isNull();
-        assertThat(java.util.UUID.fromString(sourceEventId).toString()).isEqualTo(sourceEventId);
+        long workOrderId = longValue(responseBody, "work_order_id");
+        String sourceEventId = stringValue(responseBody, "source_event_id");
+        assertThat(UUID.fromString(sourceEventId).toString()).isEqualTo(sourceEventId);
+        assertFields(responseBody,
+                "order_no", "WO-20261217-0001", "status", "pending_dispatch",
+                "merged", false, "duplicate", false,
+                "dedup_review_status", "none", "dedup_review_reason", null);
 
         List<WorkOrderRecord> orders = workOrderRepository.allOrders();
         assertThat(orders).hasSize(1);
         WorkOrderRecord order = orders.getFirst();
-        assertThat(order.id()).isEqualTo(workOrderId);
-        assertThat(order.orderNo()).isEqualTo("WO-20261217-0001");
-        assertThat(order.equipmentId()).isEqualTo(EQUIPMENT_CP01_001);
-        assertThat(order.equipmentType()).isEqualTo("air_compressor");
-        assertThat(order.slaClass()).isEqualTo("A");
-        assertThat(order.sourceType()).isEqualTo("manual_report");
-        assertThat(order.faultTypeCode()).isEqualTo("overheat");
-        assertThat(order.priority()).isEqualTo("urgent");
-        assertThat(order.status()).isEqualTo("pending_dispatch");
-        assertThat(order.title()).isEqualTo("CP-01-001 排气温度高");
-        assertThat(order.description()).isEqualTo("空压机排气温度高");
-        assertThat(order.isDowntime()).isTrue();
-        assertThat(order.reporterId()).isEqualTo(operatorId);
-        assertThat(order.createdAt()).isEqualTo(T0);
+        assertValues(order.id(), workOrderId, order.orderNo(), "WO-20261217-0001",
+                order.equipmentId(), EQUIPMENT_CP01_001, order.equipmentType(), "air_compressor",
+                order.slaClass(), "A", order.sourceType(), "manual_report",
+                order.faultTypeCode(), "overheat", order.priority(), "urgent",
+                order.status(), "pending_dispatch", order.title(), "CP-01-001 排气温度高",
+                order.description(), "空压机排气温度高", order.isDowntime(), true,
+                order.reporterId(), operatorId, order.createdAt(), T0);
         assertThat(workOrderRepository.sequenceFor("20261217")).isEqualTo(1);
         assertThat(workOrderRepository.statusHistory()).containsExactly(
                 new InMemoryWorkOrderRepository.StatusHistoryEntry(
                         workOrderId, "pending_dispatch", operatorId, T0));
 
         assertThat(intakeRepository.equipmentEvents()).hasSize(1);
-        InMemoryIntakeRepository.StoredEquipmentEvent storedEvent = intakeRepository.equipmentEvents().getFirst();
+        var storedEvent = intakeRepository.equipmentEvents().getFirst();
         var event = storedEvent.event();
-        assertThat(event.equipmentId()).isEqualTo(EQUIPMENT_CP01_001);
-        assertThat(event.sourceType()).isEqualTo("manual_report");
-        assertThat(event.sourceEventId()).isEqualTo(sourceEventId);
-        assertThat(event.eventType()).isEqualTo("report");
-        assertThat(event.occurredAt()).isEqualTo(T0);
-        assertThat(event.receivedAt()).isEqualTo(T0);
-        assertThat(event.createdAt()).isEqualTo(T0);
+        assertValues(event.equipmentId(), EQUIPMENT_CP01_001, event.sourceType(), "manual_report",
+                event.sourceEventId(), sourceEventId, event.eventType(), "report",
+                event.occurredAt(), T0, event.receivedAt(), T0, event.createdAt(), T0);
         Map<String, Object> expectedPayload = new LinkedHashMap<>();
         expectedPayload.put("equipment_id", EQUIPMENT_CP01_001);
         expectedPayload.put("fault_type_code", "overheat");
@@ -234,74 +140,54 @@ class ManualReportHttpIntegrationTest {
         String expectedPayloadJson = jsonMapper.writeValueAsString(expectedPayload);
         String expectedPayloadHash = HashService.payloadHash(expectedPayloadJson);
         assertThat(event.payloadHash()).isEqualTo(expectedPayloadHash);
-        @SuppressWarnings("unchecked")
-        Map<String, Object> storedPayload = jsonMapper.readValue(event.payloadJson(), Map.class);
+        Map<String, Object> storedPayload = parseMap(event.payloadJson());
         assertThat(storedPayload.keySet()).containsExactlyInAnyOrder(
                 "equipment_id", "fault_type_code", "description", "is_downtime", "reporter_id");
-        assertThat(((Number) storedPayload.get("equipment_id")).longValue()).isEqualTo(EQUIPMENT_CP01_001);
-        assertThat(storedPayload.get("fault_type_code")).isEqualTo("overheat");
-        assertThat(storedPayload.get("description")).isEqualTo("空压机排气温度高");
-        assertThat(storedPayload.get("is_downtime")).isEqualTo(true);
-        assertThat(((Number) storedPayload.get("reporter_id")).longValue()).isEqualTo(operatorId);
+        assertFields(storedPayload,
+                "equipment_id", EQUIPMENT_CP01_001, "fault_type_code", "overheat",
+                "description", "空压机排气温度高", "is_downtime", true,
+                "reporter_id", operatorId);
 
         assertThat(intakeRepository.sourceEvents()).hasSize(1);
         SourceEventRecord sourceEvent = intakeRepository.sourceEvents().getFirst();
-        assertThat(sourceEvent.workOrderId()).isEqualTo(workOrderId);
-        assertThat(sourceEvent.equipmentEventId()).isEqualTo(storedEvent.id());
-        assertThat(sourceEvent.sourceType()).isEqualTo("manual_report");
-        assertThat(sourceEvent.sourceEventId()).isEqualTo(sourceEventId);
-        assertThat(sourceEvent.eventType()).isEqualTo("report");
-        assertThat(sourceEvent.eventTime()).isEqualTo(T0);
-        assertThat(sourceEvent.payloadHash()).isEqualTo(expectedPayloadHash);
-        assertThat(sourceEvent.dedupReviewStatus()).isEqualTo("none");
-        assertThat(sourceEvent.dedupReviewReason()).isNull();
+        assertValues(sourceEvent.workOrderId(), workOrderId, sourceEvent.equipmentEventId(), storedEvent.id(),
+                sourceEvent.sourceType(), "manual_report", sourceEvent.sourceEventId(), sourceEventId,
+                sourceEvent.eventType(), "report", sourceEvent.eventTime(), T0,
+                sourceEvent.payloadHash(), expectedPayloadHash, sourceEvent.dedupReviewStatus(), "none",
+                sourceEvent.dedupReviewReason(), null);
 
         assertThat(downtimeRepository.downtimes()).hasSize(1);
         var downtime = downtimeRepository.downtimes().getFirst();
-        assertThat(downtime.equipmentId()).isEqualTo(EQUIPMENT_CP01_001);
-        assertThat(downtime.startedAt()).isEqualTo(T0);
-        assertThat(downtime.reason()).isEqualTo("排气温度高");
-        assertThat(downtime.source()).isEqualTo("manual_report");
-        assertThat(downtime.status()).isEqualTo("active");
+        assertValues(downtime.equipmentId(), EQUIPMENT_CP01_001, downtime.startedAt(), T0,
+                downtime.reason(), "排气温度高", downtime.source(), "manual_report",
+                downtime.status(), "active");
         assertThat(downtimeRepository.links()).containsExactly(
                 new InMemoryDowntimeRepository.LinkRecord(downtime.id(), workOrderId, "primary", T0));
-        EquipmentRecord equipment = catalogRepository.findEquipmentById(EQUIPMENT_CP01_001).orElseThrow();
-        assertThat(equipment.status()).isEqualTo("down");
-        assertThat(equipment.updatedAt()).isEqualTo(T0);
+        var equipment = catalogRepository.findEquipmentById(EQUIPMENT_CP01_001).orElseThrow();
+        assertValues(equipment.status(), "down", equipment.updatedAt(), T0);
 
         assertThat(auditRecorder.entries()).hasSize(1);
         AuditEntry audit = auditRecorder.entries().getFirst();
-        assertThat(audit.actorId()).isEqualTo(operatorId);
-        assertThat(audit.actorRole()).isEqualTo("operator");
-        assertThat(audit.action()).isEqualTo("work_order.created");
-        assertThat(audit.objectType()).isEqualTo("work_order");
-        assertThat(audit.objectId()).isEqualTo(workOrderId);
-        assertThat(audit.before()).isNull();
-        assertThat(audit.traceId()).isEqualTo("trace-intake-0001");
+        assertValues(audit.actorId(), operatorId, audit.actorRole(), "operator",
+                audit.action(), "work_order.created", audit.objectType(), "work_order",
+                audit.objectId(), workOrderId, audit.before(), null,
+                audit.traceId(), "trace-intake-0001", audit.createdAt(), T0);
         assertThat(audit.ip()).isNotBlank();
-        assertThat(audit.createdAt()).isEqualTo(T0);
         assertThat(audit.after().keySet()).containsExactlyInAnyOrder(
                 "order_no", "status", "equipment_id", "fault_type_code", "source_type",
                 "reporter_id", "priority", "is_downtime", "downtime_id", "downtime_role");
-        assertThat(audit.after())
-                .containsEntry("order_no", "WO-20261217-0001")
-                .containsEntry("status", "pending_dispatch")
-                .containsEntry("equipment_id", EQUIPMENT_CP01_001)
-                .containsEntry("fault_type_code", "overheat")
-                .containsEntry("source_type", "manual_report")
-                .containsEntry("reporter_id", operatorId)
-                .containsEntry("priority", "urgent")
-                .containsEntry("is_downtime", true)
-                .containsEntry("downtime_id", downtime.id())
-                .containsEntry("downtime_role", "primary");
+        assertFields(audit.after(),
+                "order_no", "WO-20261217-0001", "status", "pending_dispatch",
+                "equipment_id", EQUIPMENT_CP01_001, "fault_type_code", "overheat",
+                "source_type", "manual_report", "reporter_id", operatorId,
+                "priority", "urgent", "is_downtime", true,
+                "downtime_id", downtime.id(), "downtime_role", "primary");
 
         List<IdempotencyRecord> records = idempotencyStore.allRecords();
         assertThat(records).hasSize(1);
         IdempotencyRecord record = records.getFirst();
-        assertThat(record.state()).isEqualTo("completed");
-        assertThat(record.endpoint()).isEqualTo("POST /api/work-orders");
-        assertThat(record.idempotencyKey()).isEqualTo("create-key-0001");
-        assertThat(record.responseStatus()).isEqualTo(201);
+        assertValues(record.state(), "completed", record.endpoint(), "POST /api/work-orders",
+                record.idempotencyKey(), "create-key-0001", record.responseStatus(), 201);
         // Independently computed fixed expectation (reference implementation outside production HashService).
         assertThat(record.requestHash())
                 .isEqualTo("c90ad7047fb19958c9b2a5bbf30c4278b8cdc9024117789c6a08835cac620433");
@@ -313,23 +199,18 @@ class ManualReportHttpIntegrationTest {
         HttpResponse<String> created = postManual("merge-key-0001",
                 reportBody(EQUIPMENT_CP01_001, "overheat", "初始高温", true, null, null, null),
                 operatorToken, Map.of());
-        assertThat(created.statusCode()).isEqualTo(201);
-        Map<String, Object> createdBody = json(created);
-        long workOrderId = ((Number) createdBody.get("work_order_id")).longValue();
+        Map<String, Object> createdBody = assertJsonStatus(created, 201);
+        long workOrderId = longValue(createdBody, "work_order_id");
 
         HttpResponse<String> withinWindow = postManual("merge-key-0002",
                 reportBody(EQUIPMENT_CP01_001, "overheat", "仍高温",
                         true, "2026-12-17T09:02:00+08:00", null, null),
                 operatorToken, Map.of());
-        assertThat(withinWindow.statusCode()).isEqualTo(200);
-        Map<String, Object> withinBody = json(withinWindow);
-        assertThat(((Number) withinBody.get("work_order_id")).longValue()).isEqualTo(workOrderId);
-        assertThat(withinBody.get("order_no")).isEqualTo("WO-20261217-0001");
-        assertThat(withinBody.get("status")).isEqualTo("pending_dispatch");
-        assertThat(withinBody.get("merged")).isEqualTo(true);
-        assertThat(withinBody.get("duplicate")).isEqualTo(false);
-        assertThat(withinBody.get("dedup_review_status")).isEqualTo("none");
-        assertThat(withinBody.get("dedup_review_reason")).isNull();
+        Map<String, Object> withinBody = assertJsonStatus(withinWindow, 200);
+        assertFields(withinBody,
+                "work_order_id", workOrderId, "order_no", "WO-20261217-0001",
+                "status", "pending_dispatch", "merged", true, "duplicate", false,
+                "dedup_review_status", "none", "dedup_review_reason", null);
         assertThat(withinBody.get("source_event_id")).isNotEqualTo(createdBody.get("source_event_id"));
         assertThat(workOrderRepository.allOrders()).hasSize(1);
         assertThat(intakeRepository.sourceEvents()).hasSize(2);
@@ -341,12 +222,10 @@ class ManualReportHttpIntegrationTest {
                 reportBody(EQUIPMENT_CP01_001, "overheat", "早于建单时间",
                         false, "2026-12-17T08:59:59+08:00", null, null),
                 operatorToken, Map.of());
-        assertThat(earlier.statusCode()).isEqualTo(200);
-        Map<String, Object> earlierBody = json(earlier);
-        assertThat(((Number) earlierBody.get("work_order_id")).longValue()).isEqualTo(workOrderId);
-        assertThat(earlierBody.get("merged")).isEqualTo(true);
-        assertThat(earlierBody.get("dedup_review_status")).isEqualTo("pending");
-        assertThat(earlierBody.get("dedup_review_reason")).isEqualTo("over_300s");
+        Map<String, Object> earlierBody = assertJsonStatus(earlier, 200);
+        assertFields(earlierBody,
+                "work_order_id", workOrderId, "merged", true,
+                "dedup_review_status", "pending", "dedup_review_reason", "over_300s");
         assertThat(downtimeRepository.downtimes().getFirst().startedAt())
                 .isEqualTo(Instant.parse("2026-12-17T00:59:59Z"));
 
@@ -354,12 +233,10 @@ class ManualReportHttpIntegrationTest {
                 reportBody(EQUIPMENT_CP01_001, "overheat", "设备有高温，同时发现漏油",
                         false, "2026-12-17T09:00:00+08:00", null, null),
                 operatorToken, Map.of());
-        assertThat(conflict.statusCode()).isEqualTo(200);
-        Map<String, Object> conflictBody = json(conflict);
-        assertThat(((Number) conflictBody.get("work_order_id")).longValue()).isEqualTo(workOrderId);
-        assertThat(conflictBody.get("merged")).isEqualTo(true);
-        assertThat(conflictBody.get("dedup_review_status")).isEqualTo("pending");
-        assertThat(conflictBody.get("dedup_review_reason")).isEqualTo("content_conflict");
+        Map<String, Object> conflictBody = assertJsonStatus(conflict, 200);
+        assertFields(conflictBody,
+                "work_order_id", workOrderId, "merged", true,
+                "dedup_review_status", "pending", "dedup_review_reason", "content_conflict");
 
         assertThat(intakeRepository.sourceEvents()).hasSize(4);
         assertThat(intakeRepository.sourceEvents()).allSatisfy(source ->
@@ -369,15 +246,11 @@ class ManualReportHttpIntegrationTest {
                 .containsExactly("work_order.created", "work_order.merged",
                         "work_order.merged", "work_order.merged");
         AuditEntry over300Audit = auditRecorder.entries().get(2);
-        assertThat(over300Audit.before()).containsEntry("work_order_id", workOrderId)
-                .containsEntry("status", "pending_dispatch");
-        assertThat(over300Audit.after())
-                .containsEntry("order_no", "WO-20261217-0001")
-                .containsEntry("source_type", "manual_report")
-                .containsEntry("dedup_review_status", "pending")
-                .containsEntry("dedup_review_reason", "over_300s");
-        assertThat(over300Audit.objectId()).isEqualTo(workOrderId);
-        assertThat(over300Audit.actorId()).isEqualTo(operatorId);
+        assertFields(over300Audit.before(), "work_order_id", workOrderId, "status", "pending_dispatch");
+        assertFields(over300Audit.after(),
+                "order_no", "WO-20261217-0001", "source_type", "manual_report",
+                "dedup_review_status", "pending", "dedup_review_reason", "over_300s");
+        assertValues(over300Audit.objectId(), workOrderId, over300Audit.actorId(), operatorId);
     }
 
     @Test
@@ -392,23 +265,16 @@ class ManualReportHttpIntegrationTest {
                         "2026-12-17T01:05:01Z", null, null),
                 operatorToken, Map.of());
         assertOutOfRange(tooLate);
-        assertThat(workOrderRepository.allOrders()).isEmpty();
-        assertThat(intakeRepository.equipmentEvents()).isEmpty();
-        assertThat(intakeRepository.sourceEvents()).isEmpty();
-        assertThat(downtimeRepository.downtimes()).isEmpty();
+        assertNoIntakeSideEffects(EQUIPMENT_CP01_001);
         assertThat(downtimeRepository.links()).isEmpty();
-        assertThat(auditRecorder.entries()).isEmpty();
         assertThat(workOrderRepository.statusHistory()).isEmpty();
         assertThat(workOrderRepository.sequenceFor("20261217")).isZero();
-        assertThat(idempotencyStore.allRecords()).isEmpty();
-        assertThat(catalogRepository.findEquipmentById(EQUIPMENT_CP01_001).orElseThrow().status())
-                .isEqualTo("running");
 
         HttpResponse<String> earliestAllowed = postManual("window-key-0003",
                 reportBody(EQUIPMENT_CP01_001, "overheat", "恰好最早", true,
                         "2026-12-16T01:00:00Z", null, null),
                 operatorToken, Map.of());
-        assertThat(earliestAllowed.statusCode()).isEqualTo(201);
+        assertStatus(earliestAllowed, 201);
         assertThat(intakeRepository.equipmentEvents().getFirst().event().occurredAt())
                 .isEqualTo(Instant.parse("2026-12-16T01:00:00Z"));
         assertThat(downtimeRepository.downtimes().getFirst().startedAt())
@@ -418,7 +284,7 @@ class ManualReportHttpIntegrationTest {
                 reportBody(EQUIPMENT_CP01_002, "noise", "恰好最晚", true,
                         "2026-12-17T01:05:00Z", null, null),
                 operatorToken, Map.of());
-        assertThat(latestAllowed.statusCode()).isEqualTo(201);
+        assertStatus(latestAllowed, 201);
         assertThat(downtimeRepository.downtimes())
                 .anySatisfy(downtime -> {
                     if (downtime.equipmentId() == EQUIPMENT_CP01_002) {
@@ -430,9 +296,8 @@ class ManualReportHttpIntegrationTest {
                 reportBody(EQUIPMENT_CP01_003, "vibration", "偏移时间",
                         false, "2026-12-17T09:00:00+08:00", null, null),
                 supervisorToken, Map.of());
-        assertThat(offset.statusCode()).isEqualTo(201);
-        Map<String, Object> offsetBody = json(offset);
-        long offsetWorkOrderId = ((Number) offsetBody.get("work_order_id")).longValue();
+        Map<String, Object> offsetBody = assertJsonStatus(offset, 201);
+        long offsetWorkOrderId = longValue(offsetBody, "work_order_id");
         assertThat(intakeRepository.sourceEvents()).anySatisfy(source -> {
             if (source.workOrderId() == offsetWorkOrderId) {
                 assertThat(source.eventTime()).isEqualTo(T0);
@@ -443,8 +308,7 @@ class ManualReportHttpIntegrationTest {
                 reportBody(EQUIPMENT_CP01_002, "low_pressure", "缺省时间",
                         false, null, null, null),
                 technicianToken, Map.of());
-        assertThat(defaultNow.statusCode()).isEqualTo(201);
-        Map<String, Object> defaultBody = json(defaultNow);
+        Map<String, Object> defaultBody = assertJsonStatus(defaultNow, 201);
         assertThat(defaultBody.get("merged")).isEqualTo(false);
         assertThat(intakeRepository.equipmentEvents())
                 .extracting(event -> event.event().occurredAt())
@@ -456,36 +320,30 @@ class ManualReportHttpIntegrationTest {
         String validBody = reportBody(EQUIPMENT_CP01_001, "overheat", "设备高温", false, null, null, null);
 
         HttpResponse<String> unauthorized = postManual("auth-key-0001", validBody, null, Map.of());
-        assertThat(unauthorized.statusCode()).isEqualTo(401);
-        assertThat(json(unauthorized).get("code")).isEqualTo("AUTH_INVALID_CREDENTIALS");
+        assertError(unauthorized, 401, "AUTH_INVALID_CREDENTIALS");
 
         HttpResponse<String> forbidden = postManual("role-key-0001", validBody, storekeeperToken, Map.of());
-        assertThat(forbidden.statusCode()).isEqualTo(403);
-        assertThat(json(forbidden).get("code")).isEqualTo("FORBIDDEN");
+        assertError(forbidden, 403, "FORBIDDEN");
 
         HttpResponse<String> outOfScope = postManual("scope-key-0001",
                 reportBody(EQUIPMENT_CP02_001, "overheat", "跨车间", false, null, null, null),
                 operatorToken, Map.of());
-        assertThat(outOfScope.statusCode()).isEqualTo(404);
-        assertThat(json(outOfScope).get("code")).isEqualTo("NOT_FOUND");
+        assertError(outOfScope, 404, "NOT_FOUND");
 
         HttpResponse<String> missingEquipment = postManual("scope-key-0002",
                 reportBody(99999L, "overheat", "不存在设备", false, null, null, null),
                 technicianToken, Map.of());
-        assertThat(missingEquipment.statusCode()).isEqualTo(404);
-        assertThat(json(missingEquipment).get("code")).isEqualTo("NOT_FOUND");
+        assertError(missingEquipment, 404, "NOT_FOUND");
 
         HttpResponse<String> unknownFault = postManual("valid-key-0001",
                 reportBody(EQUIPMENT_CP01_001, "not_exists", "未知类型", false, null, null, null),
                 operatorToken, Map.of());
-        assertThat(unknownFault.statusCode()).isEqualTo(400);
-        assertThat(json(unknownFault).get("code")).isEqualTo("FAULT_TYPE_UNKNOWN");
+        assertError(unknownFault, 400, "FAULT_TYPE_UNKNOWN");
 
         HttpResponse<String> inactiveFault = postManual("valid-key-0002",
                 reportBody(EQUIPMENT_CP01_001, "inactive_type", "未启用类型", false, null, null, null),
                 operatorToken, Map.of());
-        assertThat(inactiveFault.statusCode()).isEqualTo(400);
-        assertThat(json(inactiveFault).get("code")).isEqualTo("FAULT_TYPE_UNKNOWN");
+        assertError(inactiveFault, 400, "FAULT_TYPE_UNKNOWN");
 
         List<String> invalidBodies = List.of(
                 "{\"equipment_id\":100,\"description\":\"x\"}",
@@ -513,29 +371,21 @@ class ManualReportHttpIntegrationTest {
         }
 
         HttpResponse<String> missingKey = postManual(null, validBody, operatorToken, Map.of());
-        assertThat(missingKey.statusCode()).isEqualTo(400);
-        assertThat(json(missingKey).get("code")).isEqualTo("IDEMPOTENCY_KEY_REQUIRED");
+        assertError(missingKey, 400, "IDEMPOTENCY_KEY_REQUIRED");
         HttpResponse<String> invalidKey = postManual("short", validBody, operatorToken, Map.of());
-        assertThat(invalidKey.statusCode()).isEqualTo(400);
-        assertThat(json(invalidKey).get("code")).isEqualTo("IDEMPOTENCY_KEY_REQUIRED");
+        assertError(invalidKey, 400, "IDEMPOTENCY_KEY_REQUIRED");
 
-        assertThat(workOrderRepository.allOrders()).isEmpty();
-        assertThat(intakeRepository.equipmentEvents()).isEmpty();
-        assertThat(intakeRepository.sourceEvents()).isEmpty();
-        assertThat(downtimeRepository.downtimes()).isEmpty();
-        assertThat(auditRecorder.entries()).isEmpty();
-        assertThat(idempotencyStore.allRecords()).isEmpty();
-        assertThat(catalogRepository.findEquipmentById(EQUIPMENT_CP01_001).orElseThrow().status())
-                .isEqualTo("running");
+        assertNoIntakeSideEffects(EQUIPMENT_CP01_001);
 
         HttpResponse<String> created = postManual("idem-key-0001", validBody, operatorToken, Map.of());
-        assertThat(created.statusCode()).isEqualTo(201);
+        assertStatus(created, 201);
+        Map<String, Object> createdBody = json(created);
         String reordered = "{\"is_downtime\":false,\"fault_type_code\":\"overheat\","
                 + "\"description\":\"设备高温\",\"equipment_id\":100}";
         HttpResponse<String> replay = postManual("idem-key-0001", reordered, operatorToken, Map.of());
-        assertThat(replay.statusCode()).isEqualTo(201);
+        Map<String, Object> replayBody = assertJsonStatus(replay, 201);
         assertThat(replay.headers().firstValue("Idempotent-Replay")).contains("true");
-        assertThat(json(replay)).isEqualTo(json(created));
+        assertThat(replayBody).isEqualTo(createdBody);
         assertThat(workOrderRepository.allOrders()).hasSize(1);
         assertThat(intakeRepository.equipmentEvents()).hasSize(1);
         assertThat(intakeRepository.sourceEvents()).hasSize(1);
@@ -545,37 +395,31 @@ class ManualReportHttpIntegrationTest {
         HttpResponse<String> conflict = postManual("idem-key-0001",
                 reportBody(EQUIPMENT_CP01_001, "overheat", "不同内容", false, null, null, null),
                 operatorToken, Map.of());
-        assertThat(conflict.statusCode()).isEqualTo(409);
-        assertThat(json(conflict).get("code")).isEqualTo("IDEMPOTENCY_KEY_CONFLICT");
+        assertError(conflict, 409, "IDEMPOTENCY_KEY_CONFLICT");
         assertThat(workOrderRepository.allOrders()).hasSize(1);
 
-        HttpResponse<String> invalidUtf8Replay = postBytes(
+        HttpResponse<String> invalidUtf8Replay = postBytes("/api/work-orders",
                 jsonWithInvalidUtf8Byte("{\"equipment_id\":100,\"fault_type_code\":\"overheat\","
                         + "\"description\":\"", "\"}"),
                 operatorToken, "idem-key-0001", Map.of());
-        assertThat(invalidUtf8Replay.statusCode()).isEqualTo(400);
-        assertThat(json(invalidUtf8Replay).get("code")).isEqualTo("VALIDATION_ERROR");
+        assertError(invalidUtf8Replay, 400, "VALIDATION_ERROR");
         HttpResponse<String> typeErrorReplay = postManual("idem-key-0001",
                 "{\"equipment_id\":{},\"fault_type_code\":\"overheat\",\"description\":\"x\"}",
                 operatorToken, Map.of());
-        assertThat(typeErrorReplay.statusCode()).isEqualTo(400);
-        assertThat(json(typeErrorReplay).get("code")).isEqualTo("VALIDATION_ERROR");
+        assertError(typeErrorReplay, 400, "VALIDATION_ERROR");
         HttpResponse<String> coercionReplay = postManual("idem-key-0001",
                 "{\"equipment_id\":\"100\",\"fault_type_code\":\"overheat\",\"description\":\"x\"}",
                 operatorToken, Map.of());
-        assertThat(coercionReplay.statusCode()).isEqualTo(400);
-        assertThat(json(coercionReplay).get("code")).isEqualTo("VALIDATION_ERROR");
+        assertError(coercionReplay, 400, "VALIDATION_ERROR");
         HttpResponse<String> duplicateKeyReplay = postManual("idem-key-0001",
                 "{\"equipment_id\":100,\"equipment_id\":100,\"fault_type_code\":\"overheat\","
                         + "\"description\":\"x\"}",
                 operatorToken, Map.of());
-        assertThat(duplicateKeyReplay.statusCode()).isEqualTo(400);
-        assertThat(json(duplicateKeyReplay).get("code")).isEqualTo("VALIDATION_ERROR");
+        assertError(duplicateKeyReplay, 400, "VALIDATION_ERROR");
         HttpResponse<String> unknownFieldReplay = postManual("idem-key-0001",
                 "{\"equipment_id\":100,\"fault_type_code\":\"overheat\",\"description\":\"x\",\"extra\":1}",
                 operatorToken, Map.of());
-        assertThat(unknownFieldReplay.statusCode()).isEqualTo(400);
-        assertThat(json(unknownFieldReplay).get("code")).isEqualTo("VALIDATION_ERROR");
+        assertError(unknownFieldReplay, 400, "VALIDATION_ERROR");
         assertThat(workOrderRepository.allOrders()).hasSize(1);
         assertThat(intakeRepository.equipmentEvents()).hasSize(1);
         assertThat(intakeRepository.sourceEvents()).hasSize(1);
@@ -585,27 +429,23 @@ class ManualReportHttpIntegrationTest {
                 reportBody(EQUIPMENT_CP01_001, "overheat", "x", false,
                         "2026-12-16T00:00:00Z", null, null),
                 operatorToken, Map.of());
-        assertThat(failed.statusCode()).isEqualTo(400);
-        assertThat(json(failed).get("code")).isEqualTo("EVENT_TIME_OUT_OF_RANGE");
+        assertError(failed, 400, "EVENT_TIME_OUT_OF_RANGE");
         assertThat(idempotencyStore.allRecords())
                 .noneMatch(record -> record.idempotencyKey().equals("retry-key-0001"));
         HttpResponse<String> retried = postManual("retry-key-0001",
                 reportBody(EQUIPMENT_CP01_002, "noise", "修复后重试", false, null, null, null),
                 operatorToken, Map.of());
-        assertThat(retried.statusCode()).isEqualTo(201);
+        assertStatus(retried, 201);
 
         HttpResponse<String> overrideDefaults = postManual("override-key-0001",
                 reportBody(EQUIPMENT_CP02_001, "overheat", "维修工跨车间报修", false,
                         null, "low", "自定义标题"),
                 technicianToken, Map.of());
-        assertThat(overrideDefaults.statusCode()).isEqualTo(201);
-        Map<String, Object> overrideBody = json(overrideDefaults);
-        long overrideOrderId = ((Number) overrideBody.get("work_order_id")).longValue();
+        Map<String, Object> overrideBody = assertJsonStatus(overrideDefaults, 201);
+        long overrideOrderId = longValue(overrideBody, "work_order_id");
         WorkOrderRecord overrideOrder = workOrderRepository.findById(overrideOrderId).orElseThrow();
-        assertThat(overrideOrder.title()).isEqualTo("自定义标题");
-        assertThat(overrideOrder.priority()).isEqualTo("low");
-        assertThat(overrideOrder.isDowntime()).isFalse();
-        assertThat(overrideOrder.reporterId()).isEqualTo(technicianId);
+        assertValues(overrideOrder.title(), "自定义标题", overrideOrder.priority(), "low",
+                overrideOrder.isDowntime(), false, overrideOrder.reporterId(), technicianId);
         assertThat(catalogRepository.findEquipmentById(EQUIPMENT_CP02_001).orElseThrow().status())
                 .isEqualTo("running");
         assertThat(downtimeRepository.downtimes())
@@ -614,9 +454,8 @@ class ManualReportHttpIntegrationTest {
         HttpResponse<String> supervisorReport = postManual("supervisor-key-0001",
                 reportBody(EQUIPMENT_CP02_001, "noise", "主管代报修", true, null, null, null),
                 supervisorToken, Map.of());
-        assertThat(supervisorReport.statusCode()).isEqualTo(201);
-        Map<String, Object> supervisorBody = json(supervisorReport);
-        long supervisorOrderId = ((Number) supervisorBody.get("work_order_id")).longValue();
+        Map<String, Object> supervisorBody = assertJsonStatus(supervisorReport, 201);
+        long supervisorOrderId = longValue(supervisorBody, "work_order_id");
         WorkOrderRecord supervisorOrder = workOrderRepository.findById(supervisorOrderId).orElseThrow();
         assertThat(supervisorOrder.reporterId()).isEqualTo(supervisorId);
     }
@@ -627,43 +466,39 @@ class ManualReportHttpIntegrationTest {
 
         HttpResponse<String> notAcceptable = sendRaw("POST", "/api/work-orders", validBody,
                 "application/json", "application/xml", "media-key-0001", operatorToken);
-        assertThat(notAcceptable.statusCode()).isEqualTo(406);
-        assertErrorEnvelope(notAcceptable, "NOT_ACCEPTABLE");
+        assertErrorEnvelope(notAcceptable, 406, "NOT_ACCEPTABLE");
         assertThat(idempotencyStore.allRecords()).isEmpty();
         assertThat(workOrderRepository.allOrders()).isEmpty();
         assertThat(auditRecorder.entries()).isEmpty();
 
         HttpResponse<String> invalidJsonWithXmlAccept = sendRaw("POST", "/api/work-orders", "{",
                 "application/json", "application/xml", "media-key-0001", operatorToken);
-        assertThat(invalidJsonWithXmlAccept.statusCode()).isEqualTo(406);
-        assertErrorEnvelope(invalidJsonWithXmlAccept, "NOT_ACCEPTABLE");
+        assertErrorEnvelope(invalidJsonWithXmlAccept, 406, "NOT_ACCEPTABLE");
         assertThat(idempotencyStore.allRecords()).isEmpty();
 
         HttpResponse<String> retried = sendRaw("POST", "/api/work-orders", validBody,
                 "application/json", "application/json", "media-key-0001", operatorToken);
-        assertThat(retried.statusCode()).isEqualTo(201);
+        assertStatus(retried, 201);
         assertThat(retried.headers().firstValue("Idempotent-Replay")).isEmpty();
-        long workOrderId = ((Number) json(retried).get("work_order_id")).longValue();
+        long workOrderId = longValue(json(retried), "work_order_id");
         assertThat(idempotencyStore.allRecords()).hasSize(1);
 
         String secondBody = reportBody(EQUIPMENT_CP01_002, "noise", "媒体类型第三次", false, null, null, null);
         HttpResponse<String> unsupported = sendRaw("POST", "/api/work-orders", secondBody,
                 "application/xml", "application/json", "media-key-0002", operatorToken);
-        assertThat(unsupported.statusCode()).isEqualTo(415);
-        assertErrorEnvelope(unsupported, "UNSUPPORTED_MEDIA_TYPE");
+        assertErrorEnvelope(unsupported, 415, "UNSUPPORTED_MEDIA_TYPE");
         assertThat(idempotencyStore.allRecords())
                 .noneMatch(record -> record.idempotencyKey().equals("media-key-0002"));
         HttpResponse<String> retryAfter415 = sendRaw("POST", "/api/work-orders", secondBody,
                 "application/json", "application/json", "media-key-0002", operatorToken);
-        assertThat(retryAfter415.statusCode()).isEqualTo(201);
+        assertStatus(retryAfter415, 201);
         assertThat(retryAfter415.headers().firstValue("Idempotent-Replay")).isEmpty();
 
         HttpResponse<String> dispatchUnsupported = sendRaw("POST",
                 "/api/work-orders/" + workOrderId + "/dispatch",
                 "{\"technician_id\":" + technicianId + "}",
                 "application/xml", "application/json", "media-dispatch-0001", supervisorToken);
-        assertThat(dispatchUnsupported.statusCode()).isEqualTo(415);
-        assertErrorEnvelope(dispatchUnsupported, "UNSUPPORTED_MEDIA_TYPE");
+        assertErrorEnvelope(dispatchUnsupported, 415, "UNSUPPORTED_MEDIA_TYPE");
         assertThat(idempotencyStore.allRecords())
                 .noneMatch(record -> record.idempotencyKey().equals("media-dispatch-0001"));
         assertThat(workOrderRepository.findById(workOrderId).orElseThrow().status())
@@ -672,28 +507,25 @@ class ManualReportHttpIntegrationTest {
                 "/api/work-orders/" + workOrderId + "/dispatch",
                 "{\"technician_id\":" + technicianId + "}",
                 "application/json", "application/json", "media-dispatch-0001", supervisorToken);
-        assertThat(dispatchRetry.statusCode()).isEqualTo(200);
+        assertStatus(dispatchRetry, 200);
         assertThat(dispatchRetry.headers().firstValue("Idempotent-Replay")).isEmpty();
         assertThat(workOrderRepository.findById(workOrderId).orElseThrow().status())
                 .isEqualTo("assigned");
 
         HttpResponse<String> readNotAcceptable = sendRaw("GET", "/api/equipment", null,
                 null, "application/xml", null, operatorToken);
-        assertThat(readNotAcceptable.statusCode()).isEqualTo(406);
-        assertErrorEnvelope(readNotAcceptable, "NOT_ACCEPTABLE");
+        assertErrorEnvelope(readNotAcceptable, 406, "NOT_ACCEPTABLE");
         HttpResponse<String> readAccepted = sendRaw("GET", "/api/equipment", null,
                 null, "application/json", null, operatorToken);
-        assertThat(readAccepted.statusCode()).isEqualTo(200);
+        assertStatus(readAccepted, 200);
 
         HttpResponse<String> methodNotAllowed = sendRaw("DELETE", "/api/work-orders", null,
                 null, "application/json", null, operatorToken);
-        assertThat(methodNotAllowed.statusCode()).isEqualTo(405);
-        assertErrorEnvelope(methodNotAllowed, "METHOD_NOT_ALLOWED");
+        assertErrorEnvelope(methodNotAllowed, 405, "METHOD_NOT_ALLOWED");
 
         HttpResponse<String> unauthenticatedNotAcceptable = sendRaw("POST", "/api/work-orders", validBody,
                 "application/json", "application/xml", "media-unauth-0001", null);
-        assertThat(unauthenticatedNotAcceptable.statusCode()).isEqualTo(401);
-        assertErrorEnvelope(unauthenticatedNotAcceptable, "AUTH_INVALID_CREDENTIALS");
+        assertErrorEnvelope(unauthenticatedNotAcceptable, 401, "AUTH_INVALID_CREDENTIALS");
         assertThat(idempotencyStore.allRecords())
                 .noneMatch(record -> record.idempotencyKey().equals("media-unauth-0001"));
     }
@@ -705,7 +537,7 @@ class ManualReportHttpIntegrationTest {
         HttpResponse<String> duplicateHeaders = postWithAcceptHeaders(
                 "/api/work-orders", validBody, operatorToken, "media-dup-key-0001",
                 List.of("application/xml", "application/json"));
-        assertThat(duplicateHeaders.statusCode()).isEqualTo(201);
+        assertStatus(duplicateHeaders, 201);
         assertThat(duplicateHeaders.headers().firstValue("Content-Type"))
                 .hasValueSatisfying(value -> assertThat(value).startsWith("application/json"));
         assertThat(duplicateHeaders.headers().firstValue("Idempotent-Replay")).isEmpty();
@@ -722,19 +554,13 @@ class ManualReportHttpIntegrationTest {
         HttpResponse<String> exactQZero = postWithAcceptHeaders(
                 "/api/work-orders", qBody, operatorToken, "media-q0-key-0001",
                 List.of("application/json;q=0, */*;q=1"));
-        assertThat(exactQZero.statusCode()).isEqualTo(406);
-        assertErrorEnvelope(exactQZero, "NOT_ACCEPTABLE");
-        assertThat(workOrderRepository.allOrders()).hasSize(ordersBefore);
-        assertThat(intakeRepository.equipmentEvents()).hasSize(eventsBefore);
-        assertThat(intakeRepository.sourceEvents()).hasSize(sourceEventsBefore);
-        assertThat(auditRecorder.entries()).hasSize(auditsBefore);
-        assertThat(idempotencyStore.claimCalls()).isEqualTo(claimsBefore);
-        assertThat(idempotencyStore.allRecords()).noneMatch(record ->
-                record.idempotencyKey().equals("media-q0-key-0001"));
+        assertErrorEnvelope(exactQZero, 406, "NOT_ACCEPTABLE");
+        assertRejectedBeforeClaim("media-q0-key-0001", ordersBefore, eventsBefore,
+                sourceEventsBefore, auditsBefore, claimsBefore);
         HttpResponse<String> retryAfterQZero = postWithAcceptHeaders(
                 "/api/work-orders", qBody, operatorToken, "media-q0-key-0001",
                 List.of("application/json"));
-        assertThat(retryAfterQZero.statusCode()).isEqualTo(201);
+        assertStatus(retryAfterQZero, 201);
         assertThat(retryAfterQZero.headers().firstValue("Idempotent-Replay")).isEmpty();
         assertThat(retryAfterQZero.headers().firstValue("Content-Type"))
                 .hasValueSatisfying(value -> assertThat(value).startsWith("application/json"));
@@ -749,19 +575,13 @@ class ManualReportHttpIntegrationTest {
         HttpResponse<String> invalidSecondHeader = postWithAcceptHeaders(
                 "/api/work-orders", invalidSecondBody, operatorToken, "media-bad-key-0002",
                 List.of("application/json", "not-a-media-type"));
-        assertThat(invalidSecondHeader.statusCode()).isEqualTo(406);
-        assertErrorEnvelope(invalidSecondHeader, "NOT_ACCEPTABLE");
-        assertThat(workOrderRepository.allOrders()).hasSize(ordersBefore);
-        assertThat(intakeRepository.equipmentEvents()).hasSize(eventsBefore);
-        assertThat(intakeRepository.sourceEvents()).hasSize(sourceEventsBefore);
-        assertThat(auditRecorder.entries()).hasSize(auditsBefore);
-        assertThat(idempotencyStore.claimCalls()).isEqualTo(claimsBefore);
-        assertThat(idempotencyStore.allRecords()).noneMatch(record ->
-                record.idempotencyKey().equals("media-bad-key-0002"));
+        assertErrorEnvelope(invalidSecondHeader, 406, "NOT_ACCEPTABLE");
+        assertRejectedBeforeClaim("media-bad-key-0002", ordersBefore, eventsBefore,
+                sourceEventsBefore, auditsBefore, claimsBefore);
         HttpResponse<String> retryAfterInvalid = postWithAcceptHeaders(
                 "/api/work-orders", invalidSecondBody, operatorToken, "media-bad-key-0002",
                 List.of("application/json"));
-        assertThat(retryAfterInvalid.statusCode()).isEqualTo(201);
+        assertStatus(retryAfterInvalid, 201);
         assertThat(retryAfterInvalid.headers().firstValue("Idempotent-Replay")).isEmpty();
 
         String qZeroBody = reportBody(EQUIPMENT_CP01_003, "other", "重复头精确q=0加通配符",
@@ -769,14 +589,13 @@ class ManualReportHttpIntegrationTest {
         HttpResponse<String> qZeroDuplicate = postWithAcceptHeaders(
                 "/api/work-orders", qZeroBody, operatorToken, "media-q0-dup-key-0003",
                 List.of("application/json;q=0", "*/*;q=1"));
-        assertThat(qZeroDuplicate.statusCode()).isEqualTo(406);
-        assertErrorEnvelope(qZeroDuplicate, "NOT_ACCEPTABLE");
+        assertErrorEnvelope(qZeroDuplicate, 406, "NOT_ACCEPTABLE");
         assertThat(idempotencyStore.allRecords()).noneMatch(record ->
                 record.idempotencyKey().equals("media-q0-dup-key-0003"));
         HttpResponse<String> qZeroDuplicateRetry = postWithAcceptHeaders(
                 "/api/work-orders", qZeroBody, operatorToken, "media-q0-dup-key-0003",
                 List.of("application/json;q=0.5", "*/*;q=0.1"));
-        assertThat(qZeroDuplicateRetry.statusCode()).isEqualTo(201);
+        assertStatus(qZeroDuplicateRetry, 201);
         assertThat(qZeroDuplicateRetry.headers().firstValue("Idempotent-Replay")).isEmpty();
         assertThat(qZeroDuplicateRetry.headers().firstValue("Content-Type"))
                 .hasValueSatisfying(value -> assertThat(value).startsWith("application/json"));
@@ -808,20 +627,12 @@ class ManualReportHttpIntegrationTest {
             String key = "accept-strict-key-" + (++sequence);
             HttpResponse<String> response = postWithAcceptHeaders(
                     "/api/work-orders", validBody, operatorToken, key, acceptCase.headers());
-            assertThat(response.statusCode()).as(acceptCase.name()).isEqualTo(406);
-            assertErrorEnvelope(response, "NOT_ACCEPTABLE");
-            assertThat(workOrderRepository.allOrders()).isEmpty();
-            assertThat(intakeRepository.equipmentEvents()).isEmpty();
-            assertThat(intakeRepository.sourceEvents()).isEmpty();
-            assertThat(auditRecorder.entries()).hasSize(auditsBefore);
-            assertThat(idempotencyStore.claimCalls()).as(acceptCase.name()).isEqualTo(claimsBefore);
-            assertThat(idempotencyStore.allRecords()).noneMatch(record ->
-                    record.idempotencyKey().equals(key));
+            assertAcceptRejected(acceptCase.name(), key, response, auditsBefore, claimsBefore);
         }
         HttpResponse<String> retried = postWithAcceptHeaders(
                 "/api/work-orders", validBody, operatorToken, "accept-strict-key-1",
                 List.of("application/json"));
-        assertThat(retried.statusCode()).isEqualTo(201);
+        assertStatus(retried, 201);
         assertThat(retried.headers().firstValue("Idempotent-Replay")).isEmpty();
         assertThat(retried.headers().firstValue("Content-Type"))
                 .hasValueSatisfying(value -> assertThat(value).startsWith("application/json"));
@@ -858,21 +669,13 @@ class ManualReportHttpIntegrationTest {
             String key = "accept-raw-key-" + (++sequence);
             HttpResponse<String> response = postWithAcceptHeaders(
                     "/api/work-orders", validBody, operatorToken, key, acceptCase.headers());
-            assertThat(response.statusCode()).as(acceptCase.name()).isEqualTo(406);
-            assertErrorEnvelope(response, "NOT_ACCEPTABLE");
-            assertThat(workOrderRepository.allOrders()).isEmpty();
-            assertThat(intakeRepository.equipmentEvents()).isEmpty();
-            assertThat(intakeRepository.sourceEvents()).isEmpty();
+            assertAcceptRejected(acceptCase.name(), key, response, auditsBefore, claimsBefore);
             assertThat(downtimeRepository.downtimes()).isEmpty();
-            assertThat(auditRecorder.entries()).hasSize(auditsBefore);
-            assertThat(idempotencyStore.claimCalls()).as(acceptCase.name()).isEqualTo(claimsBefore);
-            assertThat(idempotencyStore.allRecords()).noneMatch(record ->
-                    record.idempotencyKey().equals(key));
         }
         HttpResponse<String> retried = postWithAcceptHeaders(
                 "/api/work-orders", validBody, operatorToken, "accept-raw-key-1",
                 List.of("application/json"));
-        assertThat(retried.statusCode()).isEqualTo(201);
+        assertStatus(retried, 201);
         assertThat(retried.headers().firstValue("Idempotent-Replay")).isEmpty();
         assertThat(idempotencyStore.allRecords()).anyMatch(record ->
                 record.idempotencyKey().equals("accept-raw-key-1"));
@@ -905,9 +708,8 @@ class ManualReportHttpIntegrationTest {
         HttpResponse<String> afterCompleted = postManual("c07-key-0001",
                 reportBody(EQUIPMENT_CP01_001, "overheat", "完成后再次报修", false, null, null, null),
                 operatorToken, Map.of());
-        assertThat(afterCompleted.statusCode()).isEqualTo(201);
-        long newAfterCompletedId =
-                ((Number) json(afterCompleted).get("work_order_id")).longValue();
+        Map<String, Object> completedBody = assertJsonStatus(afterCompleted, 201);
+        long newAfterCompletedId = longValue(completedBody, "work_order_id");
         assertThat(newAfterCompletedId).isNotEqualTo(501L);
         assertThat(workOrderRepository.findById(newAfterCompletedId).orElseThrow().status())
                 .isEqualTo("pending_dispatch");
@@ -915,9 +717,8 @@ class ManualReportHttpIntegrationTest {
         HttpResponse<String> afterCancelled = postManual("c08-key-0001",
                 reportBody(EQUIPMENT_CP01_002, "noise", "取消后再次报修", false, null, null, null),
                 operatorToken, Map.of());
-        assertThat(afterCancelled.statusCode()).isEqualTo(201);
-        long newAfterCancelledId =
-                ((Number) json(afterCancelled).get("work_order_id")).longValue();
+        Map<String, Object> cancelledBody = assertJsonStatus(afterCancelled, 201);
+        long newAfterCancelledId = longValue(cancelledBody, "work_order_id");
         assertThat(newAfterCancelledId).isNotEqualTo(502L);
         assertThat(workOrderRepository.allOrders()).hasSize(4);
     }
@@ -930,16 +731,16 @@ class ManualReportHttpIntegrationTest {
         HttpResponse<String> first = postManual("date-key-0001",
                 reportBody(EQUIPMENT_CP01_001, "noise", "跨日第一条", false, null, null, null),
                 freshOperatorToken, Map.of());
-        assertThat(first.statusCode()).isEqualTo(201);
-        assertThat(json(first).get("order_no")).isEqualTo("WO-20261218-0001");
+        Map<String, Object> firstBody = assertJsonStatus(first, 201);
+        assertThat(firstBody.get("order_no")).isEqualTo("WO-20261218-0001");
         assertThat(workOrderRepository.sequenceFor("20261218")).isEqualTo(1);
         assertThat(workOrderRepository.sequenceFor("20261217")).isZero();
 
         HttpResponse<String> second = postManual("date-key-0002",
                 reportBody(EQUIPMENT_CP01_002, "noise", "跨日第二条", false, null, null, null),
                 freshOperatorToken, Map.of());
-        assertThat(second.statusCode()).isEqualTo(201);
-        assertThat(json(second).get("order_no")).isEqualTo("WO-20261218-0002");
+        Map<String, Object> secondBody = assertJsonStatus(second, 201);
+        assertThat(secondBody.get("order_no")).isEqualTo("WO-20261218-0002");
         assertThat(intakeRepository.equipmentEvents()).allSatisfy(event ->
                 assertThat(event.event().occurredAt()).isEqualTo(Instant.parse("2026-12-17T16:30:00Z")));
     }
@@ -949,6 +750,89 @@ class ManualReportHttpIntegrationTest {
         Map<String, Object> body = json(response);
         assertThat(body.get("code")).isEqualTo("EVENT_TIME_OUT_OF_RANGE");
         assertTraceEnvelope(response, body);
+    }
+
+    private void assertNoIntakeSideEffects(long equipmentId) {
+        assertThat(workOrderRepository.allOrders()).isEmpty();
+        assertThat(intakeRepository.equipmentEvents()).isEmpty();
+        assertThat(intakeRepository.sourceEvents()).isEmpty();
+        assertThat(downtimeRepository.downtimes()).isEmpty();
+        assertThat(auditRecorder.entries()).isEmpty();
+        assertThat(idempotencyStore.allRecords()).isEmpty();
+        assertThat(catalogRepository.findEquipmentById(equipmentId).orElseThrow().status())
+                .isEqualTo("running");
+    }
+
+    private void assertRejectedBeforeClaim(String key, int ordersBefore, int eventsBefore,
+                                           int sourceEventsBefore, int auditsBefore, int claimsBefore) {
+        assertThat(workOrderRepository.allOrders()).hasSize(ordersBefore);
+        assertThat(intakeRepository.equipmentEvents()).hasSize(eventsBefore);
+        assertThat(intakeRepository.sourceEvents()).hasSize(sourceEventsBefore);
+        assertThat(auditRecorder.entries()).hasSize(auditsBefore);
+        assertThat(idempotencyStore.claimCalls()).isEqualTo(claimsBefore);
+        assertThat(idempotencyStore.allRecords()).noneMatch(record ->
+                record.idempotencyKey().equals(key));
+    }
+
+    private void assertAcceptRejected(String label, String key, HttpResponse<String> response,
+                                      int auditsBefore, int claimsBefore) {
+        assertThat(response.statusCode()).as(label).isEqualTo(406);
+        assertErrorEnvelope(response, "NOT_ACCEPTABLE");
+        assertThat(workOrderRepository.allOrders()).isEmpty();
+        assertThat(intakeRepository.equipmentEvents()).isEmpty();
+        assertThat(intakeRepository.sourceEvents()).isEmpty();
+        assertThat(auditRecorder.entries()).hasSize(auditsBefore);
+        assertThat(idempotencyStore.claimCalls()).as(label).isEqualTo(claimsBefore);
+        assertThat(idempotencyStore.allRecords()).noneMatch(record ->
+                record.idempotencyKey().equals(key));
+    }
+
+    private Map<String, Object> assertJsonStatus(HttpResponse<String> response, int status) {
+        assertThat(response.statusCode()).isEqualTo(status);
+        return json(response);
+    }
+
+    private static void assertStatus(HttpResponse<String> response, int status) {
+        assertThat(response.statusCode()).isEqualTo(status);
+    }
+
+    private void assertFields(Map<String, Object> actual, Object... keyValues) {
+        for (int index = 0; index < keyValues.length; index += 2) {
+            String key = (String) keyValues[index];
+            Object expected = keyValues[index + 1];
+            Object value = actual.get(key);
+            if (expected == null) {
+                assertThat(value).as(key).isNull();
+            } else if (expected instanceof Number expectedNumber && value instanceof Number valueNumber
+                    && isIntegral(expectedNumber) && isIntegral(valueNumber)) {
+                assertThat(valueNumber.longValue()).as(key).isEqualTo(expectedNumber.longValue());
+            } else {
+                assertThat(actual).containsEntry(key, expected);
+            }
+        }
+    }
+
+    private void assertValues(Object... actualExpected) {
+        assertThat(actualExpected.length % 2).as("actual/expected pairs").isZero();
+        for (int index = 0; index < actualExpected.length; index += 2) {
+            Object actual = actualExpected[index];
+            Object expected = actualExpected[index + 1];
+            if (expected == null) {
+                assertThat(actual).as("value #" + (index / 2)).isNull();
+            } else {
+                assertThat(actual).as("value #" + (index / 2)).isEqualTo(expected);
+            }
+        }
+    }
+
+    private static boolean isIntegral(Number number) {
+        return number instanceof Byte || number instanceof Short
+                || number instanceof Integer || number instanceof Long;
+    }
+
+    @SuppressWarnings("unchecked")
+    private Map<String, Object> parseMap(String json) {
+        return jsonMapper.readValue(json, Map.class);
     }
 
     private String reportBody(long equipmentId, String faultTypeCode, String description,
@@ -972,30 +856,9 @@ class ManualReportHttpIntegrationTest {
         return jsonMapper.writeValueAsString(body);
     }
 
-    private EquipmentRecord equipment(long id, String assetCode, String name, String workshop, String criticality) {
-        return new EquipmentRecord(
-                id, assetCode, name, "air_compressor", workshop, "动力站房", criticality,
-                "running", LocalDate.of(2024, 1, 15), T0, T0);
-    }
-
-    private String token(long userId, String username, Role role, String workshop) {
-        return jwtTokenService.issue(userId, username, role.code(), workshop).value();
-    }
-
     private HttpResponse<String> postManual(String idempotencyKey, String body, String bearerToken,
                                             Map<String, String> headers) throws Exception {
-        HttpRequest.Builder builder = HttpRequest.newBuilder(
-                        URI.create("http://localhost:" + port + "/api/work-orders"))
-                .header("Content-Type", "application/json")
-                .POST(HttpRequest.BodyPublishers.ofString(body));
-        if (idempotencyKey != null) {
-            builder.header("Idempotency-Key", idempotencyKey);
-        }
-        if (bearerToken != null) {
-            builder.header("Authorization", "Bearer " + bearerToken);
-        }
-        headers.forEach(builder::header);
-        return httpClient.send(builder.build(), HttpResponse.BodyHandlers.ofString());
+        return postJson("/api/work-orders", body, bearerToken, idempotencyKey, headers);
     }
 
     private HttpResponse<String> postWithAcceptHeaders(String path, String body, String bearerToken,
@@ -1016,23 +879,14 @@ class ManualReportHttpIntegrationTest {
     private HttpResponse<String> sendRaw(String method, String path, String body,
                                          String contentType, String accept,
                                          String idempotencyKey, String bearerToken) throws Exception {
-        HttpRequest.Builder builder = HttpRequest.newBuilder(URI.create("http://localhost:" + port + path));
-        if (contentType != null) {
-            builder.header("Content-Type", contentType);
-        }
-        if (accept != null) {
-            builder.header("Accept", accept);
-        }
+        Map<String, String> headers = new LinkedHashMap<>();
         if (idempotencyKey != null) {
-            builder.header("Idempotency-Key", idempotencyKey);
+            headers.put("Idempotency-Key", idempotencyKey);
         }
         if (bearerToken != null) {
-            builder.header("Authorization", "Bearer " + bearerToken);
+            headers.put("Authorization", "Bearer " + bearerToken);
         }
-        builder.method(method, body == null
-                ? HttpRequest.BodyPublishers.noBody()
-                : HttpRequest.BodyPublishers.ofString(body));
-        return httpClient.send(builder.build(), HttpResponse.BodyHandlers.ofString());
+        return sendRaw(method, path, body, contentType, accept, headers);
     }
 
     private void assertErrorEnvelope(HttpResponse<String> response, String expectedCode) {
@@ -1044,34 +898,9 @@ class ManualReportHttpIntegrationTest {
         OpenApiSchemaValidator.validate("ErrorResponse", response.body());
     }
 
-    private HttpResponse<String> postBytes(byte[] body, String bearerToken,
-                                          String idempotencyKey, Map<String, String> headers) throws Exception {
-        HttpRequest.Builder builder = HttpRequest.newBuilder(
-                        URI.create("http://localhost:" + port + "/api/work-orders"))
-                .header("Content-Type", "application/json")
-                .POST(HttpRequest.BodyPublishers.ofByteArray(body));
-        if (idempotencyKey != null) {
-            builder.header("Idempotency-Key", idempotencyKey);
-        }
-        if (bearerToken != null) {
-            builder.header("Authorization", "Bearer " + bearerToken);
-        }
-        headers.forEach(builder::header);
-        return httpClient.send(builder.build(), HttpResponse.BodyHandlers.ofString());
-    }
-
-    private static byte[] jsonWithInvalidUtf8Byte(String prefix, String suffix) {
-        byte[] prefixBytes = prefix.getBytes(StandardCharsets.UTF_8);
-        byte[] suffixBytes = suffix.getBytes(StandardCharsets.UTF_8);
-        byte[] result = Arrays.copyOf(prefixBytes, prefixBytes.length + 1 + suffixBytes.length);
-        result[prefixBytes.length] = (byte) 0xFF;
-        System.arraycopy(suffixBytes, 0, result, prefixBytes.length + 1, suffixBytes.length);
-        return result;
-    }
-
-    @SuppressWarnings("unchecked")
-    private Map<String, Object> json(HttpResponse<String> response) {
-        return jsonMapper.readValue(response.body(), Map.class);
+    private void assertErrorEnvelope(HttpResponse<String> response, int expectedStatus, String expectedCode) {
+        assertThat(response.statusCode()).isEqualTo(expectedStatus);
+        assertErrorEnvelope(response, expectedCode);
     }
 
     private void assertTraceEnvelope(HttpResponse<String> response, Map<String, Object> body) {
@@ -1080,65 +909,5 @@ class ManualReportHttpIntegrationTest {
         assertThat(body.get("trace_id")).isEqualTo(traceId);
         assertThat(body.get("details")).isInstanceOf(Map.class);
         assertThat((String) body.get("message")).isNotBlank();
-    }
-
-    @TestConfiguration(proxyBeanMethods = false)
-    static class TestConfig {
-
-        @Bean
-        @Primary
-        MutableClock mutableClock() {
-            return new MutableClock(T0, ZoneOffset.UTC);
-        }
-
-        @Bean
-        @Primary
-        InMemoryCatalogRepository inMemoryCatalogRepository() {
-            return new InMemoryCatalogRepository();
-        }
-
-        @Bean
-        @Primary
-        InMemoryUserRepository inMemoryUserRepository() {
-            return new InMemoryUserRepository();
-        }
-
-        @Bean
-        @Primary
-        InMemoryWorkOrderRepository inMemoryWorkOrderRepository() {
-            return new InMemoryWorkOrderRepository();
-        }
-
-        @Bean
-        @Primary
-        InMemoryIntakeRepository inMemoryIntakeRepository() {
-            return new InMemoryIntakeRepository();
-        }
-
-        @Bean
-        @Primary
-        InMemoryDowntimeRepository inMemoryDowntimeRepository(
-                InMemoryWorkOrderRepository workOrderRepository,
-                InMemoryCatalogRepository catalogRepository) {
-            return new InMemoryDowntimeRepository(workOrderRepository, catalogRepository);
-        }
-
-        @Bean
-        @Primary
-        RecordingAuditRecorder recordingAuditRecorder() {
-            return new RecordingAuditRecorder();
-        }
-
-        @Bean
-        @Primary
-        InMemoryIdempotencyStore inMemoryIdempotencyStore() {
-            return new InMemoryIdempotencyStore();
-        }
-
-        @Bean
-        @Primary
-        TestTransactionRunner testTransactionRunner() {
-            return new TestTransactionRunner();
-        }
     }
 }

@@ -73,16 +73,11 @@ class AuthServiceTest {
     @Test
     void successClearsFailuresRefreshesLastLoginAndIssuesFrozenClaims() throws Exception {
         users.updateLoginFailure(userId, 3, null);
-
         LoginSuccess success = authService.login("operator1", PASSWORD, IP);
-
-        UserAccount saved = users.findById(userId).orElseThrow();
-        assertThat(saved.failedLoginCount()).isZero();
-        assertThat(saved.lockedUntil()).isNull();
+        assertAccountState(userId, 0, null);
         assertThat(users.lastLoginAt(userId)).contains(T0);
         assertThat(audits.entries()).isEmpty();
         assertThat(success.user().displayName()).isEqualTo("演示操作工");
-
         SignedJWT signed = SignedJWT.parse(success.token().value());
         assertThat(signed.getHeader().getAlgorithm().getName()).isEqualTo("HS256");
         JWTClaimsSet claims = signed.getJWTClaimsSet();
@@ -96,34 +91,25 @@ class AuthServiceTest {
         assertThat(claims.getExpirationTime().toInstant().truncatedTo(ChronoUnit.SECONDS))
                 .isEqualTo(T0.plusSeconds(1800));
         assertThat(claims.getClaims()).doesNotContainKey("roles");
-        assertThat(success.token().value()).doesNotContain(PASSWORD);
-        assertThat(success.token().value()).doesNotContain("$2a$");
+        assertThat(success.token().value()).doesNotContain(PASSWORD).doesNotContain("$2a$");
     }
 
     @Test
     void failuresOneThroughFourReturn401AndFifthStillReturns401ButLocksForFifteenMinutes() {
         for (int attempt = 1; attempt <= 4; attempt++) {
             ApiException error = assertLoginFails("operator1", WRONG_PASSWORD);
-            assertThat(error.status()).isEqualTo(HttpStatus.UNAUTHORIZED);
-            assertThat(error.code()).isEqualTo("AUTH_INVALID_CREDENTIALS");
-            UserAccount saved = users.findById(userId).orElseThrow();
-            assertThat(saved.failedLoginCount()).isEqualTo(attempt);
-            assertThat(saved.lockedUntil()).isNull();
+            assertThat(error).extracting(ApiException::status, ApiException::code)
+                    .containsExactly(HttpStatus.UNAUTHORIZED, "AUTH_INVALID_CREDENTIALS");
+            assertAccountState(userId, attempt, null);
         }
-
         ApiException fifth = assertLoginFails("operator1", WRONG_PASSWORD);
-        assertThat(fifth.status()).isEqualTo(HttpStatus.UNAUTHORIZED);
-        assertThat(fifth.code()).isEqualTo("AUTH_INVALID_CREDENTIALS");
-
-        UserAccount saved = users.findById(userId).orElseThrow();
-        assertThat(saved.failedLoginCount()).isEqualTo(5);
-        assertThat(saved.lockedUntil()).isEqualTo(T0.plus(Duration.ofMinutes(15)));
+        assertThat(fifth).extracting(ApiException::status, ApiException::code)
+                .containsExactly(HttpStatus.UNAUTHORIZED, "AUTH_INVALID_CREDENTIALS");
+        assertAccountState(userId, 5, T0.plus(Duration.ofMinutes(15)));
         assertThat(audits.entries()).hasSize(5);
-
         AuditEntry fifthAudit = audits.entries().get(4);
-        assertThat(fifthAudit.action()).isEqualTo("auth.login_failed");
-        assertThat(fifthAudit.objectType()).isEqualTo("user");
-        assertThat(fifthAudit.objectId()).isEqualTo(userId);
+        assertThat(fifthAudit).extracting(AuditEntry::action, AuditEntry::objectType, AuditEntry::objectId)
+                .containsExactly("auth.login_failed", "user", userId);
         assertThat(fifthAudit.before()).isEmpty();
         assertThat(fifthAudit.after())
                 .containsEntry("username", "operator1")
@@ -136,59 +122,41 @@ class AuthServiceTest {
     @Test
     void sixthRequestDuringLockReturns429WithRetryAfterForAnyPassword() {
         failTimes(5);
-
         ApiException locked = assertLoginFails("operator1", PASSWORD);
-        assertThat(locked.status()).isEqualTo(HttpStatus.TOO_MANY_REQUESTS);
-        assertThat(locked.code()).isEqualTo("AUTH_ACCOUNT_LOCKED");
-        assertThat(locked.retryAfterSeconds()).isEqualTo(900);
-
-        UserAccount saved = users.findById(userId).orElseThrow();
-        assertThat(saved.failedLoginCount()).isEqualTo(5);
-        assertThat(saved.lockedUntil()).isEqualTo(T0.plus(Duration.ofMinutes(15)));
-
-        AuditEntry lockedAudit = audits.entries().get(audits.entries().size() - 1);
-        assertThat(lockedAudit.after())
+        assertThat(locked).extracting(ApiException::status, ApiException::code, ApiException::retryAfterSeconds)
+                .containsExactly(HttpStatus.TOO_MANY_REQUESTS, "AUTH_ACCOUNT_LOCKED", 900L);
+        assertAccountState(userId, 5, T0.plus(Duration.ofMinutes(15)));
+        assertThat(audits.entries().getLast().after())
                 .containsEntry("reason", "account_locked")
                 .containsEntry("failed_login_count", 5)
                 .containsEntry("locked_until", "2026-12-17T01:15:00Z");
-
         clock.advance(Duration.ofMinutes(1));
         ApiException stillLocked = assertLoginFails("operator1", WRONG_PASSWORD);
-        assertThat(stillLocked.code()).isEqualTo("AUTH_ACCOUNT_LOCKED");
-        assertThat(stillLocked.retryAfterSeconds()).isEqualTo(840);
+        assertThat(stillLocked).extracting(ApiException::code, ApiException::retryAfterSeconds)
+                .containsExactly("AUTH_ACCOUNT_LOCKED", 840L);
     }
 
     @Test
     void lockExpiryStartsANewRoundForFailureAndSuccess() {
         failTimes(5);
         clock.advance(Duration.ofMinutes(15));
-
         ApiException retryAfterExpiry = assertLoginFails("operator1", WRONG_PASSWORD);
-        assertThat(retryAfterExpiry.status()).isEqualTo(HttpStatus.UNAUTHORIZED);
-        assertThat(retryAfterExpiry.code()).isEqualTo("AUTH_INVALID_CREDENTIALS");
-        UserAccount afterFailure = users.findById(userId).orElseThrow();
-        assertThat(afterFailure.failedLoginCount()).isEqualTo(1);
-        assertThat(afterFailure.lockedUntil()).isNull();
-
+        assertThat(retryAfterExpiry).extracting(ApiException::status, ApiException::code)
+                .containsExactly(HttpStatus.UNAUTHORIZED, "AUTH_INVALID_CREDENTIALS");
+        assertAccountState(userId, 1, null);
         clock.advance(Duration.ofMinutes(15));
         LoginSuccess success = authService.login("operator1", PASSWORD, IP);
         assertThat(success.token().value()).isNotBlank();
-        UserAccount afterSuccess = users.findById(userId).orElseThrow();
-        assertThat(afterSuccess.failedLoginCount()).isZero();
-        assertThat(afterSuccess.lockedUntil()).isNull();
+        assertAccountState(userId, 0, null);
     }
 
     @Test
     void lockExpiryFollowedBySuccessClearsExpiredLock() {
         failTimes(5);
         clock.advance(Duration.ofSeconds(901));
-
         LoginSuccess success = authService.login("operator1", PASSWORD, IP);
-
         assertThat(success.token().value()).isNotBlank();
-        UserAccount saved = users.findById(userId).orElseThrow();
-        assertThat(saved.failedLoginCount()).isZero();
-        assertThat(saved.lockedUntil()).isNull();
+        assertAccountState(userId, 0, null);
         assertThat(users.lastLoginAt(userId)).contains(T0.plusSeconds(901));
     }
 
@@ -196,14 +164,12 @@ class AuthServiceTest {
     void unknownUserUsesTheSameGenericErrorAndAuditsNullObjectId() {
         ApiException wrongPassword = assertLoginFails("operator1", WRONG_PASSWORD);
         ApiException unknownUser = assertLoginFails("ghost_user", WRONG_PASSWORD);
-
-        assertThat(unknownUser.status()).isEqualTo(HttpStatus.UNAUTHORIZED);
-        assertThat(unknownUser.code()).isEqualTo("AUTH_INVALID_CREDENTIALS");
+        assertThat(unknownUser).extracting(ApiException::status, ApiException::code)
+                .containsExactly(HttpStatus.UNAUTHORIZED, "AUTH_INVALID_CREDENTIALS");
         assertThat(unknownUser.getMessage()).isEqualTo(wrongPassword.getMessage());
-
-        AuditEntry unknownAudit = audits.entries().get(audits.entries().size() - 1);
-        assertThat(unknownAudit.action()).isEqualTo("auth.login_failed");
-        assertThat(unknownAudit.objectType()).isEqualTo("user");
+        AuditEntry unknownAudit = audits.entries().getLast();
+        assertThat(unknownAudit).extracting(AuditEntry::action, AuditEntry::objectType)
+                .containsExactly("auth.login_failed", "user");
         assertThat(unknownAudit.objectId()).isNull();
         assertThat(unknownAudit.after())
                 .containsEntry("username", "ghost_user")
@@ -216,13 +182,9 @@ class AuthServiceTest {
     void disabledUserCannotLoginAndIsCountedAsInvalidCredentials() {
         long disabledId = users.addUser(
                 "disabled1", "禁用账号", PASSWORD, Role.TECHNICIAN, "workshop_1", false);
-
         ApiException error = assertLoginFails("disabled1", PASSWORD);
         assertThat(error.code()).isEqualTo("AUTH_INVALID_CREDENTIALS");
-
-        UserAccount saved = users.findById(disabledId).orElseThrow();
-        assertThat(saved.failedLoginCount()).isEqualTo(1);
-        assertThat(saved.lockedUntil()).isNull();
+        assertAccountState(disabledId, 1, null);
         assertThat(users.lastLoginAt(disabledId)).isEmpty();
     }
 
@@ -233,62 +195,47 @@ class AuthServiceTest {
             assertThat(assertLoginFails("operator1", PASSWORD).code()).isEqualTo("AUTH_ACCOUNT_LOCKED");
         }
         int auditsBeforeRateLimit = audits.entries().size();
-
         ApiException rateLimited = assertLoginFails("operator1", PASSWORD);
-        assertThat(rateLimited.status()).isEqualTo(HttpStatus.TOO_MANY_REQUESTS);
-        assertThat(rateLimited.code()).isEqualTo("AUTH_RATE_LIMITED");
-        assertThat(rateLimited.retryAfterSeconds()).isEqualTo(60);
+        assertThat(rateLimited).extracting(ApiException::status, ApiException::code,
+                        ApiException::retryAfterSeconds)
+                .containsExactly(HttpStatus.TOO_MANY_REQUESTS, "AUTH_RATE_LIMITED", 60L);
         assertThat(audits.entries()).hasSize(auditsBeforeRateLimit);
-
         clock.advance(Duration.ofMinutes(1));
         ApiException lockedAgain = assertLoginFails("operator1", PASSWORD);
-        assertThat(lockedAgain.code()).isEqualTo("AUTH_ACCOUNT_LOCKED");
-        assertThat(lockedAgain.retryAfterSeconds()).isEqualTo(840);
+        assertThat(lockedAgain).extracting(ApiException::code, ApiException::retryAfterSeconds)
+                .containsExactly("AUTH_ACCOUNT_LOCKED", 840L);
     }
 
     @Test
     void loginFailureAuditIsRedactedAndUsesTraceIdAndIp() {
         MDC.put(TraceIdFilter.TRACE_ID_MDC_KEY, "trace-auth-0001");
-
         assertLoginFails("operator1", WRONG_PASSWORD);
-
         AuditEntry audit = audits.entries().getFirst();
-        assertThat(audit.actorId()).isNull();
-        assertThat(audit.actorRole()).isNull();
-        assertThat(audit.action()).isEqualTo("auth.login_failed");
-        assertThat(audit.objectType()).isEqualTo("user");
-        assertThat(audit.objectId()).isEqualTo(userId);
+        assertThat(audit).extracting(AuditEntry::actorId, AuditEntry::actorRole, AuditEntry::action,
+                        AuditEntry::objectType, AuditEntry::objectId, AuditEntry::traceId,
+                        AuditEntry::ip, AuditEntry::createdAt)
+                .containsExactly(null, null, "auth.login_failed", "user", userId,
+                        "trace-auth-0001", IP, T0);
         assertThat(audit.before()).isEqualTo(Map.of());
         assertThat(audit.after().keySet())
                 .containsExactlyInAnyOrder("username", "reason", "failed_login_count", "locked_until");
-        assertThat(audit.traceId()).isEqualTo("trace-auth-0001");
-        assertThat(audit.ip()).isEqualTo(IP);
-        assertThat(audit.createdAt()).isEqualTo(T0);
-
         JsonMapper mapper = JsonMapper.builder().build();
         String serialized = mapper.writeValueAsString(audit);
-        assertThat(serialized)
-                .doesNotContain(PASSWORD)
-                .doesNotContain(WRONG_PASSWORD)
-                .doesNotContain("$2a$")
-                .doesNotContain("password_hash")
-                .doesNotContain(JWT_SECRET)
-                .doesNotContain("eyJ");
+        assertThat(serialized).doesNotContain(PASSWORD, WRONG_PASSWORD, "$2a$",
+                "password_hash", JWT_SECRET, "eyJ");
     }
 
     @Test
     void rejectsInvalidLoginInputBeforeTouchingAccountState() {
-        assertThatThrownBy(() -> authService.login("Operator1", PASSWORD, IP))
-                .isInstanceOfSatisfying(ApiException.class, exception -> {
-                    assertThat(exception.status()).isEqualTo(HttpStatus.BAD_REQUEST);
-                    assertThat(exception.code()).isEqualTo("VALIDATION_ERROR");
-                });
-
-        assertThatThrownBy(() -> authService.login("operator1", "short", IP))
-                .isInstanceOfSatisfying(ApiException.class, exception -> {
-                    assertThat(exception.status()).isEqualTo(HttpStatus.BAD_REQUEST);
-                    assertThat(exception.code()).isEqualTo("VALIDATION_ERROR");
-                });
+        for (String[] credentials : new String[][] {
+                {"Operator1", PASSWORD},
+                {"operator1", "short"}}) {
+            assertThatThrownBy(() -> authService.login(credentials[0], credentials[1], IP))
+                    .isInstanceOfSatisfying(ApiException.class, exception -> {
+                        assertThat(exception.status()).isEqualTo(HttpStatus.BAD_REQUEST);
+                        assertThat(exception.code()).isEqualTo("VALIDATION_ERROR");
+                    });
+        }
         assertThat(users.findById(userId).orElseThrow().failedLoginCount()).isZero();
         assertThat(audits.entries()).isEmpty();
     }
@@ -296,35 +243,32 @@ class AuthServiceTest {
     @Test
     void currentUserUsesTokenClaimsAndLooksUpDisplayNameFromRepository() {
         LoginSuccess login = authService.login("operator1", PASSWORD, IP);
-        Jwt jwt = Jwt.withTokenValue(login.token().value())
-                .header("alg", "HS256")
-                .subject(Long.toString(userId))
-                .issuedAt(T0)
-                .expiresAt(T0.plusSeconds(1800))
-                .claim("username", "operator1")
-                .claim("role", "operator")
-                .claim("workshop", "workshop_1")
-                .build();
-
+        Jwt jwt = jwt(login.token().value(), Long.toString(userId), "operator1", "operator", "workshop_1");
         CurrentUserProfile profile = authService.currentUser(jwt);
-
-        assertThat(profile.id()).isEqualTo(userId);
-        assertThat(profile.username()).isEqualTo("operator1");
-        assertThat(profile.displayName()).isEqualTo("演示操作工");
-        assertThat(profile.role()).isEqualTo("operator");
-        assertThat(profile.workshop()).isEqualTo("workshop_1");
-
-        Jwt missingUser = Jwt.withTokenValue("token")
-                .header("alg", "HS256")
-                .subject("999999")
-                .issuedAt(T0)
-                .expiresAt(T0.plusSeconds(1800))
-                .claim("username", "ghost")
-                .claim("role", "operator")
-                .build();
+        assertThat(profile).extracting(CurrentUserProfile::id, CurrentUserProfile::username,
+                        CurrentUserProfile::displayName, CurrentUserProfile::role, CurrentUserProfile::workshop)
+                .containsExactly(userId, "operator1", "演示操作工", "operator", "workshop_1");
+        Jwt missingUser = jwt("token", "999999", "ghost", "operator", null);
         assertThatThrownBy(() -> authService.currentUser(missingUser))
                 .isInstanceOfSatisfying(ApiException.class,
                         exception -> assertThat(exception.status()).isEqualTo(HttpStatus.UNAUTHORIZED));
+    }
+
+    private static Jwt jwt(String tokenValue, String subject, String username, String role, String workshop) {
+        Jwt.Builder builder = Jwt.withTokenValue(tokenValue)
+                .header("alg", "HS256").subject(subject)
+                .issuedAt(T0).expiresAt(T0.plusSeconds(1800))
+                .claim("username", username).claim("role", role);
+        if (workshop != null) {
+            builder.claim("workshop", workshop);
+        }
+        return builder.build();
+    }
+
+    private void assertAccountState(long id, int failedLoginCount, Instant lockedUntil) {
+        UserAccount saved = users.findById(id).orElseThrow();
+        assertThat(saved.failedLoginCount()).isEqualTo(failedLoginCount);
+        assertThat(saved.lockedUntil()).isEqualTo(lockedUntil);
     }
 
     private ApiException assertLoginFails(String username, String password) {

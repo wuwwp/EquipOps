@@ -1,18 +1,10 @@
 package com.equipops.intake.web;
 
+import static com.equipops.testsupport.TestValues.*;
 import static org.assertj.core.api.Assertions.assertThat;
 
-import java.net.URI;
-import java.net.http.HttpClient;
-import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
-import java.nio.charset.StandardCharsets;
 import java.time.Duration;
-import java.time.Instant;
-import java.time.LocalDate;
-import java.time.ZoneOffset;
-import java.util.Arrays;
-import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
@@ -21,37 +13,21 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
-import org.springframework.boot.test.context.TestConfiguration;
-import org.springframework.boot.test.web.server.LocalServerPort;
-import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Import;
-import org.springframework.context.annotation.Primary;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 
-import com.equipops.catalog.CatalogRepository.EquipmentRecord;
-import com.equipops.catalog.CatalogRepository.FaultTypeDetailRecord;
 import com.equipops.intake.AlarmRateLimiter;
-import com.equipops.intake.IntakeRepository.SourceEventRecord;
 import com.equipops.intake.IntakeRepository.SourceEventView;
 import com.equipops.shared.audit.AuditEntry;
-import com.equipops.shared.canonical.HashService;
-import com.equipops.shared.security.JwtTokenService;
 import com.equipops.shared.security.Role;
 import com.equipops.shared.web.TraceIdFilter;
-import com.equipops.testsupport.InMemoryCatalogRepository;
-import com.equipops.testsupport.InMemoryDowntimeRepository;
-import com.equipops.testsupport.InMemoryIdempotencyStore;
-import com.equipops.testsupport.InMemoryIntakeRepository;
-import com.equipops.testsupport.InMemoryUserRepository;
+import com.equipops.testsupport.AlarmRequestBodies;
+import com.equipops.testsupport.InMemoryHttpTestSupport;
 import com.equipops.testsupport.InMemoryWorkOrderRepository;
-import com.equipops.testsupport.MutableClock;
 import com.equipops.testsupport.OpenApiSchemaValidator;
-import com.equipops.testsupport.RecordingAuditRecorder;
-import com.equipops.testsupport.TestTransactionRunner;
+import com.equipops.testsupport.QueryIntegrationTestConfig;
 import com.equipops.workorder.WorkOrderRepository.WorkOrderRecord;
-
-import tools.jackson.databind.json.JsonMapper;
 
 @SpringBootTest(
         webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT,
@@ -63,10 +39,9 @@ import tools.jackson.databind.json.JsonMapper;
                 "ALARM_API_KEY=test-current-alarm-key",
                 "ALARM_API_KEY_PREVIOUS=test-previous-alarm-key"
         })
-@Import(AlarmIntakeHttpIntegrationTest.TestConfig.class)
-class AlarmIntakeHttpIntegrationTest {
+@Import(QueryIntegrationTestConfig.class)
+class AlarmIntakeHttpIntegrationTest extends InMemoryHttpTestSupport {
 
-    private static final Instant T0 = Instant.parse("2026-12-17T01:00:00Z");
     private static final String CURRENT_KEY = "test-current-alarm-key";
     private static final String PREVIOUS_KEY = "test-previous-alarm-key";
     private static final String V07_PAYLOAD_HASH =
@@ -76,43 +51,8 @@ class AlarmIntakeHttpIntegrationTest {
     private static final long EQUIPMENT_CP02_001 = 300L;
     private static final long EQUIPMENT_CP01_003 = 400L;
 
-    @LocalServerPort
-    private int port;
-
-    private final HttpClient httpClient = HttpClient.newHttpClient();
-
-    @Autowired
-    private MutableClock clock;
-
-    @Autowired
-    private InMemoryCatalogRepository catalogRepository;
-
-    @Autowired
-    private InMemoryUserRepository userRepository;
-
-    @Autowired
-    private InMemoryWorkOrderRepository workOrderRepository;
-
-    @Autowired
-    private InMemoryIntakeRepository intakeRepository;
-
-    @Autowired
-    private InMemoryDowntimeRepository downtimeRepository;
-
-    @Autowired
-    private RecordingAuditRecorder auditRecorder;
-
-    @Autowired
-    private InMemoryIdempotencyStore idempotencyStore;
-
     @Autowired
     private AlarmRateLimiter alarmRateLimiter;
-
-    @Autowired
-    private JwtTokenService jwtTokenService;
-
-    @Autowired
-    private JsonMapper jsonMapper;
 
     @MockitoBean
     private JdbcTemplate jdbcTemplate;
@@ -127,25 +67,13 @@ class AlarmIntakeHttpIntegrationTest {
     private String storekeeperToken;
 
     @BeforeEach
-    void resetData() {
-        clock.setInstant(T0);
-        catalogRepository.clear();
-        userRepository.clear();
-        workOrderRepository.clear();
-        intakeRepository.clear();
-        downtimeRepository.clear();
-        auditRecorder.clear();
-        idempotencyStore.clear();
+    void seedFixtures() {
         alarmRateLimiter.clear();
 
-        operatorId = userRepository.addUser(
-                "operator1", "演示操作工", "DemoPass123", Role.OPERATOR, "workshop_1", true);
-        technicianId = userRepository.addUser(
-                "technician1", "演示维修工", "DemoPass123", Role.TECHNICIAN, "workshop_1", true);
-        supervisorId = userRepository.addUser(
-                "supervisor1", "演示维修主管", "DemoPass123", Role.SUPERVISOR, null, true);
-        storekeeperId = userRepository.addUser(
-                "storekeeper1", "演示备件员", "DemoPass123", Role.STOREKEEPER, null, true);
+        operatorId = addUser("operator1", "演示操作工", Role.OPERATOR, "workshop_1");
+        technicianId = addUser("technician1", "演示维修工", Role.TECHNICIAN, "workshop_1");
+        supervisorId = addUser("supervisor1", "演示维修主管", Role.SUPERVISOR, null);
+        storekeeperId = addUser("storekeeper1", "演示备件员", Role.STOREKEEPER, null);
         operatorToken = token(operatorId, "operator1", Role.OPERATOR, "workshop_1");
         technicianToken = token(technicianId, "technician1", Role.TECHNICIAN, "workshop_1");
         supervisorToken = token(supervisorId, "supervisor1", Role.SUPERVISOR, null);
@@ -156,24 +84,16 @@ class AlarmIntakeHttpIntegrationTest {
         catalogRepository.addEquipment(equipment(EQUIPMENT_CP02_001, "CP-02-001", "1号空压机", "workshop_2", "B"));
         catalogRepository.addEquipment(equipment(EQUIPMENT_CP01_003, "CP-01-003", "3号空压机", "workshop_1", "B"));
 
-        catalogRepository.addFaultType(new FaultTypeDetailRecord(
-                "overheat", "排气温度高", "urgent", "air_compressor",
-                List.of("E057", "高温", "排气温度高")), true);
-        catalogRepository.addFaultType(new FaultTypeDetailRecord(
-                "low_pressure", "排气压力低", "high", "air_compressor",
-                List.of("E021", "低压", "排气压力低")), true);
-        catalogRepository.addFaultType(new FaultTypeDetailRecord(
-                "oil_leak", "润滑油泄漏", "high", "air_compressor",
-                List.of("E045", "漏油", "渗油")), true);
-        catalogRepository.addFaultType(new FaultTypeDetailRecord(
-                "noise", "异常噪声", "medium", "air_compressor",
-                List.of("E034", "异响", "噪声")), true);
-        catalogRepository.addFaultType(new FaultTypeDetailRecord(
-                "vibration", "振动异常", "medium", "air_compressor",
-                List.of("E058", "振动大", "振动异常")), true);
-        catalogRepository.addFaultType(new FaultTypeDetailRecord(
-                "other", "其他", "medium", "air_compressor",
-                List.of("其他", "未知")), true);
+        seedFaultType("overheat", "排气温度高", "urgent", "E057", "高温", "排气温度高");
+        seedFaultType("low_pressure", "排气压力低", "high", "E021", "低压", "排气压力低");
+        seedFaultType("oil_leak", "润滑油泄漏", "high", "E045", "漏油", "渗油");
+        seedFaultType("noise", "异常噪声", "medium", "E034", "异响", "噪声");
+        seedFaultType("vibration", "振动异常", "medium", "E058", "振动大", "振动异常");
+        seedFaultType("other", "其他", "medium", "其他", "未知");
+    }
+
+    private void seedFaultType(String code, String name, String priority, String... keywords) {
+        catalogRepository.addFaultType(faultType(code, name, priority, keywords), true);
     }
 
     @Test
@@ -181,9 +101,7 @@ class AlarmIntakeHttpIntegrationTest {
         String v07Body = v07AlarmBody("00000000-0000-4000-8000-000000000101");
 
         HttpResponse<String> missing = postAlarm(null, v07Body, Map.of());
-        assertThat(missing.statusCode()).isEqualTo(401);
-        assertThat(json(missing).get("code")).isEqualTo("AUTH_INVALID_CREDENTIALS");
-        assertTraceEnvelope(missing, json(missing));
+        assertTraceError(missing, 401, "AUTH_INVALID_CREDENTIALS");
         assertThat(auditRecorder.entries()).hasSize(1);
         AuditEntry missingAudit = auditRecorder.entries().getFirst();
         assertThat(missingAudit.action()).isEqualTo("alarm.auth_failed");
@@ -194,71 +112,52 @@ class AlarmIntakeHttpIntegrationTest {
         assertThat(missingAudit.after()).containsEntry("reason", "missing_key");
 
         HttpResponse<String> wrong = postAlarm("wrong-alarm-key", v07Body, Map.of());
-        assertThat(wrong.statusCode()).isEqualTo(401);
-        assertThat(json(wrong).get("code")).isEqualTo("AUTH_INVALID_CREDENTIALS");
+        assertError(wrong, 401, "AUTH_INVALID_CREDENTIALS");
         assertThat(auditRecorder.entries()).hasSize(2);
         assertThat(auditRecorder.entries().get(1).after()).containsEntry("reason", "invalid_key");
         assertNoSecretsInAudits();
 
         HttpResponse<String> created = postAlarm(CURRENT_KEY, v07Body,
                 Map.of("X-Trace-Id", "trace-alarm-0001"));
-        assertThat(created.statusCode()).isEqualTo(201);
-        Map<String, Object> createdBody = json(created);
+        Map<String, Object> createdBody = assertJsonStatus(created, 201);
         assertThat(createdBody.keySet()).containsExactlyInAnyOrder(
                 "work_order_id", "order_no", "status", "source_event_id",
                 "merged", "duplicate", "dedup_review_status", "dedup_review_reason");
-        long workOrderId = ((Number) createdBody.get("work_order_id")).longValue();
-        assertThat(createdBody.get("order_no")).isEqualTo("WO-20261217-0001");
-        assertThat(createdBody.get("status")).isEqualTo("pending_dispatch");
-        assertThat(createdBody.get("source_event_id")).isEqualTo("00000000-0000-4000-8000-000000000101");
-        assertThat(createdBody.get("merged")).isEqualTo(false);
-        assertThat(createdBody.get("duplicate")).isEqualTo(false);
-        assertThat(createdBody.get("dedup_review_status")).isEqualTo("none");
-        assertThat(createdBody.get("dedup_review_reason")).isNull();
+        long workOrderId = longValue(createdBody, "work_order_id");
+        assertFields(createdBody,
+                "order_no", "WO-20261217-0001", "status", "pending_dispatch",
+                "source_event_id", "00000000-0000-4000-8000-000000000101",
+                "merged", false, "duplicate", false,
+                "dedup_review_status", "none", "dedup_review_reason", null);
 
         WorkOrderRecord workOrder = workOrderRepository.findById(workOrderId).orElseThrow();
-        assertThat(workOrder.sourceType()).isEqualTo("alarm");
-        assertThat(workOrder.faultTypeCode()).isEqualTo("overheat");
-        assertThat(workOrder.sourceFaultCode()).isEqualTo("E057");
-        assertThat(workOrder.priority()).isEqualTo("urgent");
-        assertThat(workOrder.title()).isEqualTo("CP-01-001 排气温度高告警");
-        assertThat(workOrder.description()).isNull();
-        assertThat(workOrder.isDowntime()).isTrue();
-        assertThat(workOrder.reporterId()).isNull();
-        assertThat(workOrder.createdAt()).isEqualTo(T0);
+        assertValues(workOrder.sourceType(), "alarm", workOrder.faultTypeCode(), "overheat",
+                workOrder.sourceFaultCode(), "E057", workOrder.priority(), "urgent",
+                workOrder.title(), "CP-01-001 排气温度高告警", workOrder.description(), null,
+                workOrder.isDowntime(), true, workOrder.reporterId(), null, workOrder.createdAt(), T0);
         assertThat(workOrderRepository.statusHistory()).containsExactly(
                 new InMemoryWorkOrderRepository.StatusHistoryEntry(
                         workOrderId, "pending_dispatch", null, T0));
 
-        InMemoryIntakeRepository.StoredEquipmentEvent event = intakeRepository.equipmentEvents().getFirst();
-        assertThat(event.event().sourceType()).isEqualTo("alarm");
-        assertThat(event.event().eventType()).isEqualTo("alarm");
-        assertThat(event.event().sourceEventId()).isEqualTo("00000000-0000-4000-8000-000000000101");
-        assertThat(event.event().occurredAt()).isEqualTo(T0);
-        assertThat(event.event().payloadHash()).isEqualTo(V07_PAYLOAD_HASH);
-        @SuppressWarnings("unchecked")
-        Map<String, Object> payload = jsonMapper.readValue(event.event().payloadJson(), Map.class);
+        var event = intakeRepository.equipmentEvents().getFirst();
+        assertValues(event.event().sourceType(), "alarm", event.event().eventType(), "alarm",
+                event.event().sourceEventId(), "00000000-0000-4000-8000-000000000101",
+                event.event().occurredAt(), T0, event.event().payloadHash(), V07_PAYLOAD_HASH);
+        Map<String, Object> payload = parseMap(event.event().payloadJson());
         assertThat(payload.keySet()).containsExactlyInAnyOrder(
                 "equipment_code", "occurred_at", "alarm_code", "fault_type_code",
                 "raw_fault_text", "temperature_c", "vibration_mm_s", "current_a", "is_downtime");
-        assertThat(payload.get("equipment_code")).isEqualTo("CP-01-001");
-        assertThat(payload.get("occurred_at")).isEqualTo("2026-12-17T09:00:00+08:00");
-        assertThat(payload.get("alarm_code")).isEqualTo("E057");
-        assertThat(payload.get("fault_type_code")).isEqualTo("overheat");
-        assertThat(payload.get("raw_fault_text")).isEqualTo("排气温度高");
-        assertThat(((Number) payload.get("temperature_c")).doubleValue()).isEqualTo(105.5);
-        assertThat(((Number) payload.get("vibration_mm_s")).doubleValue()).isEqualTo(3.25);
-        assertThat(((Number) payload.get("current_a")).doubleValue()).isEqualTo(18.0);
-        assertThat(payload.get("is_downtime")).isEqualTo(true);
+        assertFields(payload,
+                "equipment_code", "CP-01-001", "occurred_at", "2026-12-17T09:00:00+08:00",
+                "alarm_code", "E057", "fault_type_code", "overheat",
+                "raw_fault_text", "排气温度高", "temperature_c", 105.5,
+                "vibration_mm_s", 3.25, "current_a", 18.0, "is_downtime", true);
 
-        SourceEventRecord sourceEvent = intakeRepository
+        var sourceEvent = intakeRepository
                 .findSourceEvent("alarm", "00000000-0000-4000-8000-000000000101").orElseThrow();
-        assertThat(sourceEvent.workOrderId()).isEqualTo(workOrderId);
-        assertThat(sourceEvent.eventType()).isEqualTo("alarm");
-        assertThat(sourceEvent.eventTime()).isEqualTo(T0);
-        assertThat(sourceEvent.payloadHash()).isEqualTo(V07_PAYLOAD_HASH);
-        assertThat(sourceEvent.dedupReviewStatus()).isEqualTo("none");
-        assertThat(sourceEvent.dedupReviewReason()).isNull();
+        assertValues(sourceEvent.workOrderId(), workOrderId, sourceEvent.eventType(), "alarm",
+                sourceEvent.eventTime(), T0, sourceEvent.payloadHash(), V07_PAYLOAD_HASH,
+                sourceEvent.dedupReviewStatus(), "none", sourceEvent.dedupReviewReason(), null);
         assertThat(downtimeRepository.downtimes()).hasSize(1);
         assertThat(downtimeRepository.links()).hasSize(1);
         assertThat(downtimeRepository.links().getFirst().relationType()).isEqualTo("primary");
@@ -267,18 +166,12 @@ class AlarmIntakeHttpIntegrationTest {
 
         assertThat(auditRecorder.entries()).hasSize(3);
         AuditEntry createdAudit = auditRecorder.entries().get(2);
-        assertThat(createdAudit.action()).isEqualTo("work_order.created");
-        assertThat(createdAudit.actorId()).isNull();
-        assertThat(createdAudit.actorRole()).isNull();
-        assertThat(createdAudit.traceId()).isEqualTo("trace-alarm-0001");
-        assertThat(createdAudit.after())
-                .containsEntry("order_no", "WO-20261217-0001")
-                .containsEntry("source_type", "alarm")
-                .containsEntry("reporter_id", null)
-                .containsEntry("fault_type_code", "overheat")
-                .containsEntry("priority", "urgent")
-                .containsEntry("is_downtime", true)
-                .containsEntry("downtime_role", "primary");
+        assertValues(createdAudit.action(), "work_order.created", createdAudit.actorId(), null,
+                createdAudit.actorRole(), null, createdAudit.traceId(), "trace-alarm-0001");
+        assertFields(createdAudit.after(),
+                "order_no", "WO-20261217-0001", "source_type", "alarm",
+                "reporter_id", null, "fault_type_code", "overheat",
+                "priority", "urgent", "is_downtime", true, "downtime_role", "primary");
 
         HttpResponse<String> invalidUtf8Alarm = postAlarmBytes(CURRENT_KEY,
                 jsonWithInvalidUtf8Byte("{\"equipment_code\":\"CP-01-001\","
@@ -286,20 +179,17 @@ class AlarmIntakeHttpIntegrationTest {
                         + "\"occurred_at\":\"2026-12-17T09:00:00+08:00\","
                         + "\"alarm_code\":\"E057\",\"raw_fault_text\":\"", "\"}"),
                 Map.of());
-        assertThat(invalidUtf8Alarm.statusCode()).isEqualTo(400);
-        assertThat(json(invalidUtf8Alarm).get("code")).isEqualTo("VALIDATION_ERROR");
+        assertError(invalidUtf8Alarm, 400, "VALIDATION_ERROR");
         assertThat(workOrderRepository.allOrders()).hasSize(1);
         assertThat(intakeRepository.sourceEvents()).hasSize(1);
         assertThat(auditRecorder.entries()).hasSize(3);
 
         HttpResponse<String> duplicate = postAlarm(PREVIOUS_KEY, v07Body, Map.of());
-        assertThat(duplicate.statusCode()).isEqualTo(200);
-        Map<String, Object> duplicateBody = json(duplicate);
-        assertThat(((Number) duplicateBody.get("work_order_id")).longValue()).isEqualTo(workOrderId);
-        assertThat(duplicateBody.get("order_no")).isEqualTo("WO-20261217-0001");
-        assertThat(duplicateBody.get("source_event_id")).isEqualTo("00000000-0000-4000-8000-000000000101");
-        assertThat(duplicateBody.get("duplicate")).isEqualTo(true);
-        assertThat(duplicateBody.get("merged")).isEqualTo(false);
+        Map<String, Object> duplicateBody = assertJsonStatus(duplicate, 200);
+        assertFields(duplicateBody,
+                "work_order_id", workOrderId, "order_no", "WO-20261217-0001",
+                "source_event_id", "00000000-0000-4000-8000-000000000101",
+                "duplicate", true, "merged", false);
         assertThat(workOrderRepository.allOrders()).hasSize(1);
         assertThat(intakeRepository.equipmentEvents()).hasSize(1);
         assertThat(intakeRepository.sourceEvents()).hasSize(1);
@@ -308,8 +198,7 @@ class AlarmIntakeHttpIntegrationTest {
         String conflictingBody = v07Body.replace("\"temperature_c\":\"105.5\"",
                 "\"temperature_c\":\"106.0\"");
         HttpResponse<String> conflict = postAlarm(CURRENT_KEY, conflictingBody, Map.of());
-        assertThat(conflict.statusCode()).isEqualTo(409);
-        assertThat(json(conflict).get("code")).isEqualTo("SOURCE_EVENT_CONFLICT");
+        assertError(conflict, 409, "SOURCE_EVENT_CONFLICT");
         assertThat(workOrderRepository.allOrders()).hasSize(1);
         assertThat(intakeRepository.equipmentEvents()).hasSize(1);
         assertThat(intakeRepository.sourceEvents()).hasSize(1);
@@ -318,23 +207,18 @@ class AlarmIntakeHttpIntegrationTest {
         int auditsBeforeRateLimit = auditRecorder.entries().size();
         for (int attempt = 1; attempt <= AlarmRateLimiter.MAX_FAILURES; attempt++) {
             HttpResponse<String> rejected = postAlarm("wrong-alarm-key", v07Body, Map.of());
-            assertThat(rejected.statusCode()).isEqualTo(401);
-            assertThat(json(rejected).get("code")).isEqualTo("AUTH_INVALID_CREDENTIALS");
+            assertError(rejected, 401, "AUTH_INVALID_CREDENTIALS");
         }
         HttpResponse<String> rateLimited = postAlarm("wrong-alarm-key", v07Body, Map.of());
-        assertThat(rateLimited.statusCode()).isEqualTo(429);
         assertThat(rateLimited.headers().firstValue("Retry-After")).contains("60");
-        Map<String, Object> rateLimitedBody = json(rateLimited);
-        assertThat(rateLimitedBody.get("code")).isEqualTo("AUTH_RATE_LIMITED");
-        assertTraceEnvelope(rateLimited, rateLimitedBody);
+        assertTraceError(rateLimited, 429, "AUTH_RATE_LIMITED");
         assertThat(auditRecorder.entries()).hasSize(auditsBeforeRateLimit + 11);
         assertThat(auditRecorder.entries().getLast().after()).containsEntry("reason", "rate_limited");
         assertNoSecretsInAudits();
 
         clock.advance(Duration.ofSeconds(60));
         HttpResponse<String> afterWindow = postAlarm("wrong-alarm-key", v07Body, Map.of());
-        assertThat(afterWindow.statusCode()).isEqualTo(401);
-        assertThat(json(afterWindow).get("code")).isEqualTo("AUTH_INVALID_CREDENTIALS");
+        assertError(afterWindow, 401, "AUTH_INVALID_CREDENTIALS");
     }
 
     @Test
@@ -346,16 +230,12 @@ class AlarmIntakeHttpIntegrationTest {
                         "2026-12-17T09:00:00+08:00", null, "E021", null,
                         null, null, null, false, null, null),
                 validHeaders);
-        assertThat(aliasByCode.statusCode()).isEqualTo(201);
-        Map<String, Object> aliasCodeBody = json(aliasByCode);
-        long firstOrderId = ((Number) aliasCodeBody.get("work_order_id")).longValue();
+        Map<String, Object> aliasCodeBody = assertJsonStatus(aliasByCode, 201);
+        long firstOrderId = longValue(aliasCodeBody, "work_order_id");
         WorkOrderRecord firstOrder = workOrderRepository.findById(firstOrderId).orElseThrow();
-        assertThat(firstOrder.faultTypeCode()).isEqualTo("low_pressure");
-        assertThat(firstOrder.sourceFaultCode()).isEqualTo("E021");
-        assertThat(firstOrder.priority()).isEqualTo("high");
-        assertThat(firstOrder.title()).isEqualTo("CP-01-002 排气压力低告警");
-        assertThat(firstOrder.description()).isNull();
-        assertThat(firstOrder.isDowntime()).isFalse();
+        assertValues(firstOrder.faultTypeCode(), "low_pressure", firstOrder.sourceFaultCode(), "E021",
+                firstOrder.priority(), "high", firstOrder.title(), "CP-01-002 排气压力低告警",
+                firstOrder.description(), null, firstOrder.isDowntime(), false);
         assertThat(downtimeRepository.downtimes()).isEmpty();
         assertThat(catalogRepository.findEquipmentById(EQUIPMENT_CP01_002).orElseThrow().status())
                 .isEqualTo("running");
@@ -365,27 +245,23 @@ class AlarmIntakeHttpIntegrationTest {
                         "2026-12-17T09:00:00+08:00", null, "ZZZ999", "设备出现异响",
                         null, null, null, false, null, null),
                 validHeaders);
-        assertThat(aliasByText.statusCode()).isEqualTo(201);
-        long secondOrderId = ((Number) json(aliasByText).get("work_order_id")).longValue();
+        Map<String, Object> aliasTextBody = assertJsonStatus(aliasByText, 201);
+        long secondOrderId = longValue(aliasTextBody, "work_order_id");
         WorkOrderRecord secondOrder = workOrderRepository.findById(secondOrderId).orElseThrow();
-        assertThat(secondOrder.faultTypeCode()).isEqualTo("noise");
-        assertThat(secondOrder.sourceFaultCode()).isEqualTo("ZZZ999");
-        assertThat(secondOrder.priority()).isEqualTo("medium");
-        assertThat(secondOrder.title()).isEqualTo("CP-01-002 异常噪声告警");
+        assertValues(secondOrder.faultTypeCode(), "noise", secondOrder.sourceFaultCode(), "ZZZ999",
+                secondOrder.priority(), "medium", secondOrder.title(), "CP-01-002 异常噪声告警");
 
         HttpResponse<String> overridden = postAlarm(CURRENT_KEY,
                 alarmBody("CP-01-003", "00000000-0000-4000-8000-000000000203",
                         "2026-12-17T09:00:00+08:00", "overheat", "E057", "排气温度高",
                         "105.50", null, null, true, "low", "自定义告警标题"),
                 validHeaders);
-        assertThat(overridden.statusCode()).isEqualTo(201);
-        long thirdOrderId = ((Number) json(overridden).get("work_order_id")).longValue();
+        Map<String, Object> overriddenBody = assertJsonStatus(overridden, 201);
+        long thirdOrderId = longValue(overriddenBody, "work_order_id");
         WorkOrderRecord thirdOrder = workOrderRepository.findById(thirdOrderId).orElseThrow();
-        assertThat(thirdOrder.faultTypeCode()).isEqualTo("overheat");
-        assertThat(thirdOrder.sourceFaultCode()).isEqualTo("E057");
-        assertThat(thirdOrder.priority()).isEqualTo("low");
-        assertThat(thirdOrder.title()).isEqualTo("自定义告警标题");
-        assertThat(thirdOrder.isDowntime()).isTrue();
+        assertValues(thirdOrder.faultTypeCode(), "overheat", thirdOrder.sourceFaultCode(), "E057",
+                thirdOrder.priority(), "low", thirdOrder.title(), "自定义告警标题",
+                thirdOrder.isDowntime(), true);
         assertThat(downtimeRepository.downtimes()).hasSize(1);
         assertThat(downtimeRepository.links().getFirst().relationType()).isEqualTo("primary");
         assertThat(catalogRepository.findEquipmentById(EQUIPMENT_CP01_003).orElseThrow().status())
@@ -403,16 +279,12 @@ class AlarmIntakeHttpIntegrationTest {
                         "2026-12-17T09:00:00+08:00", null, "E999", "设备高温并漏油",
                         null, null, null, false, null, null),
                 validHeaders);
-        assertThat(ambiguous.statusCode()).isEqualTo(400);
-        Map<String, Object> ambiguousBody = json(ambiguous);
-        assertThat(ambiguousBody.get("code")).isEqualTo("FAULT_TYPE_AMBIGUOUS");
-        @SuppressWarnings("unchecked")
-        Map<String, Object> ambiguousDetails = (Map<String, Object>) ambiguousBody.get("details");
+        Map<String, Object> ambiguousBody = assertTraceError(ambiguous, 400, "FAULT_TYPE_AMBIGUOUS");
+        Map<String, Object> ambiguousDetails = map(ambiguousBody.get("details"));
         assertThat(ambiguousDetails).containsKey("candidates");
         assertThat(((List<?>) ambiguousDetails.get("candidates")).stream()
                 .map(String::valueOf).toList())
                 .containsExactlyInAnyOrder("overheat", "oil_leak");
-        assertTraceEnvelope(ambiguous, ambiguousBody);
 
         List<InvalidAlarmCase> invalidCases = List.of(
                 new InvalidAlarmCase(alarmBody("CP-02-001", "00000000-0000-4000-8000-000000000292",
@@ -459,25 +331,24 @@ class AlarmIntakeHttpIntegrationTest {
                         null, null, null, false, null, null), 404, "NOT_FOUND"));
         for (InvalidAlarmCase invalid : invalidCases) {
             HttpResponse<String> response = postAlarm(CURRENT_KEY, invalid.body(), validHeaders);
+            Map<String, Object> body = json(response);
             assertThat(response.statusCode()).as(invalid.code()).isEqualTo(invalid.expectedStatus());
-            assertThat(json(response).get("code")).as(invalid.code()).isEqualTo(invalid.code());
-            assertTraceEnvelope(response, json(response));
+            assertThat(body.get("code")).as(invalid.code()).isEqualTo(invalid.code());
+            assertTraceEnvelope(response, body);
         }
 
         HttpResponse<String> numericDecimal = postAlarm(CURRENT_KEY,
                 "{\"equipment_code\":\"CP-02-001\",\"source_event_id\":\"00000000-0000-4000-8000-00000000029e\","
                         + "\"occurred_at\":\"2026-12-17T09:00:00+08:00\",\"fault_type_code\":\"overheat\","
                         + "\"temperature_c\":105.5}", validHeaders);
-        assertThat(numericDecimal.statusCode()).isEqualTo(400);
-        assertThat(json(numericDecimal).get("code")).isEqualTo("VALIDATION_ERROR");
+        assertError(numericDecimal, 400, "VALIDATION_ERROR");
 
         HttpResponse<String> unknownField = postAlarm(CURRENT_KEY,
                 alarmBody("CP-02-001", "00000000-0000-4000-8000-00000000029f",
                         "2026-12-17T09:00:00+08:00", "overheat", "E057", "未知字段",
                         null, null, null, false, null, null).replaceFirst("}$", ",\"extra\":true}"),
                 validHeaders);
-        assertThat(unknownField.statusCode()).isEqualTo(400);
-        assertThat(json(unknownField).get("code")).isEqualTo("VALIDATION_ERROR");
+        assertError(unknownField, 400, "VALIDATION_ERROR");
 
         assertThat(workOrderRepository.allOrders()).hasSize(ordersBeforeInvalid);
         assertThat(intakeRepository.equipmentEvents()).hasSize(eventsBeforeInvalid);
@@ -490,117 +361,96 @@ class AlarmIntakeHttpIntegrationTest {
     @Test
     void simulatedAlarmRequiresSupervisorUsesIdempotencyAndMergesIntoOpenOrder() throws Exception {
         String body = simulatedBody("2026-12-17T09:00:00+08:00", "E057", "105.5");
+        String path = "/api/equipment/100/simulated-alarms";
 
-        assertThat(postJson("/api/equipment/100/simulated-alarms", body,
-                Map.of("Idempotency-Key", "sim-auth-key-0001"), null).statusCode()).isEqualTo(401);
+        assertStatus(postJson(path, body,
+                Map.of("Idempotency-Key", "sim-auth-key-0001"), null), 401);
         for (String forbiddenToken : List.of(operatorToken, technicianToken, storekeeperToken)) {
-            HttpResponse<String> forbidden = postJson("/api/equipment/100/simulated-alarms", body,
+            HttpResponse<String> forbidden = postJson(path, body,
                     Map.of("Idempotency-Key", "sim-role-key-0001"), forbiddenToken);
-            assertThat(forbidden.statusCode()).isEqualTo(403);
-            assertThat(json(forbidden).get("code")).isEqualTo("FORBIDDEN");
+            assertError(forbidden, 403, "FORBIDDEN");
         }
         assertThat(workOrderRepository.allOrders()).isEmpty();
         assertThat(intakeRepository.equipmentEvents()).isEmpty();
         assertThat(auditRecorder.entries()).isEmpty();
 
-        HttpResponse<String> missingKey = postJson("/api/equipment/100/simulated-alarms", body,
-                Map.of(), supervisorToken);
-        assertThat(missingKey.statusCode()).isEqualTo(400);
-        assertThat(json(missingKey).get("code")).isEqualTo("IDEMPOTENCY_KEY_REQUIRED");
+        HttpResponse<String> missingKey = postJson(path, body, Map.of(), supervisorToken);
+        assertError(missingKey, 400, "IDEMPOTENCY_KEY_REQUIRED");
 
-        HttpResponse<String> created = postJson("/api/equipment/100/simulated-alarms", body,
+        HttpResponse<String> created = postJson(path, body,
                 Map.of("Idempotency-Key", "sim-key-0001"), supervisorToken);
-        assertThat(created.statusCode()).isEqualTo(201);
         assertThat(created.headers().firstValue("Idempotent-Replay")).isEmpty();
-        Map<String, Object> createdBody = json(created);
-        long workOrderId = ((Number) createdBody.get("work_order_id")).longValue();
-        String sourceEventId = (String) createdBody.get("source_event_id");
+        Map<String, Object> createdBody = assertJsonStatus(created, 201);
+        long workOrderId = longValue(createdBody, "work_order_id");
+        String sourceEventId = stringValue(createdBody, "source_event_id");
         assertThat(UUID.fromString(sourceEventId).toString()).isEqualTo(sourceEventId);
-        assertThat(createdBody.get("order_no")).isEqualTo("WO-20261217-0001");
-        assertThat(createdBody.get("status")).isEqualTo("pending_dispatch");
-        assertThat(createdBody.get("merged")).isEqualTo(false);
-        assertThat(createdBody.get("duplicate")).isEqualTo(false);
-        assertThat(createdBody.get("dedup_review_status")).isEqualTo("none");
+        assertFields(createdBody,
+                "order_no", "WO-20261217-0001", "status", "pending_dispatch",
+                "merged", false, "duplicate", false, "dedup_review_status", "none");
 
         WorkOrderRecord order = workOrderRepository.findById(workOrderId).orElseThrow();
-        assertThat(order.sourceType()).isEqualTo("alarm");
-        assertThat(order.faultTypeCode()).isEqualTo("overheat");
-        assertThat(order.sourceFaultCode()).isEqualTo("E057");
-        assertThat(order.reporterId()).isNull();
-        assertThat(order.priority()).isEqualTo("urgent");
-        assertThat(order.title()).isEqualTo("CP-01-001 排气温度高告警");
-        assertThat(order.description()).isNull();
-        assertThat(order.isDowntime()).isFalse();
+        assertValues(order.sourceType(), "alarm", order.faultTypeCode(), "overheat",
+                order.sourceFaultCode(), "E057", order.reporterId(), null,
+                order.priority(), "urgent", order.title(), "CP-01-001 排气温度高告警",
+                order.description(), null, order.isDowntime(), false);
         assertThat(catalogRepository.findEquipmentById(EQUIPMENT_CP01_001).orElseThrow().status())
                 .isEqualTo("running");
         assertThat(downtimeRepository.downtimes()).isEmpty();
 
         var event = intakeRepository.equipmentEvents().getFirst().event();
-        assertThat(event.sourceType()).isEqualTo("alarm");
-        assertThat(event.eventType()).isEqualTo("alarm");
-        assertThat(event.sourceEventId()).isEqualTo(sourceEventId);
-        @SuppressWarnings("unchecked")
-        Map<String, Object> payload = jsonMapper.readValue(event.payloadJson(), Map.class);
+        assertValues(event.sourceType(), "alarm", event.eventType(), "alarm",
+                event.sourceEventId(), sourceEventId);
+        Map<String, Object> payload = parseMap(event.payloadJson());
         assertThat(payload.keySet()).containsExactlyInAnyOrder(
                 "equipment_code", "occurred_at", "alarm_code", "temperature_c", "is_downtime");
-        assertThat(payload.get("equipment_code")).isEqualTo("CP-01-001");
-        assertThat(payload.get("occurred_at")).isEqualTo("2026-12-17T09:00:00+08:00");
-        assertThat(payload.get("alarm_code")).isEqualTo("E057");
-        assertThat(((Number) payload.get("temperature_c")).doubleValue()).isEqualTo(105.5);
-        assertThat(payload.get("is_downtime")).isEqualTo(false);
+        assertFields(payload,
+                "equipment_code", "CP-01-001", "occurred_at", "2026-12-17T09:00:00+08:00",
+                "alarm_code", "E057", "temperature_c", 105.5, "is_downtime", false);
         assertThat(intakeRepository.sourceEvents().getFirst().sourceType()).isEqualTo("alarm");
         assertThat(intakeRepository.sourceEvents().getFirst().eventType()).isEqualTo("alarm");
         assertThat(auditRecorder.entries()).hasSize(1);
         AuditEntry createdAudit = auditRecorder.entries().getFirst();
-        assertThat(createdAudit.action()).isEqualTo("work_order.created");
-        assertThat(createdAudit.actorId()).isEqualTo(supervisorId);
-        assertThat(createdAudit.actorRole()).isEqualTo("supervisor");
-        assertThat(createdAudit.after()).containsEntry("reporter_id", null)
-                .containsEntry("source_type", "alarm");
+        assertValues(createdAudit.action(), "work_order.created", createdAudit.actorId(), supervisorId,
+                createdAudit.actorRole(), "supervisor");
+        assertFields(createdAudit.after(), "reporter_id", null, "source_type", "alarm");
+
 
         String reordered = "{\"temperature_c\":\"105.5\",\"alarm_code\":\"E057\","
                 + "\"occurred_at\":\"2026-12-17T09:00:00+08:00\"}";
-        HttpResponse<String> replay = postJson("/api/equipment/100/simulated-alarms", reordered,
+        HttpResponse<String> replay = postJson(path, reordered,
                 Map.of("Idempotency-Key", "sim-key-0001"), supervisorToken);
-        assertThat(replay.statusCode()).isEqualTo(201);
+        Map<String, Object> replayBody = assertJsonStatus(replay, 201);
         assertThat(replay.headers().firstValue("Idempotent-Replay")).contains("true");
-        assertThat(json(replay)).isEqualTo(createdBody);
+        assertThat(replayBody).isEqualTo(createdBody);
         assertThat(workOrderRepository.allOrders()).hasSize(1);
         assertThat(intakeRepository.equipmentEvents()).hasSize(1);
         assertThat(intakeRepository.sourceEvents()).hasSize(1);
         assertThat(auditRecorder.entries()).hasSize(1);
 
-        HttpResponse<String> conflict = postJson("/api/equipment/100/simulated-alarms",
+        HttpResponse<String> conflict = postJson(path,
                 simulatedBody("2026-12-17T09:00:00+08:00", "E057", "106.0"),
                 Map.of("Idempotency-Key", "sim-key-0001"), supervisorToken);
-        assertThat(conflict.statusCode()).isEqualTo(409);
-        assertThat(json(conflict).get("code")).isEqualTo("IDEMPOTENCY_KEY_CONFLICT");
-        HttpResponse<String> invalidUtf8Simulated = postJsonBytes(
-                "/api/equipment/100/simulated-alarms",
+        assertError(conflict, 409, "IDEMPOTENCY_KEY_CONFLICT");
+        HttpResponse<String> invalidUtf8Simulated = postBytes(path,
                 jsonWithInvalidUtf8Byte("{\"occurred_at\":\"2026-12-17T09:00:00+08:00\","
                         + "\"alarm_code\":\"E057\",\"title\":\"", "\"}"),
-                Map.of("Idempotency-Key", "sim-key-0001"), supervisorToken);
-        assertThat(invalidUtf8Simulated.statusCode()).isEqualTo(400);
-        assertThat(json(invalidUtf8Simulated).get("code")).isEqualTo("VALIDATION_ERROR");
-        HttpResponse<String> typeErrorSimulated = postJson(
-                "/api/equipment/100/simulated-alarms",
+                supervisorToken, "sim-key-0001", Map.of());
+        assertError(invalidUtf8Simulated, 400, "VALIDATION_ERROR");
+        HttpResponse<String> typeErrorSimulated = postJson(path,
                 "{\"occurred_at\":123,\"alarm_code\":\"E057\"}",
                 Map.of("Idempotency-Key", "sim-key-0001"), supervisorToken);
-        assertThat(typeErrorSimulated.statusCode()).isEqualTo(400);
-        assertThat(json(typeErrorSimulated).get("code")).isEqualTo("VALIDATION_ERROR");
+        assertError(typeErrorSimulated, 400, "VALIDATION_ERROR");
         assertThat(workOrderRepository.allOrders()).hasSize(1);
         assertThat(intakeRepository.equipmentEvents()).hasSize(1);
         assertThat(auditRecorder.entries()).hasSize(1);
 
-        HttpResponse<String> merged = postJson("/api/equipment/100/simulated-alarms", body,
+        HttpResponse<String> merged = postJson(path, body,
                 Map.of("Idempotency-Key", "sim-key-0002"), supervisorToken);
-        assertThat(merged.statusCode()).isEqualTo(201);
-        Map<String, Object> mergedBody = json(merged);
-        assertThat(((Number) mergedBody.get("work_order_id")).longValue()).isEqualTo(workOrderId);
-        assertThat(mergedBody.get("order_no")).isEqualTo("WO-20261217-0001");
-        assertThat(mergedBody.get("merged")).isEqualTo(true);
+        Map<String, Object> mergedBody = assertJsonStatus(merged, 201);
+        assertFields(mergedBody,
+                "work_order_id", workOrderId, "order_no", "WO-20261217-0001",
+                "merged", true, "dedup_review_status", "none");
         assertThat(mergedBody.get("source_event_id")).isNotEqualTo(sourceEventId);
-        assertThat(mergedBody.get("dedup_review_status")).isEqualTo("none");
         assertThat(workOrderRepository.allOrders()).hasSize(1);
         assertThat(intakeRepository.equipmentEvents()).hasSize(2);
         assertThat(intakeRepository.sourceEvents()).hasSize(2);
@@ -611,34 +461,31 @@ class AlarmIntakeHttpIntegrationTest {
         String outOfRange = simulatedBody("2026-12-16T00:00:00Z", "E057", "105.5");
         HttpResponse<String> failed = postJson("/api/equipment/200/simulated-alarms", outOfRange,
                 Map.of("Idempotency-Key", "sim-retry-0001"), supervisorToken);
-        assertThat(failed.statusCode()).isEqualTo(400);
-        assertThat(json(failed).get("code")).isEqualTo("EVENT_TIME_OUT_OF_RANGE");
+        assertError(failed, 400, "EVENT_TIME_OUT_OF_RANGE");
         assertThat(idempotencyStore.allRecords())
                 .noneMatch(record -> record.idempotencyKey().equals("sim-retry-0001"));
         HttpResponse<String> retried = postJson("/api/equipment/200/simulated-alarms",
                 simulatedBody("2026-12-17T09:00:00+08:00", "E034", null),
                 Map.of("Idempotency-Key", "sim-retry-0001"), supervisorToken);
-        assertThat(retried.statusCode()).isEqualTo(201);
-        assertThat(json(retried).get("merged")).isEqualTo(false);
-        assertThat(json(retried).get("order_no")).isEqualTo("WO-20261217-0002");
+        Map<String, Object> retriedBody = assertJsonStatus(retried, 201);
+        assertThat(retriedBody.get("merged")).isEqualTo(false);
+        assertThat(retriedBody.get("order_no")).isEqualTo("WO-20261217-0002");
         WorkOrderRecord secondOrder = workOrderRepository.findById(
-                ((Number) json(retried).get("work_order_id")).longValue()).orElseThrow();
+                longValue(retriedBody, "work_order_id")).orElseThrow();
         assertThat(secondOrder.faultTypeCode()).isEqualTo("noise");
         assertThat(secondOrder.sourceFaultCode()).isEqualTo("E034");
 
         HttpResponse<String> unknownEquipment = postJson("/api/equipment/999/simulated-alarms", body,
                 Map.of("Idempotency-Key", "sim-missing-0001"), supervisorToken);
-        assertThat(unknownEquipment.statusCode()).isEqualTo(404);
-        assertThat(json(unknownEquipment).get("code")).isEqualTo("NOT_FOUND");
-        assertThat(postJson("/api/equipment/0/simulated-alarms", body,
-                Map.of("Idempotency-Key", "sim-zero-0001"), supervisorToken).statusCode()).isEqualTo(400);
-        assertThat(postJson("/api/equipment/not-a-number/simulated-alarms", body,
-                Map.of("Idempotency-Key", "sim-bad-path-0001"), supervisorToken).statusCode()).isEqualTo(400);
-        HttpResponse<String> withSourceId = postJson("/api/equipment/100/simulated-alarms",
+        assertError(unknownEquipment, 404, "NOT_FOUND");
+        assertStatus(postJson("/api/equipment/0/simulated-alarms", body,
+                Map.of("Idempotency-Key", "sim-zero-0001"), supervisorToken), 400);
+        assertStatus(postJson("/api/equipment/not-a-number/simulated-alarms", body,
+                Map.of("Idempotency-Key", "sim-bad-path-0001"), supervisorToken), 400);
+        HttpResponse<String> withSourceId = postJson(path,
                 body.replaceFirst("}$", ",\"source_event_id\":\"00000000-0000-4000-8000-000000000999\"}"),
                 Map.of("Idempotency-Key", "sim-extra-0001"), supervisorToken);
-        assertThat(withSourceId.statusCode()).isEqualTo(400);
-        assertThat(json(withSourceId).get("code")).isEqualTo("VALIDATION_ERROR");
+        assertError(withSourceId, 400, "VALIDATION_ERROR");
     }
 
     @Test
@@ -657,8 +504,7 @@ class AlarmIntakeHttpIntegrationTest {
                         + "\"occurred_at\":\"2026-12-17T09:00:00+08:00\","
                         + "\"alarm_code\":\"E057\",\"alarm_code\":\"E057\"}",
                 Map.of());
-        assertThat(duplicateAlarmCode.statusCode()).isEqualTo(400);
-        assertThat(json(duplicateAlarmCode).get("code")).isEqualTo("VALIDATION_ERROR");
+        assertError(duplicateAlarmCode, 400, "VALIDATION_ERROR");
 
         HttpResponse<String> duplicateSourceEventIdInvalidThenValid = postAlarm(CURRENT_KEY,
                 "{\"equipment_code\":\"CP-01-001\","
@@ -667,8 +513,7 @@ class AlarmIntakeHttpIntegrationTest {
                         + "\"occurred_at\":\"2026-12-17T09:00:00+08:00\","
                         + "\"fault_type_code\":\"overheat\",\"alarm_code\":\"E057\"}",
                 Map.of());
-        assertThat(duplicateSourceEventIdInvalidThenValid.statusCode()).isEqualTo(400);
-        assertThat(json(duplicateSourceEventIdInvalidThenValid).get("code")).isEqualTo("VALIDATION_ERROR");
+        assertError(duplicateSourceEventIdInvalidThenValid, 400, "VALIDATION_ERROR");
         assertThat(intakeRepository.findSourceEvent("alarm", "00000000-0000-4000-8000-000000000703"))
                 .isEmpty();
 
@@ -689,20 +534,17 @@ class AlarmIntakeHttpIntegrationTest {
 
         HttpResponse<String> notAcceptable = sendRaw("POST", "/api/integrations/alarms", body,
                 "application/json", "application/xml", Map.of("X-Alarm-Key", CURRENT_KEY));
-        assertThat(notAcceptable.statusCode()).isEqualTo(406);
-        assertErrorEnvelope(notAcceptable, "NOT_ACCEPTABLE");
+        assertErrorEnvelope(notAcceptable, 406, "NOT_ACCEPTABLE");
         HttpResponse<String> unsupported = sendRaw("POST", "/api/integrations/alarms", body,
                 "application/xml", "application/json", Map.of("X-Alarm-Key", CURRENT_KEY));
-        assertThat(unsupported.statusCode()).isEqualTo(415);
-        assertErrorEnvelope(unsupported, "UNSUPPORTED_MEDIA_TYPE");
+        assertErrorEnvelope(unsupported, 415, "UNSUPPORTED_MEDIA_TYPE");
 
         HttpResponse<String> missingEquipment = postAlarm(CURRENT_KEY,
                 alarmBody("NO-SUCH-EQUIPMENT", "00000000-0000-4000-8000-000000000707",
                         "2026-12-17T09:00:00+08:00", "overheat", "E057", "正常高温",
                         "105.5", null, null, false, null, null),
                 Map.of());
-        assertThat(missingEquipment.statusCode()).isEqualTo(404);
-        assertErrorEnvelope(missingEquipment, "NOT_FOUND");
+        assertErrorEnvelope(missingEquipment, 404, "NOT_FOUND");
 
         assertThat(workOrderRepository.allOrders()).hasSize(ordersBefore);
         assertThat(intakeRepository.equipmentEvents()).hasSize(eventsBefore);
@@ -713,69 +555,66 @@ class AlarmIntakeHttpIntegrationTest {
     @Test
     void simulatedAlarmMediaTypesAndPreClaimStaticValidationWithReusedKey() throws Exception {
         String body = simulatedBody("2026-12-17T09:00:00+08:00", "E057", "105.5");
+        String path = "/api/equipment/100/simulated-alarms";
 
-        HttpResponse<String> notAcceptable = sendRaw("POST", "/api/equipment/100/simulated-alarms",
-                body, "application/json", "application/xml",
+        HttpResponse<String> notAcceptable = sendRaw("POST", path, body,
+                "application/json", "application/xml",
                 Map.of("Idempotency-Key", "sim-media-0001", "Authorization", "Bearer " + supervisorToken));
-        assertThat(notAcceptable.statusCode()).isEqualTo(406);
-        assertErrorEnvelope(notAcceptable, "NOT_ACCEPTABLE");
+        assertErrorEnvelope(notAcceptable, 406, "NOT_ACCEPTABLE");
         assertThat(idempotencyStore.allRecords()).isEmpty();
         assertThat(workOrderRepository.allOrders()).isEmpty();
         assertThat(intakeRepository.equipmentEvents()).isEmpty();
 
-        HttpResponse<String> retried = sendRaw("POST", "/api/equipment/100/simulated-alarms",
-                body, "application/json", "application/json",
+        HttpResponse<String> retried = sendRaw("POST", path, body,
+                "application/json", "application/json",
                 Map.of("Idempotency-Key", "sim-media-0001", "Authorization", "Bearer " + supervisorToken));
-        assertThat(retried.statusCode()).isEqualTo(201);
+        assertStatus(retried, 201);
         assertThat(retried.headers().firstValue("Idempotent-Replay")).isEmpty();
-        long workOrderId = ((Number) json(retried).get("work_order_id")).longValue();
+        long workOrderId = longValue(json(retried), "work_order_id");
 
-        HttpResponse<String> unsupported = sendRaw("POST", "/api/equipment/100/simulated-alarms",
-                body, "application/xml", "application/json",
+        HttpResponse<String> unsupported = sendRaw("POST", path, body,
+                "application/xml", "application/json",
                 Map.of("Idempotency-Key", "sim-media-0002", "Authorization", "Bearer " + supervisorToken));
-        assertThat(unsupported.statusCode()).isEqualTo(415);
-        assertErrorEnvelope(unsupported, "UNSUPPORTED_MEDIA_TYPE");
+        assertErrorEnvelope(unsupported, 415, "UNSUPPORTED_MEDIA_TYPE");
         assertThat(idempotencyStore.allRecords())
                 .noneMatch(record -> record.idempotencyKey().equals("sim-media-0002"));
-        HttpResponse<String> retryAfter415 = sendRaw("POST", "/api/equipment/100/simulated-alarms",
-                body, "application/json", "application/json",
+        HttpResponse<String> retryAfter415 = sendRaw("POST", path, body,
+                "application/json", "application/json",
                 Map.of("Idempotency-Key", "sim-media-0002", "Authorization", "Bearer " + supervisorToken));
-        assertThat(retryAfter415.statusCode()).isEqualTo(201);
+        assertStatus(retryAfter415, 201);
         assertThat(retryAfter415.headers().firstValue("Idempotent-Replay")).isEmpty();
 
         int eventsAfterSuccess = intakeRepository.equipmentEvents().size();
         int sourceEventsAfterSuccess = intakeRepository.sourceEvents().size();
 
-        for (String path : List.of("/api/equipment/0/simulated-alarms",
+        for (String invalidPath : List.of("/api/equipment/0/simulated-alarms",
                 "/api/equipment/-1/simulated-alarms")) {
-            HttpResponse<String> invalidPath = sendRaw("POST", path, body,
+            HttpResponse<String> invalidPathResponse = sendRaw("POST", invalidPath, body,
                     "application/json", "application/json",
                     Map.of("Idempotency-Key", "sim-media-0001",
                             "Authorization", "Bearer " + supervisorToken));
-            assertThat(invalidPath.statusCode()).as(path).isEqualTo(400);
-            assertThat(json(invalidPath).get("code")).isEqualTo("VALIDATION_ERROR");
+            assertThat(invalidPathResponse.statusCode()).as(invalidPath).isEqualTo(400);
+            assertThat(json(invalidPathResponse).get("code")).isEqualTo("VALIDATION_ERROR");
         }
-        HttpResponse<String> invalidTemperature = sendRaw("POST", "/api/equipment/100/simulated-alarms",
+        HttpResponse<String> invalidTemperature = sendRaw("POST", path,
                 "{\"occurred_at\":\"2026-12-17T09:00:00+08:00\",\"alarm_code\":\"E057\","
                         + "\"temperature_c\":\"1.234\"}",
                 "application/json", "application/json",
                 Map.of("Idempotency-Key", "sim-media-0001", "Authorization", "Bearer " + supervisorToken));
-        assertThat(invalidTemperature.statusCode()).isEqualTo(400);
-        assertThat(json(invalidTemperature).get("code")).isEqualTo("VALIDATION_ERROR");
-        HttpResponse<String> duplicateKey = sendRaw("POST", "/api/equipment/100/simulated-alarms",
+        assertError(invalidTemperature, 400, "VALIDATION_ERROR");
+        HttpResponse<String> duplicateKey = sendRaw("POST", path,
                 "{\"occurred_at\":\"2026-12-17T09:00:00+08:00\","
                         + "\"occurred_at\":\"2026-12-17T09:00:00+08:00\",\"alarm_code\":\"E057\"}",
                 "application/json", "application/json",
                 Map.of("Idempotency-Key", "sim-media-0001", "Authorization", "Bearer " + supervisorToken));
-        assertThat(duplicateKey.statusCode()).isEqualTo(400);
-        assertThat(json(duplicateKey).get("code")).isEqualTo("VALIDATION_ERROR");
-        HttpResponse<String> newKeyInvalidTemperature = sendRaw("POST", "/api/equipment/100/simulated-alarms",
+        assertError(duplicateKey, 400, "VALIDATION_ERROR");
+        HttpResponse<String> newKeyInvalidTemperature = sendRaw("POST", path,
                 "{\"occurred_at\":\"2026-12-17T09:00:00+08:00\",\"alarm_code\":\"E057\","
                         + "\"temperature_c\":\"1.234\"}",
                 "application/json", "application/json",
                 Map.of("Idempotency-Key", "sim-preclaim-temp",
                         "Authorization", "Bearer " + supervisorToken));
-        assertThat(newKeyInvalidTemperature.statusCode()).isEqualTo(400);
+        assertError(newKeyInvalidTemperature, 400, "VALIDATION_ERROR");
         assertThat(idempotencyStore.allRecords())
                 .noneMatch(record -> record.idempotencyKey().equals("sim-preclaim-temp"));
         assertThat(intakeRepository.equipmentEvents()).hasSize(eventsAfterSuccess);
@@ -789,100 +628,90 @@ class AlarmIntakeHttpIntegrationTest {
         String orderUrl = "/api/work-orders";
 
         // 1) alarm creates the work order
-        assertThat(postAlarm(CURRENT_KEY,
+        assertStatus(postAlarm(CURRENT_KEY,
                 alarmBody("CP-01-001", "00000000-0000-4000-8000-000000000101",
                         "2026-12-17T09:00:00+08:00", null, "E057", "正常高温",
                         "105.5", null, null, true, null, null),
-                Map.of("X-Alarm-Key", CURRENT_KEY)).statusCode()).isEqualTo(201);
+                Map.of("X-Alarm-Key", CURRENT_KEY)), 201);
         WorkOrderRecord workOrder = workOrderRepository.allOrders().getFirst();
         long workOrderId = workOrder.id();
 
         // 2) earlier event -> over_300s pending
-        assertThat(postAlarm(CURRENT_KEY,
+        assertStatus(postAlarm(CURRENT_KEY,
                 alarmBody("CP-01-001", "00000000-0000-4000-8000-000000000102",
                         "2026-12-17T08:59:59+08:00", null, "E057", "早于建单",
                         "105.5", null, null, false, null, null),
-                Map.of("X-Alarm-Key", CURRENT_KEY)).statusCode()).isEqualTo(200);
+                Map.of("X-Alarm-Key", CURRENT_KEY)), 200);
         // 3) explicit overheat + leaking text -> content_conflict pending
-        assertThat(postAlarm(CURRENT_KEY,
+        assertStatus(postAlarm(CURRENT_KEY,
                 alarmBody("CP-01-001", "00000000-0000-4000-8000-000000000103",
                         "2026-12-17T09:00:00+08:00", "overheat", "E057", "同时发现漏油",
                         "105.5", null, null, false, null, null),
-                Map.of("X-Alarm-Key", CURRENT_KEY)).statusCode()).isEqualTo(200);
+                Map.of("X-Alarm-Key", CURRENT_KEY)), 200);
         // 4) normal alarm merge -> none
-        assertThat(postAlarm(CURRENT_KEY,
+        assertStatus(postAlarm(CURRENT_KEY,
                 alarmBody("CP-01-001", "00000000-0000-4000-8000-000000000104",
                         "2026-12-17T09:00:00+08:00", null, "E057", "正常高温",
                         "105.5", null, null, false, null, null),
-                Map.of("X-Alarm-Key", CURRENT_KEY)).statusCode()).isEqualTo(200);
+                Map.of("X-Alarm-Key", CURRENT_KEY)), 200);
         // 5) manual report content conflict -> pending with manual_report source type
         HttpResponse<String> manual = postJson(orderUrl,
                 "{\"equipment_id\":100,\"fault_type_code\":\"overheat\",\"description\":\"漏油现象\"}",
                 Map.of("Idempotency-Key", "manual-review-0001"), operatorToken);
-        assertThat(manual.statusCode()).isEqualTo(200);
-        assertThat(json(manual).get("dedup_review_reason")).isEqualTo("content_conflict");
+        Map<String, Object> manualBody = assertJsonStatus(manual, 200);
+        assertThat(manualBody.get("dedup_review_reason")).isEqualTo("content_conflict");
 
         assertThat(workOrderRepository.allOrders()).hasSize(1);
         assertThat(intakeRepository.sourceEvents()).hasSize(5);
         long rowOver300 = sourceEventId("alarm", "00000000-0000-4000-8000-000000000102");
         long rowConflict = sourceEventId("alarm", "00000000-0000-4000-8000-000000000103");
         long rowManual = sourceEventId("manual_report", UUID.fromString(
-                json(manual).get("source_event_id").toString()).toString());
+                manualBody.get("source_event_id").toString()).toString());
         long rowNormal = sourceEventId("alarm", "00000000-0000-4000-8000-000000000101");
 
         HttpResponse<String> pending = get("/api/source-events", supervisorToken);
-        assertThat(pending.statusCode()).isEqualTo(200);
-        Map<String, Object> pendingBody = json(pending);
+        Map<String, Object> pendingBody = assertJsonStatus(pending, 200);
         assertThat(pendingBody.keySet()).containsExactlyInAnyOrder("items", "page", "size", "total");
-        assertThat(((Number) pendingBody.get("page")).intValue()).isEqualTo(1);
-        assertThat(((Number) pendingBody.get("size")).intValue()).isEqualTo(20);
-        assertThat(((Number) pendingBody.get("total")).intValue()).isEqualTo(3);
-        @SuppressWarnings("unchecked")
-        List<Map<String, Object>> pendingItems = (List<Map<String, Object>>) pendingBody.get("items");
+        assertThat(intValue(pendingBody, "page")).isEqualTo(1);
+        assertThat(intValue(pendingBody, "size")).isEqualTo(20);
+        assertThat(intValue(pendingBody, "total")).isEqualTo(3);
+        List<Map<String, Object>> pendingItems = mapList(pendingBody.get("items"));
         assertThat(pendingItems).hasSize(3);
         assertThat(pendingItems).allSatisfy(item -> assertThat(item.keySet()).containsExactlyInAnyOrder(
                 "event_row_id", "work_order_id", "source_type", "source_event_id", "event_type",
                 "event_time", "source_fault_code", "raw_fault_text", "dedup_review_status",
                 "dedup_review_reason", "reviewed_by", "reviewed_at", "review_comment"));
         Map<String, Object> conflictItem = pendingItems.stream()
-                .filter(item -> ((Number) item.get("event_row_id")).longValue() == rowConflict)
+                .filter(item -> longValue(item, "event_row_id") == rowConflict)
                 .findFirst().orElseThrow();
-        assertThat(((Number) conflictItem.get("work_order_id")).longValue()).isEqualTo(workOrderId);
-        assertThat(conflictItem.get("source_type")).isEqualTo("alarm");
-        assertThat(conflictItem.get("source_event_id")).isEqualTo("00000000-0000-4000-8000-000000000103");
-        assertThat(conflictItem.get("event_type")).isEqualTo("alarm");
-        assertThat(conflictItem.get("event_time")).isEqualTo("2026-12-17T01:00:00Z");
-        assertThat(conflictItem.get("source_fault_code")).isEqualTo("E057");
-        assertThat(conflictItem.get("raw_fault_text")).isEqualTo("同时发现漏油");
-        assertThat(conflictItem.get("dedup_review_status")).isEqualTo("pending");
-        assertThat(conflictItem.get("dedup_review_reason")).isEqualTo("content_conflict");
-        assertThat(conflictItem.get("reviewed_by")).isNull();
-        assertThat(conflictItem.get("reviewed_at")).isNull();
-        assertThat(conflictItem.get("review_comment")).isNull();
+        assertFields(conflictItem,
+                "work_order_id", workOrderId, "source_type", "alarm",
+                "source_event_id", "00000000-0000-4000-8000-000000000103",
+                "event_type", "alarm", "event_time", "2026-12-17T01:00:00Z",
+                "source_fault_code", "E057", "raw_fault_text", "同时发现漏油",
+                "dedup_review_status", "pending", "dedup_review_reason", "content_conflict",
+                "reviewed_by", null, "reviewed_at", null, "review_comment", null);
         Map<String, Object> manualItem = pendingItems.stream()
-                .filter(item -> ((Number) item.get("event_row_id")).longValue() == rowManual)
+                .filter(item -> longValue(item, "event_row_id") == rowManual)
                 .findFirst().orElseThrow();
-        assertThat(manualItem.get("source_type")).isEqualTo("manual_report");
-        assertThat(manualItem.get("event_type")).isEqualTo("report");
-        assertThat(manualItem.get("source_fault_code")).isNull();
-        assertThat(manualItem.get("raw_fault_text")).isEqualTo("漏油现象");
-        assertThat(manualItem.get("dedup_review_reason")).isEqualTo("content_conflict");
+        assertFields(manualItem,
+                "source_type", "manual_report", "event_type", "report",
+                "source_fault_code", null, "raw_fault_text", "漏油现象",
+                "dedup_review_reason", "content_conflict");
 
         HttpResponse<String> noneList = get("/api/source-events?dedup_review_status=none",
                 supervisorToken);
-        assertThat(noneList.statusCode()).isEqualTo(200);
-        assertThat(((Number) json(noneList).get("total")).intValue()).isEqualTo(2);
+        assertThat(intValue(assertJsonStatus(noneList, 200), "total")).isEqualTo(2);
         HttpResponse<String> mergedList = get("/api/source-events?dedup_review_status=resolved_merged",
                 supervisorToken);
-        assertThat(mergedList.statusCode()).isEqualTo(200);
-        assertThat(((Number) json(mergedList).get("total")).intValue()).isZero();
+        assertThat(intValue(assertJsonStatus(mergedList, 200), "total")).isZero();
         HttpResponse<String> pageTwo = get("/api/source-events?dedup_review_status=pending&page=2&size=1",
                 supervisorToken);
-        assertThat(pageTwo.statusCode()).isEqualTo(200);
-        assertThat(((Number) json(pageTwo).get("page")).intValue()).isEqualTo(2);
-        assertThat(((Number) json(pageTwo).get("size")).intValue()).isEqualTo(1);
-        assertThat(((Number) json(pageTwo).get("total")).intValue()).isEqualTo(3);
-        assertThat((List<?>) json(pageTwo).get("items")).hasSize(1);
+        Map<String, Object> pageTwoBody = assertJsonStatus(pageTwo, 200);
+        assertThat(intValue(pageTwoBody, "page")).isEqualTo(2);
+        assertThat(intValue(pageTwoBody, "size")).isEqualTo(1);
+        assertThat(intValue(pageTwoBody, "total")).isEqualTo(3);
+        assertThat((List<?>) pageTwoBody.get("items")).hasSize(1);
 
         for (String invalidQuery : List.of(
                 "dedup_review_status=bogus", "dedup_review_status=", "page=0&dedup_review_status=pending",
@@ -893,48 +722,37 @@ class AlarmIntakeHttpIntegrationTest {
             assertThat(json(invalid).get("code")).isEqualTo("VALIDATION_ERROR");
         }
         for (String forbiddenToken : List.of(operatorToken, technicianToken, storekeeperToken)) {
-            assertThat(get("/api/source-events", forbiddenToken).statusCode()).isEqualTo(403);
+            assertStatus(get("/api/source-events", forbiddenToken), 403);
         }
-        assertThat(get("/api/source-events", null).statusCode()).isEqualTo(401);
+        assertStatus(get("/api/source-events", null), 401);
 
+        String validReviewBody = "{\"decision\":\"resolved_merged\",\"comment\":\"确认并入\"}";
         String reviewPath = "/api/source-events/" + rowConflict + "/dedup-review";
         for (String forbiddenToken : List.of(operatorToken, technicianToken, storekeeperToken)) {
-            assertThat(postJson(reviewPath,
-                    "{\"decision\":\"resolved_merged\",\"comment\":\"确认并入\"}",
-                    Map.of("Idempotency-Key", "review-role-0001"), forbiddenToken).statusCode())
-                    .isEqualTo(403);
+            assertStatus(postJson(reviewPath, validReviewBody,
+                    Map.of("Idempotency-Key", "review-role-0001"), forbiddenToken), 403);
         }
-        assertThat(postJson(reviewPath,
-                "{\"decision\":\"resolved_merged\",\"comment\":\"确认并入\"}",
-                Map.of("Idempotency-Key", "review-unauth-0001"), null).statusCode()).isEqualTo(401);
-        HttpResponse<String> reviewMissingKey = postJson(reviewPath,
-                "{\"decision\":\"resolved_merged\",\"comment\":\"确认并入\"}", Map.of(), supervisorToken);
-        assertThat(reviewMissingKey.statusCode()).isEqualTo(400);
-        assertThat(json(reviewMissingKey).get("code")).isEqualTo("IDEMPOTENCY_KEY_REQUIRED");
+        assertStatus(postJson(reviewPath, validReviewBody,
+                Map.of("Idempotency-Key", "review-unauth-0001"), null), 401);
+        HttpResponse<String> reviewMissingKey = postJson(reviewPath, validReviewBody,
+                Map.of(), supervisorToken);
+        assertError(reviewMissingKey, 400, "IDEMPOTENCY_KEY_REQUIRED");
 
         HttpResponse<String> missingRow = postJson("/api/source-events/9999/dedup-review",
-                "{\"decision\":\"resolved_merged\",\"comment\":\"确认并入\"}",
-                Map.of("Idempotency-Key", "review-missing-0001"), supervisorToken);
-        assertThat(missingRow.statusCode()).isEqualTo(404);
-        assertThat(json(missingRow).get("code")).isEqualTo("NOT_FOUND");
+                validReviewBody, Map.of("Idempotency-Key", "review-missing-0001"), supervisorToken);
+        assertError(missingRow, 404, "NOT_FOUND");
         HttpResponse<String> zeroRow = postJson("/api/source-events/0/dedup-review",
-                "{\"decision\":\"resolved_merged\",\"comment\":\"确认并入\"}",
-                Map.of("Idempotency-Key", "review-zero-0001"), supervisorToken);
-        assertThat(zeroRow.statusCode()).isEqualTo(400);
-        assertThat(json(zeroRow).get("code")).isEqualTo("VALIDATION_ERROR");
+                validReviewBody, Map.of("Idempotency-Key", "review-zero-0001"), supervisorToken);
+        assertError(zeroRow, 400, "VALIDATION_ERROR");
         assertThat(idempotencyStore.allRecords())
                 .noneMatch(record -> record.idempotencyKey().equals("review-zero-0001"));
         HttpResponse<String> badPath = postJson("/api/source-events/abc/dedup-review",
-                "{\"decision\":\"resolved_merged\",\"comment\":\"确认并入\"}",
-                Map.of("Idempotency-Key", "review-path-0001"), supervisorToken);
-        assertThat(badPath.statusCode()).isEqualTo(400);
-        assertThat(json(badPath).get("code")).isEqualTo("VALIDATION_ERROR");
+                validReviewBody, Map.of("Idempotency-Key", "review-path-0001"), supervisorToken);
+        assertError(badPath, 400, "VALIDATION_ERROR");
 
         HttpResponse<String> nonPending = postJson("/api/source-events/" + rowNormal + "/dedup-review",
-                "{\"decision\":\"resolved_merged\",\"comment\":\"确认并入\"}",
-                Map.of("Idempotency-Key", "review-normal-0001"), supervisorToken);
-        assertThat(nonPending.statusCode()).isEqualTo(409);
-        assertThat(json(nonPending).get("code")).isEqualTo("INVALID_TRANSITION");
+                validReviewBody, Map.of("Idempotency-Key", "review-normal-0001"), supervisorToken);
+        assertError(nonPending, 409, "INVALID_TRANSITION");
 
         List<String> invalidReviewBodies = List.of(
                 "{}",
@@ -946,118 +764,97 @@ class AlarmIntakeHttpIntegrationTest {
                 "{\"decision\":\"resolved_merged\",\"comment\":\"确认并入\",\"extra\":true}",
                 "{\"decision\":\"resolved_merged\",\"decision\":\"resolved_separate\",\"comment\":\"x\"}",
                 "{");
-        for (String body : invalidReviewBodies) {
-            HttpResponse<String> invalid = postJson(reviewPath, body,
+        for (String invalidBody : invalidReviewBodies) {
+            HttpResponse<String> invalid = postJson(reviewPath, invalidBody,
                     Map.of("Idempotency-Key", "review-invalid-0001"), supervisorToken);
-            assertThat(invalid.statusCode()).as(body).isEqualTo(400);
+            assertThat(invalid.statusCode()).as(invalidBody).isEqualTo(400);
             assertThat(json(invalid).get("code")).isEqualTo("VALIDATION_ERROR");
         }
         assertThat(intakeRepository.findSourceEvent("alarm", "00000000-0000-4000-8000-000000000103")
                 .orElseThrow().dedupReviewStatus()).isEqualTo("pending");
-        assertThat(auditRecorder.entries().stream()
-                .filter(entry -> entry.action().equals("work_order.dedup_reviewed"))).isEmpty();
+        assertThat(auditsWithAction("work_order.dedup_reviewed")).isEmpty();
 
-        HttpResponse<String> reviewed = postJson(reviewPath,
-                "{\"decision\":\"resolved_merged\",\"comment\":\"确认并入\"}",
+        HttpResponse<String> reviewed = postJson(reviewPath, validReviewBody,
                 Map.of("Idempotency-Key", "review-key-0001"), supervisorToken);
-        assertThat(reviewed.statusCode()).isEqualTo(200);
-        Map<String, Object> reviewedBody = json(reviewed);
+        Map<String, Object> reviewedBody = assertJsonStatus(reviewed, 200);
         assertThat(reviewedBody.keySet()).containsExactlyInAnyOrder(
                 "event_row_id", "work_order_id", "dedup_review_status",
                 "reviewed_by", "reviewed_at", "review_comment");
-        assertThat(((Number) reviewedBody.get("event_row_id")).longValue()).isEqualTo(rowConflict);
-        assertThat(((Number) reviewedBody.get("work_order_id")).longValue()).isEqualTo(workOrderId);
-        assertThat(reviewedBody.get("dedup_review_status")).isEqualTo("resolved_merged");
-        assertThat(((Number) reviewedBody.get("reviewed_by")).longValue()).isEqualTo(supervisorId);
-        assertThat(reviewedBody.get("reviewed_at")).isEqualTo("2026-12-17T01:00:00Z");
-        assertThat(reviewedBody.get("review_comment")).isEqualTo("确认并入");
+        assertFields(reviewedBody,
+                "event_row_id", rowConflict, "work_order_id", workOrderId,
+                "dedup_review_status", "resolved_merged", "reviewed_by", supervisorId,
+                "reviewed_at", "2026-12-17T01:00:00Z", "review_comment", "确认并入");
 
         SourceEventView reviewedView = intakeRepository.findSourceEvents("resolved_merged", 1, 20)
                 .items().getFirst();
-        assertThat(reviewedView.eventRowId()).isEqualTo(rowConflict);
-        assertThat(reviewedView.reviewedBy()).isEqualTo(supervisorId);
-        assertThat(reviewedView.reviewedAt()).isEqualTo(T0);
-        assertThat(reviewedView.reviewComment()).isEqualTo("确认并入");
+        assertValues(reviewedView.eventRowId(), rowConflict, reviewedView.reviewedBy(), supervisorId,
+                reviewedView.reviewedAt(), T0, reviewedView.reviewComment(), "确认并入");
         assertThat(workOrderRepository.allOrders()).hasSize(1);
         assertThat(intakeRepository.sourceEvents()).hasSize(5);
-        List<AuditEntry> reviewAudits = auditRecorder.entries().stream()
-                .filter(entry -> entry.action().equals("work_order.dedup_reviewed")).toList();
+        List<AuditEntry> reviewAudits = auditsWithAction("work_order.dedup_reviewed");
         assertThat(reviewAudits).hasSize(1);
         AuditEntry reviewAudit = reviewAudits.getFirst();
-        assertThat(reviewAudit.objectType()).isEqualTo("work_order");
-        assertThat(reviewAudit.objectId()).isEqualTo(workOrderId);
-        assertThat(reviewAudit.actorId()).isEqualTo(supervisorId);
-        assertThat(reviewAudit.actorRole()).isEqualTo("supervisor");
-        assertThat(reviewAudit.before()).containsEntry("dedup_review_status", "pending");
-        assertThat(reviewAudit.after())
-                .containsEntry("dedup_review_status", "resolved_merged")
-                .containsEntry("review_comment", "确认并入");
+        assertValues(reviewAudit.objectType(), "work_order", reviewAudit.objectId(), workOrderId,
+                reviewAudit.actorId(), supervisorId, reviewAudit.actorRole(), "supervisor");
+        assertFields(reviewAudit.before(), "dedup_review_status", "pending");
+        assertFields(reviewAudit.after(),
+                "dedup_review_status", "resolved_merged", "review_comment", "确认并入");
 
         HttpResponse<String> replay = postJson(reviewPath,
                 "{\"comment\":\"确认并入\",\"decision\":\"resolved_merged\"}",
                 Map.of("Idempotency-Key", "review-key-0001"), supervisorToken);
-        assertThat(replay.statusCode()).isEqualTo(200);
+        Map<String, Object> replayBody = assertJsonStatus(replay, 200);
         assertThat(replay.headers().firstValue("Idempotent-Replay")).contains("true");
-        assertThat(json(replay)).isEqualTo(reviewedBody);
-        assertThat(auditRecorder.entries().stream()
-                .filter(entry -> entry.action().equals("work_order.dedup_reviewed"))).hasSize(1);
+        assertThat(replayBody).isEqualTo(reviewedBody);
+        assertThat(auditsWithAction("work_order.dedup_reviewed")).hasSize(1);
 
         HttpResponse<String> sameKeyDifferent = postJson(reviewPath,
                 "{\"decision\":\"resolved_separate\",\"comment\":\"不同意见\"}",
                 Map.of("Idempotency-Key", "review-key-0001"), supervisorToken);
-        assertThat(sameKeyDifferent.statusCode()).isEqualTo(409);
-        assertThat(json(sameKeyDifferent).get("code")).isEqualTo("IDEMPOTENCY_KEY_CONFLICT");
-        HttpResponse<String> invalidUtf8Review = postJsonBytes(reviewPath,
+        assertError(sameKeyDifferent, 409, "IDEMPOTENCY_KEY_CONFLICT");
+        HttpResponse<String> invalidUtf8Review = postBytes(reviewPath,
                 jsonWithInvalidUtf8Byte("{\"decision\":\"resolved_merged\",\"comment\":\"", "\"}"),
-                Map.of("Idempotency-Key", "review-key-0001"), supervisorToken);
-        assertThat(invalidUtf8Review.statusCode()).isEqualTo(400);
-        assertThat(json(invalidUtf8Review).get("code")).isEqualTo("VALIDATION_ERROR");
+                supervisorToken, "review-key-0001", Map.of());
+        assertError(invalidUtf8Review, 400, "VALIDATION_ERROR");
         HttpResponse<String> typeErrorReview = postJson(reviewPath,
                 "{\"decision\":123,\"comment\":\"确认并入\"}",
                 Map.of("Idempotency-Key", "review-key-0001"), supervisorToken);
-        assertThat(typeErrorReview.statusCode()).isEqualTo(400);
-        assertThat(json(typeErrorReview).get("code")).isEqualTo("VALIDATION_ERROR");
+        assertError(typeErrorReview, 400, "VALIDATION_ERROR");
         assertThat(intakeRepository.findSourceEvent("alarm", "00000000-0000-4000-8000-000000000103")
                 .orElseThrow().dedupReviewStatus()).isEqualTo("resolved_merged");
-        assertThat(auditRecorder.entries().stream()
-                .filter(entry -> entry.action().equals("work_order.dedup_reviewed"))).hasSize(1);
+        assertThat(auditsWithAction("work_order.dedup_reviewed")).hasSize(1);
 
         HttpResponse<String> zeroRowReusedKey = postJson("/api/source-events/0/dedup-review",
-                "{\"decision\":\"resolved_merged\",\"comment\":\"确认并入\"}",
-                Map.of("Idempotency-Key", "review-key-0001"), supervisorToken);
-        assertThat(zeroRowReusedKey.statusCode()).isEqualTo(400);
-        assertThat(json(zeroRowReusedKey).get("code")).isEqualTo("VALIDATION_ERROR");
+                validReviewBody, Map.of("Idempotency-Key", "review-key-0001"), supervisorToken);
+        assertError(zeroRowReusedKey, 400, "VALIDATION_ERROR");
 
         HttpResponse<String> secondReview = postJson(reviewPath,
                 "{\"decision\":\"resolved_merged\",\"comment\":\"再次裁决\"}",
                 Map.of("Idempotency-Key", "review-key-0002"), supervisorToken);
-        assertThat(secondReview.statusCode()).isEqualTo(409);
-        assertThat(json(secondReview).get("code")).isEqualTo("INVALID_TRANSITION");
+        assertError(secondReview, 409, "INVALID_TRANSITION");
 
         HttpResponse<String> separate = postJson("/api/source-events/" + rowOver300 + "/dedup-review",
                 "{\"decision\":\"resolved_separate\",\"comment\":\"不是重复故障\"}",
                 Map.of("Idempotency-Key", "review-key-0003"), supervisorToken);
-        assertThat(separate.statusCode()).isEqualTo(200);
-        Map<String, Object> separateBody = json(separate);
-        assertThat(separateBody.get("dedup_review_status")).isEqualTo("resolved_separate");
-        assertThat(separateBody.get("review_comment")).isEqualTo("不是重复故障");
+        Map<String, Object> separateBody = assertJsonStatus(separate, 200);
+        assertFields(separateBody,
+                "dedup_review_status", "resolved_separate", "review_comment", "不是重复故障");
         assertThat(intakeRepository.findSourceEvent("alarm", "00000000-0000-4000-8000-000000000102")
                 .orElseThrow().workOrderId()).isEqualTo(workOrderId);
         assertThat(workOrderRepository.allOrders()).hasSize(1);
         assertThat(workOrderRepository.findById(workOrderId).orElseThrow().status())
                 .isEqualTo("pending_dispatch");
         assertThat(intakeRepository.sourceEvents()).hasSize(5);
-        assertThat(auditRecorder.entries().stream()
-                .filter(entry -> entry.action().equals("work_order.dedup_reviewed"))).hasSize(2);
+        assertThat(auditsWithAction("work_order.dedup_reviewed")).hasSize(2);
 
         HttpResponse<String> remainingPending = get("/api/source-events", supervisorToken);
-        assertThat(((Number) json(remainingPending).get("total")).intValue()).isEqualTo(1);
+        assertThat(intValue(json(remainingPending), "total")).isEqualTo(1);
         HttpResponse<String> resolvedMerged = get(
                 "/api/source-events?dedup_review_status=resolved_merged", supervisorToken);
-        assertThat(((Number) json(resolvedMerged).get("total")).intValue()).isEqualTo(1);
+        assertThat(intValue(json(resolvedMerged), "total")).isEqualTo(1);
         HttpResponse<String> resolvedSeparate = get(
                 "/api/source-events?dedup_review_status=resolved_separate", supervisorToken);
-        assertThat(((Number) json(resolvedSeparate).get("total")).intValue()).isEqualTo(1);
+        assertThat(intValue(json(resolvedSeparate), "total")).isEqualTo(1);
     }
 
     @Test
@@ -1070,24 +867,18 @@ class AlarmIntakeHttpIntegrationTest {
                 "106.0", null, null, true, null, null);
 
         HttpResponse<String> first = postAlarm(CURRENT_KEY, firstBody, Map.of());
-        assertThat(first.statusCode()).isEqualTo(201);
-        Map<String, Object> firstResult = json(first);
-        long workOrderId = ((Number) firstResult.get("work_order_id")).longValue();
-        assertThat(firstResult.get("order_no")).isEqualTo("WO-20261217-0001");
-        assertThat(firstResult.get("status")).isEqualTo("pending_dispatch");
-        assertThat(firstResult.get("merged")).isEqualTo(false);
-        assertThat(firstResult.get("duplicate")).isEqualTo(false);
-        assertThat(firstResult.get("dedup_review_status")).isEqualTo("none");
+        Map<String, Object> firstResult = assertJsonStatus(first, 201);
+        long workOrderId = longValue(firstResult, "work_order_id");
+        assertFields(firstResult,
+                "order_no", "WO-20261217-0001", "status", "pending_dispatch",
+                "merged", false, "duplicate", false, "dedup_review_status", "none");
 
         HttpResponse<String> second = postAlarm(CURRENT_KEY, secondBody, Map.of());
-        assertThat(second.statusCode()).isEqualTo(200);
-        Map<String, Object> secondResult = json(second);
-        assertThat(((Number) secondResult.get("work_order_id")).longValue()).isEqualTo(workOrderId);
-        assertThat(secondResult.get("order_no")).isEqualTo("WO-20261217-0001");
-        assertThat(secondResult.get("merged")).isEqualTo(true);
-        assertThat(secondResult.get("duplicate")).isEqualTo(false);
-        assertThat(secondResult.get("dedup_review_status")).isEqualTo("none");
-        assertThat(secondResult.get("dedup_review_reason")).isNull();
+        Map<String, Object> secondResult = assertJsonStatus(second, 200);
+        assertFields(secondResult,
+                "work_order_id", workOrderId, "order_no", "WO-20261217-0001",
+                "merged", true, "duplicate", false,
+                "dedup_review_status", "none", "dedup_review_reason", null);
 
         assertThat(workOrderRepository.allOrders()).hasSize(1);
         assertThat(intakeRepository.equipmentEvents()).hasSize(2);
@@ -1117,146 +908,74 @@ class AlarmIntakeHttpIntegrationTest {
     }
 
     private String v07AlarmBody(String sourceEventId) {
-        Map<String, Object> body = new LinkedHashMap<>();
-        body.put("equipment_code", "CP-01-001");
-        body.put("source_event_id", sourceEventId);
-        body.put("occurred_at", "2026-12-17T09:00:00+08:00");
-        body.put("alarm_code", "E057");
-        body.put("fault_type_code", "overheat");
-        body.put("raw_fault_text", "排气温度高");
-        body.put("temperature_c", "105.5");
-        body.put("vibration_mm_s", "3.25");
-        body.put("current_a", "18.0");
-        body.put("is_downtime", true);
-        return jsonMapper.writeValueAsString(body);
+        return AlarmRequestBodies.v07AlarmBody(jsonMapper, sourceEventId);
     }
 
     private String alarmBody(String equipmentCode, String sourceEventId, String occurredAt,
                              String faultTypeCode, String alarmCode, String rawFaultText,
                              String temperatureC, String vibrationMmS, String currentA,
                              boolean isDowntime, String priority, String title) {
-        Map<String, Object> body = new LinkedHashMap<>();
-        if (equipmentCode != null) {
-            body.put("equipment_code", equipmentCode);
-        }
-        if (sourceEventId != null) {
-            body.put("source_event_id", sourceEventId);
-        }
-        if (occurredAt != null) {
-            body.put("occurred_at", occurredAt);
-        }
-        if (alarmCode != null) {
-            body.put("alarm_code", alarmCode);
-        }
-        if (faultTypeCode != null) {
-            body.put("fault_type_code", faultTypeCode);
-        }
-        if (rawFaultText != null) {
-            body.put("raw_fault_text", rawFaultText);
-        }
-        if (temperatureC != null) {
-            body.put("temperature_c", temperatureC);
-        }
-        if (vibrationMmS != null) {
-            body.put("vibration_mm_s", vibrationMmS);
-        }
-        if (currentA != null) {
-            body.put("current_a", currentA);
-        }
-        body.put("is_downtime", isDowntime);
-        if (priority != null) {
-            body.put("priority", priority);
-        }
-        if (title != null) {
-            body.put("title", title);
-        }
-        return jsonMapper.writeValueAsString(body);
+        return AlarmRequestBodies.alarmBody(jsonMapper, equipmentCode, sourceEventId, occurredAt,
+                faultTypeCode, alarmCode, rawFaultText, temperatureC, vibrationMmS, currentA,
+                isDowntime, priority, title);
     }
 
     private String simulatedBody(String occurredAt, String alarmCode, String temperatureC) {
-        Map<String, Object> body = new LinkedHashMap<>();
-        body.put("occurred_at", occurredAt);
-        if (alarmCode != null) {
-            body.put("alarm_code", alarmCode);
-        }
-        if (temperatureC != null) {
-            body.put("temperature_c", temperatureC);
-        }
-        return jsonMapper.writeValueAsString(body);
+        return AlarmRequestBodies.simulatedBody(jsonMapper, occurredAt, alarmCode, temperatureC);
     }
 
-    private EquipmentRecord equipment(long id, String assetCode, String name, String workshop, String criticality) {
-        return new EquipmentRecord(
-                id, assetCode, name, "air_compressor", workshop, "动力站房", criticality,
-                "running", LocalDate.of(2024, 1, 15), T0, T0);
+    private Map<String, Object> assertJsonStatus(HttpResponse<String> response, int status) {
+        assertThat(response.statusCode()).isEqualTo(status);
+        return json(response);
     }
 
-    private String token(long userId, String username, Role role, String workshop) {
-        return jwtTokenService.issue(userId, username, role.code(), workshop).value();
+    private static void assertStatus(HttpResponse<String> response, int status) {
+        assertThat(response.statusCode()).isEqualTo(status);
     }
 
-    private HttpResponse<String> postAlarm(String alarmKey, String body, Map<String, String> headers)
-            throws Exception {
-        HttpRequest.Builder builder = HttpRequest.newBuilder(
-                        URI.create("http://localhost:" + port + "/api/integrations/alarms"))
-                .header("Content-Type", "application/json")
-                .POST(HttpRequest.BodyPublishers.ofString(body));
-        if (alarmKey != null && !headers.containsKey("X-Alarm-Key")) {
-            builder.header("X-Alarm-Key", alarmKey);
+    private Map<String, Object> assertTraceError(HttpResponse<String> response, int status, String code) {
+        Map<String, Object> body = assertError(response, status, code);
+        assertTraceEnvelope(response, body);
+        return body;
+    }
+
+    private void assertFields(Map<String, Object> actual, Object... keyValues) {
+        for (int index = 0; index < keyValues.length; index += 2) {
+            String key = (String) keyValues[index];
+            Object expected = keyValues[index + 1];
+            Object value = actual.get(key);
+            if (expected == null) {
+                assertThat(value).as(key).isNull();
+            } else if (expected instanceof Number expectedNumber && value instanceof Number valueNumber
+                    && isIntegral(expectedNumber) && isIntegral(valueNumber)) {
+                assertThat(valueNumber.longValue()).as(key).isEqualTo(expectedNumber.longValue());
+            } else {
+                assertThat(actual).containsEntry(key, expected);
+            }
         }
-        headers.forEach(builder::header);
-        return httpClient.send(builder.build(), HttpResponse.BodyHandlers.ofString());
     }
 
-    private HttpResponse<String> postAlarmBytes(String alarmKey, byte[] body, Map<String, String> headers)
-            throws Exception {
-        HttpRequest.Builder builder = HttpRequest.newBuilder(
-                        URI.create("http://localhost:" + port + "/api/integrations/alarms"))
-                .header("Content-Type", "application/json")
-                .POST(HttpRequest.BodyPublishers.ofByteArray(body));
-        if (alarmKey != null && !headers.containsKey("X-Alarm-Key")) {
-            builder.header("X-Alarm-Key", alarmKey);
+    private void assertValues(Object... actualExpected) {
+        assertThat(actualExpected.length % 2).as("actual/expected pairs").isZero();
+        for (int index = 0; index < actualExpected.length; index += 2) {
+            Object actual = actualExpected[index];
+            Object expected = actualExpected[index + 1];
+            if (expected == null) {
+                assertThat(actual).as("value #" + (index / 2)).isNull();
+            } else {
+                assertThat(actual).as("value #" + (index / 2)).isEqualTo(expected);
+            }
         }
-        headers.forEach(builder::header);
-        return httpClient.send(builder.build(), HttpResponse.BodyHandlers.ofString());
     }
 
-    private HttpResponse<String> postJsonBytes(String path, byte[] body, Map<String, String> headers,
-                                               String bearerToken) throws Exception {
-        HttpRequest.Builder builder = HttpRequest.newBuilder(URI.create("http://localhost:" + port + path))
-                .header("Content-Type", "application/json")
-                .POST(HttpRequest.BodyPublishers.ofByteArray(body));
-        if (bearerToken != null) {
-            builder.header("Authorization", "Bearer " + bearerToken);
-        }
-        headers.forEach(builder::header);
-        return httpClient.send(builder.build(), HttpResponse.BodyHandlers.ofString());
+    private static boolean isIntegral(Number number) {
+        return number instanceof Byte || number instanceof Short
+                || number instanceof Integer || number instanceof Long;
     }
 
-    private static byte[] jsonWithInvalidUtf8Byte(String prefix, String suffix) {
-        byte[] prefixBytes = prefix.getBytes(StandardCharsets.UTF_8);
-        byte[] suffixBytes = suffix.getBytes(StandardCharsets.UTF_8);
-        byte[] result = Arrays.copyOf(prefixBytes, prefixBytes.length + 1 + suffixBytes.length);
-        result[prefixBytes.length] = (byte) 0xFF;
-        System.arraycopy(suffixBytes, 0, result, prefixBytes.length + 1, suffixBytes.length);
-        return result;
-    }
-
-    private HttpResponse<String> sendRaw(String method, String path, String body,
-                                         String contentType, String accept,
-                                         Map<String, String> headers) throws Exception {
-        HttpRequest.Builder builder = HttpRequest.newBuilder(URI.create("http://localhost:" + port + path));
-        if (contentType != null) {
-            builder.header("Content-Type", contentType);
-        }
-        if (accept != null) {
-            builder.header("Accept", accept);
-        }
-        headers.forEach(builder::header);
-        builder.method(method, body == null
-                ? HttpRequest.BodyPublishers.noBody()
-                : HttpRequest.BodyPublishers.ofString(body));
-        return httpClient.send(builder.build(), HttpResponse.BodyHandlers.ofString());
+    @SuppressWarnings("unchecked")
+    private Map<String, Object> parseMap(String json) {
+        return jsonMapper.readValue(json, Map.class);
     }
 
     private void assertErrorEnvelope(HttpResponse<String> response, String expectedCode) {
@@ -1268,29 +987,9 @@ class AlarmIntakeHttpIntegrationTest {
         OpenApiSchemaValidator.validate("ErrorResponse", response.body());
     }
 
-    private HttpResponse<String> postJson(String path, String body, Map<String, String> headers,
-                                          String bearerToken) throws Exception {
-        HttpRequest.Builder builder = HttpRequest.newBuilder(URI.create("http://localhost:" + port + path))
-                .header("Content-Type", "application/json")
-                .POST(HttpRequest.BodyPublishers.ofString(body));
-        if (bearerToken != null) {
-            builder.header("Authorization", "Bearer " + bearerToken);
-        }
-        headers.forEach(builder::header);
-        return httpClient.send(builder.build(), HttpResponse.BodyHandlers.ofString());
-    }
-
-    private HttpResponse<String> get(String path, String bearerToken) throws Exception {
-        HttpRequest.Builder builder = HttpRequest.newBuilder(URI.create("http://localhost:" + port + path)).GET();
-        if (bearerToken != null) {
-            builder.header("Authorization", "Bearer " + bearerToken);
-        }
-        return httpClient.send(builder.build(), HttpResponse.BodyHandlers.ofString());
-    }
-
-    @SuppressWarnings("unchecked")
-    private Map<String, Object> json(HttpResponse<String> response) {
-        return jsonMapper.readValue(response.body(), Map.class);
+    private void assertErrorEnvelope(HttpResponse<String> response, int expectedStatus, String expectedCode) {
+        assertThat(response.statusCode()).isEqualTo(expectedStatus);
+        assertErrorEnvelope(response, expectedCode);
     }
 
     private void assertTraceEnvelope(HttpResponse<String> response, Map<String, Object> body) {
@@ -1313,65 +1012,5 @@ class AlarmIntakeHttpIntegrationTest {
     }
 
     private record InvalidAlarmCase(String body, int expectedStatus, String code) {
-    }
-
-    @TestConfiguration(proxyBeanMethods = false)
-    static class TestConfig {
-
-        @Bean
-        @Primary
-        MutableClock mutableClock() {
-            return new MutableClock(T0, ZoneOffset.UTC);
-        }
-
-        @Bean
-        @Primary
-        InMemoryCatalogRepository inMemoryCatalogRepository() {
-            return new InMemoryCatalogRepository();
-        }
-
-        @Bean
-        @Primary
-        InMemoryUserRepository inMemoryUserRepository() {
-            return new InMemoryUserRepository();
-        }
-
-        @Bean
-        @Primary
-        InMemoryWorkOrderRepository inMemoryWorkOrderRepository() {
-            return new InMemoryWorkOrderRepository();
-        }
-
-        @Bean
-        @Primary
-        InMemoryIntakeRepository inMemoryIntakeRepository() {
-            return new InMemoryIntakeRepository();
-        }
-
-        @Bean
-        @Primary
-        InMemoryDowntimeRepository inMemoryDowntimeRepository(
-                InMemoryWorkOrderRepository workOrderRepository,
-                InMemoryCatalogRepository catalogRepository) {
-            return new InMemoryDowntimeRepository(workOrderRepository, catalogRepository);
-        }
-
-        @Bean
-        @Primary
-        RecordingAuditRecorder recordingAuditRecorder() {
-            return new RecordingAuditRecorder();
-        }
-
-        @Bean
-        @Primary
-        InMemoryIdempotencyStore inMemoryIdempotencyStore() {
-            return new InMemoryIdempotencyStore();
-        }
-
-        @Bean
-        @Primary
-        TestTransactionRunner testTransactionRunner() {
-            return new TestTransactionRunner();
-        }
     }
 }

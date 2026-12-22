@@ -45,9 +45,7 @@ class PauseBaselineMigrationUpgradeTest {
         try (Connection connection = connect()) {
             seedReliableV2Data(connection);
         }
-
         flyway().load().migrate();
-
         try (Connection connection = connect()) {
             Map<Long, Long> baselines = readBaselines(connection);
             assertThat(baselines)
@@ -57,7 +55,6 @@ class PauseBaselineMigrationUpgradeTest {
                     .containsEntry(1004L, 2004L)
                     .containsEntry(1005L, 2005L);
             assertThat(baselines).hasSize(5);
-
             try (PreparedStatement statement = connection.prepareStatement(
                     "select entered_at, left_at from work_order_status_history "
                             + "where work_order_id = 5001");
@@ -80,49 +77,33 @@ class PauseBaselineMigrationUpgradeTest {
 
     @Test
     void v2UpgradeWithMissingPauseAuditFallsBackToMaxIssueMovement() throws Exception {
-        runFallbackCase(connection -> {
-            seedSingleOrderBase(connection, 1);
-            insertPause(connection, 1001L, 5001L, "2026-12-17 01:00:04.000", null);
-            insertMovement(connection, 2001L, 5001L, "2026-12-17 01:00:05.000");
-            insertAudit(connection, "spare_part.issued", 5001L, "{\"movement_id\":2001}");
-        }, 1001L, 2001L);
+        runSingleOrderFallback("2026-12-17 01:00:04.000", "2026-12-17 01:00:05.000",
+                "spare_part.issued", "{\"movement_id\":2001}");
     }
 
     @Test
     void v2UpgradeWithMissingIssueAuditFallsBackToMaxIssueMovement() throws Exception {
-        runFallbackCase(connection -> {
-            seedSingleOrderBase(connection, 1);
-            insertPause(connection, 1001L, 5001L, "2026-12-17 01:00:00.000", null);
-            insertMovement(connection, 2001L, 5001L, "2026-12-17 01:00:01.000");
-            insertAudit(connection, "work_order.paused", 5001L, "{\"pause_id\":1001}");
-        }, 1001L, 2001L);
+        runSingleOrderFallback("2026-12-17 01:00:00.000", "2026-12-17 01:00:01.000",
+                "work_order.paused", "{\"pause_id\":1001}");
     }
 
     @Test
     void v2UpgradeWithDuplicatePauseAuditFallsBackToMaxIssueMovement() throws Exception {
-        runFallbackCase(connection -> {
-            seedSingleOrderBase(connection, 1);
-            insertPause(connection, 1001L, 5001L, "2026-12-17 01:00:00.000", null);
-            insertMovement(connection, 2001L, 5001L, "2026-12-17 01:00:01.000");
-            insertAudit(connection, "work_order.paused", 5001L, "{\"pause_id\":1001}");
-            insertAudit(connection, "work_order.paused", 5001L, "{\"pause_id\":1001}");
-            insertAudit(connection, "spare_part.issued", 5001L, "{\"movement_id\":2001}");
-        }, 1001L, 2001L);
+        runSingleOrderFallback("2026-12-17 01:00:00.000", "2026-12-17 01:00:01.000",
+                "work_order.paused", "{\"pause_id\":1001}",
+                "work_order.paused", "{\"pause_id\":1001}",
+                "spare_part.issued", "{\"movement_id\":2001}");
     }
 
     @Test
     void v2UpgradeWithDuplicateIssueAuditFallsBackToMaxIssueMovement() throws Exception {
-        runFallbackCase(connection -> {
-            seedSingleOrderBase(connection, 1);
-            insertPause(connection, 1001L, 5001L, "2026-12-17 01:00:00.000", null);
-            insertMovement(connection, 2001L, 5001L, "2026-12-17 01:00:01.000");
-            // Pause audit comes first so a wrong "ignore duplicate issue audits and
-            // rebuild normally" implementation would derive baseline 0; the correct
-            // conservative fallback on duplicate issue evidence yields max issue 2001.
-            insertAudit(connection, "work_order.paused", 5001L, "{\"pause_id\":1001}");
-            insertAudit(connection, "spare_part.issued", 5001L, "{\"movement_id\":2001}");
-            insertAudit(connection, "spare_part.issued", 5001L, "{\"movement_id\":2001}");
-        }, 1001L, 2001L);
+        // Pause audit comes first so a wrong "ignore duplicate issue audits and
+        // rebuild normally" implementation would derive baseline 0; the correct
+        // conservative fallback on duplicate issue evidence yields max issue 2001.
+        runSingleOrderFallback("2026-12-17 01:00:00.000", "2026-12-17 01:00:01.000",
+                "work_order.paused", "{\"pause_id\":1001}",
+                "spare_part.issued", "{\"movement_id\":2001}",
+                "spare_part.issued", "{\"movement_id\":2001}");
     }
 
     @Test
@@ -168,9 +149,7 @@ class PauseBaselineMigrationUpgradeTest {
                 expected.put(pauseId, movementId);
             }
         }
-
         flyway().load().migrate();
-
         try (Connection connection = connect()) {
             assertThat(readBaselines(connection)).isEqualTo(expected);
         }
@@ -195,9 +174,7 @@ class PauseBaselineMigrationUpgradeTest {
                 update.executeUpdate();
             }
         }
-
         flyway().load().migrate();
-
         try (Connection connection = connect()) {
             assertThat(readBaselines(connection)).containsEntry(1001L, 2001L);
         }
@@ -211,6 +188,18 @@ class PauseBaselineMigrationUpgradeTest {
             case FLOAT -> matchingId + ".5";
             case OUT_OF_RANGE -> "99999999999999999999";
         };
+    }
+
+    private void runSingleOrderFallback(String pauseStartedAt, String movementAt, String... audits)
+            throws Exception {
+        runFallbackCase(connection -> {
+            seedSingleOrderBase(connection, 1);
+            insertPause(connection, 1001L, 5001L, pauseStartedAt, null);
+            insertMovement(connection, 2001L, 5001L, movementAt);
+            for (int index = 0; index < audits.length; index += 2) {
+                insertAudit(connection, audits[index], 5001L, audits[index + 1]);
+            }
+        }, 1001L, 2001L);
     }
 
     private void runFallbackCase(SqlSeed seed, long pauseId, long expectedBaseline) throws Exception {
@@ -310,24 +299,20 @@ class PauseBaselineMigrationUpgradeTest {
         execute(connection, "insert into work_order_status_history (work_order_id, from_status, "
                 + "to_status, entered_at, left_at) values (5001, null, 'paused', "
                 + "'2026-12-17 01:00:00.000', '2026-12-17 00:59:00.000')");
-
         // Case 1: issue happened before pause logically but its created_at is later
         // (lock-wait inverted timestamp). Audit order is issue(2001) then pause(1001).
         insertPause(connection, 1001L, 5001L, "2026-12-17 01:00:04.000", null);
         insertMovement(connection, 2001L, 5001L, "2026-12-17 01:00:05.000");
         insertAudit(connection, "spare_part.issued", 5001L, "{\"movement_id\":2001}");
         insertAudit(connection, "work_order.paused", 5001L, "{\"pause_id\":1001}");
-
         // Case 2: issue after pause in the same millisecond. Audit order is pause then issue.
         insertPause(connection, 1002L, 5002L, "2026-12-17 02:00:00.000", null);
         insertMovement(connection, 2002L, 5002L, "2026-12-17 02:00:00.000");
         insertAudit(connection, "work_order.paused", 5002L, "{\"pause_id\":1002}");
         insertAudit(connection, "spare_part.issued", 5002L, "{\"movement_id\":2002}");
-
         // Case 3: no issue history at all.
         insertPause(connection, 1003L, 5003L, "2026-12-17 03:00:00.000", null);
         insertAudit(connection, "work_order.paused", 5003L, "{\"pause_id\":1003}");
-
         // Case 4: multiple pauses each reconstructed by its own pause audit row.
         insertPause(connection, 1004L, 5004L, "2026-12-17 03:00:00.000", null);
         insertPause(connection, 1005L, 5004L, "2026-12-17 04:00:00.000", null);

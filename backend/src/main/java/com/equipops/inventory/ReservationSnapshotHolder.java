@@ -42,10 +42,6 @@ public final class ReservationSnapshotHolder {
         return state != State.NOT_CAPTURED;
     }
 
-    public boolean isMissing() {
-        return state == State.MISSING;
-    }
-
     public ReservationRecord snapshot() {
         if (state != State.PRESENT) {
             throw new IllegalStateException("Reservation snapshot is not present");

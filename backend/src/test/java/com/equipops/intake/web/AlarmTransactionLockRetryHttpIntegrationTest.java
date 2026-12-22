@@ -2,9 +2,6 @@ package com.equipops.intake.web;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
-import java.net.URI;
-import java.net.http.HttpClient;
-import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.sql.SQLException;
 import java.time.Instant;
@@ -24,7 +21,6 @@ import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.context.TestConfiguration;
-import org.springframework.boot.test.web.server.LocalServerPort;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Import;
 import org.springframework.context.annotation.Primary;
@@ -36,6 +32,7 @@ import com.equipops.catalog.CatalogRepository.EquipmentRecord;
 import com.equipops.catalog.CatalogRepository.FaultTypeDetailRecord;
 import com.equipops.shared.audit.AuditEntry;
 import com.equipops.shared.idempotency.IdempotencyTransactionRunner;
+import com.equipops.testsupport.HttpTestSupport;
 import com.equipops.testsupport.InMemoryCatalogRepository;
 import com.equipops.testsupport.InMemoryDowntimeRepository;
 import com.equipops.testsupport.InMemoryIntakeRepository;
@@ -44,8 +41,6 @@ import com.equipops.testsupport.InMemoryWorkOrderRepository;
 import com.equipops.testsupport.MutableClock;
 import com.equipops.testsupport.RecordingAuditRecorder;
 import com.equipops.testsupport.TestTransactionRunner;
-
-import tools.jackson.databind.json.JsonMapper;
 
 @SpringBootTest(
         webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT,
@@ -57,15 +52,10 @@ import tools.jackson.databind.json.JsonMapper;
                 "ALARM_API_KEY=test-current-alarm-key"
         })
 @Import(AlarmTransactionLockRetryHttpIntegrationTest.TestConfig.class)
-class AlarmTransactionLockRetryHttpIntegrationTest {
+class AlarmTransactionLockRetryHttpIntegrationTest extends HttpTestSupport {
 
     private static final Instant T0 = Instant.parse("2026-12-17T01:00:00Z");
     private static final String ALARM_KEY = "test-current-alarm-key";
-
-    @LocalServerPort
-    private int port;
-
-    private final HttpClient httpClient = HttpClient.newHttpClient();
 
     @Autowired
     private InMemoryCatalogRepository catalogRepository;
@@ -84,9 +74,6 @@ class AlarmTransactionLockRetryHttpIntegrationTest {
 
     @Autowired
     private ScriptedLockFailureTransactionRunner transactionRunner;
-
-    @Autowired
-    private JsonMapper jsonMapper;
 
     @MockitoBean
     private JdbcTemplate jdbcTemplate;
@@ -136,9 +123,7 @@ class AlarmTransactionLockRetryHttpIntegrationTest {
 
         HttpResponse<String> response = postAlarm(UUID.randomUUID().toString());
 
-        assertThat(response.statusCode()).isEqualTo(409);
-        Map<String, Object> body = jsonMapper.readValue(response.body(), Map.class);
-        assertThat(body.get("code")).isEqualTo("IDEMPOTENCY_IN_PROGRESS");
+        Map<String, Object> body = assertError(response, 409, "IDEMPOTENCY_IN_PROGRESS");
         assertThat(body.get("message")).isEqualTo("数据库并发冲突，请稍后重试");
         assertThat(transactionRunner.attempts()).isEqualTo(3);
         assertThat(intakeRepository.equipmentEvents()).isEmpty();
@@ -159,13 +144,7 @@ class AlarmTransactionLockRetryHttpIntegrationTest {
         body.put("fault_type_code", "overheat");
         body.put("raw_fault_text", "排气温度高");
         body.put("is_downtime", true);
-        HttpRequest request = HttpRequest.newBuilder(
-                        URI.create("http://localhost:" + port + "/api/integrations/alarms"))
-                .header("Content-Type", "application/json")
-                .header("X-Alarm-Key", ALARM_KEY)
-                .POST(HttpRequest.BodyPublishers.ofString(jsonMapper.writeValueAsString(body)))
-                .build();
-        return httpClient.send(request, HttpResponse.BodyHandlers.ofString());
+        return postAlarm(ALARM_KEY, jsonMapper.writeValueAsString(body), Map.of());
     }
 
     static final class ScriptedLockFailureTransactionRunner implements IdempotencyTransactionRunner {

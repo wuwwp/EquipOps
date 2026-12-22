@@ -2,42 +2,22 @@ package com.equipops.shared.web;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
-import java.net.URI;
-import java.net.http.HttpClient;
-import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
-import java.nio.charset.StandardCharsets;
-import java.time.Instant;
-import java.time.LocalDate;
-import java.time.ZoneOffset;
 import java.util.List;
 import java.util.Map;
 
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
-import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
-import org.springframework.boot.test.web.server.LocalServerPort;
 import org.springframework.context.annotation.Import;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 
-import com.equipops.catalog.CatalogRepository.EquipmentRecord;
-import com.equipops.catalog.CatalogRepository.FaultTypeDetailRecord;
 import com.equipops.shared.idempotency.IdempotencyRecord;
-import com.equipops.shared.security.JwtTokenService;
 import com.equipops.shared.security.Role;
-import com.equipops.testsupport.InMemoryCatalogRepository;
-import com.equipops.testsupport.InMemoryIdempotencyStore;
-import com.equipops.testsupport.InMemoryInventoryRepository;
-import com.equipops.testsupport.InMemoryRepairRepository;
-import com.equipops.testsupport.InMemoryUserRepository;
-import com.equipops.testsupport.InMemoryWorkOrderRepository;
-import com.equipops.testsupport.MutableClock;
-import com.equipops.testsupport.RecordingAuditRecorder;
+import com.equipops.testsupport.InMemoryHttpTestSupport;
+import com.equipops.testsupport.QueryIntegrationTestConfig;
 import com.equipops.workorder.WorkOrderRepository.WorkOrderRecord;
-
-import tools.jackson.databind.json.JsonMapper;
 
 @SpringBootTest(
         webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT,
@@ -47,46 +27,10 @@ import tools.jackson.databind.json.JsonMapper;
                         + "com.baomidou.mybatisplus.autoconfigure.MybatisPlusAutoConfiguration",
                 "JWT_SECRET=test-media-path-jwt-secret-at-least-32-bytes"
         })
-@Import(NoBodyEndpointsHttpIntegrationTest.TestConfig.class)
-class ApiMediaPathIntegrationTest {
+@Import(QueryIntegrationTestConfig.class)
+class ApiMediaPathIntegrationTest extends InMemoryHttpTestSupport {
 
-    private static final Instant T0 = Instant.parse("2026-12-17T01:00:00Z");
     private static final long EQUIPMENT_ID = 100L;
-
-    @LocalServerPort
-    private int port;
-
-    private final HttpClient httpClient = HttpClient.newHttpClient();
-
-    @Autowired
-    private MutableClock clock;
-
-    @Autowired
-    private InMemoryCatalogRepository catalogRepository;
-
-    @Autowired
-    private InMemoryUserRepository userRepository;
-
-    @Autowired
-    private InMemoryWorkOrderRepository workOrderRepository;
-
-    @Autowired
-    private InMemoryInventoryRepository inventoryRepository;
-
-    @Autowired
-    private InMemoryIdempotencyStore idempotencyStore;
-
-    @Autowired
-    private InMemoryRepairRepository repairRepository;
-
-    @Autowired
-    private RecordingAuditRecorder auditRecorder;
-
-    @Autowired
-    private JwtTokenService jwtTokenService;
-
-    @Autowired
-    private JsonMapper jsonMapper;
 
     @MockitoBean
     private JdbcTemplate jdbcTemplate;
@@ -99,30 +43,15 @@ class ApiMediaPathIntegrationTest {
 
     @BeforeEach
     void resetData() {
-        clock.setInstant(T0);
-        catalogRepository.clear();
-        userRepository.clear();
-        workOrderRepository.clear();
-        inventoryRepository.clear();
-        idempotencyStore.clear();
-        repairRepository.clear();
-        auditRecorder.clear();
-
-        operatorId = userRepository.addUser(
-                "operator1", "演示操作工", "DemoPass123", Role.OPERATOR, "workshop_1", true);
-        technicianId = userRepository.addUser(
-                "technician1", "演示维修工", "DemoPass123", Role.TECHNICIAN, "workshop_1", true);
-        supervisorId = userRepository.addUser(
-                "supervisor1", "演示维修主管", "DemoPass123", Role.SUPERVISOR, null, true);
+        operatorId = addUser("operator1", "演示操作工", Role.OPERATOR, "workshop_1");
+        technicianId = addUser("technician1", "演示维修工", Role.TECHNICIAN, "workshop_1");
+        supervisorId = addUser("supervisor1", "演示维修主管", Role.SUPERVISOR, null);
         technicianToken = token(technicianId, "technician1", Role.TECHNICIAN, "workshop_1");
         supervisorToken = token(supervisorId, "supervisor1", Role.SUPERVISOR, null);
 
-        catalogRepository.addEquipment(new EquipmentRecord(
-                EQUIPMENT_ID, "CP-01-001", "1号空压机", "air_compressor", "workshop_1",
-                "动力站房", "A", "running", LocalDate.of(2024, 1, 15), T0, T0));
-        catalogRepository.addFaultType(new FaultTypeDetailRecord(
-                "overheat", "排气温度高", "urgent", "air_compressor",
-                List.of("E057", "高温", "排气温度高")), true);
+        catalogRepository.addEquipment(equipment(EQUIPMENT_ID, "CP-01-001", "1号空压机", "A"));
+        catalogRepository.addFaultType(faultType("overheat", "排气温度高", "urgent",
+                "E057", "高温", "排气温度高"), true);
 
         seedOrder(500L, "pending_dispatch", null, operatorId);
         seedOrder(501L, "assigned", technicianId, operatorId);
@@ -250,7 +179,7 @@ class ApiMediaPathIntegrationTest {
     private void assertError(HttpResponse<String> response, String code) throws Exception {
         assertThat(response.headers().firstValue("Content-Type"))
                 .hasValueSatisfying(value -> assertThat(value).startsWith("application/json"));
-        Map<String, Object> body = jsonMapper.readValue(response.body(), Map.class);
+        Map<String, Object> body = json(response);
         assertThat(body.get("code")).isEqualTo(code);
     }
 
@@ -263,10 +192,6 @@ class ApiMediaPathIntegrationTest {
         workOrderRepository.insertInitialStatusHistory(id, status, reporterId, T0);
     }
 
-    private String token(long userId, String username, Role role, String workshop) {
-        return jwtTokenService.issue(userId, username, role.code(), workshop).value();
-    }
-
     private HttpResponse<String> send(String path, String body, String contentType,
                                       String accept, String token, String key) throws Exception {
         return sendMethod("POST", path, body, contentType, accept, token, key);
@@ -275,19 +200,7 @@ class ApiMediaPathIntegrationTest {
     private HttpResponse<String> sendMethod(String method, String path, String body,
                                             String contentType, String accept,
                                             String token, String key) throws Exception {
-        HttpRequest.Builder builder = HttpRequest.newBuilder(
-                        URI.create("http://localhost:" + port + path))
-                .header("Idempotency-Key", key)
-                .header("Authorization", "Bearer " + token);
-        if (contentType != null) {
-            builder.header("Content-Type", contentType);
-        }
-        if (accept != null) {
-            builder.header("Accept", accept);
-        }
-        builder.method(method, body == null
-                ? HttpRequest.BodyPublishers.noBody()
-                : HttpRequest.BodyPublishers.ofString(body, StandardCharsets.UTF_8));
-        return httpClient.send(builder.build(), HttpResponse.BodyHandlers.ofString());
+        return sendRaw(method, path, body, contentType, accept,
+                headers("Idempotency-Key", key, "Authorization", "Bearer " + token));
     }
 }

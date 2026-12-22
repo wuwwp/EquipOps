@@ -101,21 +101,10 @@ class WorkOrderCancelLockOrderTest {
         InMemoryRepairRepository repairs = new InMemoryRepairRepository();
         RecordingAuditRecorder auditRecorder = new RecordingAuditRecorder();
 
-        catalog.addEquipment(new EquipmentRecord(
-                EQUIPMENT_ID, "CP-01-002", "2号空压机", "air_compressor", "workshop_1",
-                "动力站房", "C", "running", LocalDate.of(2024, 3, 10), T0, T0));
-        workOrders.seedExistingOrder(new WorkOrderRecord(
-                WORK_ORDER_ID, "WO-20261217-0001", EQUIPMENT_ID, "air_compressor", "C",
-                "manual_report", "noise", null, "medium", "accepted", "CP-01-002 异常噪声",
-                "锁序测试", false, null, T0));
-        workOrders.insertInitialStatusHistory(WORK_ORDER_ID, "accepted", null, T0);
+        seedAcceptedOrder(catalog, workOrders, "锁序测试");
 
-        long partOne = inventory.addSparePart("SP-A", "备件A", null, "个", "备件库",
-                new BigDecimal("5.00"), new BigDecimal("1.00"), new BigDecimal("0.00"),
-                new BigDecimal("0.00"), new BigDecimal("0.00"), "CNY", new BigDecimal("10.00"), T0, T0);
-        long partTwo = inventory.addSparePart("SP-B", "备件B", null, "个", "备件库",
-                new BigDecimal("5.00"), new BigDecimal("1.00"), new BigDecimal("0.00"),
-                new BigDecimal("0.00"), new BigDecimal("0.00"), "CNY", new BigDecimal("10.00"), T0, T0);
+        long partOne = addPart(inventory, "SP-A", "备件A", "1.00", "0.00", "0.00");
+        long partTwo = addPart(inventory, "SP-B", "备件B", "1.00", "0.00", "0.00");
         inventory.insertStockMovement(partOne, null, null, "receive",
                 new BigDecimal("5.00"), SUPERVISOR_ID, "期初库存", T0);
         inventory.insertStockMovement(partTwo, null, null, "receive",
@@ -124,15 +113,10 @@ class WorkOrderCancelLockOrderTest {
                 WORK_ORDER_ID, partTwo, new BigDecimal("1.00"), 3L, T0, T0);
         long secondReservation = inventory.insertReservation(
                 WORK_ORDER_ID, partOne, new BigDecimal("1.00"), 3L, T0, T0);
-
-        
         InventoryService inventoryService = new InventoryService(
                 inventory, workOrders, auditRecorder, Clock.fixed(T0, ZoneOffset.UTC));
-        InMemoryDowntimeRepository downtimeRepository =
-                new InMemoryDowntimeRepository(workOrders, catalog);
-        WorkOrderCancelService service = new WorkOrderCancelService(
-                workOrders, catalog, downtimeRepository, repairs, inventoryService,
-                auditRecorder, Clock.fixed(T0, ZoneOffset.UTC));
+        WorkOrderCancelService service = cancelService(inventoryService, catalog, workOrders,
+                repairs, auditRecorder, Clock.fixed(T0, ZoneOffset.UTC));
 
         WorkOrderCancelService.CancelResult result = service.cancel(
                 WORK_ORDER_ID, "{\"reason\":\"锁序验证\"}",
@@ -198,20 +182,9 @@ class WorkOrderCancelLockOrderTest {
         InMemoryRepairRepository repairs = new InMemoryRepairRepository();
         RecordingAuditRecorder auditRecorder = new RecordingAuditRecorder();
 
-        catalog.addEquipment(new EquipmentRecord(
-                EQUIPMENT_ID, "CP-01-002", "2号空压机", "air_compressor", "workshop_1",
-                "动力站房", "C", "running", LocalDate.of(2024, 3, 10), T0, T0));
-        workOrders.seedExistingOrder(new WorkOrderRecord(
-                WORK_ORDER_ID, "WO-20261217-0001", EQUIPMENT_ID, "air_compressor", "C",
-                "manual_report", "noise", null, "medium", "accepted", "CP-01-002 异常噪声",
-                "锁后取时测试", false, null, T0));
-        workOrders.insertInitialStatusHistory(WORK_ORDER_ID, "accepted", null, T0);
-        long partOne = inventory.addSparePart("SP-LOCK-1", "先锁备件", null, "个", "备件库",
-                new BigDecimal("5.00"), new BigDecimal("1.00"), new BigDecimal("0.00"),
-                new BigDecimal("0.00"), new BigDecimal("0.00"), "CNY", new BigDecimal("10.00"), T0, T0);
-        long partTwo = inventory.addSparePart("SP-LOCK-2", "后锁备件", null, "个", "备件库",
-                new BigDecimal("5.00"), new BigDecimal("1.00"), new BigDecimal("0.00"),
-                new BigDecimal("0.00"), new BigDecimal("0.00"), "CNY", new BigDecimal("10.00"), T0, T0);
+        seedAcceptedOrder(catalog, workOrders, "锁后取时测试");
+        long partOne = addPart(inventory, "SP-LOCK-1", "先锁备件", "1.00", "0.00", "0.00");
+        long partTwo = addPart(inventory, "SP-LOCK-2", "后锁备件", "1.00", "0.00", "0.00");
         assertThat(partOne).isEqualTo(blockerPartId);
         inventory.insertStockMovement(partOne, null, null, "receive",
                 new BigDecimal("5.00"), SUPERVISOR_ID, "期初库存", T0);
@@ -219,14 +192,10 @@ class WorkOrderCancelLockOrderTest {
                 new BigDecimal("5.00"), SUPERVISOR_ID, "期初库存", T0);
         inventory.insertReservation(WORK_ORDER_ID, partOne, new BigDecimal("1.00"), 3L, T0, T0);
         inventory.insertReservation(WORK_ORDER_ID, partTwo, new BigDecimal("1.00"), 3L, T0, T0);
-
         InventoryService inventoryService = new InventoryService(
                 inventory, workOrders, auditRecorder, clock);
-        InMemoryDowntimeRepository downtimeRepository =
-                new InMemoryDowntimeRepository(workOrders, catalog);
-        WorkOrderCancelService service = new WorkOrderCancelService(
-                workOrders, catalog, downtimeRepository, repairs, inventoryService,
-                auditRecorder, clock);
+        WorkOrderCancelService service = cancelService(inventoryService, catalog, workOrders,
+                repairs, auditRecorder, clock);
 
         ExecutorService pool = Executors.newSingleThreadExecutor();
         try {
@@ -281,21 +250,10 @@ class WorkOrderCancelLockOrderTest {
         InMemoryRepairRepository repairs = new InMemoryRepairRepository();
         RecordingAuditRecorder auditRecorder = new RecordingAuditRecorder();
 
-        catalog.addEquipment(new EquipmentRecord(
-                EQUIPMENT_ID, "CP-01-002", "2号空压机", "air_compressor", "workshop_1",
-                "动力站房", "C", "running", LocalDate.of(2024, 3, 10), T0, T0));
-        workOrders.seedExistingOrder(new WorkOrderRecord(
-                WORK_ORDER_ID, "WO-20261217-0001", EQUIPMENT_ID, "air_compressor", "C",
-                "manual_report", "noise", null, "medium", "accepted", "CP-01-002 异常噪声",
-                "锁范围测试", false, null, T0));
-        workOrders.insertInitialStatusHistory(WORK_ORDER_ID, "accepted", null, T0);
+        seedAcceptedOrder(catalog, workOrders, "锁范围测试");
 
-        long returnedPart = inventory.addSparePart("SP-RETURNED", "已退备件", null, "个", "备件库",
-                new BigDecimal("5.00"), new BigDecimal("0.00"), new BigDecimal("1.00"),
-                new BigDecimal("1.00"), new BigDecimal("0.00"), "CNY", new BigDecimal("10.00"), T0, T0);
-        long activePart = inventory.addSparePart("SP-ACTIVE", "活跃备件", null, "个", "备件库",
-                new BigDecimal("5.00"), new BigDecimal("1.00"), new BigDecimal("0.00"),
-                new BigDecimal("0.00"), new BigDecimal("0.00"), "CNY", new BigDecimal("10.00"), T0, T0);
+        long returnedPart = addPart(inventory, "SP-RETURNED", "已退备件", "0.00", "1.00", "1.00");
+        long activePart = addPart(inventory, "SP-ACTIVE", "活跃备件", "1.00", "0.00", "0.00");
         inventory.insertStockMovement(returnedPart, null, null, "receive",
                 new BigDecimal("5.00"), SUPERVISOR_ID, "期初库存", T0);
         inventory.insertStockMovement(returnedPart, WORK_ORDER_ID, null, "issue",
@@ -311,14 +269,10 @@ class WorkOrderCancelLockOrderTest {
                 "returned", T0);
         long activeReservation = inventory.insertReservation(
                 WORK_ORDER_ID, activePart, new BigDecimal("1.00"), 3L, T0, T0);
-
         InventoryService inventoryService = new InventoryService(
                 inventory, workOrders, auditRecorder, Clock.fixed(T0, ZoneOffset.UTC));
-        InMemoryDowntimeRepository downtimeRepository =
-                new InMemoryDowntimeRepository(workOrders, catalog);
-        WorkOrderCancelService service = new WorkOrderCancelService(
-                workOrders, catalog, downtimeRepository, repairs, inventoryService,
-                auditRecorder, Clock.fixed(T0, ZoneOffset.UTC));
+        WorkOrderCancelService service = cancelService(inventoryService, catalog, workOrders,
+                repairs, auditRecorder, Clock.fixed(T0, ZoneOffset.UTC));
 
         WorkOrderCancelService.CancelResult result = service.cancel(
                 WORK_ORDER_ID, "{\"reason\":\"锁范围验证\"}",
@@ -339,5 +293,38 @@ class WorkOrderCancelLockOrderTest {
                 .isEqualTo("returned");
         assertThat(inventory.findReservationById(activeReservation).orElseThrow().status())
                 .isEqualTo("released");
+    }
+
+    private static void seedAcceptedOrder(InMemoryCatalogRepository catalog,
+                                          InMemoryWorkOrderRepository workOrders,
+                                          String description) {
+        catalog.addEquipment(new EquipmentRecord(
+                EQUIPMENT_ID, "CP-01-002", "2号空压机", "air_compressor", "workshop_1",
+                "动力站房", "C", "running", LocalDate.of(2024, 3, 10), T0, T0));
+        workOrders.seedExistingOrder(new WorkOrderRecord(
+                WORK_ORDER_ID, "WO-20261217-0001", EQUIPMENT_ID, "air_compressor", "C",
+                "manual_report", "noise", null, "medium", "accepted", "CP-01-002 异常噪声",
+                description, false, null, T0));
+        workOrders.insertInitialStatusHistory(WORK_ORDER_ID, "accepted", null, T0);
+    }
+
+    private static long addPart(InMemoryInventoryRepository inventory, String code, String name,
+                                String reserved, String issued, String returned) {
+        return inventory.addSparePart(code, name, null, "个", "备件库",
+                new BigDecimal("5.00"), new BigDecimal(reserved), new BigDecimal(issued),
+                new BigDecimal(returned), new BigDecimal("0.00"), "CNY",
+                new BigDecimal("10.00"), T0, T0);
+    }
+
+    private static WorkOrderCancelService cancelService(InventoryService inventoryService,
+                                                        InMemoryCatalogRepository catalog,
+                                                        InMemoryWorkOrderRepository workOrders,
+                                                        InMemoryRepairRepository repairs,
+                                                        RecordingAuditRecorder auditRecorder,
+                                                        Clock clock) {
+        InMemoryDowntimeRepository downtimeRepository =
+                new InMemoryDowntimeRepository(workOrders, catalog);
+        return new WorkOrderCancelService(workOrders, catalog, downtimeRepository, repairs,
+                inventoryService, auditRecorder, clock);
     }
 }

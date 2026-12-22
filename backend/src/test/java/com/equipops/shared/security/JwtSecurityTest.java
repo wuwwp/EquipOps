@@ -96,16 +96,16 @@ class JwtSecurityTest {
 
         String tampered = valid.substring(0, valid.length() - 1)
                 + (valid.endsWith("a") ? "b" : "a");
-        assertThatThrownBy(() -> decoder.decode(tampered)).isInstanceOf(JwtException.class);
+        assertRejected(decoder, tampered);
 
         String otherKeyToken = encode(JwtKeyRing.secretKey(OTHER_SECRET, "OTHER"), validClaims(T0).build()).getTokenValue();
-        assertThatThrownBy(() -> decoder.decode(otherKeyToken)).isInstanceOf(JwtException.class);
+        assertRejected(decoder, otherKeyToken);
 
         String wrongIssuer = encode(key, validClaims(T0).issuer("someone-else").build()).getTokenValue();
-        assertThatThrownBy(() -> decoder.decode(wrongIssuer)).isInstanceOf(JwtException.class);
+        assertRejected(decoder, wrongIssuer);
 
         String wrongAudience = encode(key, validClaims(T0).audience(List.of("other-api")).build()).getTokenValue();
-        assertThatThrownBy(() -> decoder.decode(wrongAudience)).isInstanceOf(JwtException.class);
+        assertRejected(decoder, wrongAudience);
 
         String audienceArrayWithRequired = encode(key,
                 validClaims(T0).audience(List.of("other-api", "equipops-api")).build()).getTokenValue();
@@ -113,7 +113,7 @@ class JwtSecurityTest {
 
         String expiredBeyondSkew = encode(key,
                 validClaims(T0.minusSeconds(3600)).expiresAt(T0.minusSeconds(61)).build()).getTokenValue();
-        assertThatThrownBy(() -> decoder.decode(expiredBeyondSkew)).isInstanceOf(JwtException.class);
+        assertRejected(decoder, expiredBeyondSkew);
 
         String expiredWithinSkew = encode(key,
                 validClaims(T0.minusSeconds(3600)).expiresAt(T0.minusSeconds(30)).build()).getTokenValue();
@@ -130,35 +130,24 @@ class JwtSecurityTest {
         JwtClaimsSet.Builder withoutRole = baseClaims()
                 .claim("username", "operator1")
                 .claim("workshop", "workshop_1");
-        assertThatThrownBy(() -> decoder.decode(encode(key, withoutRole.build()).getTokenValue()))
-                .isInstanceOf(JwtException.class);
+        assertRejected(decoder, key, withoutRole.build());
 
         JwtClaimsSet.Builder onlyPluralRoles = baseClaims()
                 .claim("username", "operator1")
                 .claim("roles", List.of("operator"))
                 .claim("workshop", "workshop_1");
-        assertThatThrownBy(() -> decoder.decode(encode(key, onlyPluralRoles.build()).getTokenValue()))
-                .isInstanceOf(JwtException.class);
+        assertRejected(decoder, key, onlyPluralRoles.build());
 
-        assertThatThrownBy(() -> decoder.decode(encode(key,
-                validClaims(T0).claim("role", "admin").build()).getTokenValue()))
-                .isInstanceOf(JwtException.class);
-        assertThatThrownBy(() -> decoder.decode(encode(key,
-                validClaims(T0).claim("role", List.of("operator")).build()).getTokenValue()))
-                .isInstanceOf(JwtException.class);
-        assertThatThrownBy(() -> decoder.decode(encode(key,
-                validClaims(T0).subject("not-a-number").build()).getTokenValue()))
-                .isInstanceOf(JwtException.class);
+        assertRejected(decoder, key, validClaims(T0).claim("role", "admin").build());
+        assertRejected(decoder, key, validClaims(T0).claim("role", List.of("operator")).build());
+        assertRejected(decoder, key, validClaims(T0).subject("not-a-number").build());
 
         JwtClaimsSet.Builder withoutUsername = baseClaims()
                 .claim("role", "operator")
                 .claim("workshop", "workshop_1");
-        assertThatThrownBy(() -> decoder.decode(encode(key, withoutUsername.build()).getTokenValue()))
-                .isInstanceOf(JwtException.class);
+        assertRejected(decoder, key, withoutUsername.build());
 
-        assertThatThrownBy(() -> decoder.decode(encode(key,
-                validClaims(T0).claim("workshop", List.of("workshop_1")).build()).getTokenValue()))
-                .isInstanceOf(JwtException.class);
+        assertRejected(decoder, key, validClaims(T0).claim("workshop", List.of("workshop_1")).build());
 
         JwtClaimsSet.Builder withoutExpiry = JwtClaimsSet.builder()
                 .issuer("equipops")
@@ -168,8 +157,7 @@ class JwtSecurityTest {
                 .claim("username", "operator1")
                 .claim("role", "operator")
                 .claim("workshop", "workshop_1");
-        assertThatThrownBy(() -> decoder.decode(encode(key, withoutExpiry.build()).getTokenValue()))
-                .isInstanceOf(JwtException.class);
+        assertRejected(decoder, key, withoutExpiry.build());
     }
 
     @Test
@@ -186,7 +174,7 @@ class JwtSecurityTest {
         assertThat(duringRotation.decode(newToken).getSubject()).isEqualTo("8");
 
         JwtDecoder afterRotation = decoder(config, ring(CURRENT_SECRET, null), clock);
-        assertThatThrownBy(() -> afterRotation.decode(oldToken)).isInstanceOf(JwtException.class);
+        assertRejected(afterRotation, oldToken);
         assertThat(afterRotation.decode(newToken).getSubject()).isEqualTo("8");
     }
 
@@ -243,5 +231,13 @@ class JwtSecurityTest {
                 .claim("username", "operator1")
                 .claim("role", "operator")
                 .claim("workshop", "workshop_1");
+    }
+
+    private static void assertRejected(JwtDecoder decoder, String token) {
+        assertThatThrownBy(() -> decoder.decode(token)).isInstanceOf(JwtException.class);
+    }
+
+    private static void assertRejected(JwtDecoder decoder, SecretKey key, JwtClaimsSet claims) {
+        assertRejected(decoder, encode(key, claims).getTokenValue());
     }
 }

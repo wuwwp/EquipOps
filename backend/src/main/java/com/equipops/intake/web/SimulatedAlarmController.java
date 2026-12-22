@@ -24,6 +24,7 @@ import com.equipops.shared.idempotency.IdempotencyKeys;
 import com.equipops.shared.idempotency.IdempotencyRequest;
 import com.equipops.shared.idempotency.IdempotencyResult;
 import com.equipops.shared.idempotency.IdempotentCommandExecutor;
+import com.equipops.shared.web.IdempotentResponses;
 import com.equipops.shared.web.StrictRequestBody;
 
 @RestController
@@ -75,8 +76,6 @@ public class SimulatedAlarmController {
                             httpRequest.getRemoteAddr());
                     return new CommandResult<>(201, IntakeResultResponse.from(outcome));
                 });
-        ResponseEntity.BodyBuilder builder = ResponseEntity.status(result.status());
-        result.headers().forEach(builder::header);
-        return builder.body(result.body());
+        return IdempotentResponses.toResponse(result);
     }
 }

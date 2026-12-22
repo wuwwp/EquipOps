@@ -52,6 +52,7 @@ class OpenApiContractConsistencyTest {
     }
 
     private static final Path CONTRACT_PATH = Path.of("..", "openapi", "equipops-v1.yaml");
+    private static final List<String> HTTP_METHODS = List.of("get", "post", "put", "patch", "delete");
 
     @Autowired
     private RequestMappingHandlerMapping requestMappingHandlerMapping;
@@ -142,7 +143,7 @@ class OpenApiContractConsistencyTest {
         int requestBodyOperations = 0;
         for (Map.Entry<String, Object> pathEntry : paths.entrySet()) {
             Map<String, Object> pathItem = (Map<String, Object>) pathEntry.getValue();
-            for (String method : List.of("get", "post", "put", "patch", "delete")) {
+            for (String method : HTTP_METHODS) {
                 if (!pathItem.containsKey(method)) {
                     continue;
                 }
@@ -168,7 +169,7 @@ class OpenApiContractConsistencyTest {
         Set<String> contractJsonBodyRoutes = new TreeSet<>();
         for (Map.Entry<String, Object> pathEntry : paths.entrySet()) {
             Map<String, Object> pathItem = (Map<String, Object>) pathEntry.getValue();
-            for (String method : List.of("get", "post", "put", "patch", "delete")) {
+            for (String method : HTTP_METHODS) {
                 if (!pathItem.containsKey(method)) {
                     continue;
                 }
@@ -200,23 +201,18 @@ class OpenApiContractConsistencyTest {
 
     @SuppressWarnings("unchecked")
     private static Set<String> readContractOperations() {
-        try {
-            String yamlText = Files.readString(CONTRACT_PATH, StandardCharsets.UTF_8);
-            Map<String, Object> document = new Yaml().load(yamlText);
-            Map<String, Object> paths = (Map<String, Object>) document.get("paths");
-            Set<String> operations = new TreeSet<>();
-            for (Map.Entry<String, Object> pathEntry : paths.entrySet()) {
-                Map<String, Object> pathItem = (Map<String, Object>) pathEntry.getValue();
-                for (String method : List.of("get", "post", "put", "patch", "delete")) {
-                    if (pathItem.containsKey(method)) {
-                        operations.add(method.toUpperCase() + " " + pathEntry.getKey());
-                    }
+        Map<String, Object> document = readContractDocument();
+        Map<String, Object> paths = (Map<String, Object>) document.get("paths");
+        Set<String> operations = new TreeSet<>();
+        for (Map.Entry<String, Object> pathEntry : paths.entrySet()) {
+            Map<String, Object> pathItem = (Map<String, Object>) pathEntry.getValue();
+            for (String method : HTTP_METHODS) {
+                if (pathItem.containsKey(method)) {
+                    operations.add(method.toUpperCase() + " " + pathEntry.getKey());
                 }
             }
-            return operations;
-        } catch (Exception exception) {
-            throw new IllegalStateException("Failed to read OpenAPI contract: " + CONTRACT_PATH, exception);
         }
+        return operations;
     }
 
     private Set<String> implementedApiRoutes() {

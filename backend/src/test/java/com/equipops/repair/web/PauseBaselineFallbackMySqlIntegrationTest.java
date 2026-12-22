@@ -2,38 +2,31 @@ package com.equipops.repair.web;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
-import java.net.URI;
-import java.net.http.HttpClient;
-import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.sql.Connection;
 import java.sql.DriverManager;
 import java.sql.PreparedStatement;
 import java.sql.SQLException;
 import java.time.Instant;
+import java.time.LocalDateTime;
 import java.time.ZoneOffset;
 
 import org.flywaydb.core.Flyway;
 import org.flywaydb.core.api.configuration.FluentConfiguration;
 import org.junit.jupiter.api.Test;
-import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.context.TestConfiguration;
-import org.springframework.boot.test.web.server.LocalServerPort;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Import;
 import org.springframework.context.annotation.Primary;
-import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
 import org.testcontainers.junit.jupiter.Testcontainers;
 import org.testcontainers.mysql.MySQLContainer;
 
-import com.equipops.shared.security.JwtTokenService;
 import com.equipops.shared.security.Role;
 import com.equipops.testsupport.MutableClock;
-
-import tools.jackson.databind.json.JsonMapper;
+import com.equipops.testsupport.MySqlTestSupport;
 
 /**
  * Real MySQL V2 -> latest upgrade with an open paused work order whose audit
@@ -49,7 +42,7 @@ import tools.jackson.databind.json.JsonMapper;
                 "JWT_SECRET=mysql-pause-fallback-jwt-secret-at-least-32-bytes"
         })
 @Import(PauseBaselineFallbackMySqlIntegrationTest.TestClockConfig.class)
-class PauseBaselineFallbackMySqlIntegrationTest {
+class PauseBaselineFallbackMySqlIntegrationTest extends MySqlTestSupport {
 
     private static final Instant T0 = Instant.parse("2026-12-17T01:10:00Z");
     private static volatile boolean databasePrepared;
@@ -67,46 +60,23 @@ class PauseBaselineFallbackMySqlIntegrationTest {
         registry.add("spring.datasource.password", MYSQL::getPassword);
     }
 
-    @LocalServerPort
-    private int port;
-
-    private final HttpClient httpClient = HttpClient.newHttpClient();
-
-    @Autowired
-    private JdbcTemplate jdbcTemplate;
-
-    @Autowired
-    private JwtTokenService jwtTokenService;
-
-    @Autowired
-    private JsonMapper jsonMapper;
-
     @Test
     void fallbackOpenPauseBlocksContinueUntilNewIssueThenResumes() throws Exception {
         assertThat(jdbcTemplate.queryForObject(
                 "select issue_baseline_movement_id from work_order_pause where id = 1001", Long.class))
                 .isEqualTo(2001L);
 
-        String technicianToken = jwtTokenService.issue(
-                2L, "tech_fallback", Role.TECHNICIAN.code(), null).value();
-        String storekeeperToken = jwtTokenService.issue(
-                4L, "storekeeper_fallback", Role.STOREKEEPER.code(), null).value();
+        String technicianToken = token(2L, "tech_fallback", Role.TECHNICIAN, null);
+        String storekeeperToken = token(4L, "storekeeper_fallback", Role.STOREKEEPER, null);
 
         HttpResponse<String> blocked = postJson("/api/work-orders/600/continue-repair",
                 "{\"expected_permit_version\":1}", technicianToken, "fallback-continue-0001");
-        assertThat(blocked.statusCode()).isEqualTo(409);
-        assertThat(jsonMapper.readValue(blocked.body(), java.util.Map.class).get("code"))
-                .isEqualTo("CONTINUE_CONDITION_NOT_MET");
-        assertThat(jdbcTemplate.queryForObject(
-                "select status from work_order where id = 600", String.class))
-                .isEqualTo("paused");
-        assertThat(jdbcTemplate.queryForObject(
-                "select count(*) from audit_log where action = 'work_order.resumed'", Integer.class))
+        assertError(blocked, 409, "CONTINUE_CONDITION_NOT_MET");
+        assertThat(queryString("select status from work_order where id = 600")).isEqualTo("paused");
+        assertThat(queryInt("select count(*) from audit_log where action = 'work_order.resumed'"))
                 .isZero();
-        assertThat(jdbcTemplate.queryForObject(
-                "select count(*) from idempotency_record where idempotency_key = 'fallback-continue-0001'",
-                Integer.class))
-                .isZero();
+        assertThat(queryInt("select count(*) from idempotency_record "
+                + "where idempotency_key = 'fallback-continue-0001'")).isZero();
 
         HttpResponse<String> issued = postJson("/api/reservations/3001/issue",
                 "{\"quantity\":\"1.00\"}", storekeeperToken, "fallback-issue-0001");
@@ -119,26 +89,21 @@ class PauseBaselineFallbackMySqlIntegrationTest {
         HttpResponse<String> resumed = postJson("/api/work-orders/600/continue-repair",
                 "{\"expected_permit_version\":1}", technicianToken, "fallback-continue-0002");
         assertThat(resumed.statusCode()).isEqualTo(200);
+        assertThat(queryString("select status from work_order where id = 600")).isEqualTo("in_progress");
         assertThat(jdbcTemplate.queryForObject(
-                "select status from work_order where id = 600", String.class))
-                .isEqualTo("in_progress");
-        assertThat(jdbcTemplate.queryForObject(
-                "select ended_at from work_order_pause where id = 1001", java.time.LocalDateTime.class))
+                "select ended_at from work_order_pause where id = 1001", LocalDateTime.class))
                 .isNotNull();
-        assertThat(jdbcTemplate.queryForObject(
-                "select count(*) from audit_log where action = 'work_order.resumed'", Integer.class))
+        assertThat(queryInt("select count(*) from audit_log where action = 'work_order.resumed'"))
                 .isEqualTo(1);
     }
 
-    private HttpResponse<String> postJson(String path, String body, String bearerToken,
-                                          String idempotencyKey) throws Exception {
-        HttpRequest request = HttpRequest.newBuilder(URI.create("http://localhost:" + port + path))
-                .header("Content-Type", "application/json")
-                .header("Idempotency-Key", idempotencyKey)
-                .header("Authorization", "Bearer " + bearerToken)
-                .POST(HttpRequest.BodyPublishers.ofString(body))
-                .build();
-        return httpClient.send(request, HttpResponse.BodyHandlers.ofString());
+    private String queryString(String sql) {
+        return jdbcTemplate.queryForObject(sql, String.class);
+    }
+
+    private int queryInt(String sql) {
+        Integer value = jdbcTemplate.queryForObject(sql, Integer.class);
+        return value == null ? 0 : value;
     }
 
     private static void prepareLegacyDatabase() {

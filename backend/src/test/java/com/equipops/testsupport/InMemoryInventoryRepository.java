@@ -373,14 +373,7 @@ public class InMemoryInventoryRepository implements InventoryRepository, TestTra
         if (current == null) {
             throw new IllegalArgumentException("Spare part not found: " + partId);
         }
-        BigDecimal onHandValue = scale2(onHand);
-        BigDecimal reservedValue = scale2(reserved);
-        parts.put(partId, new SparePartRecord(
-                current.id(), current.partCode(), current.name(), current.specification(),
-                current.unit(), current.warehouse(), onHandValue, reservedValue,
-                onHandValue.subtract(reservedValue), scale2(issued), scale2(returned),
-                current.safetyStock(), current.currency(), current.unitPrice(),
-                current.createdAt(), updatedAt));
+        parts.put(partId, withStock(current, scale2(onHand), scale2(reserved), issued, returned, updatedAt));
     }
 
     public synchronized void setReservationProgress(long reservationId, BigDecimal issued, BigDecimal released,
@@ -389,11 +382,8 @@ public class InMemoryInventoryRepository implements InventoryRepository, TestTra
         if (current == null) {
             throw new IllegalArgumentException("Reservation not found: " + reservationId);
         }
-        reservations.put(reservationId, new ReservationRecord(
-                current.id(), current.workOrderId(), current.partId(), current.partCode(), current.name(),
-                current.unit(), current.quantity(), scale2(issued), scale2(released), scale2(returned),
-                status, current.createdBy(), current.createdAt(), updatedAt,
-                current.unitPrice(), current.currency()));
+        reservations.put(reservationId,
+                withReservation(current, issued, returned, released, status, updatedAt));
     }
 
     @Override

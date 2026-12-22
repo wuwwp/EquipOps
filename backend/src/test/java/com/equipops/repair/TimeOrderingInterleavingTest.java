@@ -1,6 +1,7 @@
 package com.equipops.repair;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.tuple;
 
 import java.math.BigDecimal;
 import java.time.Clock;
@@ -21,6 +22,7 @@ import java.util.concurrent.locks.ReentrantLock;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 
+import com.equipops.catalog.CatalogRepository.ActiveDowntimeRecord;
 import com.equipops.catalog.CatalogRepository.EquipmentRecord;
 import com.equipops.inventory.InventoryService;
 import com.equipops.permit.SafetyPermitService;
@@ -64,7 +66,7 @@ class TimeOrderingInterleavingTest {
         Fixture fixture = new Fixture();
         fixture.seedAcceptedOrder();
         fixture.catalog.addActiveDowntime(EQUIPMENT_ID,
-                new com.equipops.catalog.CatalogRepository.ActiveDowntimeRecord(1L, T0, "停机", "active"));
+                new ActiveDowntimeRecord(1L, T0, "停机", "active"));
         fixture.catalog.linkActiveDowntimeWorkOrder(EQUIPMENT_ID, WORK_ORDER_ID);
         Instant t1 = T0.plusSeconds(5);
         Instant t2 = T0.plusSeconds(15);
@@ -107,23 +109,16 @@ class TimeOrderingInterleavingTest {
 
         List<InMemoryWorkOrderRepository.StatusHistoryEntry> history = fixture.workOrders.statusHistory();
         assertThat(history).hasSize(3);
-        assertThat(history.get(0).toStatus()).isEqualTo("accepted");
-        assertThat(history.get(0).enteredAt()).isEqualTo(T0);
-        assertThat(history.get(0).leftAt()).isEqualTo(t1);
-        assertThat(history.get(1).fromStatus()).isEqualTo("accepted");
-        assertThat(history.get(1).toStatus()).isEqualTo("paused");
-        assertThat(history.get(1).enteredAt()).isEqualTo(t1);
-        assertThat(history.get(1).leftAt()).isEqualTo(t2);
-        assertThat(history.get(2).fromStatus()).isEqualTo("paused");
-        assertThat(history.get(2).toStatus()).isEqualTo("cancelled");
-        assertThat(history.get(2).enteredAt()).isEqualTo(t2);
-        assertThat(history.get(2).leftAt()).isNull();
-        for (int index = 0; index < history.size() - 1; index++) {
-            assertThat(history.get(index).leftAt())
-                    .as("相邻历史区间衔接 index=%d", index)
-                    .isEqualTo(history.get(index + 1).enteredAt());
-            assertThat(history.get(index).leftAt()).isAfterOrEqualTo(history.get(index).enteredAt());
-        }
+        assertThat(history)
+                .extracting(InMemoryWorkOrderRepository.StatusHistoryEntry::fromStatus,
+                        InMemoryWorkOrderRepository.StatusHistoryEntry::toStatus,
+                        InMemoryWorkOrderRepository.StatusHistoryEntry::enteredAt,
+                        InMemoryWorkOrderRepository.StatusHistoryEntry::leftAt)
+                .containsExactly(
+                        tuple(null, "accepted", T0, t1),
+                        tuple("accepted", "paused", t1, t2),
+                        tuple("paused", "cancelled", t2, null));
+        assertHistoryIntervalsContiguous(history);
     }
 
     @Test
@@ -193,7 +188,7 @@ class TimeOrderingInterleavingTest {
 
         List<InMemoryWorkOrderRepository.StatusHistoryEntry> history = fixture.workOrders.statusHistory();
         assertThat(history).hasSize(5);
-        assertThat(history.stream().map(entry -> entry.toStatus()).toList())
+        assertThat(history).extracting(InMemoryWorkOrderRepository.StatusHistoryEntry::toStatus)
                 .containsExactly("accepted", "in_progress", "paused", "in_progress",
                         "pending_acceptance");
         assertThat(history.get(2).leftAt()).isEqualTo(t1);
@@ -201,6 +196,11 @@ class TimeOrderingInterleavingTest {
         assertThat(history.get(3).leftAt()).isEqualTo(t2);
         assertThat(history.get(4).enteredAt()).isEqualTo(t2);
         assertThat(history.get(4).leftAt()).isNull();
+        assertHistoryIntervalsContiguous(history);
+    }
+
+    private static void assertHistoryIntervalsContiguous(
+            List<InMemoryWorkOrderRepository.StatusHistoryEntry> history) {
         for (int index = 0; index < history.size() - 1; index++) {
             assertThat(history.get(index).leftAt())
                     .as("相邻历史区间衔接 index=%d", index)
@@ -347,5 +347,4 @@ class TimeOrderingInterleavingTest {
             releaseTime.countDown();
         }
     }
-
 }

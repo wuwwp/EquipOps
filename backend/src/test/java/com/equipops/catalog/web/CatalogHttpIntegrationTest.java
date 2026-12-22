@@ -2,9 +2,6 @@ package com.equipops.catalog.web;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
-import java.net.URI;
-import java.net.http.HttpClient;
-import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.time.Instant;
 import java.time.LocalDate;
@@ -16,7 +13,6 @@ import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.context.TestConfiguration;
-import org.springframework.boot.test.web.server.LocalServerPort;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Import;
 import org.springframework.context.annotation.Primary;
@@ -27,14 +23,12 @@ import com.equipops.catalog.CatalogRepository.ActiveDowntimeRecord;
 import com.equipops.catalog.CatalogRepository.EquipmentRecord;
 import com.equipops.catalog.CatalogRepository.FaultTypeRecord;
 import com.equipops.catalog.CatalogRepository.OpenWorkOrderRecord;
-import com.equipops.shared.security.JwtTokenService;
 import com.equipops.shared.security.Role;
 import com.equipops.shared.web.TraceIdFilter;
+import com.equipops.testsupport.HttpTestSupport;
 import com.equipops.testsupport.InMemoryCatalogRepository;
 import com.equipops.testsupport.InMemoryUserRepository;
 import com.equipops.testsupport.TestTransactionRunner;
-
-import tools.jackson.databind.json.JsonMapper;
 
 @SpringBootTest(
         webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT,
@@ -45,26 +39,15 @@ import tools.jackson.databind.json.JsonMapper;
                 "JWT_SECRET=test-catalog-jwt-secret-at-least-32-bytes-long"
         })
 @Import(CatalogHttpIntegrationTest.TestConfig.class)
-class CatalogHttpIntegrationTest {
+class CatalogHttpIntegrationTest extends HttpTestSupport {
 
     private static final Instant T0 = Instant.parse("2026-12-17T01:00:00Z");
-
-    @LocalServerPort
-    private int port;
-
-    private final HttpClient httpClient = HttpClient.newHttpClient();
 
     @Autowired
     private InMemoryCatalogRepository catalogRepository;
 
     @Autowired
     private InMemoryUserRepository userRepository;
-
-    @Autowired
-    private JwtTokenService jwtTokenService;
-
-    @Autowired
-    private JsonMapper jsonMapper;
 
     @MockitoBean
     private JdbcTemplate jdbcTemplate;
@@ -84,7 +67,6 @@ class CatalogHttpIntegrationTest {
                 "/api/fault-types",
                 "/api/users?role=technician")) {
             HttpResponse<String> response = get(path, null);
-
             assertThat(response.statusCode()).as(path).isEqualTo(401);
             Map<String, Object> body = json(response);
             assertThat(body.get("code")).isEqualTo("AUTH_INVALID_CREDENTIALS");
@@ -98,49 +80,35 @@ class CatalogHttpIntegrationTest {
         catalogRepository.addEquipment(equipment);
         catalogRepository.addQrToken("token-active", 10L, true);
         String operatorToken = token(1L, "operator1", Role.OPERATOR, "workshop_1");
-
         HttpResponse<String> noDowntime = get("/api/scan/token-active", operatorToken);
         assertThat(noDowntime.statusCode()).isEqualTo(200);
         Map<String, Object> noDowntimeBody = json(noDowntime);
         assertThat(noDowntimeBody.keySet())
                 .containsExactlyInAnyOrder("equipment", "active_downtime", "open_work_orders");
-        @SuppressWarnings("unchecked")
-        Map<String, Object> equipmentBody = (Map<String, Object>) noDowntimeBody.get("equipment");
-        assertEquipmentShape(equipmentBody, equipment);
+        assertEquipmentShape(map(noDowntimeBody.get("equipment")), equipment);
         assertThat(noDowntimeBody.get("active_downtime")).isNull();
         assertThat((List<?>) noDowntimeBody.get("open_work_orders")).isEmpty();
-
         catalogRepository.addActiveDowntime(10L,
                 new ActiveDowntimeRecord(5L, T0, "设备故障停机", "active"));
         catalogRepository.addOpenWorkOrder(10L,
                 new OpenWorkOrderRecord(20L, "WO-20261217-0001", "in_progress", "overheat"));
-
         HttpResponse<String> withDowntime = get("/api/scan/token-active", operatorToken);
         assertThat(withDowntime.statusCode()).isEqualTo(200);
         Map<String, Object> withDowntimeBody = json(withDowntime);
-        @SuppressWarnings("unchecked")
-        Map<String, Object> downtime = (Map<String, Object>) withDowntimeBody.get("active_downtime");
+        Map<String, Object> downtime = map(withDowntimeBody.get("active_downtime"));
         assertThat(downtime.keySet()).containsExactlyInAnyOrder("id", "started_at", "reason", "status");
-        assertThat(((Number) downtime.get("id")).longValue()).isEqualTo(5L);
-        assertThat(downtime.get("started_at")).isEqualTo("2026-12-17T01:00:00Z");
-        assertThat(downtime.get("reason")).isEqualTo("设备故障停机");
-        assertThat(downtime.get("status")).isEqualTo("active");
-        @SuppressWarnings("unchecked")
-        List<Map<String, Object>> openOrders = (List<Map<String, Object>>) withDowntimeBody.get("open_work_orders");
+        assertThat(longValue(downtime, "id")).isEqualTo(5L);
+        assertFields(downtime, "started_at", "2026-12-17T01:00:00Z",
+                "reason", "设备故障停机", "status", "active");
+        List<Map<String, Object>> openOrders = mapList(withDowntimeBody.get("open_work_orders"));
         assertThat(openOrders).hasSize(1);
         assertThat(openOrders.getFirst().keySet())
                 .containsExactlyInAnyOrder("id", "order_no", "status", "fault_type_code");
-        assertThat(((Number) openOrders.getFirst().get("id")).longValue()).isEqualTo(20L);
-        assertThat(openOrders.getFirst().get("order_no")).isEqualTo("WO-20261217-0001");
-        assertThat(openOrders.getFirst().get("status")).isEqualTo("in_progress");
-        assertThat(openOrders.getFirst().get("fault_type_code")).isEqualTo("overheat");
-
+        assertThat(longValue(openOrders.getFirst(), "id")).isEqualTo(20L);
+        assertFields(openOrders.getFirst(), "order_no", "WO-20261217-0001",
+                "status", "in_progress", "fault_type_code", "overheat");
         HttpResponse<String> unknown = get("/api/scan/does-not-exist", operatorToken);
-        assertThat(unknown.statusCode()).isEqualTo(404);
-        Map<String, Object> unknownBody = json(unknown);
-        assertThat(unknownBody.get("code")).isEqualTo("NOT_FOUND");
-        assertTraceEnvelope(unknown, unknownBody);
-
+        assertTraceEnvelope(unknown, assertError(unknown, 404, "NOT_FOUND"));
         catalogRepository.addQrToken("token-old", 10L, true);
         catalogRepository.revokeToken("token-old");
         catalogRepository.addQrToken("token-new", 10L, true);
@@ -162,7 +130,6 @@ class CatalogHttpIntegrationTest {
         catalogRepository.addEquipment(first);
         catalogRepository.addEquipment(second);
         catalogRepository.addEquipment(third);
-
         Map<String, String> tokens = Map.of(
                 "operator", token(1L, "operator1", Role.OPERATOR, "workshop_1"),
                 "technician", token(2L, "technician1", Role.TECHNICIAN, "workshop_1"),
@@ -173,29 +140,21 @@ class CatalogHttpIntegrationTest {
             assertThat(response.statusCode()).isEqualTo(200);
             Map<String, Object> body = json(response);
             assertThat(body.keySet()).containsExactlyInAnyOrder("items", "page", "size", "total");
-            assertThat(((Number) body.get("page")).intValue()).isEqualTo(1);
-            assertThat(((Number) body.get("size")).intValue()).isEqualTo(20);
-            assertThat(((Number) body.get("total")).intValue()).isEqualTo(3);
-            @SuppressWarnings("unchecked")
-            List<Map<String, Object>> items = (List<Map<String, Object>>) body.get("items");
+            assertFields(body, "page", 1, "size", 20, "total", 3);
+            List<Map<String, Object>> items = mapList(body.get("items"));
             assertThat(items).hasSize(3);
             assertThat(items.getFirst().keySet()).containsExactlyInAnyOrder(
                     "id", "asset_code", "name", "equipment_type", "workshop", "location",
                     "criticality", "status", "commissioned_on", "created_at", "updated_at");
             assertThat(items.getFirst().get("commissioned_on")).isNull();
         }
-
         HttpResponse<String> secondPage = get("/api/equipment?page=2&size=2", tokens.get("operator"));
         assertThat(secondPage.statusCode()).isEqualTo(200);
         Map<String, Object> pageBody = json(secondPage);
-        assertThat(((Number) pageBody.get("page")).intValue()).isEqualTo(2);
-        assertThat(((Number) pageBody.get("size")).intValue()).isEqualTo(2);
-        assertThat(((Number) pageBody.get("total")).intValue()).isEqualTo(3);
-        @SuppressWarnings("unchecked")
-        List<Map<String, Object>> pageItems = (List<Map<String, Object>>) pageBody.get("items");
+        assertFields(pageBody, "page", 2, "size", 2, "total", 3);
+        List<Map<String, Object>> pageItems = mapList(pageBody.get("items"));
         assertThat(pageItems).hasSize(1);
-        assertThat(((Number) pageItems.getFirst().get("id")).longValue()).isEqualTo(1L);
-
+        assertThat(longValue(pageItems.getFirst(), "id")).isEqualTo(1L);
         for (String invalidQuery : List.of(
                 "page=0", "page=-1", "size=0", "size=101", "page=abc", "size=abc")) {
             HttpResponse<String> invalid = get("/api/equipment?" + invalidQuery, tokens.get("operator"));
@@ -211,24 +170,15 @@ class CatalogHttpIntegrationTest {
         EquipmentRecord equipment = equipment(7L, "CP-01-007", "7号空压机", "workshop_2");
         catalogRepository.addEquipment(equipment);
         String technicianToken = token(2L, "technician1", Role.TECHNICIAN, "workshop_1");
-
         HttpResponse<String> found = get("/api/equipment/7", technicianToken);
         assertThat(found.statusCode()).isEqualTo(200);
         assertEquipmentShape(json(found), equipment);
-
         HttpResponse<String> missing = get("/api/equipment/99999", technicianToken);
-        assertThat(missing.statusCode()).isEqualTo(404);
-        Map<String, Object> missingBody = json(missing);
-        assertThat(missingBody.get("code")).isEqualTo("NOT_FOUND");
-        assertTraceEnvelope(missing, missingBody);
-
+        assertTraceEnvelope(missing, assertError(missing, 404, "NOT_FOUND"));
         HttpResponse<String> zero = get("/api/equipment/0", technicianToken);
-        assertThat(zero.statusCode()).isEqualTo(400);
-        assertThat(json(zero).get("code")).isEqualTo("VALIDATION_ERROR");
-
+        assertError(zero, 400, "VALIDATION_ERROR");
         HttpResponse<String> nonNumeric = get("/api/equipment/not-a-number", technicianToken);
-        assertThat(nonNumeric.statusCode()).isEqualTo(400);
-        assertThat(json(nonNumeric).get("code")).isEqualTo("VALIDATION_ERROR");
+        assertError(nonNumeric, 400, "VALIDATION_ERROR");
     }
 
     @Test
@@ -238,21 +188,16 @@ class CatalogHttpIntegrationTest {
         catalogRepository.addFaultType(
                 new FaultTypeRecord("noise", "异常噪声", "medium", "air_compressor"), false);
         String operatorToken = token(1L, "operator1", Role.OPERATOR, "workshop_1");
-
         HttpResponse<String> response = get("/api/fault-types", operatorToken);
-
         assertThat(response.statusCode()).isEqualTo(200);
         Map<String, Object> body = json(response);
         assertThat(body.keySet()).containsExactly("items");
-        @SuppressWarnings("unchecked")
-        List<Map<String, Object>> items = (List<Map<String, Object>>) body.get("items");
+        List<Map<String, Object>> items = mapList(body.get("items"));
         assertThat(items).hasSize(1);
         assertThat(items.getFirst().keySet())
                 .containsExactlyInAnyOrder("code", "name", "default_priority", "equipment_type");
-        assertThat(items.getFirst().get("code")).isEqualTo("overheat");
-        assertThat(items.getFirst().get("name")).isEqualTo("排气温度高");
-        assertThat(items.getFirst().get("default_priority")).isEqualTo("urgent");
-        assertThat(items.getFirst().get("equipment_type")).isEqualTo("air_compressor");
+        assertFields(items.getFirst(), "code", "overheat", "name", "排气温度高",
+                "default_priority", "urgent", "equipment_type", "air_compressor");
         assertThat(items.getFirst()).doesNotContainKey("aliases");
     }
 
@@ -291,32 +236,24 @@ class CatalogHttpIntegrationTest {
         String operatorToken = token(1L, "operator1", Role.OPERATOR, "workshop_1");
         String technicianToken = token(2L, "technician1", Role.TECHNICIAN, "workshop_1");
         String storekeeperToken = token(4L, "storekeeper1", Role.STOREKEEPER, null);
-
         HttpResponse<String> allowed = get("/api/users?role=technician", supervisorToken);
         assertThat(allowed.statusCode()).isEqualTo(200);
         Map<String, Object> body = json(allowed);
         assertThat(body.keySet()).containsExactly("items");
-        @SuppressWarnings("unchecked")
-        List<Map<String, Object>> items = (List<Map<String, Object>>) body.get("items");
+        List<Map<String, Object>> items = mapList(body.get("items"));
         assertThat(items).hasSize(2);
         assertThat(items.getFirst().keySet())
                 .containsExactlyInAnyOrder("id", "display_name", "workshop", "enabled");
-        assertThat(((Number) items.getFirst().get("id")).longValue()).isEqualTo(enabledTechId);
-        assertThat(items.getFirst().get("display_name")).isEqualTo("启用维修工");
-        assertThat(items.getFirst().get("workshop")).isEqualTo("workshop_1");
-        assertThat(items.getFirst().get("enabled")).isEqualTo(true);
+        assertThat(longValue(items.getFirst(), "id")).isEqualTo(enabledTechId);
+        assertFields(items.getFirst(), "display_name", "启用维修工",
+                "workshop", "workshop_1", "enabled", true);
         assertThat(items.get(1).get("workshop")).isNull();
         assertThat(items).noneMatch(item -> "禁用维修工".equals(item.get("display_name")));
         assertThat(items).noneMatch(item -> "操作工".equals(item.get("display_name")));
-
         for (String forbiddenToken : List.of(operatorToken, technicianToken, storekeeperToken)) {
             HttpResponse<String> forbidden = get("/api/users?role=technician", forbiddenToken);
-            assertThat(forbidden.statusCode()).isEqualTo(403);
-            Map<String, Object> forbiddenBody = json(forbidden);
-            assertThat(forbiddenBody.get("code")).isEqualTo("FORBIDDEN");
-            assertTraceEnvelope(forbidden, forbiddenBody);
+            assertTraceEnvelope(forbidden, assertError(forbidden, 403, "FORBIDDEN"));
         }
-
         for (String path : List.of("/api/users", "/api/users?role=operator", "/api/users?role=",
                 "/api/users?role=Technician")) {
             HttpResponse<String> invalid = get(path, supervisorToken);
@@ -337,34 +274,12 @@ class CatalogHttpIntegrationTest {
         assertThat(body.keySet()).containsExactlyInAnyOrder(
                 "id", "asset_code", "name", "equipment_type", "workshop", "location",
                 "criticality", "status", "commissioned_on", "created_at", "updated_at");
-        assertThat(((Number) body.get("id")).longValue()).isEqualTo(equipment.id());
-        assertThat(body.get("asset_code")).isEqualTo(equipment.assetCode());
-        assertThat(body.get("name")).isEqualTo(equipment.name());
-        assertThat(body.get("equipment_type")).isEqualTo(equipment.equipmentType());
-        assertThat(body.get("workshop")).isEqualTo(equipment.workshop());
-        assertThat(body.get("location")).isEqualTo(equipment.location());
-        assertThat(body.get("criticality")).isEqualTo(equipment.criticality());
-        assertThat(body.get("status")).isEqualTo(equipment.status());
-        assertThat(body.get("commissioned_on")).isEqualTo(equipment.commissionedOn().toString());
-        assertThat(body.get("created_at")).isEqualTo("2026-12-17T01:00:00Z");
-        assertThat(body.get("updated_at")).isEqualTo("2026-12-17T01:00:00Z");
-    }
-
-    private String token(long userId, String username, Role role, String workshop) {
-        return jwtTokenService.issue(userId, username, role.code(), workshop).value();
-    }
-
-    private HttpResponse<String> get(String path, String bearerToken) throws Exception {
-        HttpRequest.Builder builder = HttpRequest.newBuilder(URI.create("http://localhost:" + port + path)).GET();
-        if (bearerToken != null) {
-            builder.header("Authorization", "Bearer " + bearerToken);
-        }
-        return httpClient.send(builder.build(), HttpResponse.BodyHandlers.ofString());
-    }
-
-    @SuppressWarnings("unchecked")
-    private Map<String, Object> json(HttpResponse<String> response) {
-        return jsonMapper.readValue(response.body(), Map.class);
+        assertThat(longValue(body, "id")).isEqualTo(equipment.id());
+        assertFields(body, "asset_code", equipment.assetCode(), "name", equipment.name(),
+                "equipment_type", equipment.equipmentType(), "workshop", equipment.workshop());
+        assertFields(body, "location", equipment.location(), "criticality", equipment.criticality(),
+                "status", equipment.status(), "commissioned_on", equipment.commissionedOn().toString());
+        assertFields(body, "created_at", "2026-12-17T01:00:00Z", "updated_at", "2026-12-17T01:00:00Z");
     }
 
     private void assertTraceEnvelope(HttpResponse<String> response, Map<String, Object> body) {
@@ -375,6 +290,12 @@ class CatalogHttpIntegrationTest {
         assertThat((String) body.get("message")).isNotBlank();
     }
 
+    private static void assertFields(Map<String, Object> map, Object... keyValues) {
+        for (int index = 0; index < keyValues.length; index += 2) {
+            assertThat(map.get((String) keyValues[index])).isEqualTo(keyValues[index + 1]);
+        }
+    }
+
     @TestConfiguration(proxyBeanMethods = false)
     static class TestConfig {
 
@@ -383,13 +304,11 @@ class CatalogHttpIntegrationTest {
         InMemoryCatalogRepository inMemoryCatalogRepository() {
             return new InMemoryCatalogRepository();
         }
-
         @Bean
         @Primary
         InMemoryUserRepository inMemoryUserRepository() {
             return new InMemoryUserRepository();
         }
-
         @Bean
         @Primary
         TestTransactionRunner testTransactionRunner() {

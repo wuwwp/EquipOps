@@ -1,10 +1,10 @@
 package com.equipops.identity;
 
 import java.time.Clock;
-import java.util.concurrent.ConcurrentHashMap;
-import java.util.concurrent.atomic.AtomicReference;
 
 import org.springframework.stereotype.Component;
+
+import com.equipops.shared.time.FixedWindowCounter;
 
 /**
  * Single-instance fixed-window limiter keyed by username + server-observed IP.
@@ -18,48 +18,15 @@ public class LoginRateLimiter {
     public static final long WINDOW_MILLIS = 60_000L;
     private static final int CLEANUP_THRESHOLD = 10_000;
 
-    private final Clock clock;
-    private final ConcurrentHashMap<Key, Window> windows = new ConcurrentHashMap<>();
+    private final FixedWindowCounter<Key> counter;
 
     public LoginRateLimiter(Clock clock) {
-        this.clock = clock;
+        this.counter = new FixedWindowCounter<>(clock, MAX_ATTEMPTS, WINDOW_MILLIS, CLEANUP_THRESHOLD);
     }
 
     public RateLimitResult tryAcquire(String username, String ip) {
-        long nowMillis = clock.millis();
-        long windowStart = Math.floorDiv(nowMillis, WINDOW_MILLIS) * WINDOW_MILLIS;
-        cleanupIfNeeded(windowStart);
-        Key key = new Key(username, ip == null ? "" : ip);
-        AtomicReference<RateLimitResult> result = new AtomicReference<>();
-        windows.compute(key, (ignored, existing) -> {
-            if (existing == null || existing.windowStartMillis() != windowStart) {
-                result.set(RateLimitResult.permit());
-                return new Window(windowStart, 1);
-            }
-            if (existing.count() < MAX_ATTEMPTS) {
-                result.set(RateLimitResult.permit());
-                return new Window(windowStart, existing.count() + 1);
-            }
-            result.set(new RateLimitResult(false, retryAfterSeconds(nowMillis, windowStart)));
-            return existing;
-        });
-        return result.get();
-    }
-
-    private void cleanupIfNeeded(long currentWindowStart) {
-        if (windows.size() > CLEANUP_THRESHOLD) {
-            for (var entry : windows.entrySet()) {
-                if (entry.getValue().windowStartMillis() < currentWindowStart - WINDOW_MILLIS) {
-                    windows.remove(entry.getKey(), entry.getValue());
-                }
-            }
-        }
-    }
-
-    private static long retryAfterSeconds(long nowMillis, long windowStart) {
-        long resetAt = windowStart + WINDOW_MILLIS;
-        long remainingMillis = Math.max(1, resetAt - nowMillis);
-        return (remainingMillis + 999) / 1000;
+        FixedWindowCounter.Result result = counter.tryAcquire(new Key(username, ip == null ? "" : ip));
+        return new RateLimitResult(result.allowed(), result.retryAfterSeconds());
     }
 
     public record RateLimitResult(boolean allowed, long retryAfterSeconds) {
@@ -70,8 +37,5 @@ public class LoginRateLimiter {
     }
 
     private record Key(String username, String ip) {
-    }
-
-    private record Window(long windowStartMillis, int count) {
     }
 }

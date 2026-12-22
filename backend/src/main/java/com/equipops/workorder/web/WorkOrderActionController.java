@@ -21,6 +21,7 @@ import com.equipops.shared.idempotency.IdempotencyKeys;
 import com.equipops.shared.idempotency.IdempotencyRequest;
 import com.equipops.shared.idempotency.IdempotencyResult;
 import com.equipops.shared.idempotency.IdempotentCommandExecutor;
+import com.equipops.shared.web.IdempotentResponses;
 import com.equipops.shared.web.StrictRequestBody;
 import com.equipops.workorder.InvalidTransitionException;
 import com.equipops.workorder.WorkOrderActionService;
@@ -77,9 +78,7 @@ public class WorkOrderActionController {
                                 workOrderId, rawBody, actor, ip);
                         return new CommandResult<>(200, WorkOrderActionResponse.from(outcome));
                     });
-            ResponseEntity.BodyBuilder builder = ResponseEntity.status(result.status());
-            result.headers().forEach(builder::header);
-            return builder.body(result.body());
+            return IdempotentResponses.toResponse(result);
         } catch (InvalidTransitionException exception) {
             workOrderActionService.recordTransitionRejected(exception, actor, ip);
             throw exception;
@@ -116,9 +115,7 @@ public class WorkOrderActionController {
                         WorkOrderActionResult outcome = workOrderActionService.accept(workOrderId, actor, ip);
                         return new CommandResult<>(200, WorkOrderActionResponse.from(outcome));
                     });
-            ResponseEntity.BodyBuilder builder = ResponseEntity.status(result.status());
-            result.headers().forEach(builder::header);
-            return builder.body(result.body());
+            return IdempotentResponses.toResponse(result);
         } catch (InvalidTransitionException exception) {
             workOrderActionService.recordTransitionRejected(exception, actor, ip);
             throw exception;

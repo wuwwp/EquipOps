@@ -1,15 +1,12 @@
 package com.equipops.repair.web;
 
+import static com.equipops.testsupport.TestValues.timestamp;
 import static org.assertj.core.api.Assertions.assertThat;
 
-import java.net.URI;
-import java.net.http.HttpClient;
-import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.sql.Connection;
 import java.sql.DriverManager;
 import java.sql.PreparedStatement;
-import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.time.Instant;
 import java.time.LocalDateTime;
@@ -18,24 +15,19 @@ import java.time.ZoneOffset;
 import org.flywaydb.core.Flyway;
 import org.flywaydb.core.api.configuration.FluentConfiguration;
 import org.junit.jupiter.api.Test;
-import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.context.TestConfiguration;
-import org.springframework.boot.test.web.server.LocalServerPort;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Import;
 import org.springframework.context.annotation.Primary;
-import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
 import org.testcontainers.junit.jupiter.Testcontainers;
 import org.testcontainers.mysql.MySQLContainer;
 
-import com.equipops.shared.security.JwtTokenService;
 import com.equipops.shared.security.Role;
 import com.equipops.testsupport.MutableClock;
-
-import tools.jackson.databind.json.JsonMapper;
+import com.equipops.testsupport.MySqlTestSupport;
 
 /**
  * Real MySQL V2 -> latest upgrade with legacy future downtime rows written by
@@ -50,7 +42,7 @@ import tools.jackson.databind.json.JsonMapper;
                 "JWT_SECRET=mysql-legacy-downtime-jwt-secret-at-least-32-bytes"
         })
 @Import(LegacyFutureDowntimeUpgradeMySqlIntegrationTest.TestClockConfig.class)
-class LegacyFutureDowntimeUpgradeMySqlIntegrationTest {
+class LegacyFutureDowntimeUpgradeMySqlIntegrationTest extends MySqlTestSupport {
 
     private static final Instant T0 = Instant.parse("2026-12-17T01:00:00Z");
     private static final String FUTURE_EVENT = "2026-12-17 01:05:00.000";
@@ -69,108 +61,54 @@ class LegacyFutureDowntimeUpgradeMySqlIntegrationTest {
         registry.add("spring.datasource.password", MYSQL::getPassword);
     }
 
-    @LocalServerPort
-    private int port;
-
-    private final HttpClient httpClient = HttpClient.newHttpClient();
-
-    @Autowired
-    private JdbcTemplate jdbcTemplate;
-
-    @Autowired
-    private JwtTokenService jwtTokenService;
-
-    @Autowired
-    private JsonMapper jsonMapper;
-
     @Test
     void upgradedFutureDowntimeCancelAndAcceptanceSucceedWithNonNegativeIntervals() throws Exception {
-        assertThat(toInstant(jdbcTemplate.queryForObject(
-                "select occurred_at from equipment_event where id = 9001", LocalDateTime.class)))
+        assertThat(queryInstant("select occurred_at from equipment_event where id = 9001"))
                 .isEqualTo(Instant.parse("2026-12-17T01:05:00Z"));
-        assertThat(toInstant(jdbcTemplate.queryForObject(
-                "select event_time from work_order_source_event where work_order_id = 500",
-                LocalDateTime.class)))
+        assertThat(queryInstant("select event_time from work_order_source_event where work_order_id = 500"))
                 .isEqualTo(Instant.parse("2026-12-17T01:05:00Z"));
-        assertThat(toInstant(jdbcTemplate.queryForObject(
-                "select started_at from downtime where id = 700", LocalDateTime.class)))
-                .isEqualTo(T0);
-        assertThat(toInstant(jdbcTemplate.queryForObject(
-                "select started_at from downtime where id = 701", LocalDateTime.class)))
-                .isEqualTo(T0);
-        assertThat(toInstant(jdbcTemplate.queryForObject(
-                "select started_at from downtime where id = 702", LocalDateTime.class)))
-                .isEqualTo(T0);
-        assertThat(toInstant(jdbcTemplate.queryForObject(
-                "select ended_at from downtime where id = 702", LocalDateTime.class)))
-                .isAfterOrEqualTo(T0);
+        assertThat(queryInstant("select started_at from downtime where id = 700")).isEqualTo(T0);
+        assertThat(queryInstant("select started_at from downtime where id = 701")).isEqualTo(T0);
+        assertThat(queryInstant("select started_at from downtime where id = 702")).isEqualTo(T0);
+        assertThat(queryInstant("select ended_at from downtime where id = 702")).isAfterOrEqualTo(T0);
         // 703: started_at is normal, only ended_at precedes started_at -> second
         // V6 update must clamp ended_at exactly to started_at.
-        assertThat(toInstant(jdbcTemplate.queryForObject(
-                "select started_at from downtime where id = 703", LocalDateTime.class)))
-                .isEqualTo(T0);
-        assertThat(toInstant(jdbcTemplate.queryForObject(
-                "select ended_at from downtime where id = 703", LocalDateTime.class)))
-                .isEqualTo(T0);
+        assertThat(queryInstant("select started_at from downtime where id = 703")).isEqualTo(T0);
+        assertThat(queryInstant("select ended_at from downtime where id = 703")).isEqualTo(T0);
         // 704: first V6 update moves future started_at back to created_at; its
         // original ended_at still precedes the corrected start, so the second
         // update must clamp ended_at exactly to the corrected started_at.
-        assertThat(toInstant(jdbcTemplate.queryForObject(
-                "select started_at from downtime where id = 704", LocalDateTime.class)))
-                .isEqualTo(T0);
-        assertThat(toInstant(jdbcTemplate.queryForObject(
-                "select ended_at from downtime where id = 704", LocalDateTime.class)))
-                .isEqualTo(T0);
+        assertThat(queryInstant("select started_at from downtime where id = 704")).isEqualTo(T0);
+        assertThat(queryInstant("select ended_at from downtime where id = 704")).isEqualTo(T0);
 
-        String supervisorToken = jwtTokenService.issue(
-                7L, "supervisor_upgrade", Role.SUPERVISOR.code(), null).value();
+        String supervisorToken = token(7L, "supervisor_upgrade", Role.SUPERVISOR, null);
         HttpResponse<String> cancelled = postJson("/api/work-orders/500/cancel",
                 "{\"reason\":\"升级后立即取消\"}", supervisorToken, "legacy-cancel-0001");
         assertThat(cancelled.statusCode()).isEqualTo(200);
-        assertThat(jdbcTemplate.queryForObject(
-                "select status from work_order where id = 500", String.class))
-                .isEqualTo("cancelled");
-        assertThat(jdbcTemplate.queryForObject(
-                "select status from downtime where id = 700", String.class))
-                .isEqualTo("ended");
-        assertThat(toInstant(jdbcTemplate.queryForObject(
-                "select ended_at from downtime where id = 700", LocalDateTime.class)))
-                .isAfterOrEqualTo(toInstant(jdbcTemplate.queryForObject(
-                        "select started_at from downtime where id = 700", LocalDateTime.class)));
-        assertThat(jdbcTemplate.queryForObject(
-                "select status from equipment where id = 100", String.class))
-                .isEqualTo("running");
+        assertThat(queryString("select status from work_order where id = 500")).isEqualTo("cancelled");
+        assertThat(queryString("select status from downtime where id = 700")).isEqualTo("ended");
+        assertThat(queryInstant("select ended_at from downtime where id = 700")).isAfterOrEqualTo(
+                queryInstant("select started_at from downtime where id = 700"));
+        assertThat(queryString("select status from equipment where id = 100")).isEqualTo("running");
 
-        String operatorToken = jwtTokenService.issue(
-                3L, "operator_upgrade", Role.OPERATOR.code(), "W1").value();
+        String operatorToken = token(3L, "operator_upgrade", Role.OPERATOR, "W1");
         HttpResponse<String> accepted = postJson("/api/work-orders/600/acceptance",
                 "{\"result\":\"passed\",\"comment\":\"升级后立即验收\"}",
                 operatorToken, "legacy-acceptance-0001");
         assertThat(accepted.statusCode()).isEqualTo(200);
-        assertThat(jdbcTemplate.queryForObject(
-                "select status from work_order where id = 600", String.class))
-                .isEqualTo("pending_close");
-        assertThat(jdbcTemplate.queryForObject(
-                "select status from downtime where id = 701", String.class))
-                .isEqualTo("ended");
-        assertThat(toInstant(jdbcTemplate.queryForObject(
-                "select ended_at from downtime where id = 701", LocalDateTime.class)))
-                .isAfterOrEqualTo(toInstant(jdbcTemplate.queryForObject(
-                        "select started_at from downtime where id = 701", LocalDateTime.class)));
-        assertThat(jdbcTemplate.queryForObject(
-                "select status from equipment where id = 200", String.class))
-                .isEqualTo("running");
+        assertThat(queryString("select status from work_order where id = 600")).isEqualTo("pending_close");
+        assertThat(queryString("select status from downtime where id = 701")).isEqualTo("ended");
+        assertThat(queryInstant("select ended_at from downtime where id = 701")).isAfterOrEqualTo(
+                queryInstant("select started_at from downtime where id = 701"));
+        assertThat(queryString("select status from equipment where id = 200")).isEqualTo("running");
     }
 
-    private HttpResponse<String> postJson(String path, String body, String bearerToken,
-                                          String idempotencyKey) throws Exception {
-        HttpRequest request = HttpRequest.newBuilder(URI.create("http://localhost:" + port + path))
-                .header("Content-Type", "application/json")
-                .header("Idempotency-Key", idempotencyKey)
-                .header("Authorization", "Bearer " + bearerToken)
-                .POST(HttpRequest.BodyPublishers.ofString(body))
-                .build();
-        return httpClient.send(request, HttpResponse.BodyHandlers.ofString());
+    private Instant queryInstant(String sql) {
+        return timestamp(jdbcTemplate.queryForObject(sql, LocalDateTime.class));
+    }
+
+    private String queryString(String sql) {
+        return jdbcTemplate.queryForObject(sql, String.class);
     }
 
     private static void prepareLegacyDatabase() {
@@ -278,10 +216,6 @@ class LegacyFutureDowntimeUpgradeMySqlIntegrationTest {
         try (PreparedStatement statement = connection.prepareStatement(sql)) {
             statement.executeUpdate();
         }
-    }
-
-    private static Instant toInstant(LocalDateTime value) {
-        return value == null ? null : value.toInstant(ZoneOffset.UTC);
     }
 
     @TestConfiguration(proxyBeanMethods = false)

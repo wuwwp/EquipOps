@@ -8,6 +8,7 @@ import java.time.Instant;
 import java.time.LocalDate;
 import java.time.ZoneOffset;
 import java.util.List;
+import java.util.function.Supplier;
 
 import org.junit.jupiter.api.Test;
 
@@ -51,34 +52,18 @@ class StatusHistoryClockGuardTest {
                 "tech1", "维修工", "DemoPass123", Role.TECHNICIAN, "workshop_1", true);
         WorkOrderActor supervisor = new WorkOrderActor(SUPERVISOR_ID, "supervisor");
         String body = "{\"technician_id\":" + technicianId + "}";
-
-        fixture.clock.setInstant(ROLLBACK_NOW);
-        assertThatThrownBy(() -> fixture.transactions.inReadCommitted(() ->
-                fixture.actions.dispatch(WORK_ORDER_ID, body, supervisor, "127.0.0.1")))
-                .isInstanceOf(IllegalStateException.class);
-        fixture.assertUnchanged("pending_dispatch");
-
-        fixture.clock.setInstant(T0);
-        fixture.transactions.inReadCommitted(() ->
-                fixture.actions.dispatch(WORK_ORDER_ID, body, supervisor, "127.0.0.1"));
-        fixture.assertZeroDurationTransition("pending_dispatch", "assigned");
+        fixture.assertRollsBackThenSucceeds("pending_dispatch",
+                () -> fixture.actions.dispatch(WORK_ORDER_ID, body, supervisor, "127.0.0.1"),
+                "assigned", () -> { }, () -> { });
     }
 
     @Test
     void acceptRollsBackOnClockRollbackAndSucceedsWithZeroDurationAtSameMillisecond() {
         Fixture fixture = new Fixture("assigned", TECHNICIAN_ID, null);
         WorkOrderActor technician = new WorkOrderActor(TECHNICIAN_ID, "technician");
-
-        fixture.clock.setInstant(ROLLBACK_NOW);
-        assertThatThrownBy(() -> fixture.transactions.inReadCommitted(() ->
-                fixture.actions.accept(WORK_ORDER_ID, technician, "127.0.0.1")))
-                .isInstanceOf(IllegalStateException.class);
-        fixture.assertUnchanged("assigned");
-
-        fixture.clock.setInstant(T0);
-        fixture.transactions.inReadCommitted(() ->
-                fixture.actions.accept(WORK_ORDER_ID, technician, "127.0.0.1"));
-        fixture.assertZeroDurationTransition("assigned", "accepted");
+        fixture.assertRollsBackThenSucceeds("assigned",
+                () -> fixture.actions.accept(WORK_ORDER_ID, technician, "127.0.0.1"),
+                "accepted", () -> { }, () -> { });
     }
 
     @Test
@@ -86,21 +71,12 @@ class StatusHistoryClockGuardTest {
         Fixture fixture = new Fixture("accepted", TECHNICIAN_ID, "C");
         fixture.seedPermit("RELEASE");
         WorkOrderActor technician = new WorkOrderActor(TECHNICIAN_ID, "technician");
-
-        fixture.clock.setInstant(ROLLBACK_NOW);
-        assertThatThrownBy(() -> fixture.transactions.inReadCommitted(() ->
-                fixture.progress.start(WORK_ORDER_ID, "{\"expected_permit_version\":1}",
-                        technician, "127.0.0.1")))
-                .isInstanceOf(IllegalStateException.class);
-        fixture.assertUnchanged("accepted");
-        assertThat(fixture.repairs.allCycles()).isEmpty();
-
-        fixture.clock.setInstant(T0);
-        fixture.transactions.inReadCommitted(() ->
-                fixture.progress.start(WORK_ORDER_ID, "{\"expected_permit_version\":1}",
-                        technician, "127.0.0.1"));
-        fixture.assertZeroDurationTransition("accepted", "in_progress");
-        assertThat(fixture.repairs.allCycles()).hasSize(1);
+        fixture.assertRollsBackThenSucceeds("accepted",
+                () -> fixture.progress.start(WORK_ORDER_ID, "{\"expected_permit_version\":1}",
+                        technician, "127.0.0.1"),
+                "in_progress",
+                () -> assertThat(fixture.repairs.allCycles()).isEmpty(),
+                () -> assertThat(fixture.repairs.allCycles()).hasSize(1));
     }
 
     @Test
@@ -108,23 +84,13 @@ class StatusHistoryClockGuardTest {
         Fixture fixture = new Fixture("accepted", TECHNICIAN_ID, "C");
         fixture.seedPermit("RELEASE");
         WorkOrderActor technician = new WorkOrderActor(TECHNICIAN_ID, "technician");
-
-        fixture.clock.setInstant(ROLLBACK_NOW);
-        assertThatThrownBy(() -> fixture.transactions.inReadCommitted(() ->
-                fixture.progress.pause(WORK_ORDER_ID,
+        fixture.assertRollsBackThenSucceeds("accepted",
+                () -> fixture.progress.pause(WORK_ORDER_ID,
                         "{\"reason\":\"waiting_parts\",\"note\":\"等件\"}",
-                        technician, "127.0.0.1")))
-                .isInstanceOf(IllegalStateException.class);
-        fixture.assertUnchanged("accepted");
-        assertThat(fixture.repairs.allPauses()).isEmpty();
-
-        fixture.clock.setInstant(T0);
-        fixture.transactions.inReadCommitted(() ->
-                fixture.progress.pause(WORK_ORDER_ID,
-                        "{\"reason\":\"waiting_parts\",\"note\":\"等件\"}",
-                        technician, "127.0.0.1"));
-        fixture.assertZeroDurationTransition("accepted", "paused");
-        assertThat(fixture.repairs.allPauses()).hasSize(1);
+                        technician, "127.0.0.1"),
+                "paused",
+                () -> assertThat(fixture.repairs.allPauses()).isEmpty(),
+                () -> assertThat(fixture.repairs.allPauses()).hasSize(1));
     }
 
     @Test
@@ -136,23 +102,18 @@ class StatusHistoryClockGuardTest {
         fixture.inventory.insertStockMovement(1L, WORK_ORDER_ID, null, "issue",
                 new BigDecimal("1.00"), SUPERVISOR_ID, null, T0.minusSeconds(30));
         WorkOrderActor technician = new WorkOrderActor(TECHNICIAN_ID, "technician");
-
-        fixture.clock.setInstant(ROLLBACK_NOW);
-        assertThatThrownBy(() -> fixture.transactions.inReadCommitted(() ->
-                fixture.progress.continueRepair(WORK_ORDER_ID,
-                        "{\"expected_permit_version\":1}", technician, "127.0.0.1")))
-                .isInstanceOf(IllegalStateException.class);
-        fixture.assertUnchanged("paused");
-        assertThat(fixture.repairs.allCycles()).isEmpty();
-        assertThat(fixture.repairs.allPauses().getFirst().endedAt()).isNull();
-
-        fixture.clock.setInstant(T0);
-        fixture.transactions.inReadCommitted(() ->
-                fixture.progress.continueRepair(WORK_ORDER_ID,
-                        "{\"expected_permit_version\":1}", technician, "127.0.0.1"));
-        fixture.assertZeroDurationTransition("paused", "in_progress");
-        assertThat(fixture.repairs.allCycles()).hasSize(1);
-        assertThat(fixture.repairs.allPauses().getFirst().endedAt()).isEqualTo(T0);
+        fixture.assertRollsBackThenSucceeds("paused",
+                () -> fixture.progress.continueRepair(WORK_ORDER_ID,
+                        "{\"expected_permit_version\":1}", technician, "127.0.0.1"),
+                "in_progress",
+                () -> {
+                    assertThat(fixture.repairs.allCycles()).isEmpty();
+                    assertThat(fixture.repairs.allPauses().getFirst().endedAt()).isNull();
+                },
+                () -> {
+                    assertThat(fixture.repairs.allCycles()).hasSize(1);
+                    assertThat(fixture.repairs.allPauses().getFirst().endedAt()).isEqualTo(T0);
+                });
     }
 
     @Test
@@ -164,106 +125,69 @@ class StatusHistoryClockGuardTest {
                 new BigDecimal("1.00"), TECHNICIAN_ID, T0.minusSeconds(30),
                 T0.minusSeconds(30), T0.minusSeconds(30));
         WorkOrderActor technician = new WorkOrderActor(TECHNICIAN_ID, "technician");
-
-        fixture.clock.setInstant(ROLLBACK_NOW);
-        assertThatThrownBy(() -> fixture.transactions.inReadCommitted(() ->
-                fixture.acceptance.submitAcceptance(WORK_ORDER_ID, null, technician, "127.0.0.1")))
-                .isInstanceOf(IllegalStateException.class);
-        fixture.assertUnchanged("in_progress");
-        assertThat(fixture.repairs.findLatestCycle(WORK_ORDER_ID).orElseThrow().endedAt()).isNull();
-
-        fixture.clock.setInstant(T0);
-        fixture.transactions.inReadCommitted(() ->
-                fixture.acceptance.submitAcceptance(WORK_ORDER_ID, null, technician, "127.0.0.1"));
-        fixture.assertZeroDurationTransition("in_progress", "pending_acceptance");
-        assertThat(fixture.repairs.findLatestCycle(WORK_ORDER_ID).orElseThrow().endedAt())
-                .isEqualTo(T0);
+        fixture.assertRollsBackThenSucceeds("in_progress",
+                () -> fixture.acceptance.submitAcceptance(WORK_ORDER_ID, null, technician, "127.0.0.1"),
+                "pending_acceptance",
+                () -> assertThat(fixture.repairs.findLatestCycle(WORK_ORDER_ID).orElseThrow().endedAt())
+                        .isNull(),
+                () -> assertThat(fixture.repairs.findLatestCycle(WORK_ORDER_ID).orElseThrow().endedAt())
+                        .isEqualTo(T0));
     }
 
     @Test
     void acceptancePassedRollsBackOnClockRollbackAndSucceedsWithZeroDurationAtSameMillisecond() {
-        Fixture fixture = new Fixture("pending_acceptance", TECHNICIAN_ID, "C");
-        fixture.repairs.seedCycle(1L, WORK_ORDER_ID, 1, T0.minusSeconds(60), T0.minusSeconds(30),
-                0L, false, T0.minusSeconds(60));
+        Fixture fixture = pendingAcceptanceFixture();
         AcceptanceActor operator = new AcceptanceActor(OPERATOR_ID, "operator", "workshop_1");
-
-        fixture.clock.setInstant(ROLLBACK_NOW);
-        assertThatThrownBy(() -> fixture.transactions.inReadCommitted(() ->
-                fixture.acceptance.recordAcceptance(WORK_ORDER_ID,
-                        "{\"result\":\"passed\",\"comment\":\"通过\"}", operator, "127.0.0.1")))
-                .isInstanceOf(IllegalStateException.class);
-        fixture.assertUnchanged("pending_acceptance");
-        assertThat(fixture.repairs.allAcceptanceRecords()).isEmpty();
-
-        fixture.clock.setInstant(T0);
-        fixture.transactions.inReadCommitted(() ->
-                fixture.acceptance.recordAcceptance(WORK_ORDER_ID,
-                        "{\"result\":\"passed\",\"comment\":\"通过\"}", operator, "127.0.0.1"));
-        fixture.assertZeroDurationTransition("pending_acceptance", "pending_close");
-        assertThat(fixture.repairs.allAcceptanceRecords()).hasSize(1);
+        fixture.assertRollsBackThenSucceeds("pending_acceptance",
+                () -> fixture.acceptance.recordAcceptance(WORK_ORDER_ID,
+                        "{\"result\":\"passed\",\"comment\":\"通过\"}", operator, "127.0.0.1"),
+                "pending_close",
+                () -> assertThat(fixture.repairs.allAcceptanceRecords()).isEmpty(),
+                () -> assertThat(fixture.repairs.allAcceptanceRecords()).hasSize(1));
     }
 
     @Test
     void acceptanceRejectedRollsBackOnClockRollbackAndSucceedsWithZeroDurationAtSameMillisecond() {
-        Fixture fixture = new Fixture("pending_acceptance", TECHNICIAN_ID, "C");
-        fixture.repairs.seedCycle(1L, WORK_ORDER_ID, 1, T0.minusSeconds(60), T0.minusSeconds(30),
-                0L, false, T0.minusSeconds(60));
+        Fixture fixture = pendingAcceptanceFixture();
         AcceptanceActor operator = new AcceptanceActor(OPERATOR_ID, "operator", "workshop_1");
-
-        fixture.clock.setInstant(ROLLBACK_NOW);
-        assertThatThrownBy(() -> fixture.transactions.inReadCommitted(() ->
-                fixture.acceptance.recordAcceptance(WORK_ORDER_ID,
-                        "{\"result\":\"rejected\",\"rework_reason\":\"返工\"}",
-                        operator, "127.0.0.1")))
-                .isInstanceOf(IllegalStateException.class);
-        fixture.assertUnchanged("pending_acceptance");
-        assertThat(fixture.repairs.allAcceptanceRecords()).isEmpty();
-        assertThat(fixture.permits.allPermits()).isEmpty();
-
-        fixture.clock.setInstant(T0);
-        fixture.transactions.inReadCommitted(() ->
-                fixture.acceptance.recordAcceptance(WORK_ORDER_ID,
-                        "{\"result\":\"rejected\",\"rework_reason\":\"返工\"}",
-                        operator, "127.0.0.1"));
-        fixture.assertZeroDurationTransition("pending_acceptance", "returned");
-        assertThat(fixture.repairs.allAcceptanceRecords()).hasSize(1);
-        assertThat(fixture.permits.allPermits()).hasSize(1);
+        fixture.assertRollsBackThenSucceeds("pending_acceptance",
+                () -> fixture.acceptance.recordAcceptance(WORK_ORDER_ID,
+                        "{\"result\":\"rejected\",\"rework_reason\":\"返工\"}", operator, "127.0.0.1"),
+                "returned",
+                () -> {
+                    assertThat(fixture.repairs.allAcceptanceRecords()).isEmpty();
+                    assertThat(fixture.permits.allPermits()).isEmpty();
+                },
+                () -> {
+                    assertThat(fixture.repairs.allAcceptanceRecords()).hasSize(1);
+                    assertThat(fixture.permits.allPermits()).hasSize(1);
+                });
     }
 
     @Test
     void closeRollsBackOnClockRollbackAndSucceedsWithZeroDurationAtSameMillisecond() {
         Fixture fixture = new Fixture("pending_close", TECHNICIAN_ID, "C");
         WorkOrderActor supervisor = new WorkOrderActor(SUPERVISOR_ID, "supervisor");
-
-        fixture.clock.setInstant(ROLLBACK_NOW);
-        assertThatThrownBy(() -> fixture.transactions.inReadCommitted(() ->
-                fixture.acceptance.close(WORK_ORDER_ID, null, supervisor, "127.0.0.1")))
-                .isInstanceOf(IllegalStateException.class);
-        fixture.assertUnchanged("pending_close");
-
-        fixture.clock.setInstant(T0);
-        fixture.transactions.inReadCommitted(() ->
-                fixture.acceptance.close(WORK_ORDER_ID, null, supervisor, "127.0.0.1"));
-        fixture.assertZeroDurationTransition("pending_close", "completed");
+        fixture.assertRollsBackThenSucceeds("pending_close",
+                () -> fixture.acceptance.close(WORK_ORDER_ID, null, supervisor, "127.0.0.1"),
+                "completed", () -> { }, () -> { });
     }
 
     @Test
     void cancelRollsBackOnClockRollbackAndSucceedsWithZeroDurationAtSameMillisecond() {
         Fixture fixture = new Fixture("accepted", TECHNICIAN_ID, "C");
         WorkOrderActor supervisor = new WorkOrderActor(SUPERVISOR_ID, "supervisor");
+        fixture.assertRollsBackThenSucceeds("accepted",
+                () -> fixture.cancel.cancel(WORK_ORDER_ID, "{\"reason\":\"取消\"}",
+                        supervisor, "127.0.0.1"),
+                "cancelled", () -> { }, () -> { });
+    }
 
-        fixture.clock.setInstant(ROLLBACK_NOW);
-        assertThatThrownBy(() -> fixture.transactions.inReadCommitted(() ->
-                fixture.cancel.cancel(WORK_ORDER_ID, "{\"reason\":\"取消\"}",
-                        supervisor, "127.0.0.1")))
-                .isInstanceOf(IllegalStateException.class);
-        fixture.assertUnchanged("accepted");
-
-        fixture.clock.setInstant(T0);
-        fixture.transactions.inReadCommitted(() ->
-                fixture.cancel.cancel(WORK_ORDER_ID, "{\"reason\":\"取消\"}",
-                        supervisor, "127.0.0.1"));
-        fixture.assertZeroDurationTransition("accepted", "cancelled");
+    private static Fixture pendingAcceptanceFixture() {
+        Fixture fixture = new Fixture("pending_acceptance", TECHNICIAN_ID, "C");
+        fixture.repairs.seedCycle(1L, WORK_ORDER_ID, 1, T0.minusSeconds(60), T0.minusSeconds(30),
+                0L, false, T0.minusSeconds(60));
+        return fixture;
     }
 
     private static final class Fixture {
@@ -309,6 +233,20 @@ class StatusHistoryClockGuardTest {
 
         private void seedPermit(String result) {
             permits.insertPermit(WORK_ORDER_ID, 1, "simplified", result, T0, SUPERVISOR_ID, T0);
+        }
+
+        private void assertRollsBackThenSucceeds(String currentStatus, Supplier<Object> action,
+                                                 String targetStatus, Runnable rollbackAssertions,
+                                                 Runnable successAssertions) {
+            clock.setInstant(ROLLBACK_NOW);
+            assertThatThrownBy(() -> transactions.inReadCommitted(action))
+                    .isInstanceOf(IllegalStateException.class);
+            assertUnchanged(currentStatus);
+            rollbackAssertions.run();
+            clock.setInstant(T0);
+            transactions.inReadCommitted(action);
+            assertZeroDurationTransition(currentStatus, targetStatus);
+            successAssertions.run();
         }
 
         private void assertUnchanged(String status) {

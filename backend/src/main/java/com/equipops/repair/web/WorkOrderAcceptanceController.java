@@ -26,6 +26,7 @@ import com.equipops.shared.idempotency.IdempotencyKeys;
 import com.equipops.shared.idempotency.IdempotencyRequest;
 import com.equipops.shared.idempotency.IdempotencyResult;
 import com.equipops.shared.idempotency.IdempotentCommandExecutor;
+import com.equipops.shared.web.IdempotentResponses;
 import com.equipops.shared.web.StrictRequestBody;
 import com.equipops.workorder.InvalidTransitionException;
 import com.equipops.workorder.WorkOrderActionService;
@@ -80,7 +81,7 @@ public class WorkOrderAcceptanceController {
                                 workOrderAcceptanceService.submitAcceptance(workOrderId, rawBody, actor, ip);
                         return new CommandResult<>(200, SubmitAcceptanceResponse.from(outcome));
                     });
-            return toResponse(result);
+            return IdempotentResponses.toResponse(result);
         } catch (InvalidTransitionException exception) {
             workOrderActionService.recordTransitionRejected(exception, actor, ip);
             throw exception;
@@ -114,7 +115,7 @@ public class WorkOrderAcceptanceController {
                                 workOrderAcceptanceService.recordAcceptance(workOrderId, rawBody, actor, ip);
                         return new CommandResult<>(200, AcceptanceResponse.from(outcome));
                     });
-            return toResponse(result);
+            return IdempotentResponses.toResponse(result);
         } catch (InvalidTransitionException exception) {
             workOrderActionService.recordTransitionRejected(exception, transitionActor, ip);
             throw exception;
@@ -147,16 +148,10 @@ public class WorkOrderAcceptanceController {
                                 workOrderAcceptanceService.close(workOrderId, rawBody, actor, ip);
                         return new CommandResult<>(200, CloseWorkOrderResponse.from(outcome));
                     });
-            return toResponse(result);
+            return IdempotentResponses.toResponse(result);
         } catch (InvalidTransitionException exception) {
             workOrderActionService.recordTransitionRejected(exception, actor, ip);
             throw exception;
         }
-    }
-
-    private static <T> ResponseEntity<T> toResponse(IdempotencyResult<T> result) {
-        ResponseEntity.BodyBuilder builder = ResponseEntity.status(result.status());
-        result.headers().forEach(builder::header);
-        return builder.body(result.body());
     }
 }

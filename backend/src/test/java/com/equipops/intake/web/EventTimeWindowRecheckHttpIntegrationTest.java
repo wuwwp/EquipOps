@@ -2,9 +2,6 @@ package com.equipops.intake.web;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
-import java.net.URI;
-import java.net.http.HttpClient;
-import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.time.Instant;
 import java.time.LocalDate;
@@ -20,14 +17,12 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
-import java.util.concurrent.atomic.AtomicInteger;
 
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.context.TestConfiguration;
-import org.springframework.boot.test.web.server.LocalServerPort;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Import;
 import org.springframework.context.annotation.Primary;
@@ -37,8 +32,8 @@ import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import com.equipops.catalog.CatalogRepository.EquipmentRecord;
 import com.equipops.catalog.CatalogRepository.FaultTypeDetailRecord;
 import com.equipops.downtime.DowntimeRepository.NewDowntime;
-import com.equipops.shared.security.JwtTokenService;
 import com.equipops.shared.security.Role;
+import com.equipops.testsupport.HttpTestSupport;
 import com.equipops.testsupport.InMemoryCatalogRepository;
 import com.equipops.testsupport.InMemoryDowntimeRepository;
 import com.equipops.testsupport.InMemoryIdempotencyStore;
@@ -50,8 +45,6 @@ import com.equipops.testsupport.RecordingAuditRecorder;
 import com.equipops.testsupport.TestTransactionRunner;
 import com.equipops.workorder.WorkOrderRepository.WorkOrderRecord;
 
-import tools.jackson.databind.json.JsonMapper;
-
 @SpringBootTest(
         webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT,
         properties = {
@@ -62,18 +55,13 @@ import tools.jackson.databind.json.JsonMapper;
                 "ALARM_API_KEY=test-event-window-alarm-key"
         })
 @Import(EventTimeWindowRecheckHttpIntegrationTest.TestConfig.class)
-class EventTimeWindowRecheckHttpIntegrationTest {
+class EventTimeWindowRecheckHttpIntegrationTest extends HttpTestSupport {
 
     private static final Instant T0 = Instant.parse("2026-12-17T01:00:00Z");
     private static final String EXACT_24H_UTC = "2026-12-16T01:00:00Z";
     private static final String EXACT_24H_OFFSET = "2026-12-16T09:00:00+08:00";
     private static final String ALARM_KEY = "test-event-window-alarm-key";
 
-    @LocalServerPort
-    private int port;
-
-    private final HttpClient httpClient = HttpClient.newHttpClient();
-    private final AtomicInteger keySequence = new AtomicInteger();
     private final ExecutorService executor = Executors.newSingleThreadExecutor();
 
     @Autowired
@@ -100,12 +88,6 @@ class EventTimeWindowRecheckHttpIntegrationTest {
     @Autowired
     private InMemoryIdempotencyStore idempotencyStore;
 
-    @Autowired
-    private JwtTokenService jwtTokenService;
-
-    @Autowired
-    private JsonMapper jsonMapper;
-
     @MockitoBean
     private JdbcTemplate jdbcTemplate;
 
@@ -131,10 +113,8 @@ class EventTimeWindowRecheckHttpIntegrationTest {
                 "operator1", "演示操作工", "DemoPass123", Role.OPERATOR, "workshop_1", true);
         supervisorId = userRepository.addUser(
                 "supervisor1", "演示维修主管", "DemoPass123", Role.SUPERVISOR, null, true);
-        operatorToken = jwtTokenService.issue(
-                operatorId, "operator1", Role.OPERATOR.code(), "workshop_1").value();
-        supervisorToken = jwtTokenService.issue(
-                supervisorId, "supervisor1", Role.SUPERVISOR.code(), null).value();
+        operatorToken = token(operatorId, "operator1", Role.OPERATOR, "workshop_1");
+        supervisorToken = token(supervisorId, "supervisor1", Role.SUPERVISOR, null);
         catalogRepository.addFaultType(new FaultTypeDetailRecord(
                 "overheat", "排气温度高", "urgent", "air_compressor",
                 List.of("E057", "高温", "排气温度高")), true);
@@ -151,23 +131,16 @@ class EventTimeWindowRecheckHttpIntegrationTest {
     void manualReportRechecksWindowAfterLockForNewAndExistingDowntimeBranches() throws Exception {
         HttpResponse<String> newExact = postManual("manual-new-exact",
                 manualBody(100L, EXACT_24H_UTC, true), operatorToken);
-        assertThat(newExact.statusCode()).isEqualTo(201);
-        assertThat(downtimeRepository.downtimes()).hasSize(1);
-        assertThat(downtimeRepository.downtimes().getFirst().startedAt())
-                .isEqualTo(Instant.parse(EXACT_24H_UTC));
+        assertStatus(newExact, 201);
+        assertNewDowntimeStartedAt(Instant.parse(EXACT_24H_UTC));
         assertThat(intakeRepository.equipmentEvents().getFirst().event().occurredAt())
                 .isEqualTo(Instant.parse(EXACT_24H_UTC));
 
         long existingDowntimeId = seedActiveDowntime(101L, T0);
         HttpResponse<String> mergeExact = postManual("manual-merge-exact",
                 manualBody(101L, EXACT_24H_UTC, false), operatorToken);
-        assertThat(mergeExact.statusCode()).isEqualTo(201);
-        assertThat(downtimeById(existingDowntimeId).startedAt())
-                .isEqualTo(Instant.parse(EXACT_24H_UTC));
-        assertThat(downtimeRepository.links().stream()
-                .filter(link -> link.downtimeId() == existingDowntimeId))
-                .singleElement()
-                .satisfies(link -> assertThat(link.relationType()).isEqualTo("linked"));
+        assertStatus(mergeExact, 201);
+        assertLinkedDowntimeStartedAt(existingDowntimeId, Instant.parse(EXACT_24H_UTC));
 
         Counts newBranchBefore = counts();
         catalogRepository.arm(102L, null);
@@ -188,38 +161,35 @@ class EventTimeWindowRecheckHttpIntegrationTest {
     @Test
     void integrationAlarmRechecksWindowAfterLockForNewAndExistingDowntimeBranches() throws Exception {
         String equipmentCode100 = catalogRepository.findEquipmentById(100L).orElseThrow().assetCode();
-        HttpResponse<String> newExact = postAlarm(
-                alarmBody(equipmentCode100, UUID.randomUUID().toString(), EXACT_24H_OFFSET, true));
-        assertThat(newExact.statusCode()).isEqualTo(201);
-        assertThat(downtimeRepository.downtimes()).hasSize(1);
-        assertThat(downtimeRepository.downtimes().getFirst().startedAt())
-                .isEqualTo(Instant.parse(EXACT_24H_UTC));
+        HttpResponse<String> newExact = postAlarm(ALARM_KEY,
+                alarmBody(equipmentCode100, UUID.randomUUID().toString(), EXACT_24H_OFFSET, true),
+                Map.of());
+        assertStatus(newExact, 201);
+        assertNewDowntimeStartedAt(Instant.parse(EXACT_24H_UTC));
 
         long existingDowntimeId = seedActiveDowntime(101L, T0);
         String equipmentCode101 = catalogRepository.findEquipmentById(101L).orElseThrow().assetCode();
-        HttpResponse<String> mergeExact = postAlarm(
-                alarmBody(equipmentCode101, UUID.randomUUID().toString(), EXACT_24H_OFFSET, false));
-        assertThat(mergeExact.statusCode()).isEqualTo(201);
-        assertThat(downtimeById(existingDowntimeId).startedAt())
-                .isEqualTo(Instant.parse(EXACT_24H_UTC));
-        assertThat(downtimeRepository.links().stream()
-                .filter(link -> link.downtimeId() == existingDowntimeId))
-                .singleElement()
-                .satisfies(link -> assertThat(link.relationType()).isEqualTo("linked"));
+        HttpResponse<String> mergeExact = postAlarm(ALARM_KEY,
+                alarmBody(equipmentCode101, UUID.randomUUID().toString(), EXACT_24H_OFFSET, false),
+                Map.of());
+        assertStatus(mergeExact, 201);
+        assertLinkedDowntimeStartedAt(existingDowntimeId, Instant.parse(EXACT_24H_UTC));
 
         String equipmentCode102 = catalogRepository.findEquipmentById(102L).orElseThrow().assetCode();
         Counts newBranchBefore = counts();
         catalogRepository.arm(102L, equipmentCode102);
-        HttpResponse<String> newOutOfWindow = sendGated(() -> postAlarm(
-                alarmBody(equipmentCode102, UUID.randomUUID().toString(), EXACT_24H_OFFSET, true)));
+        HttpResponse<String> newOutOfWindow = sendGated(() -> postAlarm(ALARM_KEY,
+                alarmBody(equipmentCode102, UUID.randomUUID().toString(), EXACT_24H_OFFSET, true),
+                Map.of()));
         assertOutOfWindow(newOutOfWindow, newBranchBefore);
 
         long existingForLate = seedActiveDowntime(103L, T0);
         String equipmentCode103 = catalogRepository.findEquipmentById(103L).orElseThrow().assetCode();
         Counts mergeBranchBefore = counts();
         catalogRepository.arm(103L, equipmentCode103);
-        HttpResponse<String> mergeOutOfWindow = sendGated(() -> postAlarm(
-                alarmBody(equipmentCode103, UUID.randomUUID().toString(), EXACT_24H_OFFSET, false)));
+        HttpResponse<String> mergeOutOfWindow = sendGated(() -> postAlarm(ALARM_KEY,
+                alarmBody(equipmentCode103, UUID.randomUUID().toString(), EXACT_24H_OFFSET, false),
+                Map.of()));
         assertOutOfWindow(mergeOutOfWindow, mergeBranchBefore);
         assertThat(downtimeById(existingForLate).startedAt()).isEqualTo(T0);
     }
@@ -227,21 +197,14 @@ class EventTimeWindowRecheckHttpIntegrationTest {
     @Test
     void simulatedAlarmRechecksWindowAfterLockForNewAndExistingDowntimeBranches() throws Exception {
         HttpResponse<String> newExact = postSimulated(100L, EXACT_24H_OFFSET, true, "sim-new-exact");
-        assertThat(newExact.statusCode()).isEqualTo(201);
-        assertThat(downtimeRepository.downtimes()).hasSize(1);
-        assertThat(downtimeRepository.downtimes().getFirst().startedAt())
-                .isEqualTo(Instant.parse(EXACT_24H_UTC));
+        assertStatus(newExact, 201);
+        assertNewDowntimeStartedAt(Instant.parse(EXACT_24H_UTC));
 
         long existingDowntimeId = seedActiveDowntime(101L, T0);
         HttpResponse<String> mergeExact = postSimulated(
                 101L, EXACT_24H_OFFSET, false, "sim-merge-exact");
-        assertThat(mergeExact.statusCode()).isEqualTo(201);
-        assertThat(downtimeById(existingDowntimeId).startedAt())
-                .isEqualTo(Instant.parse(EXACT_24H_UTC));
-        assertThat(downtimeRepository.links().stream()
-                .filter(link -> link.downtimeId() == existingDowntimeId))
-                .singleElement()
-                .satisfies(link -> assertThat(link.relationType()).isEqualTo("linked"));
+        assertStatus(mergeExact, 201);
+        assertLinkedDowntimeStartedAt(existingDowntimeId, Instant.parse(EXACT_24H_UTC));
 
         Counts newBranchBefore = counts();
         catalogRepository.arm(102L, null);
@@ -278,8 +241,9 @@ class EventTimeWindowRecheckHttpIntegrationTest {
         String equipmentCode103 = catalogRepository.findEquipmentById(103L).orElseThrow().assetCode();
         Counts alarmBefore = counts();
         workOrderRepository.arm(103L, "overheat");
-        HttpResponse<String> alarmOutOfWindow = sendWorkOrderGated(() -> postAlarm(
-                alarmBody(equipmentCode103, UUID.randomUUID().toString(), EXACT_24H_OFFSET, false)));
+        HttpResponse<String> alarmOutOfWindow = sendWorkOrderGated(() -> postAlarm(ALARM_KEY,
+                alarmBody(equipmentCode103, UUID.randomUUID().toString(), EXACT_24H_OFFSET, false),
+                Map.of()));
         assertOutOfWindow(alarmOutOfWindow, alarmBefore);
 
         Counts simulatedBefore = counts();
@@ -296,7 +260,7 @@ class EventTimeWindowRecheckHttpIntegrationTest {
         Instant finalNow = T0.plusSeconds(2);
         HttpResponse<String> response = sendWorkOrderGatedAt(finalNow, () ->
                 postManual("manual-default-final-now", manualBody(102L, null, true), operatorToken));
-        assertThat(response.statusCode()).isEqualTo(201);
+        assertStatus(response, 201);
         assertThat(intakeRepository.equipmentEvents().getFirst().event().occurredAt())
                 .isEqualTo(finalNow);
         assertThat(intakeRepository.equipmentEvents().getFirst().event().receivedAt())
@@ -304,6 +268,23 @@ class EventTimeWindowRecheckHttpIntegrationTest {
         assertThat(intakeRepository.sourceEvents().getFirst().eventTime()).isEqualTo(finalNow);
         assertThat(downtimeRepository.downtimes()).singleElement()
                 .satisfies(downtime -> assertThat(downtime.startedAt()).isEqualTo(finalNow));
+    }
+
+    private static void assertStatus(HttpResponse<String> response, int status) {
+        assertThat(response.statusCode()).isEqualTo(status);
+    }
+
+    private void assertNewDowntimeStartedAt(Instant expected) {
+        assertThat(downtimeRepository.downtimes()).hasSize(1);
+        assertThat(downtimeRepository.downtimes().getFirst().startedAt()).isEqualTo(expected);
+    }
+
+    private void assertLinkedDowntimeStartedAt(long downtimeId, Instant expected) {
+        assertThat(downtimeById(downtimeId).startedAt()).isEqualTo(expected);
+        assertThat(downtimeRepository.links().stream()
+                .filter(link -> link.downtimeId() == downtimeId))
+                .singleElement()
+                .satisfies(link -> assertThat(link.relationType()).isEqualTo("linked"));
     }
 
     private HttpResponse<String> sendWorkOrderGated(Callable<HttpResponse<String>> request) throws Exception {
@@ -322,10 +303,8 @@ class EventTimeWindowRecheckHttpIntegrationTest {
         return response;
     }
 
-    private void assertOutOfWindow(HttpResponse<String> response, Counts before) throws Exception {
-        assertThat(response.statusCode()).isEqualTo(400);
-        Map<String, Object> body = jsonMapper.readValue(response.body(), Map.class);
-        assertThat(body.get("code")).isEqualTo("EVENT_TIME_OUT_OF_RANGE");
+    private void assertOutOfWindow(HttpResponse<String> response, Counts before) {
+        assertError(response, 400, "EVENT_TIME_OUT_OF_RANGE");
         Counts after = counts();
         assertThat(after.orders()).isEqualTo(before.orders());
         assertThat(after.equipmentEvents()).isEqualTo(before.equipmentEvents());
@@ -414,41 +393,13 @@ class EventTimeWindowRecheckHttpIntegrationTest {
     }
 
     private HttpResponse<String> postManual(String keyPrefix, String body, String token) throws Exception {
-        HttpRequest request = HttpRequest.newBuilder(
-                        URI.create("http://localhost:" + port + "/api/work-orders"))
-                .header("Content-Type", "application/json")
-                .header("Idempotency-Key", nextKey(keyPrefix))
-                .header("Authorization", "Bearer " + token)
-                .POST(HttpRequest.BodyPublishers.ofString(body))
-                .build();
-        return httpClient.send(request, HttpResponse.BodyHandlers.ofString());
-    }
-
-    private HttpResponse<String> postAlarm(String body) throws Exception {
-        HttpRequest request = HttpRequest.newBuilder(
-                        URI.create("http://localhost:" + port + "/api/integrations/alarms"))
-                .header("Content-Type", "application/json")
-                .header("X-Alarm-Key", ALARM_KEY)
-                .POST(HttpRequest.BodyPublishers.ofString(body))
-                .build();
-        return httpClient.send(request, HttpResponse.BodyHandlers.ofString());
+        return postJson("/api/work-orders", body, token, nextKey(keyPrefix), Map.of());
     }
 
     private HttpResponse<String> postSimulated(long equipmentId, String occurredAt,
                                                boolean isDowntime, String keyPrefix) throws Exception {
-        HttpRequest request = HttpRequest.newBuilder(
-                        URI.create("http://localhost:" + port + "/api/equipment/" + equipmentId
-                                + "/simulated-alarms"))
-                .header("Content-Type", "application/json")
-                .header("Idempotency-Key", keyPrefix)
-                .header("Authorization", "Bearer " + supervisorToken)
-                .POST(HttpRequest.BodyPublishers.ofString(simulatedBody(occurredAt, isDowntime)))
-                .build();
-        return httpClient.send(request, HttpResponse.BodyHandlers.ofString());
-    }
-
-    private String nextKey(String prefix) {
-        return prefix + "-" + String.format("%04d", keySequence.incrementAndGet());
+        return postJson("/api/equipment/" + equipmentId + "/simulated-alarms",
+                simulatedBody(occurredAt, isDowntime), supervisorToken, keyPrefix, Map.of());
     }
 
     private record Counts(int orders, int equipmentEvents, int sourceEvents, int downtimes,

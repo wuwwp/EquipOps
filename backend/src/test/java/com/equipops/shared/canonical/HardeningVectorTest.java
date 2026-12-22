@@ -62,32 +62,20 @@ class HardeningVectorTest {
             assertThatThrownBy(() -> CanonicalJson.canonicalize(invalid))
                     .as(invalid)
                     .isInstanceOfSatisfying(CanonicalizationException.class,
-                            exception -> assertThat(exception.kind()).isEqualTo(
-                                    CanonicalizationException.ErrorKind.INVALID_ENCODING));
+                            exception -> assertThat(exception.kind())
+                                    .isEqualTo(CanonicalizationException.ErrorKind.INVALID_ENCODING));
         }
 
-        assertThatThrownBy(() -> HashService.payloadHash("{\"s\":\"" + LONE_HIGH + "\"}"))
-                .isInstanceOfSatisfying(CanonicalizationException.class,
-                        exception -> assertThat(exception.kind())
-                                .isEqualTo(CanonicalizationException.ErrorKind.INVALID_ENCODING));
+        assertInvalidEncoding(() -> HashService.payloadHash("{\"s\":\"" + LONE_HIGH + "\"}"));
         assertThat(HashService.payloadHash("{\"s\":\"?\"}"))
                 .isNotEqualTo(HashService.payloadHash("{\"s\":\"" + EMOJI + "\"}"));
     }
 
     @Test
     void normalizeTextRejectsLoneSurrogatesInsteadOfReplacingWithQuestionMark() {
-        assertThatThrownBy(() -> HashService.normalizeText("a" + LONE_HIGH))
-                .isInstanceOfSatisfying(CanonicalizationException.class,
-                        exception -> assertThat(exception.kind())
-                                .isEqualTo(CanonicalizationException.ErrorKind.INVALID_ENCODING));
-        assertThatThrownBy(() -> HashService.textHash(LONE_HIGH))
-                .isInstanceOfSatisfying(CanonicalizationException.class,
-                        exception -> assertThat(exception.kind())
-                                .isEqualTo(CanonicalizationException.ErrorKind.INVALID_ENCODING));
-        assertThatThrownBy(() -> HashService.responseHash("a" + LONE_HIGH))
-                .isInstanceOfSatisfying(CanonicalizationException.class,
-                        exception -> assertThat(exception.kind())
-                                .isEqualTo(CanonicalizationException.ErrorKind.INVALID_ENCODING));
+        assertInvalidEncoding(() -> HashService.normalizeText("a" + LONE_HIGH));
+        assertInvalidEncoding(() -> HashService.textHash(LONE_HIGH));
+        assertInvalidEncoding(() -> HashService.responseHash("a" + LONE_HIGH));
         assertThat(HashService.normalizeText(" \uFFFD? ")).isEqualTo("\uFFFD?");
         assertThat(HashService.textHash("?"))
                 .isEqualTo("8a8de823d5ed3e12746a62ef169bcf372be0ca44f0a1236abc35df05d96928e1");
@@ -103,6 +91,13 @@ class HardeningVectorTest {
                             exception -> assertThat(exception.kind())
                                     .isEqualTo(CanonicalizationException.ErrorKind.INVALID_QUERY_ENCODING));
         }
+    }
+
+    private static void assertInvalidEncoding(Runnable action) {
+        assertThatThrownBy(action::run)
+                .isInstanceOfSatisfying(CanonicalizationException.class,
+                        exception -> assertThat(exception.kind())
+                                .isEqualTo(CanonicalizationException.ErrorKind.INVALID_ENCODING));
     }
 
     private static String computeHash(JsonNode vector) {

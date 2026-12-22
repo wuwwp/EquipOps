@@ -3,9 +3,6 @@ package com.equipops.workorder.web;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import java.math.BigDecimal;
-import java.net.URI;
-import java.net.http.HttpClient;
-import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.time.Duration;
 import java.time.Instant;
@@ -17,34 +14,20 @@ import java.util.Set;
 
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
-import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
-import org.springframework.boot.test.web.server.LocalServerPort;
 import org.springframework.context.annotation.Import;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 
 import com.equipops.catalog.CatalogRepository.EquipmentRecord;
-import com.equipops.catalog.CatalogRepository.FaultTypeDetailRecord;
 import com.equipops.intake.IntakeRepository.NewEquipmentEvent;
 import com.equipops.intake.IntakeRepository.NewSourceEvent;
 import com.equipops.permit.PermitRepository.NewPermitCheck;
-import com.equipops.shared.security.JwtTokenService;
 import com.equipops.shared.security.Role;
-import com.equipops.testsupport.InMemoryCatalogRepository;
-import com.equipops.testsupport.InMemoryIntakeRepository;
-import com.equipops.testsupport.InMemoryInventoryRepository;
-import com.equipops.testsupport.InMemoryPermitRepository;
-import com.equipops.testsupport.InMemoryRepairRepository;
-import com.equipops.testsupport.InMemoryUserRepository;
-import com.equipops.testsupport.InMemoryWorkOrderRepository;
-import com.equipops.testsupport.MutableClock;
+import com.equipops.testsupport.InMemoryHttpTestSupport;
 import com.equipops.testsupport.OpenApiSchemaValidator;
 import com.equipops.testsupport.QueryIntegrationTestConfig;
-import com.equipops.testsupport.RecordingAuditRecorder;
 import com.equipops.workorder.WorkOrderRepository.WorkOrderRecord;
-
-import tools.jackson.databind.json.JsonMapper;
 
 @SpringBootTest(
         webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT,
@@ -55,9 +38,8 @@ import tools.jackson.databind.json.JsonMapper;
                 "JWT_SECRET=test-query-jwt-secret-at-least-32-bytes-long"
         })
 @Import(QueryIntegrationTestConfig.class)
-class WorkOrderQueryHttpIntegrationTest {
+class WorkOrderQueryHttpIntegrationTest extends InMemoryHttpTestSupport {
 
-    private static final Instant T0 = Instant.parse("2026-12-17T01:00:00Z");
     private static final Instant T1 = T0.plus(Duration.ofMinutes(5));
     private static final Instant T2 = T0.plus(Duration.ofMinutes(10));
     private static final Instant T3 = T0.plus(Duration.ofMinutes(15));
@@ -126,44 +108,6 @@ class WorkOrderQueryHttpIntegrationTest {
             "id", "part_id", "work_order_id", "reservation_id", "type", "quantity", "operator_id",
             "note", "created_at");
 
-    @LocalServerPort
-    private int port;
-
-    private final HttpClient httpClient = HttpClient.newHttpClient();
-
-    @Autowired
-    private MutableClock clock;
-
-    @Autowired
-    private InMemoryCatalogRepository catalogRepository;
-
-    @Autowired
-    private InMemoryUserRepository userRepository;
-
-    @Autowired
-    private InMemoryWorkOrderRepository workOrderRepository;
-
-    @Autowired
-    private InMemoryIntakeRepository intakeRepository;
-
-    @Autowired
-    private InMemoryPermitRepository permitRepository;
-
-    @Autowired
-    private InMemoryRepairRepository repairRepository;
-
-    @Autowired
-    private InMemoryInventoryRepository inventoryRepository;
-
-    @Autowired
-    private RecordingAuditRecorder auditRecorder;
-
-    @Autowired
-    private JwtTokenService jwtTokenService;
-
-    @Autowired
-    private JsonMapper jsonMapper;
-
     @MockitoBean
     private JdbcTemplate jdbcTemplate;
 
@@ -181,29 +125,13 @@ class WorkOrderQueryHttpIntegrationTest {
     private String storekeeperToken;
 
     @BeforeEach
-    void resetData() {
-        clock.setInstant(T0);
-        catalogRepository.clear();
-        userRepository.clear();
-        workOrderRepository.clear();
-        intakeRepository.clear();
-        permitRepository.clear();
-        repairRepository.clear();
-        inventoryRepository.clear();
-        auditRecorder.clear();
-
-        operator1Id = userRepository.addUser(
-                "operator1", "一车间操作工", "DemoPass123", Role.OPERATOR, "workshop_1", true);
-        operator2Id = userRepository.addUser(
-                "operator2", "二车间操作工", "DemoPass123", Role.OPERATOR, "workshop_2", true);
-        technician1Id = userRepository.addUser(
-                "technician1", "维修工甲", "DemoPass123", Role.TECHNICIAN, "workshop_1", true);
-        technician2Id = userRepository.addUser(
-                "technician2", "维修工乙", "DemoPass123", Role.TECHNICIAN, "workshop_1", true);
-        supervisorId = userRepository.addUser(
-                "supervisor1", "维修主管", "DemoPass123", Role.SUPERVISOR, null, true);
-        storekeeperId = userRepository.addUser(
-                "storekeeper1", "备件员", "DemoPass123", Role.STOREKEEPER, null, true);
+    void seedFixtures() {
+        operator1Id = addUser("operator1", "一车间操作工", Role.OPERATOR, "workshop_1");
+        operator2Id = addUser("operator2", "二车间操作工", Role.OPERATOR, "workshop_2");
+        technician1Id = addUser("technician1", "维修工甲", Role.TECHNICIAN, "workshop_1");
+        technician2Id = addUser("technician2", "维修工乙", Role.TECHNICIAN, "workshop_1");
+        supervisorId = addUser("supervisor1", "维修主管", Role.SUPERVISOR, null);
+        storekeeperId = addUser("storekeeper1", "备件员", Role.STOREKEEPER, null);
         operator1Token = token(operator1Id, "operator1", Role.OPERATOR, "workshop_1");
         operator2Token = token(operator2Id, "operator2", Role.OPERATOR, "workshop_2");
         technician1Token = token(technician1Id, "technician1", Role.TECHNICIAN, "workshop_1");
@@ -214,14 +142,10 @@ class WorkOrderQueryHttpIntegrationTest {
         catalogRepository.addEquipment(equipment(EQUIPMENT_W1_A, "CP-01-001", "1号空压机", "workshop_1", "A"));
         catalogRepository.addEquipment(equipment(EQUIPMENT_W2_B, "CP-02-001", "二车间1号空压机", "workshop_2", "B"));
         catalogRepository.addEquipment(equipment(EQUIPMENT_W1_C, "CP-01-003", "3号空压机", "workshop_1", "C"));
-        catalogRepository.addFaultType(new FaultTypeDetailRecord(
-                "overheat", "排气温度高", "urgent", "air_compressor", List.of("E057", "高温")), true);
-        catalogRepository.addFaultType(new FaultTypeDetailRecord(
-                "noise", "异常噪声", "medium", "air_compressor", List.of("E034", "异响")), true);
-        catalogRepository.addFaultType(new FaultTypeDetailRecord(
-                "oil_leak", "润滑油泄漏", "high", "air_compressor", List.of("E045", "漏油")), true);
-        catalogRepository.addFaultType(new FaultTypeDetailRecord(
-                "low_pressure", "排气压力低", "high", "air_compressor", List.of("E021", "低压")), true);
+        catalogRepository.addFaultType(faultType("overheat", "排气温度高", "urgent", "E057", "高温"), true);
+        catalogRepository.addFaultType(faultType("noise", "异常噪声", "medium", "E034", "异响"), true);
+        catalogRepository.addFaultType(faultType("oil_leak", "润滑油泄漏", "high", "E045", "漏油"), true);
+        catalogRepository.addFaultType(faultType("low_pressure", "排气压力低", "high", "E021", "低压"), true);
 
         seedOrders();
         seedDetailBlocks();
@@ -231,108 +155,68 @@ class WorkOrderQueryHttpIntegrationTest {
     @Test
     void listAppliesDefaultSortingPaginationAndRoleScopesWithSchemaValidation() throws Exception {
         HttpResponse<String> supervisorAll = get("/api/work-orders", supervisorToken);
-        assertThat(supervisorAll.statusCode()).isEqualTo(200);
         OpenApiSchemaValidator.validate("WorkOrderListResponse", supervisorAll.body());
-        Map<String, Object> supervisorBody = json(supervisorAll);
+        Map<String, Object> supervisorBody = assertJson(supervisorAll, 200);
         assertThat(supervisorBody.keySet()).containsExactlyInAnyOrder("items", "page", "size", "total");
-        assertThat(supervisorBody.get("page")).isEqualTo(1);
-        assertThat(supervisorBody.get("size")).isEqualTo(20);
-        assertThat(((Number) supervisorBody.get("total")).longValue()).isEqualTo(6L);
+        assertFields(supervisorBody, "page", 1, "size", 20, "total", 6L);
         assertThat(ids(supervisorBody)).containsExactly(
                 ORDER_CANCELLED, ORDER_EMPTY, ORDER_TECH_REPORTED,
                 ORDER_W2_REPORTED_BY_OP1, ORDER_W2_NOISE, ORDER_RICH);
-        for (Map<String, Object> item : items(supervisorBody)) {
-            assertThat(item.keySet()).isEqualTo(BASIC_FULL_FIELDS);
-        }
+        assertThat(mapList(supervisorBody.get("items")))
+                .allSatisfy(item -> assertThat(item.keySet()).isEqualTo(BASIC_FULL_FIELDS));
 
         HttpResponse<String> pageTwo = get("/api/work-orders?page=2&size=2", supervisorToken);
-        assertThat(pageTwo.statusCode()).isEqualTo(200);
         OpenApiSchemaValidator.validate("WorkOrderListResponse", pageTwo.body());
-        Map<String, Object> pageTwoBody = json(pageTwo);
-        assertThat(pageTwoBody.get("page")).isEqualTo(2);
-        assertThat(pageTwoBody.get("size")).isEqualTo(2);
-        assertThat(((Number) pageTwoBody.get("total")).longValue()).isEqualTo(6L);
+        Map<String, Object> pageTwoBody = assertJson(pageTwo, 200);
+        assertFields(pageTwoBody, "page", 2, "size", 2, "total", 6L);
         assertThat(ids(pageTwoBody)).containsExactly(ORDER_TECH_REPORTED, ORDER_W2_REPORTED_BY_OP1);
 
         HttpResponse<String> beyond = get("/api/work-orders?page=99&size=2", supervisorToken);
-        assertThat(beyond.statusCode()).isEqualTo(200);
         OpenApiSchemaValidator.validate("WorkOrderListResponse", beyond.body());
-        assertThat(ids(json(beyond))).isEmpty();
-        assertThat(((Number) json(beyond).get("total")).longValue()).isEqualTo(6L);
-        assertThat(json(beyond).get("page")).isEqualTo(99);
+        Map<String, Object> beyondBody = assertJson(beyond, 200);
+        assertThat(ids(beyondBody)).isEmpty();
+        assertFields(beyondBody, "total", 6L, "page", 99);
 
-        HttpResponse<String> operator1 = get("/api/work-orders", operator1Token);
-        assertThat(operator1.statusCode()).isEqualTo(200);
-        OpenApiSchemaValidator.validate("WorkOrderListResponse", operator1.body());
-        assertThat(ids(json(operator1))).containsExactly(
-                ORDER_CANCELLED, ORDER_EMPTY, ORDER_TECH_REPORTED,
+        assertListedIds(operator1Token, ORDER_CANCELLED, ORDER_EMPTY, ORDER_TECH_REPORTED,
                 ORDER_W2_REPORTED_BY_OP1, ORDER_RICH);
-
-        HttpResponse<String> operator2 = get("/api/work-orders", operator2Token);
-        assertThat(operator2.statusCode()).isEqualTo(200);
-        OpenApiSchemaValidator.validate("WorkOrderListResponse", operator2.body());
-        assertThat(ids(json(operator2))).containsExactly(ORDER_W2_REPORTED_BY_OP1, ORDER_W2_NOISE);
-
-        HttpResponse<String> technician1 = get("/api/work-orders", technician1Token);
-        assertThat(technician1.statusCode()).isEqualTo(200);
-        OpenApiSchemaValidator.validate("WorkOrderListResponse", technician1.body());
-        assertThat(ids(json(technician1))).containsExactly(ORDER_TECH_REPORTED, ORDER_RICH);
-
-        HttpResponse<String> technician2 = get("/api/work-orders", technician2Token);
-        assertThat(technician2.statusCode()).isEqualTo(200);
-        OpenApiSchemaValidator.validate("WorkOrderListResponse", technician2.body());
-        assertThat(ids(json(technician2))).containsExactly(
-                ORDER_TECH_REPORTED, ORDER_W2_REPORTED_BY_OP1, ORDER_W2_NOISE);
+        assertListedIds(operator2Token, ORDER_W2_REPORTED_BY_OP1, ORDER_W2_NOISE);
+        assertListedIds(technician1Token, ORDER_TECH_REPORTED, ORDER_RICH);
+        assertListedIds(technician2Token, ORDER_TECH_REPORTED, ORDER_W2_REPORTED_BY_OP1, ORDER_W2_NOISE);
 
         HttpResponse<String> storekeeper = get("/api/work-orders", storekeeperToken);
-        assertThat(storekeeper.statusCode()).isEqualTo(200);
         OpenApiSchemaValidator.validate("WorkOrderListResponse", storekeeper.body());
-        Map<String, Object> storekeeperBody = json(storekeeper);
+        Map<String, Object> storekeeperBody = assertJson(storekeeper, 200);
         assertThat(ids(storekeeperBody)).containsExactly(ORDER_W2_REPORTED_BY_OP1, ORDER_RICH);
-        assertThat(((Number) storekeeperBody.get("total")).longValue()).isEqualTo(2L);
-        for (Map<String, Object> item : items(storekeeperBody)) {
-            assertThat(item.keySet()).isEqualTo(BASIC_STOREKEEPER_FIELDS);
-        }
+        assertFields(storekeeperBody, "total", 2L);
+        assertThat(mapList(storekeeperBody.get("items")))
+                .allSatisfy(item -> assertThat(item.keySet()).isEqualTo(BASIC_STOREKEEPER_FIELDS));
     }
 
     @Test
     void listAppliesContractFiltersAndRejectsInvalidParameters() throws Exception {
-        assertThat(ids(json(get("/api/work-orders?status=assigned", supervisorToken))))
-                .containsExactly(ORDER_TECH_REPORTED, ORDER_W2_NOISE);
-        assertThat(ids(json(get("/api/work-orders?equipment_id=100", supervisorToken))))
-                .containsExactly(ORDER_TECH_REPORTED, ORDER_RICH);
-        assertThat(ids(json(get("/api/work-orders?equipment_id=300", supervisorToken))))
-                .containsExactly(ORDER_CANCELLED, ORDER_EMPTY);
-        assertThat(ids(json(get("/api/work-orders?assigned_to=" + technician2Id, supervisorToken))))
-                .containsExactly(ORDER_TECH_REPORTED, ORDER_W2_REPORTED_BY_OP1, ORDER_W2_NOISE);
-        assertThat(ids(json(get("/api/work-orders?assigned_to=" + technician1Id, supervisorToken))))
-                .containsExactly(ORDER_RICH);
-        assertThat(ids(json(get("/api/work-orders?fault_type_code=noise", supervisorToken))))
-                .containsExactly(ORDER_W2_NOISE);
-        assertThat(ids(json(get("/api/work-orders?fault_type_code=oil_leak", supervisorToken))))
-                .containsExactly(ORDER_CANCELLED, ORDER_TECH_REPORTED);
-        assertThat(ids(json(get("/api/work-orders?sla_class=A", supervisorToken))))
-                .containsExactly(ORDER_RICH);
-        assertThat(ids(json(get("/api/work-orders?sla_class=B", supervisorToken))))
-                .containsExactly(ORDER_TECH_REPORTED, ORDER_W2_REPORTED_BY_OP1, ORDER_W2_NOISE);
-        assertThat(ids(json(get("/api/work-orders?sla_class=C", supervisorToken))))
-                .containsExactly(ORDER_CANCELLED, ORDER_EMPTY);
-        assertThat(ids(json(get(
-                "/api/work-orders?status=assigned&assigned_to=" + technician2Id, supervisorToken))))
-                .containsExactly(ORDER_TECH_REPORTED, ORDER_W2_NOISE);
-        assertThat(ids(json(get(
-                "/api/work-orders?equipment_id=100&status=assigned", supervisorToken))))
-                .containsExactly(ORDER_TECH_REPORTED);
+        assertFilteredIds("status=assigned", ORDER_TECH_REPORTED, ORDER_W2_NOISE);
+        assertFilteredIds("equipment_id=100", ORDER_TECH_REPORTED, ORDER_RICH);
+        assertFilteredIds("equipment_id=300", ORDER_CANCELLED, ORDER_EMPTY);
+        assertFilteredIds("assigned_to=" + technician2Id,
+                ORDER_TECH_REPORTED, ORDER_W2_REPORTED_BY_OP1, ORDER_W2_NOISE);
+        assertFilteredIds("assigned_to=" + technician1Id, ORDER_RICH);
+        assertFilteredIds("fault_type_code=noise", ORDER_W2_NOISE);
+        assertFilteredIds("fault_type_code=oil_leak", ORDER_CANCELLED, ORDER_TECH_REPORTED);
+        assertFilteredIds("sla_class=A", ORDER_RICH);
+        assertFilteredIds("sla_class=B", ORDER_TECH_REPORTED, ORDER_W2_REPORTED_BY_OP1, ORDER_W2_NOISE);
+        assertFilteredIds("sla_class=C", ORDER_CANCELLED, ORDER_EMPTY);
+        assertFilteredIds("status=assigned&assigned_to=" + technician2Id,
+                ORDER_TECH_REPORTED, ORDER_W2_NOISE);
+        assertFilteredIds("equipment_id=100&status=assigned", ORDER_TECH_REPORTED);
 
         HttpResponse<String> noMatch = get("/api/work-orders?fault_type_code=unknown_code", supervisorToken);
-        assertThat(noMatch.statusCode()).isEqualTo(200);
         OpenApiSchemaValidator.validate("WorkOrderListResponse", noMatch.body());
-        assertThat(ids(json(noMatch))).isEmpty();
-        assertThat(((Number) json(noMatch).get("total")).longValue()).isZero();
+        Map<String, Object> noMatchBody = assertJson(noMatch, 200);
+        assertThat(ids(noMatchBody)).isEmpty();
+        assertThat(((Number) noMatchBody.get("total")).longValue()).isZero();
 
         HttpResponse<String> maxSize = get("/api/work-orders?page=1&size=100", supervisorToken);
-        assertThat(maxSize.statusCode()).isEqualTo(200);
-        assertThat(json(maxSize).get("size")).isEqualTo(100);
+        assertFields(assertJson(maxSize, 200), "size", 100);
 
         List<String> invalidQueries = List.of(
                 "status=bogus",
@@ -366,8 +250,7 @@ class WorkOrderQueryHttpIntegrationTest {
                 "overdue=true",
                 "foo=bar");
         for (String query : invalidQueries) {
-            HttpResponse<String> response = get("/api/work-orders?" + query, supervisorToken);
-            assertError(response, 400, "VALIDATION_ERROR");
+            assertError(get("/api/work-orders?" + query, supervisorToken), 400, "VALIDATION_ERROR");
         }
     }
 
@@ -413,240 +296,185 @@ class WorkOrderQueryHttpIntegrationTest {
     @Test
     void supervisorDetailReturnsAllFrozenBlocksAndValidatesSchema() throws Exception {
         HttpResponse<String> response = get("/api/work-orders/" + ORDER_RICH, supervisorToken);
-        assertThat(response.statusCode()).isEqualTo(200);
         OpenApiSchemaValidator.validate("WorkOrderDetailResponse", response.body());
-        Map<String, Object> body = json(response);
+        Map<String, Object> body = assertJson(response, 200);
         assertThat(body.keySet()).isEqualTo(with(
                 BASIC_FULL_FIELDS, "source_events", "safety_permits", "repair_cycles",
                 "acceptance_records", "reservations"));
         assertNoPostPhaseFields(body);
-        assertThat(((Number) body.get("id")).longValue()).isEqualTo(ORDER_RICH);
-        assertThat(body.get("order_no")).isEqualTo("WO-20261217-0101");
-        assertThat(((Number) body.get("equipment_id")).longValue()).isEqualTo(EQUIPMENT_W1_A);
-        assertThat(body.get("equipment_asset_code")).isEqualTo("CP-01-001");
-        assertThat(body.get("equipment_name")).isEqualTo("1号空压机");
-        assertThat(body.get("workshop")).isEqualTo("workshop_1");
-        assertThat(body.get("equipment_type")).isEqualTo("air_compressor");
-        assertThat(body.get("status")).isEqualTo("completed");
-        assertThat(body.get("fault_type_code")).isEqualTo("overheat");
-        assertThat(body.get("fault_type_name")).isEqualTo("排气温度高");
-        assertThat(body.get("priority")).isEqualTo("urgent");
-        assertThat(body.get("title")).isEqualTo("CP-01-001 排气温度高");
-        assertThat(body.get("description")).isEqualTo("设备高温");
-        assertThat(body.get("is_downtime")).isEqualTo(true);
-        assertThat(((Number) body.get("reporter_id")).longValue()).isEqualTo(operator1Id);
-        assertThat(((Number) body.get("assigned_to")).longValue()).isEqualTo(technician1Id);
-        assertThat(((Number) body.get("assigned_by")).longValue()).isEqualTo(supervisorId);
-        assertThat(body.get("assigned_at")).isEqualTo(T1.toString());
-        assertThat(body.get("accepted_at")).isEqualTo(T2.toString());
-        assertThat(body.get("start_repair_at")).isEqualTo(T3.toString());
-        assertThat(body.get("submit_acceptance_at")).isEqualTo(T4.toString());
-        assertThat(body.get("first_submitted_at")).isEqualTo(T4.toString());
-        assertThat(body.get("accepted_acceptance_at")).isEqualTo(T5.toString());
-        assertThat(body.get("closed_at")).isEqualTo(T6.toString());
-        assertThat(((Number) body.get("closed_by")).longValue()).isEqualTo(supervisorId);
-        assertThat(body).containsKey("cancel_reason");
-        assertThat(body.get("cancel_reason")).isNull();
-        assertThat(body.get("sla_class")).isEqualTo("A");
-        assertThat(body.get("created_at")).isEqualTo(T0.toString());
-        assertThat(body.get("updated_at")).isEqualTo(T6.toString());
+        assertFields(body,
+                "id", ORDER_RICH, "order_no", "WO-20261217-0101",
+                "equipment_id", EQUIPMENT_W1_A, "equipment_asset_code", "CP-01-001",
+                "equipment_name", "1号空压机", "workshop", "workshop_1",
+                "equipment_type", "air_compressor", "status", "completed",
+                "fault_type_code", "overheat", "fault_type_name", "排气温度高",
+                "priority", "urgent", "title", "CP-01-001 排气温度高",
+                "description", "设备高温", "is_downtime", true,
+                "reporter_id", operator1Id, "assigned_to", technician1Id,
+                "assigned_by", supervisorId, "assigned_at", T1.toString(),
+                "accepted_at", T2.toString(), "start_repair_at", T3.toString(),
+                "submit_acceptance_at", T4.toString(), "first_submitted_at", T4.toString(),
+                "accepted_acceptance_at", T5.toString(), "closed_at", T6.toString(),
+                "closed_by", supervisorId, "cancel_reason", null,
+                "sla_class", "A", "created_at", T0.toString(),
+                "updated_at", T6.toString());
 
-        List<Map<String, Object>> sourceEvents = list(body.get("source_events"));
+        List<Map<String, Object>> sourceEvents = mapList(body.get("source_events"));
         assertThat(sourceEvents).hasSize(2);
-        for (Map<String, Object> event : sourceEvents) {
-            assertThat(event.keySet()).isEqualTo(SOURCE_EVENT_FULL_FIELDS);
-        }
+        assertThat(sourceEvents).allSatisfy(event ->
+                assertThat(event.keySet()).isEqualTo(SOURCE_EVENT_FULL_FIELDS));
         Map<String, Object> manualEvent = sourceEvents.get(0);
-        assertThat(manualEvent.get("work_order_id")).isEqualTo((int) ORDER_RICH);
-        assertThat(manualEvent.get("source_type")).isEqualTo("manual_report");
-        assertThat(manualEvent.get("source_event_id")).isEqualTo("11111111-1111-4111-8111-111111111111");
-        assertThat(manualEvent.get("event_type")).isEqualTo("report");
-        assertThat(manualEvent.get("event_time")).isEqualTo(T0.toString());
-        assertThat(manualEvent.get("source_fault_code")).isNull();
-        assertThat(manualEvent.get("raw_fault_text")).isEqualTo("设备高温");
-        assertThat(manualEvent.get("dedup_review_status")).isEqualTo("none");
-        assertThat(manualEvent.get("dedup_review_reason")).isNull();
-        assertThat(manualEvent.get("reviewed_by")).isNull();
-        assertThat(manualEvent.get("reviewed_at")).isNull();
-        assertThat(manualEvent.get("review_comment")).isNull();
+        assertFields(manualEvent,
+                "work_order_id", ORDER_RICH, "source_type", "manual_report",
+                "source_event_id", "11111111-1111-4111-8111-111111111111",
+                "event_type", "report", "event_time", T0.toString(),
+                "source_fault_code", null, "raw_fault_text", "设备高温",
+                "dedup_review_status", "none", "dedup_review_reason", null,
+                "reviewed_by", null, "reviewed_at", null, "review_comment", null);
         Map<String, Object> alarmEvent = sourceEvents.get(1);
-        assertThat(alarmEvent.get("source_type")).isEqualTo("alarm");
-        assertThat(alarmEvent.get("event_type")).isEqualTo("alarm");
-        assertThat(alarmEvent.get("event_time")).isEqualTo(T0.plusSeconds(300).toString());
-        assertThat(alarmEvent.get("source_fault_code")).isEqualTo("E057");
-        assertThat(alarmEvent.get("raw_fault_text")).isEqualTo("高温报警");
-        assertThat(alarmEvent.get("dedup_review_status")).isEqualTo("resolved_merged");
-        assertThat(alarmEvent.get("dedup_review_reason")).isEqualTo("over_300s");
-        assertThat(((Number) alarmEvent.get("reviewed_by")).longValue()).isEqualTo(supervisorId);
-        assertThat(alarmEvent.get("reviewed_at")).isEqualTo(T0.plusSeconds(600).toString());
-        assertThat(alarmEvent.get("review_comment")).isEqualTo("确认并入");
+        assertFields(alarmEvent,
+                "source_type", "alarm", "event_type", "alarm",
+                "event_time", T0.plusSeconds(300).toString(), "source_fault_code", "E057",
+                "raw_fault_text", "高温报警", "dedup_review_status", "resolved_merged",
+                "dedup_review_reason", "over_300s", "reviewed_by", supervisorId,
+                "reviewed_at", T0.plusSeconds(600).toString(), "review_comment", "确认并入");
 
-        List<Map<String, Object>> permits = list(body.get("safety_permits"));
+        List<Map<String, Object>> permits = mapList(body.get("safety_permits"));
         assertThat(permits).hasSize(2);
-        for (Map<String, Object> permit : permits) {
-            assertThat(permit.keySet()).isEqualTo(PERMIT_VERSION_FIELDS);
-        }
-        assertThat(permits.get(0).get("version")).isEqualTo(1);
-        assertThat(permits.get(0).get("result")).isEqualTo("HOLD");
-        assertThat(permits.get(1).get("version")).isEqualTo(2);
-        assertThat(permits.get(1).get("result")).isEqualTo("RELEASE");
-        List<Map<String, Object>> checks = list(permits.get(1).get("checks"));
+        assertThat(permits).allSatisfy(permit ->
+                assertThat(permit.keySet()).isEqualTo(PERMIT_VERSION_FIELDS));
+        assertFields(permits.get(0), "version", 1, "result", "HOLD");
+        assertFields(permits.get(1), "version", 2, "result", "RELEASE");
+        List<Map<String, Object>> checks = mapList(permits.get(1).get("checks"));
         assertThat(checks).hasSize(2);
-        for (Map<String, Object> check : checks) {
-            assertThat(check.keySet()).isEqualTo(PERMIT_CHECK_FULL_FIELDS);
-        }
+        assertThat(checks).allSatisfy(check ->
+                assertThat(check.keySet()).isEqualTo(PERMIT_CHECK_FULL_FIELDS));
         Map<String, Object> approvalCheck = checks.stream()
                 .filter(check -> "shutdown_window".equals(check.get("check_code")))
                 .findFirst().orElseThrow();
-        assertThat(approvalCheck.get("check_type")).isEqualTo("approval");
-        assertThat(approvalCheck.get("status")).isEqualTo("approved");
-        assertThat(approvalCheck.get("review_comment")).isEqualTo("批准停机窗口");
-        assertThat(((Number) approvalCheck.get("reviewed_by")).longValue()).isEqualTo(supervisorId);
+        assertFields(approvalCheck, "check_type", "approval", "status", "approved",
+                "review_comment", "批准停机窗口", "reviewed_by", supervisorId);
 
-        List<Map<String, Object>> cycles = list(body.get("repair_cycles"));
+        List<Map<String, Object>> cycles = mapList(body.get("repair_cycles"));
         assertThat(cycles).hasSize(2);
-        for (Map<String, Object> cycle : cycles) {
-            assertThat(cycle.keySet()).isEqualTo(REPAIR_CYCLE_FIELDS);
-        }
+        assertThat(cycles).allSatisfy(cycle ->
+                assertThat(cycle.keySet()).isEqualTo(REPAIR_CYCLE_FIELDS));
         Map<String, Object> firstCycle = cycles.get(0);
-        assertThat(firstCycle.get("cycle_no")).isEqualTo(1);
-        assertThat(firstCycle.get("started_at")).isEqualTo(T3.toString());
-        assertThat(firstCycle.get("ended_at")).isEqualTo(T4.toString());
-        assertThat(((Number) firstCycle.get("pause_seconds")).longValue()).isEqualTo(120L);
-        assertThat(firstCycle.get("is_rework")).isEqualTo(false);
+        assertFields(firstCycle,
+                "cycle_no", 1, "started_at", T3.toString(), "ended_at", T4.toString(),
+                "pause_seconds", 120L, "is_rework", false);
         Map<String, Object> repairRecord = map(firstCycle.get("repair_record"));
         assertThat(repairRecord.keySet()).isEqualTo(REPAIR_RECORD_FIELDS);
-        assertThat(repairRecord.get("cause")).isEqualTo("轴承过热");
-        assertThat(repairRecord.get("measures")).isEqualTo("更换润滑脂");
-        assertThat(repairRecord.get("test_result")).isEqualTo("温度恢复正常");
-        assertThat(repairRecord.get("labor_hours")).isEqualTo("2.50");
-        assertThat(((Number) repairRecord.get("submitted_by")).longValue()).isEqualTo(technician1Id);
+        assertFields(repairRecord,
+                "cause", "轴承过热", "measures", "更换润滑脂",
+                "test_result", "温度恢复正常", "labor_hours", "2.50",
+                "submitted_by", technician1Id);
         Map<String, Object> secondCycle = cycles.get(1);
-        assertThat(secondCycle.get("cycle_no")).isEqualTo(2);
-        assertThat(secondCycle.get("is_rework")).isEqualTo(true);
+        assertFields(secondCycle, "cycle_no", 2, "is_rework", true);
         assertThat(secondCycle).containsKey("repair_record");
         assertThat(secondCycle.get("repair_record")).isNull();
 
-        List<Map<String, Object>> acceptances = list(body.get("acceptance_records"));
+        List<Map<String, Object>> acceptances = mapList(body.get("acceptance_records"));
         assertThat(acceptances).hasSize(2);
-        for (Map<String, Object> acceptance : acceptances) {
-            assertThat(acceptance.keySet()).isEqualTo(ACCEPTANCE_RECORD_FIELDS);
-        }
-        assertThat(acceptances.get(0).get("result")).isEqualTo("rejected");
-        assertThat(acceptances.get(0).get("comment")).isEqualTo("仍有异响");
-        assertThat(acceptances.get(0).get("rework_reason")).isEqualTo("复检仍有异响");
-        assertThat(((Number) acceptances.get(0).get("accepted_by")).longValue()).isEqualTo(operator1Id);
-        assertThat(acceptances.get(0).get("accepted_at")).isEqualTo(T4.toString());
-        assertThat(acceptances.get(1).get("result")).isEqualTo("passed");
-        assertThat(acceptances.get(1).get("comment")).isEqualTo("合格");
-        assertThat(acceptances.get(1).get("rework_reason")).isNull();
+        assertThat(acceptances).allSatisfy(acceptance ->
+                assertThat(acceptance.keySet()).isEqualTo(ACCEPTANCE_RECORD_FIELDS));
+        assertFields(acceptances.get(0),
+                "result", "rejected", "comment", "仍有异响", "rework_reason", "复检仍有异响",
+                "accepted_by", operator1Id, "accepted_at", T4.toString());
+        assertFields(acceptances.get(1),
+                "result", "passed", "comment", "合格", "rework_reason", null);
 
-        List<Map<String, Object>> reservations = list(body.get("reservations"));
+        List<Map<String, Object>> reservations = mapList(body.get("reservations"));
         assertThat(reservations).hasSize(2);
-        for (Map<String, Object> reservation : reservations) {
-            assertThat(reservation.keySet()).isEqualTo(RESERVATION_FULL_FIELDS);
-        }
+        assertThat(reservations).allSatisfy(reservation ->
+                assertThat(reservation.keySet()).isEqualTo(RESERVATION_FULL_FIELDS));
         Map<String, Object> priceReservation = reservations.get(0);
-        assertThat(priceReservation.get("part_code")).isEqualTo("SP-SEAL-001");
-        assertThat(priceReservation.get("name")).isEqualTo("密封圈");
-        assertThat(priceReservation.get("unit")).isEqualTo("件");
-        assertThat(priceReservation.get("quantity")).isEqualTo("5.00");
-        assertThat(priceReservation.get("issued_quantity")).isEqualTo("2.00");
-        assertThat(priceReservation.get("released_quantity")).isEqualTo("1.00");
-        assertThat(priceReservation.get("returned_quantity")).isEqualTo("1.00");
-        assertThat(priceReservation.get("status")).isEqualTo("partially_issued");
-        assertThat(priceReservation.get("unit_price")).isEqualTo("12.50");
-        assertThat(priceReservation.get("currency")).isEqualTo("CNY");
-        assertThat(((Number) priceReservation.get("created_by")).longValue()).isEqualTo(technician1Id);
+        assertFields(priceReservation,
+                "part_code", "SP-SEAL-001", "name", "密封圈", "unit", "件",
+                "quantity", "5.00", "issued_quantity", "2.00",
+                "released_quantity", "1.00", "returned_quantity", "1.00",
+                "status", "partially_issued", "unit_price", "12.50",
+                "currency", "CNY", "created_by", technician1Id);
         Map<String, Object> nullPriceReservation = reservations.get(1);
-        assertThat(nullPriceReservation.get("part_code")).isEqualTo("SP-PIPE-002");
-        assertThat(nullPriceReservation.get("quantity")).isEqualTo("1.00");
-        assertThat(nullPriceReservation.get("unit_price")).isNull();
-        assertThat(nullPriceReservation.get("currency")).isNull();
+        assertFields(nullPriceReservation,
+                "part_code", "SP-PIPE-002", "quantity", "1.00",
+                "unit_price", null, "currency", null);
     }
 
     @Test
     void operatorDetailTrimsBlocksToFrozenSummaryProjection() throws Exception {
         HttpResponse<String> response = get("/api/work-orders/" + ORDER_RICH, operator1Token);
-        assertThat(response.statusCode()).isEqualTo(200);
         OpenApiSchemaValidator.validate("WorkOrderDetailResponse", response.body());
-        Map<String, Object> body = json(response);
+        Map<String, Object> body = assertJson(response, 200);
         assertThat(body.keySet()).isEqualTo(with(
                 BASIC_FULL_FIELDS, "source_events", "safety_permits",
                 "acceptance_records", "reservations"));
         assertThat(body).doesNotContainKey("repair_cycles");
         assertNoPostPhaseFields(body);
 
-        List<Map<String, Object>> sourceEvents = list(body.get("source_events"));
+        List<Map<String, Object>> sourceEvents = mapList(body.get("source_events"));
         assertThat(sourceEvents).hasSize(2);
-        for (Map<String, Object> event : sourceEvents) {
-            assertThat(event.keySet()).isEqualTo(SOURCE_EVENT_BRIEF_FIELDS);
-        }
-        assertThat(sourceEvents.get(0).get("source_type")).isEqualTo("manual_report");
-        assertThat(sourceEvents.get(0).get("event_time")).isEqualTo(T0.toString());
-        assertThat(sourceEvents.get(1).get("source_type")).isEqualTo("alarm");
-        assertThat(sourceEvents.get(1).get("event_time")).isEqualTo(T0.plusSeconds(300).toString());
+        assertThat(sourceEvents).allSatisfy(event ->
+                assertThat(event.keySet()).isEqualTo(SOURCE_EVENT_BRIEF_FIELDS));
+        assertFields(sourceEvents.get(0),
+                "source_type", "manual_report", "event_time", T0.toString());
+        assertFields(sourceEvents.get(1),
+                "source_type", "alarm", "event_time", T0.plusSeconds(300).toString());
 
-        List<Map<String, Object>> permits = list(body.get("safety_permits"));
+        List<Map<String, Object>> permits = mapList(body.get("safety_permits"));
         assertThat(permits).hasSize(1);
         assertThat(permits.get(0).keySet()).isEqualTo(PERMIT_SUMMARY_FIELDS);
-        assertThat(permits.get(0).get("version")).isEqualTo(2);
-        assertThat(permits.get(0).get("result")).isEqualTo("RELEASE");
-        assertThat(permits.get(0).get("evaluated_at")).isEqualTo(T3.toString());
+        assertFields(permits.get(0),
+                "version", 2, "result", "RELEASE", "evaluated_at", T3.toString());
         assertThat(response.body()).doesNotContain("evidence", "review_comment", "check_code", "checks");
 
-        List<Map<String, Object>> acceptances = list(body.get("acceptance_records"));
+        List<Map<String, Object>> acceptances = mapList(body.get("acceptance_records"));
         assertThat(acceptances).hasSize(2);
-        for (Map<String, Object> acceptance : acceptances) {
-            assertThat(acceptance.keySet()).isEqualTo(ACCEPTANCE_RECORD_FIELDS);
-        }
+        assertThat(acceptances).allSatisfy(acceptance ->
+                assertThat(acceptance.keySet()).isEqualTo(ACCEPTANCE_RECORD_FIELDS));
 
-        List<Map<String, Object>> reservations = list(body.get("reservations"));
+        List<Map<String, Object>> reservations = mapList(body.get("reservations"));
         assertThat(reservations).hasSize(2);
-        for (Map<String, Object> reservation : reservations) {
-            assertThat(reservation.keySet()).isEqualTo(RESERVATION_SUMMARY_FIELDS);
-        }
-        assertThat(reservations.get(0).get("part_code")).isEqualTo("SP-SEAL-001");
-        assertThat(reservations.get(0).get("quantity")).isEqualTo("5.00");
-        assertThat(reservations.get(0).get("status")).isEqualTo("partially_issued");
+        assertThat(reservations).allSatisfy(reservation ->
+                assertThat(reservation.keySet()).isEqualTo(RESERVATION_SUMMARY_FIELDS));
+        assertFields(reservations.get(0),
+                "part_code", "SP-SEAL-001", "quantity", "5.00", "status", "partially_issued");
         assertThat(response.body()).doesNotContain("unit_price", "currency", "12.50", "created_by");
     }
 
     @Test
     void technicianDetailTrimsPermitReviewCommentsAndPrices() throws Exception {
         HttpResponse<String> response = get("/api/work-orders/" + ORDER_RICH, technician1Token);
-        assertThat(response.statusCode()).isEqualTo(200);
         OpenApiSchemaValidator.validate("WorkOrderDetailResponse", response.body());
-        Map<String, Object> body = json(response);
+        Map<String, Object> body = assertJson(response, 200);
         assertThat(body.keySet()).isEqualTo(with(
                 BASIC_FULL_FIELDS, "source_events", "safety_permits", "repair_cycles",
                 "acceptance_records", "reservations"));
         assertNoPostPhaseFields(body);
 
-        List<Map<String, Object>> permits = list(body.get("safety_permits"));
+        List<Map<String, Object>> permits = mapList(body.get("safety_permits"));
         assertThat(permits).hasSize(2);
         for (Map<String, Object> permit : permits) {
             assertThat(permit.keySet()).isEqualTo(PERMIT_VERSION_FIELDS);
-            for (Map<String, Object> check : list(permit.get("checks"))) {
+            for (Map<String, Object> check : mapList(permit.get("checks"))) {
                 assertThat(check.keySet()).isEqualTo(PERMIT_CHECK_TECHNICIAN_FIELDS);
                 assertThat(check).doesNotContainKey("review_comment");
             }
         }
-        Map<String, Object> approvalCheck = list(permits.get(1).get("checks")).stream()
+        Map<String, Object> approvalCheck = mapList(permits.get(1).get("checks")).stream()
                 .filter(check -> "shutdown_window".equals(check.get("check_code")))
                 .findFirst().orElseThrow();
-        assertThat(approvalCheck.get("status")).isEqualTo("approved");
-        assertThat(((Number) approvalCheck.get("reviewed_by")).longValue()).isEqualTo(supervisorId);
+        assertFields(approvalCheck, "status", "approved", "reviewed_by", supervisorId);
         assertThat(response.body()).doesNotContain("同意", "批准停机窗口");
         assertThat(jsonMapper.writeValueAsString(permits)).doesNotContain("review_comment");
 
-        List<Map<String, Object>> cycles = list(body.get("repair_cycles"));
+        List<Map<String, Object>> cycles = mapList(body.get("repair_cycles"));
         assertThat(cycles).hasSize(2);
         assertThat(cycles.get(0).get("repair_record")).isNotNull();
         assertThat(cycles.get(1).get("repair_record")).isNull();
-        assertThat(list(body.get("acceptance_records"))).hasSize(2);
+        assertThat(mapList(body.get("acceptance_records"))).hasSize(2);
 
-        List<Map<String, Object>> reservations = list(body.get("reservations"));
+        List<Map<String, Object>> reservations = mapList(body.get("reservations"));
         assertThat(reservations).hasSize(2);
         for (Map<String, Object> reservation : reservations) {
             assertThat(reservation.keySet()).isEqualTo(RESERVATION_TECHNICIAN_FIELDS);
@@ -655,41 +483,36 @@ class WorkOrderQueryHttpIntegrationTest {
         assertThat(response.body()).doesNotContain("unit_price", "currency", "12.50");
 
         HttpResponse<String> ownReported = get("/api/work-orders/" + ORDER_TECH_REPORTED, technician1Token);
-        assertThat(ownReported.statusCode()).isEqualTo(200);
         OpenApiSchemaValidator.validate("WorkOrderDetailResponse", ownReported.body());
-        Map<String, Object> ownReportedBody = json(ownReported);
-        assertThat(((Number) ownReportedBody.get("reporter_id")).longValue()).isEqualTo(technician1Id);
-        assertThat(((Number) ownReportedBody.get("assigned_to")).longValue()).isEqualTo(technician2Id);
-        assertThat(ownReportedBody.get("description")).isEqualTo("发现漏油");
+        assertFields(assertJson(ownReported, 200),
+                "reporter_id", technician1Id,
+                "assigned_to", technician2Id,
+                "description", "发现漏油");
     }
 
     @Test
     void storekeeperDetailReturnsBasicSubsetAndFullReservationsOnly() throws Exception {
         HttpResponse<String> response = get("/api/work-orders/" + ORDER_RICH, storekeeperToken);
-        assertThat(response.statusCode()).isEqualTo(200);
         OpenApiSchemaValidator.validate("WorkOrderDetailResponse", response.body());
-        Map<String, Object> body = json(response);
+        Map<String, Object> body = assertJson(response, 200);
         assertThat(body.keySet()).isEqualTo(with(BASIC_STOREKEEPER_FIELDS, "reservations"));
         assertNoPostPhaseFields(body);
         assertThat(body).doesNotContainKeys("description", "title", "reporter_id", "priority",
                 "source_events", "safety_permits", "repair_cycles", "acceptance_records");
-        List<Map<String, Object>> reservations = list(body.get("reservations"));
+        List<Map<String, Object>> reservations = mapList(body.get("reservations"));
         assertThat(reservations).hasSize(2);
-        for (Map<String, Object> reservation : reservations) {
-            assertThat(reservation.keySet()).isEqualTo(RESERVATION_FULL_FIELDS);
-        }
-        assertThat(reservations.get(0).get("unit_price")).isEqualTo("12.50");
-        assertThat(reservations.get(0).get("currency")).isEqualTo("CNY");
+        assertThat(reservations).allSatisfy(reservation ->
+                assertThat(reservation.keySet()).isEqualTo(RESERVATION_FULL_FIELDS));
+        assertFields(reservations.get(0), "unit_price", "12.50", "currency", "CNY");
         assertThat(reservations.get(1).get("unit_price")).isNull();
 
         HttpResponse<String> movementLinked = get(
                 "/api/work-orders/" + ORDER_W2_REPORTED_BY_OP1, storekeeperToken);
-        assertThat(movementLinked.statusCode()).isEqualTo(200);
         OpenApiSchemaValidator.validate("WorkOrderDetailResponse", movementLinked.body());
-        Map<String, Object> movementLinkedBody = json(movementLinked);
+        Map<String, Object> movementLinkedBody = assertJson(movementLinked, 200);
         assertThat(movementLinkedBody.keySet())
                 .isEqualTo(with(BASIC_STOREKEEPER_FIELDS, "reservations"));
-        assertThat(list(movementLinkedBody.get("reservations"))).isEmpty();
+        assertThat(mapList(movementLinkedBody.get("reservations"))).isEmpty();
         assertThat(movementLinkedBody).doesNotContainKeys(
                 "source_events", "safety_permits", "repair_cycles", "acceptance_records");
     }
@@ -697,46 +520,44 @@ class WorkOrderQueryHttpIntegrationTest {
     @Test
     void detailHandlesEmptyBlocksNullFieldsAndCancellationReason() throws Exception {
         HttpResponse<String> supervisorEmpty = get("/api/work-orders/" + ORDER_W2_NOISE, supervisorToken);
-        assertThat(supervisorEmpty.statusCode()).isEqualTo(200);
         OpenApiSchemaValidator.validate("WorkOrderDetailResponse", supervisorEmpty.body());
-        Map<String, Object> body = json(supervisorEmpty);
-        assertThat(body.get("description")).isNull();
-        assertThat(body.get("accepted_at")).isNull();
-        assertThat(body.get("start_repair_at")).isNull();
-        assertThat(body.get("submit_acceptance_at")).isNull();
-        assertThat(body.get("first_submitted_at")).isNull();
-        assertThat(body.get("accepted_acceptance_at")).isNull();
-        assertThat(body.get("closed_at")).isNull();
-        assertThat(body.get("closed_by")).isNull();
-        assertThat(body.get("cancel_reason")).isNull();
-        assertThat(((Number) body.get("assigned_to")).longValue()).isEqualTo(technician2Id);
-        assertThat(list(body.get("source_events"))).isEmpty();
-        assertThat(list(body.get("safety_permits"))).isEmpty();
-        assertThat(list(body.get("repair_cycles"))).isEmpty();
-        assertThat(list(body.get("acceptance_records"))).isEmpty();
-        assertThat(list(body.get("reservations"))).isEmpty();
+        Map<String, Object> body = assertJson(supervisorEmpty, 200);
+        assertFields(body,
+                "description", null,
+                "accepted_at", null,
+                "start_repair_at", null,
+                "submit_acceptance_at", null,
+                "first_submitted_at", null,
+                "accepted_acceptance_at", null,
+                "closed_at", null,
+                "closed_by", null,
+                "cancel_reason", null,
+                "assigned_to", technician2Id);
+        assertThat(mapList(body.get("source_events"))).isEmpty();
+        assertThat(mapList(body.get("safety_permits"))).isEmpty();
+        assertThat(mapList(body.get("repair_cycles"))).isEmpty();
+        assertThat(mapList(body.get("acceptance_records"))).isEmpty();
+        assertThat(mapList(body.get("reservations"))).isEmpty();
 
         HttpResponse<String> operatorEmpty = get("/api/work-orders/" + ORDER_EMPTY, operator1Token);
-        assertThat(operatorEmpty.statusCode()).isEqualTo(200);
         OpenApiSchemaValidator.validate("WorkOrderDetailResponse", operatorEmpty.body());
-        Map<String, Object> operatorBody = json(operatorEmpty);
-        assertThat(operatorBody.get("status")).isEqualTo("pending_dispatch");
-        assertThat(operatorBody.get("assigned_to")).isNull();
-        assertThat(operatorBody.get("assigned_by")).isNull();
-        assertThat(operatorBody.get("assigned_at")).isNull();
-        assertThat(operatorBody.get("reporter_id")).isEqualTo((int) operator1Id);
-        assertThat(list(operatorBody.get("source_events"))).isEmpty();
-        assertThat(list(operatorBody.get("safety_permits"))).isEmpty();
-        assertThat(list(operatorBody.get("acceptance_records"))).isEmpty();
-        assertThat(list(operatorBody.get("reservations"))).isEmpty();
+        Map<String, Object> operatorBody = assertJson(operatorEmpty, 200);
+        assertFields(operatorBody,
+                "status", "pending_dispatch",
+                "assigned_to", null,
+                "assigned_by", null,
+                "assigned_at", null,
+                "reporter_id", operator1Id);
+        assertThat(mapList(operatorBody.get("source_events"))).isEmpty();
+        assertThat(mapList(operatorBody.get("safety_permits"))).isEmpty();
+        assertThat(mapList(operatorBody.get("acceptance_records"))).isEmpty();
+        assertThat(mapList(operatorBody.get("reservations"))).isEmpty();
         assertThat(operatorBody).doesNotContainKey("repair_cycles");
 
         HttpResponse<String> cancelled = get("/api/work-orders/" + ORDER_CANCELLED, operator1Token);
-        assertThat(cancelled.statusCode()).isEqualTo(200);
         OpenApiSchemaValidator.validate("WorkOrderDetailResponse", cancelled.body());
-        Map<String, Object> cancelledBody = json(cancelled);
-        assertThat(cancelledBody.get("status")).isEqualTo("cancelled");
-        assertThat(cancelledBody.get("cancel_reason")).isEqualTo("报修信息有误");
+        assertFields(assertJson(cancelled, 200),
+                "status", "cancelled", "cancel_reason", "报修信息有误");
     }
 
     @Test
@@ -751,47 +572,43 @@ class WorkOrderQueryHttpIntegrationTest {
         assertError(get("/api/work-orders/abc/safety-permits", supervisorToken), 400, "VALIDATION_ERROR");
 
         HttpResponse<String> operatorPermits = get(permitsPath, operator1Token);
-        assertThat(operatorPermits.statusCode()).isEqualTo(200);
         OpenApiSchemaValidator.validate("SafetyPermitSummaryResponse", operatorPermits.body());
-        Map<String, Object> operatorPermitsBody = json(operatorPermits);
+        Map<String, Object> operatorPermitsBody = assertJson(operatorPermits, 200);
         assertThat(operatorPermitsBody.keySet()).containsExactlyInAnyOrder("latest_version", "current");
-        assertThat(operatorPermitsBody.get("latest_version")).isEqualTo(2);
+        assertFields(operatorPermitsBody, "latest_version", 2);
         assertThat(map(operatorPermitsBody.get("current")).keySet()).isEqualTo(PERMIT_SUMMARY_FIELDS);
         assertThat(operatorPermits.body()).doesNotContain("evidence", "checks", "review_comment");
 
         HttpResponse<String> technicianPermits = get(permitsPath, technician1Token);
-        assertThat(technicianPermits.statusCode()).isEqualTo(200);
         OpenApiSchemaValidator.validate("SafetyPermitHistoryTechnicianResponse", technicianPermits.body());
-        Map<String, Object> technicianPermitsBody = json(technicianPermits);
+        Map<String, Object> technicianPermitsBody = assertJson(technicianPermits, 200);
         assertThat(technicianPermitsBody.keySet()).containsExactlyInAnyOrder("latest_version", "permits");
-        List<Map<String, Object>> technicianPermitVersions = list(technicianPermitsBody.get("permits"));
+        List<Map<String, Object>> technicianPermitVersions = mapList(technicianPermitsBody.get("permits"));
         assertThat(technicianPermitVersions).hasSize(2);
         for (Map<String, Object> permit : technicianPermitVersions) {
             assertThat(permit.keySet()).isEqualTo(PERMIT_VERSION_FIELDS);
-            for (Map<String, Object> check : list(permit.get("checks"))) {
+            for (Map<String, Object> check : mapList(permit.get("checks"))) {
                 assertThat(check.keySet()).isEqualTo(PERMIT_CHECK_TECHNICIAN_FIELDS);
             }
         }
         assertThat(technicianPermits.body()).doesNotContain("review_comment", "批准停机窗口");
 
         HttpResponse<String> supervisorPermits = get(permitsPath, supervisorToken);
-        assertThat(supervisorPermits.statusCode()).isEqualTo(200);
         OpenApiSchemaValidator.validate("SafetyPermitHistoryFullResponse", supervisorPermits.body());
-        Map<String, Object> supervisorPermitsBody = json(supervisorPermits);
-        assertThat(list(supervisorPermitsBody.get("permits"))).hasSize(2);
+        Map<String, Object> supervisorPermitsBody = assertJson(supervisorPermits, 200);
+        assertThat(mapList(supervisorPermitsBody.get("permits"))).hasSize(2);
         assertThat(supervisorPermits.body()).contains("review_comment", "批准停机窗口");
 
         HttpResponse<String> emptyOperatorPermits = get(
                 "/api/work-orders/" + ORDER_W2_NOISE + "/safety-permits", operator2Token);
-        assertThat(emptyOperatorPermits.statusCode()).isEqualTo(200);
         OpenApiSchemaValidator.validate("SafetyPermitSummaryResponse", emptyOperatorPermits.body());
-        assertThat(json(emptyOperatorPermits).get("latest_version")).isEqualTo(0);
-        assertThat(json(emptyOperatorPermits).get("current")).isNull();
+        Map<String, Object> emptyOperatorBody = assertJson(emptyOperatorPermits, 200);
+        assertThat(emptyOperatorBody.get("latest_version")).isEqualTo(0);
+        assertThat(emptyOperatorBody.get("current")).isNull();
         HttpResponse<String> emptySupervisorPermits = get(
                 "/api/work-orders/" + ORDER_W2_NOISE + "/safety-permits", supervisorToken);
-        assertThat(emptySupervisorPermits.statusCode()).isEqualTo(200);
         OpenApiSchemaValidator.validate("SafetyPermitHistoryFullResponse", emptySupervisorPermits.body());
-        assertThat(list(json(emptySupervisorPermits).get("permits"))).isEmpty();
+        assertThat(mapList(assertJson(emptySupervisorPermits, 200).get("permits"))).isEmpty();
 
         String reservationsPath = "/api/work-orders/" + ORDER_RICH + "/reservations";
         assertError(get(reservationsPath, null), 401, "AUTH_INVALID_CREDENTIALS");
@@ -802,58 +619,51 @@ class WorkOrderQueryHttpIntegrationTest {
         assertError(get("/api/work-orders/abc/reservations", supervisorToken), 400, "VALIDATION_ERROR");
 
         HttpResponse<String> operatorReservations = get(reservationsPath, operator1Token);
-        assertThat(operatorReservations.statusCode()).isEqualTo(200);
         OpenApiSchemaValidator.validate("ReservationListResponse", operatorReservations.body());
-        Map<String, Object> operatorReservationsBody = json(operatorReservations);
+        Map<String, Object> operatorReservationsBody = assertJson(operatorReservations, 200);
         assertThat(operatorReservationsBody.keySet()).containsExactly("reservations");
-        List<Map<String, Object>> operatorReservationItems = list(
+        List<Map<String, Object>> operatorReservationItems = mapList(
                 operatorReservationsBody.get("reservations"));
         assertThat(operatorReservationItems).hasSize(2);
-        for (Map<String, Object> reservation : operatorReservationItems) {
-            assertThat(reservation.keySet()).isEqualTo(RESERVATION_SUMMARY_FIELDS);
-        }
+        assertThat(operatorReservationItems).allSatisfy(reservation ->
+                assertThat(reservation.keySet()).isEqualTo(RESERVATION_SUMMARY_FIELDS));
         assertThat(operatorReservations.body()).doesNotContain(
                 "movements", "unit_price", "currency", "12.50");
 
         HttpResponse<String> technicianReservations = get(reservationsPath, technician1Token);
-        assertThat(technicianReservations.statusCode()).isEqualTo(200);
         OpenApiSchemaValidator.validate("ReservationListResponse", technicianReservations.body());
-        Map<String, Object> technicianReservationsBody = json(technicianReservations);
+        Map<String, Object> technicianReservationsBody = assertJson(technicianReservations, 200);
         assertThat(technicianReservationsBody.keySet())
                 .containsExactlyInAnyOrder("reservations", "movements");
-        for (Map<String, Object> reservation : list(technicianReservationsBody.get("reservations"))) {
+        for (Map<String, Object> reservation : mapList(technicianReservationsBody.get("reservations"))) {
             assertThat(reservation.keySet()).isEqualTo(RESERVATION_TECHNICIAN_FIELDS);
         }
-        List<Map<String, Object>> techMovements = list(technicianReservationsBody.get("movements"));
+        List<Map<String, Object>> techMovements = mapList(technicianReservationsBody.get("movements"));
         assertThat(techMovements).hasSize(1);
         assertThat(techMovements.get(0).keySet()).isEqualTo(STOCK_MOVEMENT_FIELDS);
-        assertThat(techMovements.get(0).get("type")).isEqualTo("issue");
-        assertThat(techMovements.get(0).get("quantity")).isEqualTo("2.00");
+        assertFields(techMovements.get(0), "type", "issue", "quantity", "2.00");
         assertThat(technicianReservations.body()).doesNotContain("unit_price", "currency", "12.50");
 
         for (HttpResponse<String> fullResponse : List.of(
                 get(reservationsPath, supervisorToken),
                 get(reservationsPath, storekeeperToken))) {
-            assertThat(fullResponse.statusCode()).isEqualTo(200);
             OpenApiSchemaValidator.validate("ReservationListResponse", fullResponse.body());
-            Map<String, Object> fullBody = json(fullResponse);
+            Map<String, Object> fullBody = assertJson(fullResponse, 200);
             assertThat(fullBody.keySet()).containsExactlyInAnyOrder("reservations", "movements");
-            Map<String, Object> firstReservation = list(fullBody.get("reservations")).get(0);
+            Map<String, Object> firstReservation = mapList(fullBody.get("reservations")).get(0);
             assertThat(firstReservation.keySet()).isEqualTo(RESERVATION_FULL_FIELDS);
-            assertThat(firstReservation.get("unit_price")).isEqualTo("12.50");
-            assertThat(firstReservation.get("currency")).isEqualTo("CNY");
-            assertThat(list(fullBody.get("movements"))).hasSize(1);
+            assertFields(firstReservation, "unit_price", "12.50", "currency", "CNY");
+            assertThat(mapList(fullBody.get("movements"))).hasSize(1);
         }
 
         assertError(get("/api/work-orders/" + ORDER_EMPTY + "/reservations", storekeeperToken),
                 404, "NOT_FOUND");
         HttpResponse<String> movementOnly = get(
                 "/api/work-orders/" + ORDER_W2_REPORTED_BY_OP1 + "/reservations", storekeeperToken);
-        assertThat(movementOnly.statusCode()).isEqualTo(200);
         OpenApiSchemaValidator.validate("ReservationListResponse", movementOnly.body());
-        Map<String, Object> movementOnlyBody = json(movementOnly);
-        assertThat(list(movementOnlyBody.get("reservations"))).isEmpty();
-        assertThat(list(movementOnlyBody.get("movements"))).hasSize(1);
+        Map<String, Object> movementOnlyBody = assertJson(movementOnly, 200);
+        assertThat(mapList(movementOnlyBody.get("reservations"))).isEmpty();
+        assertThat(mapList(movementOnlyBody.get("movements"))).hasSize(1);
     }
 
     private void seedOrders() {
@@ -975,34 +785,43 @@ class WorkOrderQueryHttpIntegrationTest {
                 reporterId, createdAt));
     }
 
-    private EquipmentRecord equipment(long id, String assetCode, String name, String workshop, String criticality) {
+    @Override
+    protected EquipmentRecord equipment(long id, String assetCode, String name, String workshop,
+                                        String criticality) {
         return new EquipmentRecord(
                 id, assetCode, name, "air_compressor", workshop, "站房", criticality,
                 "running", LocalDate.of(2024, 1, 15), T0, T0);
     }
 
-    private String token(long userId, String username, Role role, String workshop) {
-        return jwtTokenService.issue(userId, username, role.code(), workshop).value();
-    }
-
-    private HttpResponse<String> get(String path, String bearerToken) throws Exception {
-        HttpRequest.Builder builder = HttpRequest.newBuilder(
-                URI.create("http://localhost:" + port + path)).GET();
-        if (bearerToken != null) {
-            builder.header("Authorization", "Bearer " + bearerToken);
-        }
-        return httpClient.send(builder.build(), HttpResponse.BodyHandlers.ofString());
-    }
-
-    private void assertError(HttpResponse<String> response, int expectedStatus, String expectedCode) {
+    @Override
+    protected Map<String, Object> assertError(HttpResponse<String> response, int expectedStatus,
+                                              String expectedCode) {
         assertThat(response.statusCode()).as(response.body()).isEqualTo(expectedStatus);
         OpenApiSchemaValidator.validate("ErrorResponse", response.body());
-        assertThat(json(response).get("code")).isEqualTo(expectedCode);
+        Map<String, Object> body = json(response);
+        assertThat(body.get("code")).isEqualTo(expectedCode);
+        return body;
+    }
+
+    private Map<String, Object> assertJson(HttpResponse<String> response, int expectedStatus) {
+        assertThat(response.statusCode()).isEqualTo(expectedStatus);
+        return json(response);
+    }
+
+    private void assertListedIds(String bearerToken, Long... expectedIds) throws Exception {
+        HttpResponse<String> response = get("/api/work-orders", bearerToken);
+        OpenApiSchemaValidator.validate("WorkOrderListResponse", response.body());
+        assertThat(ids(assertJson(response, 200))).containsExactly(expectedIds);
+    }
+
+    private void assertFilteredIds(String query, Long... expectedIds) throws Exception {
+        assertThat(ids(json(get("/api/work-orders?" + query, supervisorToken))))
+                .containsExactly(expectedIds);
     }
 
     private List<Long> ids(Map<String, Object> pageBody) {
         List<Long> ids = new ArrayList<>();
-        for (Map<String, Object> item : items(pageBody)) {
+        for (Map<String, Object> item : mapList(pageBody.get("items"))) {
             ids.add(((Number) item.get("id")).longValue());
         }
         return ids;
@@ -1021,23 +840,24 @@ class WorkOrderQueryHttpIntegrationTest {
                 "response_sla_result", "resolve_sla_result", "password_hash", "owner_token");
     }
 
-    @SuppressWarnings("unchecked")
-    private List<Map<String, Object>> items(Map<String, Object> pageBody) {
-        return (List<Map<String, Object>>) pageBody.get("items");
+    private static void assertFields(Map<String, Object> actual, Object... keyValues) {
+        for (int index = 0; index < keyValues.length; index += 2) {
+            String key = (String) keyValues[index];
+            Object expected = keyValues[index + 1];
+            Object value = actual.get(key);
+            if (expected == null) {
+                assertThat(value).as(key).isNull();
+            } else if (expected instanceof Number expectedNumber && value instanceof Number valueNumber
+                    && isIntegral(expectedNumber) && isIntegral(valueNumber)) {
+                assertThat(valueNumber.longValue()).as(key).isEqualTo(expectedNumber.longValue());
+            } else {
+                assertThat(actual).containsEntry(key, expected);
+            }
+        }
     }
 
-    @SuppressWarnings("unchecked")
-    private List<Map<String, Object>> list(Object value) {
-        return (List<Map<String, Object>>) value;
-    }
-
-    @SuppressWarnings("unchecked")
-    private Map<String, Object> map(Object value) {
-        return (Map<String, Object>) value;
-    }
-
-    @SuppressWarnings("unchecked")
-    private Map<String, Object> json(HttpResponse<String> response) {
-        return jsonMapper.readValue(response.body(), Map.class);
+    private static boolean isIntegral(Number number) {
+        return number instanceof Byte || number instanceof Short
+                || number instanceof Integer || number instanceof Long;
     }
 }
