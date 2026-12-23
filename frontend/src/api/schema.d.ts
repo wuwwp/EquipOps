@@ -669,6 +669,46 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/work-orders/{id}/advice": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * 维修工发起只读 AI 辅助诊断
+         * @description 仅当前被指派维修工本人可对 in_progress 工单发起。AI 只读，不修改工单、库存或安全许可。 诊断在 Java 入口起 90 秒预算内完成，Python 模型重试由内部服务负责。HTTP 200 的 succeeded/degraded/failed 均视为已完成幂等记录；权限与当前状态优先于同键回放。 失败/降级时 suggestions/citations/local_excerpts 为空数组，具体原因由 display_reason 受控枚举表达。
+         */
+        post: operations["createWorkOrderAdvice"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/agent-runs/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * 查看 AI 诊断运行记录
+         * @description 维修主管按审计权限查看完整落库结果（含过期运行的审计输出，不含密钥、完整 Prompt 或原始响应）。 发起维修工仅当仍为当前被指派维修工、工单 in_progress 且快照与当前状态历史/周期/许可一致时返回 完整当前建议（view=full）；否则在仍有权读取该工单时只返回只读摘要（view=summary）； 数据范围外 404。工单完成后不向维修工提供历史 AI 全文。
+         */
+        get: operations["getAgentRun"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -1552,6 +1592,189 @@ export interface components {
         };
         AuditLogListResponse: components["schemas"]["PageMeta"] & {
             items: components["schemas"]["AuditLog"][];
+        };
+        /** @enum {string} */
+        AgentRunStatus: "succeeded" | "degraded" | "failed";
+        /** @enum {string} */
+        AgentEvidenceLabel: "sufficient" | "limited" | "manual_review_required" | "no_evidence";
+        /**
+         * @description 受控展示原因，由 Java 映射，前端只按枚举显示固定文案，不展示原始 error_code。
+         * @enum {string}
+         */
+        AgentDisplayReason: "OK" | "REVIEW_REQUIRED" | "NO_EVIDENCE" | "EVIDENCE_CONFLICT" | "VALIDATION_FAILED" | "MODEL_NOT_CONFIGURED" | "MODEL_FAILED" | "SERVICE_UNAVAILABLE" | "STALE_SNAPSHOT";
+        /** @enum {string} */
+        AgentLicenseValidation: "not_applicable" | "passed" | "failed";
+        AgentAdviceRequest: {
+            /** @description 可选检索问题，最多 500 字；省略或空白时使用工单描述。参与幂等 request_hash。 */
+            query?: string;
+        };
+        AgentAdviceResponse: {
+            /** Format: int64 */
+            agent_run_id: number;
+            status: components["schemas"]["AgentRunStatus"];
+            evidence_label: components["schemas"]["AgentEvidenceLabel"];
+            evidence_conflict: boolean;
+            display_reason: components["schemas"]["AgentDisplayReason"];
+            /** @description 历史兼容字段；MVP 实际脱敏由 redacted_fields 表达，固定 false。 */
+            input_redacted: boolean;
+            redacted_fields: string[];
+            /** @description snapshot_stale=true 时为 null。 */
+            context_summary: components["schemas"]["AgentContextSummary"] | null;
+            snapshot_stale: boolean;
+            causes: components["schemas"]["AgentCause"][];
+            steps: components["schemas"]["AgentStep"][];
+            part_suggestions: components["schemas"]["AgentPartSuggestion"][];
+            citations: components["schemas"]["AgentCitation"][];
+            local_excerpts: components["schemas"]["AgentLocalExcerpt"][];
+            review_required: boolean;
+        };
+        AgentContextSummary: {
+            work_order: components["schemas"]["AgentWorkOrderContext"];
+            telemetry: components["schemas"]["AgentTelemetrySummary"];
+            similar_work_orders: components["schemas"]["AgentSimilarWorkOrder"][];
+        };
+        AgentWorkOrderContext: {
+            /** Format: int64 */
+            id: number;
+            status: components["schemas"]["WorkOrderStatus"];
+            repair_cycle_id?: number | null;
+            status_history_id?: number | null;
+            permit_version?: number | null;
+            captured_at: components["schemas"]["DateTime"];
+        };
+        AgentTelemetrySummary: {
+            available: boolean;
+            simulated: boolean;
+            online: boolean;
+            stale: boolean;
+            latest_at: components["schemas"]["DateTime"] | null;
+            metrics: components["schemas"]["AgentMetric"][];
+            note?: string | null;
+        };
+        AgentMetric: {
+            code: string;
+            name: string;
+            /** @description 十进制字符串，保留原精度。 */
+            value: string;
+            unit: string;
+        };
+        AgentSimilarWorkOrder: {
+            source_work_order_no: string;
+            completed_at: components["schemas"]["DateTime"] | null;
+            cause: string;
+            measures: string;
+            test_result: string;
+        };
+        AgentCause: {
+            text: string;
+            citation_ids: string[];
+        };
+        AgentStep: {
+            text: string;
+            citation_ids: string[];
+        };
+        AgentPartSuggestion: {
+            part_code: string;
+            quantity: components["schemas"]["DecimalString"];
+            note?: string | null;
+            citation_ids: string[];
+        };
+        AgentCitation: {
+            citation_id: string;
+            doc_id: string;
+            title: string;
+            page: number;
+            section: string;
+            chunk_id: string;
+            text_hash: string;
+            file_hash: string;
+            /** @enum {string} */
+            license_status: "confirmed" | "review_required" | "local_only";
+            /** @enum {string} */
+            license_tag: "external_ok" | "local_only";
+            excerpt: string;
+            excerpt_hash: string;
+        };
+        AgentLocalExcerpt: {
+            chunk_id: string;
+            doc_id: string;
+            title: string;
+            page: number;
+            section: string;
+            excerpt: string;
+            excerpt_hash: string;
+            text_hash: string;
+            file_hash: string;
+            license_status: string;
+            license_tag: string;
+        };
+        /** @description 运行记录视图。view=summary 只含基础摘要字段；view=full 额外含建议与 context_summary； view=audit 额外含审计轨迹字段（不含密钥、完整 Prompt、原始响应或未通过校验的危险原文）。 */
+        AgentRunView: {
+            /** Format: int64 */
+            agent_run_id: number;
+            /** Format: int64 */
+            work_order_id: number;
+            /** @enum {string} */
+            view: "summary" | "full" | "audit";
+            status: components["schemas"]["AgentRunStatus"];
+            evidence_label: components["schemas"]["AgentEvidenceLabel"];
+            display_reason: components["schemas"]["AgentDisplayReason"];
+            snapshot_stale: boolean;
+            review_required: boolean;
+            created_at: components["schemas"]["DateTime"];
+            model: {
+                name?: string | null;
+                version?: string | null;
+            };
+            index_version: string | null;
+            evidence_conflict?: boolean;
+            input_redacted?: boolean;
+            redacted_fields?: string[];
+            context_summary?: components["schemas"]["AgentContextSummary"] | null;
+            causes?: components["schemas"]["AgentCause"][];
+            steps?: components["schemas"]["AgentStep"][];
+            part_suggestions?: components["schemas"]["AgentPartSuggestion"][];
+            citations?: components["schemas"]["AgentCitation"][];
+            local_excerpts?: components["schemas"]["AgentLocalExcerpt"][];
+            /** Format: int64 */
+            requested_by?: number;
+            error_code?: string | null;
+            skip_reason?: string | null;
+            license_validation?: components["schemas"]["AgentLicenseValidation"];
+            prompt_hash?: string | null;
+            raw_response_sha256?: string | null;
+            response_hash?: string;
+            request_hash?: string;
+            latency_ms?: number;
+            attempt_count?: number;
+            usage?: {
+                [key: string]: unknown;
+            };
+            stage_timings?: {
+                [key: string]: unknown;
+            };
+            model_citation_stats?: {
+                [key: string]: unknown;
+            };
+            part_suggestion_drops?: {
+                [key: string]: unknown;
+            }[];
+            dropped_chunk_ids?: string[];
+            sent_chunk_ids?: string[];
+            sent_chunks?: {
+                [key: string]: unknown;
+            }[];
+            captured_at?: components["schemas"]["DateTime"];
+            telemetry_latest_at?: components["schemas"]["DateTime"] | null;
+            repair_cycle_id?: number | null;
+            work_order_status_history_id?: number | null;
+            permit_version?: number | null;
+            trimmed_sections?: string[] | null;
+            external_sanitization?: {
+                [key: string]: unknown;
+            };
+        } & {
+            [key: string]: unknown;
         };
     };
     responses: {
@@ -3047,6 +3270,74 @@ export interface operations {
             400: components["responses"]["BadRequest"];
             401: components["responses"]["Unauthorized"];
             403: components["responses"]["Forbidden"];
+            405: components["responses"]["MethodNotAllowed"];
+            406: components["responses"]["NotAcceptable"];
+            415: components["responses"]["UnsupportedMediaType"];
+            500: components["responses"]["InternalError"];
+        };
+    };
+    createWorkOrderAdvice: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description 幂等键，格式 `[A-Za-z0-9_-]{8,64}`；缺失/格式错返回 400 `IDEMPOTENCY_KEY_REQUIRED`。 */
+                "Idempotency-Key": components["parameters"]["IdempotencyKey"];
+            };
+            path: {
+                id: components["parameters"]["PathId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: {
+            content: {
+                "application/json": components["schemas"]["AgentAdviceRequest"];
+            };
+        };
+        responses: {
+            /** @description 诊断结果（含成功、降级、失败与需人工复核） */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AgentAdviceResponse"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            405: components["responses"]["MethodNotAllowed"];
+            406: components["responses"]["NotAcceptable"];
+            409: components["responses"]["Conflict"];
+            415: components["responses"]["UnsupportedMediaType"];
+            500: components["responses"]["InternalError"];
+        };
+    };
+    getAgentRun: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["PathId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 运行记录（按调用者角色与快照状态裁剪） */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AgentRunView"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
             405: components["responses"]["MethodNotAllowed"];
             406: components["responses"]["NotAcceptable"];
             415: components["responses"]["UnsupportedMediaType"];

@@ -1,7 +1,7 @@
 # EquipOps 数据与许可（v14）
 
 > 配套：[设计基线](design.md)、[领域数据模型](domain-model.md)、[测试设计](testing.md)。
-> 更新：2026-12-19。本文记录一期语料、索引设计、只读 allowlist（Python 前置 + Java 后置）、许可三态矩阵、版本锁与防泄漏规则。
+> 更新：2026-12-23（第三阶段实现同步）。**第三阶段语料现状**：`manifest.jsonl` 共 21 条；AWS MIT-0 `fault_diagnosis_guide.pdf` 与 `technician_training_manual.pdf` 已复制入 `agent/corpus/external/aws/` 并按 confirmed+external_ok 入索引；7 份自编 SOP（`agent/corpus/synthetic/`）登记为自有资料、confirmed+external_ok 入索引，2 份自编留出 SOP（`agent/corpus/holdout/`）不建索引用于留出评测；其余未确认许可的 PDF 未纳入，鑫磊手册仅作 local_only 不进入模型。当前索引 11 文档（9 indexed + 2 holdout）、23 父块、67 子块、23 allowlist 条；`tokenizer_version=zh-domain-v2`，`index_version=31d9cbd31e18780c32348dbac0852df52a107a938b1c44bbc795a93af70be043`。本文许可矩阵旧行中的“待补 manifest”为 v14 设计口径，现以 manifest 与 `agent/corpus/corpus_registry.json` 为准。
 
 ## 一、一期范围与数据规模
 
@@ -67,7 +67,7 @@
 |---|---|---|---|---|---|---|---|---|
 | AWS 维护样例 | github.com/aws-samples/sample-agentic-maintenance-assistant | 2026-12-16 | MIT-0 | 是 | 是 | 是 | confirmed | external_ok |
 | PureStrata | github.com/daikiito-dk/PureStrata | 2026-12-16 | MIT | 是 | 是 | 是 | confirmed（二期） | external_ok |
-| 合成 SOP/案例 | 自己生成 | — | 自有 | 是 | 是 | 是 | **review_required（待补 manifest）**；准入条件：生成并登记 manifest 后 confirmed | local_only（确认前） |
+| 合成 SOP/案例 | 自编（`agent/corpus/synthetic/` 7 份 + `holdout/` 2 份） | 2026-12-23 | 自有 | 是 | 是 | 是 | confirmed（manifest 已登记 9 条） | external_ok（synthetic 入索引；holdout 不建索引） |
 | 特种设备安全法 | gov.cn | 2026-12-16 | 公开法律 | 引用 | 是 | 是（引用条文） | **review_required（待补 manifest）**；准入条件：下载入库并登记 manifest 后 confirmed | local_only（确认前） |
 | CFDK | github.com/chentao1999/CFDK | 2026-12-17 | CC BY-SA 3.0 | 是 | 是 | 待确认服务商留存/训练条款 | **review_required**（默认 local_only） | local_only（确认前） |
 | OSHA | osha.gov | 2026-12-16 | 美国政府公开（页面可能含第三方材料） | 是 | 是 | 待确认页面材料 | **review_required**（默认 local_only） | local_only（确认前） |
@@ -78,7 +78,7 @@
 **规则**：
 - 只有 `license_status = confirmed` 且 `license_tag = external_ok` 的片段能进模型 prompt；合法组合校验：`external_ok` 必须 `confirmed`；`local_only` 不可 `external_ok`（数据库/应用校验）。
 - `review_required` 默认按 `local_only` 处理；完成核对并记录确认人/日期且登记 manifest 行后才可改 `confirmed`。
-- CFDK/OSHA 在 `review_required` 期间不进入一期正式 AI 评测集；一期 AI 评测只用 confirmed + external_ok 且已登记 manifest 的语料（当前已落盘并登记：AWS MIT-0 12 份；合成 SOP/案例、法律条文须生成/下载入库并在 manifest 补行后方可转 confirmed）。
+- 一期 AI 评测只用 confirmed + external_ok 且已登记 manifest 的语料；第三阶段已登记并入索引：AWS MIT-0 2 份（`fault_diagnosis_guide.pdf`、`technician_training_manual.pdf`）与自编 SOP 7 份；2 份自编留出 SOP 登记但不建索引。未确认许可的下载资料不纳入。
 - 版权手册只本地检索/展示；检索片段中的版权/`local_only` 内容不进入模型请求；不整本提交公开仓库。用户粘贴进自由文本的内容在一期不启用输入防泄漏增强时不保证拦截，前端固定提示“请勿粘贴版权手册/敏感内容”，风险接受。
 - 发送前脱敏（人员/联系方式去掉）。
 - 测试：mock 模型服务记录请求体，断言不包含 `local_only` 文档的 chunk_id/文本（见 [测试设计](testing.md)）。

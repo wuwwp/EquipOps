@@ -229,6 +229,25 @@ export const ERROR_CODE_LABELS: Partial<Record<ErrorCode, string>> = {
 
 export type StatusTone = 'neutral' | 'info' | 'success' | 'warning' | 'danger' | 'active'
 
+export const AGENT_EVIDENCE_LABELS: Record<string, string> = {
+  sufficient: '依据充分',
+  limited: '依据有限',
+  manual_review_required: '需要人工复核',
+  no_evidence: '未找到相关依据',
+}
+
+export const AGENT_DISPLAY_REASON_LABELS: Record<string, string> = {
+  OK: '本次建议基于已校验的资料生成。',
+  REVIEW_REQUIRED: '建议人工判断/复核。',
+  NO_EVIDENCE: '未找到足够依据，建议人工处理。',
+  EVIDENCE_CONFLICT: '依据存在冲突，建议人工核对。',
+  VALIDATION_FAILED: '资料校验失败，本次不展示诊断内容。',
+  MODEL_NOT_CONFIGURED: 'AI 模型未配置，仅展示本地资料。',
+  MODEL_FAILED: 'AI 建议暂不可用，以下为本地手册原文。',
+  SERVICE_UNAVAILABLE: '诊断服务不可用，未完成检索。',
+  STALE_SNAPSHOT: '工单状态已变化，此结果基于旧状态，请重新诊断。',
+}
+
 export function labelOf<T extends string>(
   map: Record<T, string>,
   value: T | null | undefined,

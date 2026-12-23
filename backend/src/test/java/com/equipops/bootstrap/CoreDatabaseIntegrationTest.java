@@ -47,10 +47,10 @@ class CoreDatabaseIntegrationTest {
             "work_order_pause", "repair_cycle", "repair_record", "acceptance_record",
             "work_order_no_seq", "safety_permit", "safety_permit_check", "spare_part",
             "spare_part_reservation", "stock_movement", "downtime", "downtime_work_order",
-            "idempotency_record", "audit_log");
+            "idempotency_record", "audit_log", "alarm_episode", "work_order_pause_part", "agent_run");
     private static final List<String> DEFERRED_TABLES = List.of(
             "attachment", "work_order_transfer", "work_order_correction",
-            "notification", "agent_run", "agent_review", "agent_review_history");
+            "notification", "agent_review", "agent_review_history");
 
     @Container
     static final MySQLContainer MYSQL = new MySQLContainer("mysql:8.4")
@@ -75,7 +75,7 @@ class CoreDatabaseIntegrationTest {
     private JsonMapper jsonMapper;
 
     @Test
-    void runsFlywayMigrationsAndCreates24CoreTables() throws Exception {
+    void runsFlywayMigrationsAndCreatesCoreTables() throws Exception {
         try (Connection connection = dataSource.getConnection()) {
             assertThat(connection.isValid(2)).isTrue();
         }

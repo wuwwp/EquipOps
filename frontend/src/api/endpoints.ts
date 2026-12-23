@@ -2,6 +2,9 @@ import { createIdempotencyKey } from '@/utils/idempotency'
 import { http, type IdempotencyOptions } from './client'
 import type {
   AcceptanceRequest,
+  AgentAdviceRequest,
+  AgentAdviceResponse,
+  AgentRunView,
   AuditLogListResponse,
   AuditLogQuery,
   CancelRequest,
@@ -425,6 +428,33 @@ export async function listEquipmentTelemetry(
   const { data } = await http.get<TelemetryHistoryResponse>(`/api/equipment/${equipmentId}/telemetry`, {
     params: { limit },
   })
+  return data
+}
+
+export interface AgentAdviceCallResult {
+  data: AgentAdviceResponse
+  replay: boolean
+}
+
+export async function createWorkOrderAdvice(
+  workOrderId: number,
+  payload: AgentAdviceRequest = {},
+  options?: IdempotencyOptions,
+): Promise<AgentAdviceCallResult> {
+  const response = await http.post<AgentAdviceResponse>(
+    `/api/work-orders/${workOrderId}/advice`,
+    payload,
+    {
+      headers: idemHeaders(options),
+      timeout: 140000,
+    },
+  )
+  const replay = String(response.headers?.['idempotent-replay'] ?? '').toLowerCase() === 'true'
+  return { data: response.data, replay }
+}
+
+export async function getAgentRun(runId: number): Promise<AgentRunView> {
+  const { data } = await http.get<AgentRunView>(`/api/agent-runs/${runId}`)
   return data
 }
 

@@ -32,6 +32,7 @@ import type {
   WorkOrderDetailView,
 } from '@/api/types'
 import AcceptanceHistory from '@/components/AcceptanceHistory.vue'
+import AgentAdviceCard from '@/components/AgentAdviceCard.vue'
 import PermitHistory from '@/components/PermitHistory.vue'
 import RepairHistory from '@/components/RepairHistory.vue'
 import ReservationHistory from '@/components/ReservationHistory.vue'
@@ -77,6 +78,12 @@ const role = computed(() => auth.user?.role)
 const isTechnician = computed(() => role.value === 'technician')
 const isOperator = computed(() => role.value === 'operator')
 const status = computed(() => detail.value?.status ?? null)
+const canUseAgent = computed(() =>
+  isTechnician.value &&
+  status.value === 'in_progress' &&
+  !!auth.user &&
+  auth.user.id === detail.value?.assigned_to,
+)
 
 const basic = computed(() => detail.value)
 const displayTitle = computed(() => {
@@ -900,6 +907,9 @@ watch(workOrderId, async () => {
           </div>
         </div>
       </section>
+
+      <!-- AI 辅助诊断（只读参考） -->
+      <AgentAdviceCard v-if="canUseAgent" :work-order-id="workOrderId" class="mobile-agent-card" />
 
       <!-- 验收记录 -->
       <section class="mobile-card">

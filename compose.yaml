@@ -10,6 +10,11 @@ x-backend-env: &backend-env
   JWT_SECRET_PREVIOUS: ${JWT_SECRET_PREVIOUS:-}
   DEMO_PASSWORD: ${DEMO_PASSWORD:?DEMO_PASSWORD is required in .env}
   AGENT_INTERNAL_TOKEN: ${AGENT_INTERNAL_TOKEN:?AGENT_INTERNAL_TOKEN is required in .env}
+  AGENT_BASE_URL: http://agent:8000
+  RAG_ALLOWLIST_FILE: /data/rag/allowlist.json
+  ADVICE_TOTAL_BUDGET_MS: ${ADVICE_TOTAL_BUDGET_MS:-90000}
+  JAVA_FINISH_RESERVE_MS: ${JAVA_FINISH_RESERVE_MS:-10000}
+  AI_CONTEXT_VERSION: ${AI_CONTEXT_VERSION:-ai-context-v1}
   ALARM_API_KEY: ${ALARM_API_KEY:?ALARM_API_KEY is required in .env}
   ALARM_API_KEY_PREVIOUS: ${ALARM_API_KEY_PREVIOUS:-}
   MQTT_ENABLED: "true"
@@ -81,6 +86,8 @@ services:
     restart: unless-stopped
     environment:
       <<: *backend-env
+    volumes:
+      - equipops-rag-data:/data/rag:ro
     depends_on:
       mysql:
         condition: service_healthy
@@ -123,6 +130,63 @@ services:
     depends_on:
       backend:
         condition: service_healthy
+    deploy:
+      resources:
+        limits:
+          memory: 256M
+    networks:
+      - equipops
+
+  rag-index:
+    image: equipops-agent:local
+    build:
+      context: .
+      dockerfile: agent/Dockerfile
+    restart: "no"
+    # 命名卷初始属主为 root；一次性建库需写卷，建完后放开只读权限供 UID 10001 的 agent/backend 读取。
+    user: "0:0"
+    entrypoint: ["/bin/sh", "-c", "python -m app.build_index --corpus-dir corpus --out-dir /data/rag && chmod 0644 /data/rag/*"]
+    volumes:
+      - equipops-rag-data:/data/rag
+    deploy:
+      resources:
+        limits:
+          memory: 256M
+    networks:
+      - equipops
+
+  agent:
+    image: equipops-agent:local
+    restart: unless-stopped
+    environment:
+      AGENT_INTERNAL_TOKEN: ${AGENT_INTERNAL_TOKEN:?AGENT_INTERNAL_TOKEN is required in .env}
+      RAG_DB_PATH: /data/rag/rag.sqlite3
+      RAG_ALLOWLIST_PATH: /data/rag/allowlist.json
+      LLM_API_BASE: ${LLM_API_BASE:-}
+      LLM_API_KEY: ${LLM_API_KEY:-}
+      LLM_MODEL: ${LLM_MODEL:-}
+      LLM_TIMEOUT_SECONDS: ${LLM_TIMEOUT_SECONDS:-30}
+      LLM_MAX_CONCURRENCY: ${LLM_MAX_CONCURRENCY:-2}
+      MAX_INPUT_TOKENS: ${MAX_INPUT_TOKENS:-6000}
+      CONTEXT_WINDOW_TOKENS: ${CONTEXT_WINDOW_TOKENS:-8000}
+      OUTPUT_RESERVE_TOKENS: ${OUTPUT_RESERVE_TOKENS:-1200}
+      SAFETY_MARGIN_TOKENS: ${SAFETY_MARGIN_TOKENS:-300}
+      MAX_EXTERNAL_PARENTS: ${MAX_EXTERNAL_PARENTS:-5}
+      MAX_LOCAL_EXCERPTS: ${MAX_LOCAL_EXCERPTS:-5}
+    depends_on:
+      rag-index:
+        condition: service_completed_successfully
+    volumes:
+      - equipops-rag-data:/data/rag:ro
+    healthcheck:
+      test:
+        - CMD-SHELL
+        - >-
+          python -c "import urllib.request,sys; sys.exit(0 if urllib.request.urlopen('http://127.0.0.1:8000/health', timeout=3).status == 200 else 1)"
+      interval: 10s
+      timeout: 5s
+      retries: 6
+      start_period: 10s
     deploy:
       resources:
         limits:
@@ -187,6 +251,7 @@ services:
 
 volumes:
   equipops-mysql-data:
+  equipops-rag-data:
 
 networks:
   equipops:

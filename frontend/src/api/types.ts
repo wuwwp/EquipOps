@@ -103,6 +103,16 @@ export type TelemetryHistoryItem = SchemaMap['TelemetryHistoryItem']
 export type TelemetryHistoryResponse = SchemaMap['TelemetryHistoryResponse']
 export type TelemetryAlarmPush = SchemaMap['TelemetryAlarmPush']
 
+export type AgentAdviceRequest = SchemaMap['AgentAdviceRequest']
+export type AgentAdviceResponse = SchemaMap['AgentAdviceResponse']
+export type AgentRunView = SchemaMap['AgentRunView']
+export type AgentRunStatus = SchemaMap['AgentRunStatus']
+export type AgentEvidenceLabel = SchemaMap['AgentEvidenceLabel']
+export type AgentDisplayReason = SchemaMap['AgentDisplayReason']
+export type AgentContextSummary = SchemaMap['AgentContextSummary']
+export type AgentCitation = SchemaMap['AgentCitation']
+export type AgentLocalExcerpt = SchemaMap['AgentLocalExcerpt']
+
 export interface WorkOrderDetailView extends WorkOrderBasicFull {
   source_events?: Array<SourceEventFull | SourceEventBrief>
   safety_permits?:

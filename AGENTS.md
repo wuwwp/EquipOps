@@ -43,10 +43,10 @@ Issue 与 spec 以 markdown 文件形式存放在本仓库 `.scratch/<feature-sl
 
 ### 实施顺序与当前阶段
 
-- 已确认顺序：先完成第一阶段前端 F0–F5，再进入第二阶段后端完善 + MQTT 模拟接入 + Docker Compose 演示栈，最后第三阶段 AI 辅助诊断。
+- 第三阶段只读 AI 辅助诊断 MVP 已按 `docs/ai-assistant.md` 实施（2026-12-23）：`agent/`（SQLite FTS5 + FastAPI `/advise` + LangChain 模型客户端 + 测试/评测）、`backend` V10 `agent_run` 与 Java 编排/校验/持久化、前端 `AgentAdviceCard.vue` 只读卡片、Compose `rag-index`/`agent` 服务与 Nginx advice 130s 超时。MVP 不含 `agent_review` 主管复核队列、通知、重开、版本并发；`review_required` 仅页面提示。OpenAPI 43 operations / 20 JSON 请求体路由，错误码 27 个不变。下一步为 VM 上 Compose + 真实模型验收与评测；报表/SLA、真实 PLC/SCADA、HTTPS/WSS 与 MQTT 认证等仍后置。
 - 第一阶段前端 F0–F5 已完成并提交；真实联调和 Playwright E2E 已通过，文档记录在 `docs/frontend-design.md` 的 `8.3 阶段实施记录`。
 - 第二阶段三项业务修正已完成并提交；第二阶段工业数据接入与实时推送已完成（Python MQTT 模拟空压机、Mosquitto 演示配置、后端阈值判定/周期聚合/恢复、WebSocket 实时帧、前端大屏实时遥测与告警流，迁移 V9，OpenAPI 41 operations），设计、实施记录与真实链路验收见 `docs/industrial-iot.md`。
-- Docker Compose 一键演示栈已完成并验收（2026-12-23）：根目录 `compose.yaml`、`backend/frontend/simulator` Dockerfile、`frontend/nginx.conf`、`scripts/compose-up.sh`；VM Docker 29.9.2 + Compose v5.6.1 实测干净启动、持久化、Nginx 安全头/转发头/日志脱敏、Chrome 大屏触发→恢复与容器化 E2E 3/3，运行态约 704 MiB；设计与实施记录见 `docs/deployment.md`。下一步为第三阶段 AI 辅助诊断；报表/SLA、真实 PLC/SCADA、HTTPS/WSS 与 MQTT 认证等仍后置。
+- Docker Compose 一键演示栈已完成第一/二阶段验收（2026-12-23）：根目录 `compose.yaml`、`backend/frontend/simulator/agent` Dockerfile、`frontend/nginx.conf`、`scripts/compose-up.sh`；第三阶段已追加 `rag-index` 与 `agent` 服务（`equipops-rag-data` 命名卷只读挂载给 backend/agent；LLM 配置留在未提交 `.env`，不写入仓库）。设计与实施记录见 `docs/deployment.md`、`docs/ai-assistant.md`；报表/SLA、真实 PLC/SCADA、HTTPS/WSS 与 MQTT 认证等仍后置。
 
 ### 本机工具路径（Windows / PowerShell）
 

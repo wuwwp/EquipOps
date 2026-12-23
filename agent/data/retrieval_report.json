@@ -1,0 +1,64 @@
+{
+  "index_version": "31d9cbd31e18780c32348dbac0852df52a107a938b1c44bbc795a93af70be043",
+  "tokenizer_version": "zh-domain-v2",
+  "in_index": {
+    "total": 50,
+    "recall_at_5": 0.96,
+    "hits": 48,
+    "evidence_coverage_at_5": 0.96,
+    "latency_p50_ms": 8.58,
+    "latency_p95_ms": 9.7,
+    "misses": [
+      {
+        "id": "Q06",
+        "question": "油滤和油气分离芯的更换压差与运行小时数是多少？",
+        "model_route_fault": "overheat",
+        "gold_ids": [
+          "syn_overheat_sop#p02"
+        ],
+        "retrieved": [
+          "syn_parts_maintenance_sop#p01",
+          "syn_daily_inspection_sop#p02",
+          "syn_parts_maintenance_sop#p02",
+          "syn_overheat_sop#p03",
+          "syn_oil_leak_sop#p02"
+        ],
+        "retrieved_titles": [
+          "螺杆空压机备件、保养周期与领用核验 SOP（示例）",
+          "螺杆空压机日常巡检与安全许可 SOP（示例）",
+          "螺杆空压机备件、保养周期与领用核验 SOP（示例）",
+          "螺杆空压机排气温度高排查与处置 SOP（示例）",
+          "螺杆空压机润滑油泄漏与油位异常处置 SOP（示例）"
+        ]
+      },
+      {
+        "id": "Q40",
+        "question": "备件更换后空载和加载试运行各要观察多久？",
+        "model_route_fault": "other",
+        "gold_ids": [
+          "syn_parts_maintenance_sop#p02"
+        ],
+        "retrieved": [
+          "syn_motor_bearing_sop#p02",
+          "syn_oil_leak_sop#p02",
+          "syn_overheat_sop#p03",
+          "syn_parts_maintenance_sop#p01",
+          "syn_vibration_noise_sop#p03"
+        ],
+        "retrieved_titles": [
+          "空压机电机与主机轴承巡检维护 SOP（示例）",
+          "螺杆空压机润滑油泄漏与油位异常处置 SOP（示例）",
+          "螺杆空压机排气温度高排查与处置 SOP（示例）",
+          "螺杆空压机备件、保养周期与领用核验 SOP（示例）",
+          "螺杆空压机振动异常与异常噪声排查 SOP（示例）"
+        ]
+      }
+    ]
+  },
+  "holdout": {
+    "total": 20,
+    "unanswerable": 10,
+    "answerable_control": 10,
+    "control_recall_at_5": 1.0
+  }
+}

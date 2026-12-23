@@ -1,6 +1,6 @@
 # EquipOps 设计基线
 
-> 状态：**设计基线 v14（冻结）**；实施状态更新至 2026-12-23：第一阶段 Java 后端核心闭环（#01~#25）与第一阶段前端（F0–F5）已完成；第二阶段三项业务修正（取消工单不自动退库与待退库任务、暂停缺料明细与逐项恢复判定、持续告警周期聚合与恢复）、工业数据接入/实时推送（MQTT 模拟空压机、阈值告警聚合/恢复、WebSocket、实时大屏）与 Docker Compose 一键演示栈（Nginx/后端/MySQL/Mosquitto/模拟器/幂等 seed）已落地；迁移 V7～V9，共 26 张表（V9 仅新增遥测复合索引）；OpenAPI 41 operations / 19 个 JSON 请求体路由；后端 413 个自动化测试，本机 Windows 329 通过 / 84 个真实 MySQL 用例跳过，VM MySQL 8.4 全量 413/0/0/0；前端 Vitest 27 用例、真实链路 Chrome 大屏与 Compose 容器化 E2E 3/3 验证通过。第一阶段历史验收见 [验收报告](../.scratch/equipops-core/phase1-core-loop-acceptance-report.md) §14～§17，冻结决策与五轮审计见 [phase1-decisions](contracts/phase1-decisions.md)。本文保留全量产品设计基线，未实现的报表、Python Agent、附件、转单、更正、通知、SLA 计算、设备履历与真实 PLC/SCADA 等后置能力见 [架构研究](archive/research/core-architecture.md) §1.2 与 [README 当前实现状态](../README.md)。
+> **第三阶段只读 AI MVP 注记（2026-12-23）**：已按 [ai-assistant.md](ai-assistant.md) 落地只读 AI 辅助诊断（`agent_run` V10、Python `/advise`、Java 编排、前端只读卡片、Compose `agent`/`rag-index` 服务），OpenAPI **43 operations / 20 个 JSON 请求体路由**，迁移 V1–V10 共 **27 张表**。MVP 不实现 `agent_review` 主管复核队列/通知/重开/版本并发，`review_required` 仅页面提示；权限优先重放与快照一致性以 ai-assistant.md 为准。本文保留 v14 全量产品设计基线，未实现的报表、附件、转单、更正、通知、SLA 计算、设备履历与真实 PLC/SCADA 等后置能力见 [架构研究](archive/research/core-architecture.md) §1.2 与 [README 当前实现状态](../README.md)。
 >
 > 更新：2026-12-23
 

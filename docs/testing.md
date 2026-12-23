@@ -1,7 +1,7 @@
 # EquipOps 测试设计（一期 v14）
 
 > 配套：[设计基线](design.md)、[领域数据模型](domain-model.md)、[角色权限矩阵](permissions.md)、[API 契约](api.md)、[SLA、通知与报表口径](operations-rules.md)。
-> 覆盖：C-01 同一被派维修工并发 + C-01b 越权 404；C-19 取消并发发料；C-20 复核并发；E2E-01 固定 `SP-OIL-001` 发料 1 的最终库存；安全许可 version=0 初始/重置；取消保留暂停快照；登录第 5/6 次边界；Agent 复核状态机/重开（`new_agent_run_id` 补证据）/并发；Python 前置 allowlist 门禁、`excerpt_hash` 完整性、`index_version` 版本锁；事件时间窗口；附件五态对账；契约/恢复/前端/安全/非功能测试（§11，合并前门槛）。**第一阶段范围注记（2026-12-22）**：本文保留 v14 全量产品测试基线；第一阶段已执行范围为第一阶段核心闭环（C-01、C-01b、C-02~C-19、E2E-01~05、A-01、哈希向量与权限/幂等/库存/停机/停表基线等）；附件、转单、C-20、SLA/通知/报表、Agent/RAG 与 50 题评测等均属后续阶段，尚待执行。实际证据与测试层级边界见 §9 及验收报告。**第二阶段注记（2026-12-23）**：当前步骤三项业务修正回归见 §6.16；工业数据接入与实时推送见 §6.17；后端全量 413 用例（本机 Windows 84 个真实 MySQL 用例跳过，VM MySQL 8.4 全量 413/0/0/0），前端 Vitest 27 用例，Playwright 真实后端 E2E 3/3，并完成 Mosquitto + Python 模拟器 + 后端 + Chrome 真实链路验证。**Docker Compose 部署验收（2026-12-23）**：见 §6.18；VM Docker 29.9.2 + Compose v5.6.1 干净启动、命名卷持久化、Nginx 安全头/转发头脱敏、WS 告警恢复、Chrome console 无错误与容器化 E2E 3/3。
+> 覆盖：C-01 同一被派维修工并发 + C-01b 越权 404；C-19 取消并发发料；C-20 复核并发；E2E-01 固定 `SP-OIL-001` 发料 1 的最终库存；安全许可 version=0 初始/重置；取消保留暂停快照；登录第 5/6 次边界；Agent 复核状态机/重开（`new_agent_run_id` 补证据）/并发；Python 前置 allowlist 门禁、`excerpt_hash` 完整性、`index_version` 版本锁；事件时间窗口；附件五态对账；契约/恢复/前端/安全/非功能测试（§11，合并前门槛）。**第一阶段范围注记（2026-12-22）**：本文保留 v14 全量产品测试基线；第一阶段已执行范围为第一阶段核心闭环（C-01、C-01b、C-02~C-19、E2E-01~05、A-01、哈希向量与权限/幂等/库存/停机/停表基线等）；附件、转单、C-20、SLA/通知/报表、Agent/RAG 与 50 题评测等均属后续阶段，尚待执行。实际证据与测试层级边界见 §9 及验收报告。**第二阶段注记（2026-12-23）**：当前步骤三项业务修正回归见 §6.16；工业数据接入与实时推送见 §6.17；后端全量 413 用例（本机 Windows 84 个真实 MySQL 用例跳过，VM MySQL 8.4 全量 413/0/0/0），前端 Vitest 27 用例，Playwright 真实后端 E2E 3/3，并完成 Mosquitto + Python 模拟器 + 后端 + Chrome 真实链路验证。**第三阶段只读 AI MVP 注记（2026-12-23）**：实现与测试范围见 [ai-assistant.md](ai-assistant.md) §5/§9 及本文件末尾「第三阶段只读 AI MVP 测试记录」；MVP 不包含 `agent_review` 复核队列/C-20/通知，测试覆盖 Python 检索与输出校验、FastAPI 鉴权/422、Java 脱敏/allowlist 二次校验/快照过期/幂等边界、前端只读卡片与 Compose `agent`/`rag-index`。**Docker Compose 部署验收（2026-12-23）**：见 §6.18；VM Docker 29.9.2 + Compose v5.6.1 干净启动、命名卷持久化、Nginx 安全头/转发头脱敏、WS 告警恢复、Chrome console 无错误与容器化 E2E 3/3。
 
 ## 1. 测试对象分开命名
 
@@ -400,3 +400,23 @@
 - **依赖升级（P1-16，v14，合并前门槛）**：锁文件/digest 固定（`package-lock/requirements lock` 等，镜像以 digest 固定）；合并任何依赖升级前必须跑契约、迁移、E2E、安全与 RAG 评测并全过；大版本升级须人工评审并记录兼容矩阵（组件、旧版本、新版本、兼容性结论/回滚方案）。
 - **长稳（P1-16，v14，合并前门槛）**：24 小时连续运行（20 并发读 + 定时任务循环，含告警模拟/对账任务），断言：内存无持续增长趋势且峰值 ≤2GB、进程无重启、无重复通知（同一事件/复核通知去重）、日志与临时文件不无限增长（轮转/清理策略生效）。
 - **库存随机操作属性测试**：随机生成预占/发料/退库/释放/取消/关单/补货序列（带约束），每步后断言 I-01~I-06 不变量、数量非负、`reserved = Σ剩余预占`、`available = on_hand - reserved`、流水与库存一致；随机并发小样本无死锁永久卡死（死锁重试最多 2 次后失败可回滚且不变量成立）。
+
+## 12. 第三阶段只读 AI MVP 测试记录（2026-12-23）
+
+**Python 服务与检索**：
+- `agent` 目录 `python -m unittest discover -s tests -v`：16 项通过（`test_agent.py` 12 项：分词/索引构建/检索/许可过滤/输出校验/预算/拒答等；`test_http.py` 4 项：`/advise` 缺/错 token 401、422、额外字段忽略）。
+- 离线检索评测（`agent/scripts/eval_retrieval.py`）：索引内 50 题 Recall@5 = 0.96（48/50，Q06、Q40 未命中）、evidence_coverage@5 = 0.96；留出对照集 Recall@5 = 1.0；检索耗时 P50 8.58 ms / P95 9.7 ms。索引 `index_version=31d9cbd31e18780c32348dbac0852df52a107a938b1c44bbc795a93af70be043`，分词器 `zh-domain-v2`。
+
+**Java 后端（VM 真实 MySQL 8.4 / Testcontainers 严格模式）**：
+- `JAVA_HOME=/opt/jdk-21 /opt/maven/bin/mvn -B -ntp -Dcontract.strict=true clean test`：**422 tests / 0 failures / 0 errors / 0 skipped**（6 分 26 秒）；含新增 `AgentOutputValidatorTest`、`OpenApiContractConsistencyTest` 更新（43 operations、20 JSON body routes）与 `CoreDatabaseIntegrationTest` 核心表集合加入 `agent_run` 等。
+- 契约/文档校验：`node tooling/contract-check/check.mjs` 通过（43 operations、21 idempotent writes、4 role projections、27 error codes）；`node tooling/context-check/check.mjs` 13 个 Context Pack 通过。
+- 真实模型端到端 API 冒烟（VM，`qwen-flash`，`POST /api/work-orders/1/advice`）：5.8–7.1 s 返回 200，`status=succeeded`、`evidence_label=sufficient`、`display_reason=OK`、`snapshot_stale=false`，causes/steps/part_suggestions/citations/local_excerpts 非空；同键重放返回相同 `agent_run_id` 且 `Idempotent-Replay: true`；维修工 GET `view=full`、主管 GET `view=audit`；`query>500` 400 `VALIDATION_ERROR`；主管调用 advice 403 `FORBIDDEN`；暂停后同键重放 409 `INVALID_TRANSITION` 且 GET 降级 `view=summary`，恢复维修后旧键可重放；响应不含输入中的手机号/邮箱。
+- 真实轮次发现并修复：`AgentContextBuilder.buildEvents` SQL 使用了不存在的 `equipment_event.payload_json`，导致首次 POST advice 500；改为 `e.payload as payload_json` 后重建并通过上述冒烟。
+
+**前端**：
+- `npm run typecheck`、`npm run build`（15.7 s）、`npm test -- --run`（5 文件 27 项）通过。
+- 真实 Chrome（Playwright，连接 VM `http://192.168.216.128:18080`）：`technician1` 登录 → `/m/work-orders/1` 显示“AI 辅助诊断”只读卡片 → 点击“发起 AI 诊断”返回 `succeeded`（运行 #4）并展示依据标签、上下文摘要、手册原文与引用，卡片无 `role=alert` 错误、浏览器 console errors 为空；入口仅在维修工本人且工单 `in_progress` 时挂载。
+
+**Compose / VM 部署**：见 [deployment.md](deployment.md) §11；`rag-index` 退出 0、`agent /health` 就绪、`backend` 健康、六容器合计约 800 MiB。
+
+**未执行项（边界）**：按节省真实模型额度约定，未运行 50 题 + 20 题真实模型生成式评测；真实模型仅执行上述 API/UI 冒烟。输出校验/伪造引用清空/危险词降级/脱敏有单测覆盖；许可校验失败、Python 不可用、模型未配置、快照过期/并发暂停恢复等真实 VM 注入场景未逐条执行，实施时不能以单测替代集成证据。

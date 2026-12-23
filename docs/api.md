@@ -1,7 +1,7 @@
 # EquipOps API 契约（v14）
 
 > 配套：[设计基线](design.md)、[领域数据模型](domain-model.md)、[角色权限矩阵](permissions.md)、[SLA、通知与报表口径](operations-rules.md)、[测试设计](testing.md)。
-> 一期后端：Java（Spring Boot 4.2.1）+ 独立 Python Agent 服务。所有业务接口在 Java；Python 只暴露内部 `/advise`。**当前实现状态（2026-12-23）**：Java 核心闭环已通过 #25 验收，第二阶段三项业务修正（取消工单不自动退库与待退库任务、暂停缺料明细与逐项恢复判定、持续告警周期聚合与恢复）与工业数据接入/实时推送（`GET /api/telemetry/latest`、`GET /api/equipment/{id}/telemetry`、`WS /ws/telemetry?token=<JWT>`，详见 [industrial-iot.md](industrial-iot.md)）已落地，机器契约与实现为 `openapi/equipops-v1.yaml` 的 41 个 operation（含新增 `/api/integrations/alarms/recovery`、`/api/alarm-episodes`、`/api/spare-parts/return-tasks` 与两个遥测查询 GET；19 个 JSON 请求体路由不变）；本文保留 v14 全量设计清单，未出现在 OpenAPI 中的接口（设备履历、转单、附件、更正、通知标记、报表、AI 助手/Python、转单队列读取）及通知写入、SLA 计算、`overdue` 过滤等仍属后续阶段；第一阶段字段/错误码以 OpenAPI 与 `docs/contracts/phase1-decisions.md` 为准。
+> 一期后端：Java（Spring Boot 4.2.1）+ 独立 Python Agent 服务。所有业务接口在 Java；Python 只暴露内部 `/advise`。**当前实现状态（2026-12-23，含第三阶段只读 AI MVP）**：Java 核心闭环、第二阶段业务修正与工业数据接入/实时推送已落地；第三阶段只读 AI 辅助诊断 MVP 已按 [ai-assistant.md](ai-assistant.md) 实现并与 OpenAPI 同步。机器契约与实现为 `openapi/equipops-v1.yaml` 的 **43 个 operation**（含 `/api/work-orders/{id}/advice` 与 `/api/agent-runs/{id}`；**20 个 JSON 请求体路由**），迁移至 **V10**（新增 `agent_run`，共 27 张表）。本文保留 v14 全量设计清单；未出现在 OpenAPI 中的接口（设备履历、转单、附件、更正、通知标记、报表、主管 AI 复核队列 `agent_review`、转单队列读取等）及通知写入、SLA 计算、`overdue` 过滤仍属后续阶段。第三阶段与 v14 的差异（权限优先重放、暂停/完成不回放全文、无 `agent_review`、`display_reason`/`context_summary`/`snapshot_stale`、`CONTEXT_OVERFLOW`、原告警码默认不外发）以 [ai-assistant.md](ai-assistant.md) 与 OpenAPI 为准。
 
 ## 1. 通用约定
 
@@ -22,7 +22,7 @@
 `AUTH_INVALID_CREDENTIALS`(401)、`AUTH_ACCOUNT_LOCKED`(429)、`AUTH_RATE_LIMITED`(429：按用户名+IP 限流超限，带 `Retry-After`)、`FORBIDDEN`(403)、`NOT_FOUND`(404)、`METHOD_NOT_ALLOWED`(405：请求方法不被支持)、`NOT_ACCEPTABLE`(406：`Accept` 不兼容 `application/json`)、`UNSUPPORTED_MEDIA_TYPE`(415：请求 `Content-Type` 非 JSON)、`VALIDATION_ERROR`(400)、`EVENT_TIME_OUT_OF_RANGE`(400：`occurred_at` 不在 `[now-24h, now+5min]`)、`FAULT_TYPE_UNKNOWN`(400)、`FAULT_TYPE_AMBIGUOUS`(400)、`IDEMPOTENCY_KEY_REQUIRED`(400)、`IDEMPOTENCY_KEY_CONFLICT`(409)、`IDEMPOTENCY_IN_PROGRESS`(409：幂等记录处理中或事务锁重试耗尽)、`IDEMPOTENCY_OWNER_LOST`(409)、`INVALID_TRANSITION`(409)、`SAFETY_PERMIT_NOT_RELEASED`(409)、`PERMIT_VERSION_CONFLICT`(409)、`INSUFFICIENT_STOCK`(409)、`RESERVATION_EXCEEDED`(409)、`RETURN_EXCEEDED`(409)、`ACTIVE_RESERVATION_ON_CLOSE`(409)、`CONTINUE_CONDITION_NOT_MET`(409)、`SOURCE_EVENT_CONFLICT`(409)、`STOCK_LIMIT_EXCEEDED`(409：库存累计数量超出 `DECIMAL(20,2)` 上限 `999999999999999999.99`)、`INTERNAL_ERROR`(500：未预期服务器错误)。共 27 个第一阶段错误码。`ATTACHMENT_OWNER_MISMATCH`、`ATTACHMENT_NOT_AVAILABLE`、`REVIEW_VERSION_CONFLICT` 属附件/Agent 后置阶段，第一阶段不返回也不纳入 OpenAPI 枚举。
 
 ### 1.2 Agent 响应体 `error_code` 清单（非 HTTP 错误码，写入 `agent_run.error_code`）
-`MODEL_TIMEOUT`、`MODEL_RATE_LIMITED`、`MODEL_5XX`、`MODEL_BAD_REQUEST`、`MODEL_UNPARSEABLE`、`MODEL_OUTPUT_UNSAFE`（Java 结构化输出校验命中危险操作词表：丢弃全部 AI 建议、保留 `local_excerpts`，按 `tool_failure` 复核并写审计）、`LICENSE_ALLOWLIST_GATE_FAILED`（Python 调用模型前 allowlist 门禁失败，未调用模型）、`LICENSE_VALIDATION_FAILED`（Java 响应后 allowlist/摘录校验失败）、`OUTPUT_UNVERIFIED`（Python 生成引用时摘录不是 chunk 原文子串或 `excerpt_hash` 自检失败）。
+`MODEL_TIMEOUT`、`MODEL_RATE_LIMITED`、`MODEL_5XX`、`MODEL_BAD_REQUEST`、`MODEL_UNPARSEABLE`、`MODEL_OUTPUT_UNSAFE`（Java 结构化输出校验命中危险操作词表：丢弃全部 AI 建议、保留 `local_excerpts`，按 `tool_failure` 复核并写审计）、`LICENSE_ALLOWLIST_GATE_FAILED`（Python 调用模型前 allowlist 门禁失败，未调用模型）、`LICENSE_VALIDATION_FAILED`（Java 响应后 allowlist/摘录校验失败）、`OUTPUT_UNVERIFIED`（Python 生成引用时摘录不是 chunk 原文子串或 `excerpt_hash` 自检失败）、`CONTEXT_OVERFLOW`（第三阶段 MVP：模型路预算裁剪后无父块可发，不调用模型）。第三阶段实现中模型失败还可能记录 `PYTHON_TIMEOUT`/`PYTHON_UNAVAILABLE` 等服务不可用审计码，但公开响应只通过 `display_reason` 受控枚举表达，前端不展示原始 `error_code`。
 
 ## 2. 登录与 JWT（本地登录 + 自签 JWT）
 
@@ -171,13 +171,21 @@
 - `accepted` 状态下未放行就 `pause` → 409 `SAFETY_PERMIT_NOT_RELEASED`。
 
 ### 4.5 AI 助手
+
+> **第三阶段 MVP 当前实现（2026-12-23）**：只实现 `POST /api/work-orders/{id}/advice` 与 `GET /api/agent-runs/{id}`（`openapi/equipops-v1.yaml` 的 `createWorkOrderAdvice`/`getAgentRun`）；**MVP 不实现** `agent_review` 复核队列、重开、版本并发和通知接口，以下 v14 设计中相关行与通知/复核描述暂不落地。MVP 事实：
+> - `POST` 仅当前被指派维修工本人且工单 `in_progress` 可调用；要求 `Idempotency-Key`；body 可选 `{query}`（≤500 字）；权限/当前状态校验先于同键回放，暂停/完成/转派后不回放完整正文（409 `INVALID_TRANSITION`，数据范围外 404）。
+> - 请求响应新增 `display_reason`（`OK|REVIEW_REQUIRED|NO_EVIDENCE|EVIDENCE_CONFLICT|VALIDATION_FAILED|MODEL_NOT_CONFIGURED|MODEL_FAILED|SERVICE_UNAVAILABLE|STALE_SNAPSHOT`）、`context_summary`、`snapshot_stale`；失败/降级 HTTP 200 仍完成幂等记录。
+> - 90 秒端到端预算由 Java 入口计算，向 Python 传 `budget_ms` 并预留 `JAVA_FINISH_RESERVE_MS`（默认 10s）；模型重试仅由 Python 在预算内执行。
+> - `agent_run` 是唯一新增表（V10）；原始 `alarm_code`/`source_fault_code` 默认不外发，只传标准 `fault_type_code` 与白名单字段；人员/联系方式等经 `ai-redact-v1` 脱敏。
+> - `GET /api/agent-runs/{id}`：维修主管返回 `view=audit` 完整落库结果（含轨迹，不含密钥/完整 Prompt/原始响应）；发起维修工仅当前被指派、`in_progress` 且快照一致时返回 `view=full`，其他仍有权查看时返回 `view=summary` 只读摘要，否则 404。
+
 | 方法 | 路径 | 谁 | 幂等 | 说明 |
 |---|---|---|---|---|
-| POST | `/api/work-orders/{id}/advice` | 维修工 own | 是 | 仅 `in_progress`；请求体 `{query?}`（可选，≤500 字符；省略时用 `work_order.description` 作为检索问题；可选 query 参与幂等 request_hash，JSON body 规范化后计算）；Java 组装只读上下文（设备、工单 `description`、`equipment_event.payload` 白名单字段、历史已完成工单摘要、备件目录可用数量）带 `X-Internal-Token`（= `AGENT_INTERNAL_TOKEN`）调用 Python `/advise`，并用只读 allowlist 快照做响应二次许可校验（失败 fail closed → `status=failed`、`license_validation=failed`、复核 `license_violation`）；MySQL 事务写 `agent_run`（+必要时 `agent_review`、通知、审计）；返回：`{agent_run_id, status, evidence_label, evidence_conflict, input_redacted, redacted_fields, causes[{text, citation_ids[]}], steps[{text, citation_ids[]}], part_suggestions[{part_code, quantity, note?, citation_ids[]}], citations[{citation_id, ...}], local_excerpts, review_required}`。前端纯文本渲染（禁 HTML/Markdown），固定展示“仅供参考、非操作指令，以手册原文与安全许可为准” |
-| GET | `/api/agent-reviews` | 维修主管 | — | 复核队列（默认 `status=pending`），返回 `latest_agent_run_id` 对应的 `agent_run` 摘要、`status`、`version` 与历史摘要 |
-| POST | `/api/agent-reviews/{id}/review` | 维修主管 | 是 | body `{decision:"approved"|"rejected"|"needs_more_evidence", comment, expected_version}`；仅 `status=pending` 且 `version == expected_version`，条件更新 `where id=? and version=? and status='pending'`（`version+1`，写 `agent_review_history`（含 `agent_run_id`），通知发起维修工 `ai_review_result`）；版本不符或并发第二人 → 409 `REVIEW_VERSION_CONFLICT`；非 `pending` → 409 `INVALID_TRANSITION` |
-| POST | `/api/agent-reviews/{id}/reopen` | 维修工 own（发起该工单 AI 建议的维修工本人） | 是 | body `{expected_version, new_agent_run_id, note?}`（`new_agent_run_id` 必填；`note` ≤200 字）；`new_agent_run_id` 必须属于同一工单、对应运行创建时间晚于当前 `latest_agent_run_id` 对应运行、且不等于当前 latest，否则 400 `VALIDATION_ERROR`；仅 `status=needs_more_evidence` 且 `version == expected_version`；补证据后重开：`needs_more_evidence → pending`、`latest_agent_run_id=new_agent_run_id`、`version+1`、写 `agent_review_history`（记录 `agent_run_id=new_agent_run_id`）、通知维修主管 `ai_review_required`；版本不符 409 `REVIEW_VERSION_CONFLICT`；非 `needs_more_evidence` 409 `INVALID_TRANSITION` |
-| GET | `/api/agent-runs/{id}` | 维修工 own、维修主管 | — | 单次 AI 运行详情（状态、引用、依据标签、是否剔除输入、模型/语料版本） |
+| POST | `/api/work-orders/{id}/advice` | 维修工 own（仅 `in_progress`） | 是 | 第三阶段已实现；请求体可选 `{query?}`（≤500 字）；返回 `{agent_run_id, status, evidence_label, evidence_conflict, display_reason, input_redacted, redacted_fields, context_summary, snapshot_stale, causes, steps, part_suggestions, citations, local_excerpts, review_required}`；幂等/权限/预算/状态映射以 [ai-assistant.md](ai-assistant.md) §6–§7 为准 |
+| GET | `/api/agent-reviews` | 维修主管 | — | **MVP 未实现（后续阶段）**：复核队列 |
+| POST | `/api/agent-reviews/{id}/review` | 维修主管 | 是 | **MVP 未实现（后续阶段）**：主管复核决策 |
+| POST | `/api/agent-reviews/{id}/reopen` | 维修工 own | 是 | **MVP 未实现（后续阶段）**：补证据重开 |
+| GET | `/api/agent-runs/{id}` | 维修工本人、维修主管 | — | 第三阶段已实现：主管 `view=audit`；维修工按当前权限/快照返回 `full` 或 `summary`（暂停/完成/转派/快照过期后不提供历史全文）；数据范围外 404 |
 
 - `agent_run`、`agent_review` 存 MySQL；`rag_*` 只在 Python 侧 SQLite。`agent_review.agent_run_id` 保留为首次运行，`latest_agent_run_id` 为当前复核依据的最新运行（重开时更新）。
 - **AI 输出 schema（冻结，v14）**：`citations[]` 每项带 `citation_id`；`causes` ≤5 条、每条 `{text, citation_ids[]}`（`text` ≤200 字，至少 1 个有效 `citation_id` 且必须指向本次 `citations` 中经 allowlist 校验通过的项）；`steps` ≤10 条、每条 `{text, citation_ids[]}`（≤300 字，至少 1 个有效 `citation_id`）；`part_suggestions` ≤5 项、每项 `{part_code, quantity, note?, citation_ids[]}`，`part_code` 必须存在于请求 parts 清单、数量为正数、至少 1 个有效 `citation_id`，否则丢弃该项并写审计；`causes`/`steps` 缺引用、悬空 `citation_id` 或格式不符、超限/类型错误/缺字段 → 模型输出解析失败（`MODEL_UNPARSEABLE`），按 `tool_failure` 映射。不在当前目录的 `part_suggestions` 项丢弃并写审计。

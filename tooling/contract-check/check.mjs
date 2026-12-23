@@ -86,7 +86,9 @@ const expectedOperations = [
   ['POST', '/api/reservations/{id}/release', 'releaseReservation'],
   ['GET', '/api/audit-logs', 'listAuditLogs'],
   ['GET', '/api/telemetry/latest', 'getLatestTelemetry'],
-  ['GET', '/api/equipment/{id}/telemetry', 'listEquipmentTelemetry']
+  ['GET', '/api/equipment/{id}/telemetry', 'listEquipmentTelemetry'],
+  ['POST', '/api/work-orders/{id}/advice', 'createWorkOrderAdvice'],
+  ['GET', '/api/agent-runs/{id}', 'getAgentRun']
 ];
 
 check(String(doc.openapi || '').startsWith('3.1.'), 'openapi version must be 3.1.x');
@@ -102,7 +104,7 @@ for (const [p, item] of Object.entries(doc.paths || {})) {
     }
   }
 }
-check(contractOps.length === 41, `expected 41 operations, got ${contractOps.length}`);
+check(contractOps.length === 43, `expected 43 operations, got ${contractOps.length}`);
 const expectedKeys = expectedOperations.map(([m, p]) => `${m} ${p}`);
 for (const key of expectedKeys) {
   check(contractOps.includes(key), `missing expected operation ${key}`);
@@ -115,13 +117,13 @@ for (const key of contractOps) {
   check(expectedKeys.includes(key), `unexpected contract operation ${key}`);
 }
 
-const deferredPatterns = ['/attachments', '/transfers', '/notifications', '/advice', '/agent-', '/reports', '/corrections', '/history'];
+const deferredPatterns = ['/attachments', '/transfers', '/notifications', '/reports', '/corrections', '/history'];
 for (const p of Object.keys(doc.paths || {})) {
   for (const pattern of deferredPatterns) {
     check(!p.includes(pattern), `deferred path must not be present: ${p}`);
   }
 }
-for (const forbiddenSchema of ['Attachment', 'WorkOrderTransfer', 'Notification', 'AgentRun', 'AgentReview', 'Report']) {
+for (const forbiddenSchema of ['Attachment', 'WorkOrderTransfer', 'Notification', 'AgentReview', 'Report']) {
   check(!doc.components.schemas[forbiddenSchema], `deferred schema must not be present: ${forbiddenSchema}`);
 }
 
@@ -148,7 +150,7 @@ const idempotentWrites = expectedOperations
   .filter(([m, p]) => ['POST', 'PUT', 'PATCH', 'DELETE'].includes(m))
   .filter(([, p]) => p !== '/api/auth/login' && !alarmKeyOperations.map((key) => key.split(' ')[1]).includes(p))
   .map(([m, p]) => `${m} ${p}`);
-check(idempotentWrites.length === 20, `expected 20 idempotent write operations, got ${idempotentWrites.length}`);
+check(idempotentWrites.length === 21, `expected 21 idempotent write operations, got ${idempotentWrites.length}`);
 for (const key of idempotentWrites) {
   const params = opByKey.get(key).parameters || [];
   const hasRef = params.some((param) => refName(param) === 'IdempotencyKey');
@@ -338,4 +340,4 @@ if (errors.length > 0) {
   console.error(`Contract check failed with ${errors.length} error(s).`);
   process.exit(1);
 }
-console.log(`Contract check passed: ${contractOps.length} operations, 20 idempotent writes, 4 role projections, ${errorCodes.length} error codes.`);
+console.log(`Contract check passed: ${contractOps.length} operations, 21 idempotent writes, 4 role projections, ${errorCodes.length} error codes.`);

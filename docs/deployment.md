@@ -1,6 +1,6 @@
 # EquipOps 部署设计（Docker Compose 一键演示栈）
 
-> 状态：已实施并通过 VM 真实 Docker Compose 验收（2026-12-23）；实施记录见文末。
+> 状态：已实施并通过 VM 真实 Docker Compose 验收（2026-12-23）；第三阶段新增只读 AI 服务 `rag-index`（一次性建库，写命名卷 `equipops-rag-data`）与 `agent`（FastAPI :8000，仅内网，读同一卷的 SQLite 与 allowlist），backend 只读挂载 allowlist，Nginx 为 `/api/work-orders/{id}/advice` 单独配置 130s 读超时。实施记录见文末（含第三阶段注记）。
 > 范围：单机 Docker Compose 一键启动完整演示栈：Nginx 前端、Java 后端、MySQL 8.4、Mosquitto、模拟空压机与幂等种子。
 > 非范围：生产 HTTPS 证书签发、跨主机高可用、多实例 WebSocket、Kubernetes、真实 PLC/SCADA；本栈定位本地 / 内网演示与面试现场演示。
 
@@ -150,3 +150,22 @@ docker compose down -v      # 同时删除数据卷（谨慎）
 - **实际基础镜像摘要（VM 拉取）**：`mysql:8.4` sha256:a0225d1e…、`eclipse-mosquitto:2` sha256:fa12172a…、`eclipse-temurin:21-jre-noble` sha256:24993b03…、`maven:3.9-eclipse-temurin-21` sha256:99e61abc…、`node:22-alpine` sha256:83d923b3…、`nginx:1.27-alpine` sha256:65645c7b…、`python:3.12-alpine` sha256:3ed2b2d6…。Compose 当前按 tag 消费；生产/验收按 digest 固定仍为后续加固项。
 
 **未解决边界**：演示栈仍为 HTTP 明文、内网匿名 MQTT、单实例 WebSocket；未做 TLS/WSS 终止、MQTT 认证与 ACL、镜像 digest 固定、多实例会话共享；这些不阻塞本地/内网演示与面试演示。
+
+## 11. 第三阶段只读 AI 服务部署与实施记录（2026-12-23，VM）
+
+**增量拓扑**：
+- `agent`：独立 Python 3.12 + FastAPI 容器（非 root UID 10001，仅 Compose 内网 `:8000`，不发布宿主端口，`mem_limit=256m`），提供 `/health` 与内部 `POST /advise`（`X-Internal-Token` 鉴权）。
+- `rag-index`：一次性任务容器，复用 `equipops-agent:local` 镜像，启动时在命名卷 `equipops-rag-data` 生成 `rag.sqlite3`、`allowlist.json`、`build_report.json` 并 `chmod 0644`（backend/agent 均以只读方式消费该卷，UID 10001 需要可读权限）；`agent` 通过 `depends_on: rag-index: condition: service_completed_successfully` 保证索引先于服务就绪。
+- `backend`：只读挂载 `/data/rag:ro`，注入 `AGENT_BASE_URL`、`AGENT_INTERNAL_TOKEN`、`ADVICE_TOTAL_BUDGET_MS=90000`、`JAVA_FINISH_RESERVE_MS=10000`、`AGENT_HTTP_MAX_SECONDS`、`AI_CONTEXT_VERSION=ai-context-v1`；若 backend 早于 allowlist 文件启动，需重启一次以加载 allowlist。
+- `agent` 环境变量：`LLM_API_BASE`、`LLM_API_KEY`、`LLM_MODEL=qwen-flash`、`LLM_TIMEOUT_SECONDS=30`、`LLM_MAX_CONCURRENCY=2`、`RAG_ALLOWLIST_PATH=/data/rag/allowlist.json`（Java 侧经 `RAG_ALLOWLIST_FILE` 读取同一卷中的 allowlist）。真实模型 Key 仅保存在 VM 的 `.env`，不入库、不提交。
+- `frontend/nginx.conf`：为 `POST /api/work-orders/{id}/advice` 单独配置 130s `proxy_read_timeout`/`proxy_send_timeout`，覆盖 Java 90s 总预算与上传/网络开销。
+
+**VM 实际部署**：目录 `/home/wwp/equipops-ai`，Compose 项目名 `equipops-ai`，`HTTP_PORT=18080`；旧栈 `equipops-compose` 已 `docker compose down --remove-orphans`（保留数据卷）后切换到新栈。`rag-index` 退出码 0，`agent /health` 返回 `status=ok, model_configured=true, index_ready=true, allowlist_ready=true`，`index_version=31d9cbd31e18780c32348dbac0852df52a107a938b1c44bbc795a93af70be043`；`mysql`、`mosquitto`、`backend`、`frontend` 均 healthy，`seed` 退出 0，`simulator` 运行中。
+
+**真实链路验收**：
+- API 冒烟（VM 脚本）：维修工 `POST /api/work-orders/1/advice` 返回 200（约 5.8–7.1s），`status=succeeded`、`evidence_label=sufficient`、`display_reason=OK`、`snapshot_stale=false`，返回 causes、steps、part_suggestions、citations、local_excerpts，响应不含手机号/邮箱；主管调用 advice 返回 403 `FORBIDDEN`；同键重放返回相同 `agent_run_id` 且 `Idempotent-Replay: true`；维修工 `GET /api/agent-runs/{id}` 为 `view=full`，主管为 `view=audit`；`query>500` 返回 400 `VALIDATION_ERROR`；暂停后同键重放拒绝 409 `INVALID_TRANSITION`、GET 降级为 `view=summary`；满足缺料明细并恢复维修后，旧键返回原结果与 replay 头。
+- 排查记录：首次真实调用 500 根因为 `AgentContextBuilder.buildEvents` 查询了不存在的 `equipment_event.payload_json` 列，改为 `e.payload as payload_json` 并重建 backend 后通过。
+- Chrome 页面验证：本机真实 Chrome 经 Playwright 登录 `technician1`，打开 `/m/work-orders/1`，仅被指派维修工且 `in_progress` 时显示只读 AI 卡片；点击“发起 AI 诊断”返回 `succeeded`（运行 #4），展示依据标签、上下文摘要、手册原文与引用，无 console error、无错误告警。
+- 资源实测（`docker stats --no-stream`）：backend 227.3 MiB、mysql 463.7 MiB、agent 90.19 MiB、simulator 9.24 MiB、frontend 5.83 MiB、mosquitto 4.74 MiB，六容器合计约 800 MiB（各容器均低于自身限额，整栈低于 2 GB）。
+
+**未执行/边界**：真实模型 Key 的 50 题 + 20 题生成式评测未跑（按节省用量约定）；当前 RAG 指标来自离线检索评测（索引内 50 题 Recall@5=0.96、evidence_coverage@5=0.96；holdout 对照 Recall@5=1.0）；真实模型仅做上述单次端到端冒烟。HTTPS/WSS、MQTT 认证、镜像 digest 固定等边界同 §10。

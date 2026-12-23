@@ -1,0 +1,14 @@
+{
+  "index_version": "31d9cbd31e18780c32348dbac0852df52a107a938b1c44bbc795a93af70be043",
+  "corpus_version": "ai-corpus-v1",
+  "tokenizer_version": "zh-domain-v2",
+  "document_count": 11,
+  "indexed_document_count": 9,
+  "holdout_document_count": 2,
+  "parent_chunk_count": 23,
+  "child_chunk_count": 67,
+  "allowlist_entry_count": 23,
+  "holdout_chunk_count": 2,
+  "db_bytes": 315392,
+  "allowlist_bytes": 39310
+}

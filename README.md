@@ -14,9 +14,10 @@
   - Python 模拟空压机（`simulator/equipops_simulator.py`，零第三方依赖）通过 MQTT QoS1 周期上报遥测 → 后端 `MqttTelemetrySubscriber` 订阅、严格校验、幂等去重与整事务处理；
   - 阈值触发（温度高/压力低/振动异常）复用告警周期聚合与建单，滞回恢复写 recovery 事件且不自动关单、无活跃周期不写 orphan 事件；
   - `GET /api/telemetry/latest`、`GET /api/equipment/{id}/telemetry` 与 `WS /ws/telemetry?token=<JWT>` 提供快照/遥测/告警帧；前端大屏实时展示参数、ECharts 曲线、告警流，断线保留最后帧并明确提示，模拟数据统一标注“模拟设备遥测（MQTT）”。
-- **验证基线**：后端 413 个自动化测试（本机 Windows 329 通过 / 84 个真实 MySQL 用例跳过；VM MySQL 8.4 全量 413/0/0/0）；前端 Vitest 27 通过、`typecheck`/`build` 通过；Playwright 真实后端 E2E 3/3；VM 上 Mosquitto 2.0.18 + 模拟器 + Paho 后端 + Chrome 大屏真实链路验收通过（45 条完整周期遥测：3 触发、12 聚合、3 恢复，3 张工单、3 个周期全部 recovered）。
-- **Docker Compose 一键演示栈已落地并验证（2026-12-23）**：`bash scripts/compose-up.sh` 首次自动生成 `.env` 并完成构建、启动、Flyway V9、幂等种子与等待健康；Nginx 同源托管前端并反代 `/api`、`/ws`，仅发布宿主 80 端口，MySQL、Mosquitto、后端与模拟器仅内网可达；VM Docker 29.9.2 + Compose v5.6.1 验证干净启动、命名卷持久化、安全头/转发头与日志脱敏、Chrome 大屏触发→恢复无 console error、容器化 E2E 3/3（49.2s），运行态内存约 704 MiB。详见 [部署设计](docs/deployment.md)。
-- **后续仍保留**：报表/通知/SLA 计算、第三阶段只读 AI 诊断助手（含附件、转单、更正等后置项）、真实 PLC/SCADA（OPC UA、Modbus TCP）接入；演示栈的 HTTPS/WSS、MQTT 认证与 TLS、镜像 digest 固定属于后续加固项。
+- **第三阶段只读 AI 辅助诊断 MVP 已实现（2026-12-23，按 [ai-assistant.md](docs/ai-assistant.md)）**：`agent/`（SQLite FTS5 本地检索 + FastAPI `/advise` + LangChain 模型客户端 + 11 文档/23 父块/67 子块/23 allowlist，in-index Recall@5 0.96、holdout 对照 1.0）、MySQL `V10__agent_run.sql`（共 27 张表）与 Java 编排/脱敏/allowlist 二次校验/90s 端到端预算/快照一致性/幂等持久化、前端 `AgentAdviceCard.vue` 只读卡片、Compose `rag-index` 与 `agent` 服务。模型默认 `qwen-flash`，Key 仅从环境变量/不提交 `.env` 读取；`review_required` 仅页面提示，不实现 `agent_review` 复核队列/通知/重开。
+- **验证基线**：第一阶段/第二阶段历史基线保持；第三阶段新增 Python unittest（含 HTTP 层与检索评测）与 Java AI 校验/脱敏测试，详见 [测试设计](docs/testing.md) 与 [AI 实施设计](docs/ai-assistant.md)。
+- **Docker Compose 一键演示栈已落地并验证（2026-12-23）**：`bash scripts/compose-up.sh` 首次自动生成 `.env` 并完成构建、启动、Flyway V9、幂等种子与等待健康；第三阶段已追加 `rag-index`（一次性建索引写 `equipops-rag-data` 命名卷）与 `agent`（FastAPI，仅内网），Nginx 为 `/api/work-orders/{id}/advice` 单独配置 130s 读超时；仅发布宿主 `${HTTP_PORT:-80}`，其余服务内网可达。详见 [部署设计](docs/deployment.md)。
+- **后续仍保留**：报表/通知/SLA 计算、附件/转单/更正、`agent_review` 主管复核队列与重开、真实 PLC/SCADA（OPC UA、Modbus TCP）接入；演示栈的 HTTPS/WSS、MQTT 认证与 TLS、镜像 digest 固定属于后续加固项。
 
 ## 项目简介
 
@@ -34,7 +35,7 @@ Java 后端负责业务状态、备件、安全许可、权限与审计；Python
 - **工业数据接入与实时大屏**：Python 模拟空压机经 MQTT（Mosquitto，`equipops/telemetry/+`，QoS1）周期上报温度/压力/振动/电流/工况；后端严格校验、按 `source_event_id` 幂等去重、阈值触发/滞回恢复并联动工单；WebSocket（`/ws/telemetry?token=<JWT>`）推送快照、遥测与告警帧；大屏展示实时参数、最近 60 点曲线、告警流与连接状态，断线保留最后帧并明确提示，全部标注“模拟设备遥测（MQTT）”。
 - **Docker Compose 一键演示**：根目录 `compose.yaml` 编排 Nginx 前端、Java 后端、MySQL 8.4、Mosquitto、Python 模拟器与幂等种子；`bash scripts/compose-up.sh` 自动生成随机密钥 `.env`、构建并等待健康，浏览器访问 `http://<主机>:${HTTP_PORT:-80}` 即可演示。仅 Nginx 对外，其余服务在 Compose 内网；MQTT 降级为本地/内网演示。
 - **SLA、通知与报表（后续）**：A/B/C 分级响应/解决时限，暂停停表，站内通知与升级记录，MTTR / 停机率 / 故障排行 / 备件消耗报表。
-- **AI 诊断助手（第三阶段，只读）**：SQLite FTS5 本地检索手册/历史，带引用、依据标签；低依据转维修主管复核队列。
+- **AI 诊断助手（第三阶段，只读）**：SQLite FTS5 本地检索手册与自编 SOP、带引用与证据标签；`review_required` 仅页面提示；不修改工单/库存/许可；主管复核队列 `agent_review` 与通知为后续能力。
 - **电脑端 + 手机 H5**：维修主管/备件员用电脑端；操作工/维修工用手机 H5。
 
 ## 架构
@@ -83,12 +84,13 @@ equipops/
 ├─ scripts/        # 种子数据 / compose-up.sh 一键部署脚本
 ├─ tests/          # 夹具与向量
 ├─ tooling/        # 文档与契约校验工具
-└─ agent/          # Python AI 助手（第三阶段，暂未创建）
+└─ agent/          # Python 只读 AI 助手（SQLite FTS5 语料/检索、FastAPI /advise、测试与评测）
 ```
 
 ## 文档
 
 - [设计基线](docs/design.md)
+- [AI 辅助诊断实施设计（第三阶段 MVP，修订稿）](docs/ai-assistant.md)
 - [Docker Compose 部署设计](docs/deployment.md)
 - [工业数据接入与实时推送（第二阶段）](docs/industrial-iot.md)
 - [前端设计](docs/frontend-design.md)

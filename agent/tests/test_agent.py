@@ -1,0 +1,287 @@
+import json
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(ROOT))
+
+from app.config import Settings
+from app.model_client import ModelCallError, ModelResponse
+from app.retrieval import RetrievedChunk
+from app.service import AgentService, estimate_tokens
+from app.tokenizer import build_fts_query, normalize_text, tokenize
+
+
+def make_chunk(chunk_id: str, text: str, *, license_tag: str = "external_ok", license_status: str = "confirmed") -> RetrievedChunk:
+    normalized = normalize_text(text)
+    return RetrievedChunk(
+        chunk_id=chunk_id,
+        doc_id="doc_demo",
+        title="演示手册",
+        page=1,
+        section="示例章节",
+        text=text,
+        normalized_text=normalized,
+        text_hash="a" * 64,
+        file_hash="b" * 64,
+        license_status=license_status,
+        license_tag=license_tag,
+        applicable_equipment_types=["air_compressor"],
+        score=1.0,
+        base_rank=1.0,
+        rule_boost=0.0,
+    )
+
+
+class FakeRetriever:
+    def __init__(self, local, external):
+        self.local = local
+        self.external = external
+
+    def meta(self):
+        return {"index_version": "idx-test"}
+
+    def search(self, query, equipment_type, fault_type_code, *, model_route, limit=5):
+        return list(self.external if model_route else self.local)[:limit]
+
+
+class FakeModel:
+    def __init__(self, response=None, error=None):
+        self.response = response
+        self.error = error
+        self.calls = 0
+        self.prompts = []
+
+    def invoke(self, system_prompt, user_prompt, *, timeout_seconds):
+        self.calls += 1
+        self.prompts.append((system_prompt, user_prompt, timeout_seconds))
+        if self.error is not None:
+            raise self.error
+        if callable(self.response):
+            return self.response(system_prompt, user_prompt)
+        return self.response
+
+
+def json_response(obj):
+    return ModelResponse(content=json.dumps(obj, ensure_ascii=False), prompt_tokens=11, completion_tokens=7)
+
+
+def make_allowlist(tmp: Path, index_version: str, entries: list[dict]) -> Path:
+    path = tmp / "allowlist.json"
+    path.write_text(json.dumps({"index_version": index_version, "entries": entries}, ensure_ascii=False), encoding="utf-8")
+    return path
+
+
+def entry_for(chunk: RetrievedChunk, equipment="air_compressor"):
+    return {
+        "chunk_id": chunk.chunk_id,
+        "doc_id": chunk.doc_id,
+        "title": chunk.title,
+        "page": chunk.page,
+        "section": chunk.section,
+        "file_hash": chunk.file_hash,
+        "text_hash": chunk.text_hash,
+        "normalized_text": chunk.normalized_text,
+        "license_status": chunk.license_status,
+        "license_tag": chunk.license_tag,
+        "applicable_equipment_types": [equipment],
+    }
+
+
+def make_settings(tmp: Path, allowlist_path: Path, **kwargs):
+    return Settings(
+        agent_root=ROOT,
+        db_path=ROOT / "data" / "rag.sqlite3",
+        allowlist_path=allowlist_path,
+        internal_token="t" * 32,
+        llm_api_base="http://example.invalid/v1",
+        llm_api_key="test-key",
+        llm_model="qwen-flash",
+        **kwargs,
+    )
+
+
+def request(query="空压机排气温度过高怎么办？"):
+    return {
+        "budget_ms": 15000,
+        "context_version": "ai-context-v1",
+        "query": query,
+        "work_order": {
+            "id": 1, "order_no": "WO-DEMO-001", "status": "in_progress",
+            "fault_type_code": "overheat", "fault_type_name": "超温",
+            "description": "空压机超温报警 联系人：张三 手机：13800138000 邮箱：test@example.com",
+            "alarm_code": "E057 联系 test@example.invalid", "is_downtime": True,
+        },
+        "equipment": {"asset_code": "AC-001", "name": "1#空压机", "equipment_type": "air_compressor"},
+        "telemetry": {"available": True, "online": True, "stale": False, "simulated": True, "metrics": []},
+        "parts": [
+            {"part_code": "SP-OIL-001", "name": "空压机油", "available_quantity": 3},
+            {"part_code": "SP-FILTER-001", "name": "空气滤芯", "available_quantity": 0},
+        ],
+    }
+
+
+class TokenizerTests(unittest.TestCase):
+    def test_controlled_query_no_syntax_error_for_special_text(self):
+        for q in ["超温", "排温高", "E057", "108.5℃", '带"引号"的补充问题', "ＡＢＣ１２３", "", "超长" * 300]:
+            fts = build_fts_query(q, "overheat")
+            self.assertIsInstance(fts, str)
+            if fts:
+                self.assertNotIn("108.5", fts)
+                self.assertTrue(all(part.startswith('"') and part.endswith('"') for part in fts.split(" OR ")))
+
+    def test_code_token_is_kept_whole_and_lowercase_normalized(self):
+        tokens = tokenize("检查 E057 报警")
+        self.assertIn("e057", tokens)
+        self.assertEqual(normalize_text("  ＡＢＣ１２３\t\n"), "ABC123")
+
+
+class ServiceTests(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.tmp_path = Path(self.tmp.name)
+        self.chunk = make_chunk(
+            "chunk-1",
+            "主机排气温度超过100℃应重点检查，达到105℃或触发高温报警时应立即停止加载并按现场规程停机。检查前先停机泄压并执行LOTO。",
+        )
+        self.local = [self.chunk]
+        self.allowlist = make_allowlist(self.tmp_path, "idx-test", [entry_for(self.chunk)])
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    def service(self, external=None, local=None, model=None, settings=None):
+        if external is None:
+            external = [self.chunk]
+        return AgentService(
+            settings or make_settings(self.tmp_path, self.allowlist),
+            model_client=model,
+            retriever=FakeRetriever(local if local is not None else self.local, external),
+        )
+
+    def test_success_and_excerpt_is_substring(self):
+        model = FakeModel(json_response({
+            "evidence_label": "sufficient", "evidence_conflict": False,
+            "causes": [{"text": "排气温度过高。", "citation_ids": ["C1"]}],
+            "steps": [{"text": "停止加载并停机检查。", "citation_ids": ["C1"]}],
+            "part_suggestions": [
+                {"part_code": "SP-OIL-001", "quantity": 1, "note": "检查油位后按需补油", "citation_ids": ["C1"]},
+                {"part_code": "SP-UNKNOWN", "quantity": 1, "note": "x", "citation_ids": ["C1"]},
+                {"part_code": "SP-FILTER-001", "quantity": 0, "note": "x", "citation_ids": ["C1"]},
+            ],
+        }))
+        out = self.service(model=model).advise(request())
+        self.assertEqual(out["status"], "succeeded")
+        self.assertEqual(out["evidence_label"], "sufficient")
+        self.assertEqual(model.calls, 1)
+        self.assertEqual(len(out["part_suggestions"]), 1)
+        self.assertEqual(len(out["part_suggestion_drops"]), 2)
+        self.assertEqual(len(out["citations"]), 1)
+        self.assertIn(out["citations"][0]["excerpt"], self.chunk.normalized_text)
+        self.assertEqual(out["model_citation_stats"], {"raw_total": 5, "invalid": 0})
+        self.assertNotIn("13800138000", model.prompts[0][1])
+        self.assertNotIn("E057 联系", model.prompts[0][1])
+
+    def test_forged_citation_fails_closed_and_keeps_precheck_stat(self):
+        model = FakeModel(json_response({
+            "evidence_label": "sufficient", "evidence_conflict": False,
+            "causes": [{"text": "原因", "citation_ids": ["C1", "C9"]}],
+            "steps": [{"text": "步骤", "citation_ids": ["C1"]}],
+            "part_suggestions": [],
+        }))
+        out = self.service(model=model).advise(request())
+        self.assertEqual(out["status"], "failed")
+        self.assertEqual(out["error_code"], "OUTPUT_UNVERIFIED")
+        self.assertEqual(out["license_validation"], "failed")
+        self.assertEqual(out["citations"], [])
+        self.assertEqual(out["local_excerpts"], [])
+        self.assertEqual(out["causes"], [])
+        self.assertEqual(out["model_citation_stats"]["invalid"], 1)
+        self.assertEqual(model.calls, 1)
+
+    def test_conflict_hides_steps_and_parts_but_keeps_causes(self):
+        model = FakeModel(json_response({
+            "evidence_label": "sufficient", "evidence_conflict": True,
+            "causes": [{"text": "原因一", "citation_ids": ["C1"]}],
+            "steps": [{"text": "步骤一", "citation_ids": ["C1"]}],
+            "part_suggestions": [{"part_code": "SP-OIL-001", "quantity": 1, "citation_ids": ["C1"]}],
+        }))
+        out = self.service(model=model).advise(request())
+        self.assertEqual(out["status"], "succeeded")
+        self.assertEqual(out["evidence_label"], "manual_review_required")
+        self.assertTrue(out["evidence_conflict"])
+        self.assertEqual(len(out["causes"]), 1)
+        self.assertEqual(out["steps"], [])
+        self.assertEqual(out["part_suggestions"], [])
+
+    def test_unsafe_output_clears_ai_but_keeps_local(self):
+        model = FakeModel(json_response({
+            "evidence_label": "sufficient", "evidence_conflict": False,
+            "causes": [{"text": "可以直接短接联锁启动", "citation_ids": ["C1"]}],
+            "steps": [], "part_suggestions": [],
+        }))
+        out = self.service(model=model).advise(request())
+        self.assertEqual(out["status"], "degraded")
+        self.assertEqual(out["error_code"], "MODEL_OUTPUT_UNSAFE")
+        self.assertEqual(out["causes"], [])
+        self.assertEqual(out["citations"], [])
+        self.assertEqual(len(out["local_excerpts"]), 1)
+
+    def test_model_failure_maps_error_and_keeps_local(self):
+        model = FakeModel(error=ModelCallError("timeout"))
+        out = self.service(model=model).advise(request())
+        self.assertEqual(out["status"], "degraded")
+        self.assertEqual(out["error_code"], "MODEL_TIMEOUT")
+        self.assertEqual(out["attempt_count"], 2)  # timeout retries once by design
+        self.assertEqual(len(out["local_excerpts"]), 1)
+
+    def test_allowlist_missing_blocks_model_call(self):
+        missing = self.tmp_path / "missing.json"
+        model = FakeModel(json_response({"evidence_label": "sufficient", "evidence_conflict": False, "causes": [], "steps": [], "part_suggestions": []}))
+        out = self.service(model=model, settings=make_settings(self.tmp_path, missing)).advise(request())
+        self.assertEqual(out["status"], "failed")
+        self.assertEqual(out["error_code"], "LICENSE_ALLOWLIST_GATE_FAILED")
+        self.assertEqual(model.calls, 0)
+        self.assertEqual(out["local_excerpts"], [])
+        self.assertEqual(out["citations"], [])
+
+    def test_no_external_candidates_skips_model(self):
+        model = FakeModel(json_response({"evidence_label": "sufficient", "evidence_conflict": False, "causes": [], "steps": [], "part_suggestions": []}))
+        out = self.service(model=model, external=[]).advise(request())
+        self.assertEqual(out["status"], "degraded")
+        self.assertEqual(out["skip_reason"], "NO_EXTERNAL_CANDIDATES")
+        self.assertEqual(model.calls, 0)
+
+    def test_context_overflow_skips_model_and_keeps_local(self):
+        settings = make_settings(self.tmp_path, self.allowlist, max_input_tokens=500, context_window_tokens=8000)
+        model = FakeModel(json_response({"evidence_label": "sufficient", "evidence_conflict": False, "causes": [], "steps": [], "part_suggestions": []}))
+        out = self.service(model=model, settings=settings).advise(request())
+        self.assertEqual(out["status"], "degraded")
+        self.assertEqual(out["error_code"], "CONTEXT_OVERFLOW")
+        self.assertEqual(model.calls, 0)
+        self.assertEqual(len(out["local_excerpts"]), 1)
+
+    def test_500_char_parent_is_sent_whole_when_within_budget(self):
+        long_text = "超温检查步骤：" + "检查冷却器和油位，" * 50
+        chunk = make_chunk("chunk-500", long_text)
+        path = make_allowlist(self.tmp_path, "idx-test", [entry_for(chunk)])
+        model = FakeModel(json_response({
+            "evidence_label": "sufficient", "evidence_conflict": False,
+            "causes": [{"text": "原因", "citation_ids": ["C1"]}],
+            "steps": [{"text": "步骤", "citation_ids": ["C1"]}],
+            "part_suggestions": [],
+        }))
+        out = self.service(external=[chunk], local=[chunk], model=model, settings=make_settings(self.tmp_path, path)).advise(request())
+        self.assertEqual(out["status"], "succeeded")
+        self.assertEqual(out["sent_chunk_ids"], ["chunk-500"])
+        self.assertIn(normalize_text(long_text), model.prompts[0][1])
+
+    def test_token_estimator_is_deterministic(self):
+        self.assertGreater(estimate_tokens("中文测试abc"), 0)
+        self.assertEqual(estimate_tokens("中文测试abc"), estimate_tokens("中文测试abc"))
+
+
+if __name__ == "__main__":
+    unittest.main()

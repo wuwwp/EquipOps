@@ -1,0 +1,12 @@
+.git
+.env
+.env.*
+.scratch
+**/node_modules
+**/dist
+**/target
+**/.venv
+**/__pycache__
+**/*.pyc
+agent/data/*.sqlite3
+agent/data/allowlist*.json

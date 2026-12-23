@@ -1530,6 +1530,87 @@ paths:
           $ref: "#/components/responses/Unauthorized"
         "403":
           $ref: "#/components/responses/Forbidden"
+  /api/work-orders/{id}/advice:
+    post:
+      tags:
+        - AI
+      summary: 维修工发起只读 AI 辅助诊断
+      description: >-
+        仅当前被指派维修工本人可对 in_progress 工单发起。AI 只读，不修改工单、库存或安全许可。
+        诊断在 Java 入口起 90 秒预算内完成，Python 模型重试由内部服务负责。HTTP 200 的
+        succeeded/degraded/failed 均视为已完成幂等记录；权限与当前状态优先于同键回放。
+        失败/降级时 suggestions/citations/local_excerpts 为空数组，具体原因由 display_reason 受控枚举表达。
+      operationId: createWorkOrderAdvice
+      parameters:
+        - $ref: "#/components/parameters/PathId"
+        - $ref: "#/components/parameters/IdempotencyKey"
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/AgentAdviceRequest"
+      responses:
+        "405":
+          $ref: "#/components/responses/MethodNotAllowed"
+        "406":
+          $ref: "#/components/responses/NotAcceptable"
+        "415":
+          $ref: "#/components/responses/UnsupportedMediaType"
+        "500":
+          $ref: "#/components/responses/InternalError"
+        "200":
+          description: 诊断结果（含成功、降级、失败与需人工复核）
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AgentAdviceResponse"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+  /api/agent-runs/{id}:
+    get:
+      tags:
+        - AI
+      summary: 查看 AI 诊断运行记录
+      description: >-
+        维修主管按审计权限查看完整落库结果（含过期运行的审计输出，不含密钥、完整 Prompt 或原始响应）。
+        发起维修工仅当仍为当前被指派维修工、工单 in_progress 且快照与当前状态历史/周期/许可一致时返回
+        完整当前建议（view=full）；否则在仍有权读取该工单时只返回只读摘要（view=summary）；
+        数据范围外 404。工单完成后不向维修工提供历史 AI 全文。
+      operationId: getAgentRun
+      parameters:
+        - $ref: "#/components/parameters/PathId"
+      responses:
+        "405":
+          $ref: "#/components/responses/MethodNotAllowed"
+        "406":
+          $ref: "#/components/responses/NotAcceptable"
+        "415":
+          $ref: "#/components/responses/UnsupportedMediaType"
+        "500":
+          $ref: "#/components/responses/InternalError"
+        "200":
+          description: 运行记录（按调用者角色与快照状态裁剪）
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AgentRunView"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
 components:
   securitySchemes:
     bearerAuth:
@@ -4174,5 +4255,543 @@ components:
               type: array
               items:
                 $ref: "#/components/schemas/AuditLog"
+    AgentRunStatus:
+      type: string
+      enum:
+        - succeeded
+        - degraded
+        - failed
+    AgentEvidenceLabel:
+      type: string
+      enum:
+        - sufficient
+        - limited
+        - manual_review_required
+        - no_evidence
+    AgentDisplayReason:
+      type: string
+      description: 受控展示原因，由 Java 映射，前端只按枚举显示固定文案，不展示原始 error_code。
+      enum:
+        - OK
+        - REVIEW_REQUIRED
+        - NO_EVIDENCE
+        - EVIDENCE_CONFLICT
+        - VALIDATION_FAILED
+        - MODEL_NOT_CONFIGURED
+        - MODEL_FAILED
+        - SERVICE_UNAVAILABLE
+        - STALE_SNAPSHOT
+    AgentLicenseValidation:
+      type: string
+      enum:
+        - not_applicable
+        - passed
+        - failed
+    AgentAdviceRequest:
+      type: object
+      additionalProperties: false
+      properties:
+        query:
+          type: string
+          maxLength: 500
+          description: 可选检索问题，最多 500 字；省略或空白时使用工单描述。参与幂等 request_hash。
+    AgentAdviceResponse:
+      type: object
+      additionalProperties: false
+      required:
+        - agent_run_id
+        - status
+        - evidence_label
+        - evidence_conflict
+        - display_reason
+        - input_redacted
+        - redacted_fields
+        - context_summary
+        - snapshot_stale
+        - causes
+        - steps
+        - part_suggestions
+        - citations
+        - local_excerpts
+        - review_required
+      properties:
+        agent_run_id:
+          type: integer
+          format: int64
+        status:
+          $ref: "#/components/schemas/AgentRunStatus"
+        evidence_label:
+          $ref: "#/components/schemas/AgentEvidenceLabel"
+        evidence_conflict:
+          type: boolean
+        display_reason:
+          $ref: "#/components/schemas/AgentDisplayReason"
+        input_redacted:
+          type: boolean
+          description: 历史兼容字段；MVP 实际脱敏由 redacted_fields 表达，固定 false。
+        redacted_fields:
+          type: array
+          items:
+            type: string
+        context_summary:
+          oneOf:
+            - $ref: "#/components/schemas/AgentContextSummary"
+            - type: "null"
+          description: snapshot_stale=true 时为 null。
+        snapshot_stale:
+          type: boolean
+        causes:
+          type: array
+          maxItems: 5
+          items:
+            $ref: "#/components/schemas/AgentCause"
+        steps:
+          type: array
+          maxItems: 10
+          items:
+            $ref: "#/components/schemas/AgentStep"
+        part_suggestions:
+          type: array
+          maxItems: 5
+          items:
+            $ref: "#/components/schemas/AgentPartSuggestion"
+        citations:
+          type: array
+          items:
+            $ref: "#/components/schemas/AgentCitation"
+        local_excerpts:
+          type: array
+          items:
+            $ref: "#/components/schemas/AgentLocalExcerpt"
+        review_required:
+          type: boolean
+    AgentContextSummary:
+      type: object
+      additionalProperties: false
+      required:
+        - work_order
+        - telemetry
+        - similar_work_orders
+      properties:
+        work_order:
+          $ref: "#/components/schemas/AgentWorkOrderContext"
+        telemetry:
+          $ref: "#/components/schemas/AgentTelemetrySummary"
+        similar_work_orders:
+          type: array
+          maxItems: 5
+          items:
+            $ref: "#/components/schemas/AgentSimilarWorkOrder"
+    AgentWorkOrderContext:
+      type: object
+      additionalProperties: false
+      required:
+        - id
+        - status
+        - captured_at
+      properties:
+        id:
+          type: integer
+          format: int64
+        status:
+          $ref: "#/components/schemas/WorkOrderStatus"
+        repair_cycle_id:
+          oneOf:
+            - type: integer
+              format: int64
+            - type: "null"
+        status_history_id:
+          oneOf:
+            - type: integer
+              format: int64
+            - type: "null"
+        permit_version:
+          oneOf:
+            - type: integer
+            - type: "null"
+        captured_at:
+          $ref: "#/components/schemas/DateTime"
+    AgentTelemetrySummary:
+      type: object
+      additionalProperties: false
+      required:
+        - available
+        - simulated
+        - online
+        - stale
+        - latest_at
+        - metrics
+      properties:
+        available:
+          type: boolean
+        simulated:
+          type: boolean
+        online:
+          type: boolean
+        stale:
+          type: boolean
+        latest_at:
+          oneOf:
+            - $ref: "#/components/schemas/DateTime"
+            - type: "null"
+        metrics:
+          type: array
+          items:
+            $ref: "#/components/schemas/AgentMetric"
+        note:
+          oneOf:
+            - type: string
+            - type: "null"
+    AgentMetric:
+      type: object
+      additionalProperties: false
+      required:
+        - code
+        - name
+        - value
+        - unit
+      properties:
+        code:
+          type: string
+        name:
+          type: string
+        value:
+          type: string
+          description: 十进制字符串，保留原精度。
+        unit:
+          type: string
+    AgentSimilarWorkOrder:
+      type: object
+      additionalProperties: false
+      required:
+        - source_work_order_no
+        - completed_at
+        - cause
+        - measures
+        - test_result
+      properties:
+        source_work_order_no:
+          type: string
+        completed_at:
+          oneOf:
+            - $ref: "#/components/schemas/DateTime"
+            - type: "null"
+        cause:
+          type: string
+        measures:
+          type: string
+        test_result:
+          type: string
+    AgentCause:
+      type: object
+      additionalProperties: false
+      required:
+        - text
+        - citation_ids
+      properties:
+        text:
+          type: string
+        citation_ids:
+          type: array
+          minItems: 1
+          items:
+            type: string
+    AgentStep:
+      type: object
+      additionalProperties: false
+      required:
+        - text
+        - citation_ids
+      properties:
+        text:
+          type: string
+        citation_ids:
+          type: array
+          minItems: 1
+          items:
+            type: string
+    AgentPartSuggestion:
+      type: object
+      additionalProperties: false
+      required:
+        - part_code
+        - quantity
+        - citation_ids
+      properties:
+        part_code:
+          type: string
+        quantity:
+          $ref: "#/components/schemas/DecimalString"
+        note:
+          oneOf:
+            - type: string
+            - type: "null"
+        citation_ids:
+          type: array
+          minItems: 1
+          items:
+            type: string
+    AgentCitation:
+      type: object
+      additionalProperties: false
+      required:
+        - citation_id
+        - doc_id
+        - title
+        - page
+        - section
+        - chunk_id
+        - text_hash
+        - file_hash
+        - license_status
+        - license_tag
+        - excerpt
+        - excerpt_hash
+      properties:
+        citation_id:
+          type: string
+        doc_id:
+          type: string
+        title:
+          type: string
+        page:
+          type: integer
+        section:
+          type: string
+        chunk_id:
+          type: string
+        text_hash:
+          type: string
+        file_hash:
+          type: string
+        license_status:
+          type: string
+          enum:
+            - confirmed
+            - review_required
+            - local_only
+        license_tag:
+          type: string
+          enum:
+            - external_ok
+            - local_only
+        excerpt:
+          type: string
+        excerpt_hash:
+          type: string
+    AgentLocalExcerpt:
+      type: object
+      additionalProperties: false
+      required:
+        - chunk_id
+        - doc_id
+        - title
+        - page
+        - section
+        - excerpt
+        - excerpt_hash
+        - text_hash
+        - file_hash
+        - license_status
+        - license_tag
+      properties:
+        chunk_id:
+          type: string
+        doc_id:
+          type: string
+        title:
+          type: string
+        page:
+          type: integer
+        section:
+          type: string
+        excerpt:
+          type: string
+        excerpt_hash:
+          type: string
+        text_hash:
+          type: string
+        file_hash:
+          type: string
+        license_status:
+          type: string
+        license_tag:
+          type: string
+    AgentRunView:
+      type: object
+      additionalProperties: true
+      description: >-
+        运行记录视图。view=summary 只含基础摘要字段；view=full 额外含建议与 context_summary；
+        view=audit 额外含审计轨迹字段（不含密钥、完整 Prompt、原始响应或未通过校验的危险原文）。
+      required:
+        - agent_run_id
+        - work_order_id
+        - view
+        - status
+        - evidence_label
+        - display_reason
+        - snapshot_stale
+        - review_required
+        - created_at
+        - model
+        - index_version
+      properties:
+        agent_run_id:
+          type: integer
+          format: int64
+        work_order_id:
+          type: integer
+          format: int64
+        view:
+          type: string
+          enum:
+            - summary
+            - full
+            - audit
+        status:
+          $ref: "#/components/schemas/AgentRunStatus"
+        evidence_label:
+          $ref: "#/components/schemas/AgentEvidenceLabel"
+        display_reason:
+          $ref: "#/components/schemas/AgentDisplayReason"
+        snapshot_stale:
+          type: boolean
+        review_required:
+          type: boolean
+        created_at:
+          $ref: "#/components/schemas/DateTime"
+        model:
+          type: object
+          additionalProperties: false
+          properties:
+            name:
+              oneOf:
+                - type: string
+                - type: "null"
+            version:
+              oneOf:
+                - type: string
+                - type: "null"
+        index_version:
+          oneOf:
+            - type: string
+            - type: "null"
+        evidence_conflict:
+          type: boolean
+        input_redacted:
+          type: boolean
+        redacted_fields:
+          type: array
+          items:
+            type: string
+        context_summary:
+          oneOf:
+            - $ref: "#/components/schemas/AgentContextSummary"
+            - type: "null"
+        causes:
+          type: array
+          items:
+            $ref: "#/components/schemas/AgentCause"
+        steps:
+          type: array
+          items:
+            $ref: "#/components/schemas/AgentStep"
+        part_suggestions:
+          type: array
+          items:
+            $ref: "#/components/schemas/AgentPartSuggestion"
+        citations:
+          type: array
+          items:
+            $ref: "#/components/schemas/AgentCitation"
+        local_excerpts:
+          type: array
+          items:
+            $ref: "#/components/schemas/AgentLocalExcerpt"
+        requested_by:
+          type: integer
+          format: int64
+        error_code:
+          oneOf:
+            - type: string
+            - type: "null"
+        skip_reason:
+          oneOf:
+            - type: string
+            - type: "null"
+        license_validation:
+          $ref: "#/components/schemas/AgentLicenseValidation"
+        prompt_hash:
+          oneOf:
+            - type: string
+            - type: "null"
+        raw_response_sha256:
+          oneOf:
+            - type: string
+            - type: "null"
+        response_hash:
+          type: string
+        request_hash:
+          type: string
+        latency_ms:
+          type: integer
+        attempt_count:
+          type: integer
+        usage:
+          type: object
+          additionalProperties: true
+        stage_timings:
+          type: object
+          additionalProperties: true
+        model_citation_stats:
+          type: object
+          additionalProperties: true
+        part_suggestion_drops:
+          type: array
+          items:
+            type: object
+            additionalProperties: true
+        dropped_chunk_ids:
+          type: array
+          items:
+            type: string
+        sent_chunk_ids:
+          type: array
+          items:
+            type: string
+        sent_chunks:
+          type: array
+          items:
+            type: object
+            additionalProperties: true
+        captured_at:
+          $ref: "#/components/schemas/DateTime"
+        telemetry_latest_at:
+          oneOf:
+            - $ref: "#/components/schemas/DateTime"
+            - type: "null"
+        repair_cycle_id:
+          oneOf:
+            - type: integer
+              format: int64
+            - type: "null"
+        work_order_status_history_id:
+          oneOf:
+            - type: integer
+              format: int64
+            - type: "null"
+        permit_version:
+          oneOf:
+            - type: integer
+            - type: "null"
+        trimmed_sections:
+          oneOf:
+            - type: array
+              items:
+                type: string
+            - type: "null"
+        external_sanitization:
+          type: object
+          additionalProperties: true
 security:
   - bearerAuth: []

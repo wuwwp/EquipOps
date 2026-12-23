@@ -37,6 +37,12 @@ equipops:
   agent:
     internal-token: ${AGENT_INTERNAL_TOKEN:}
     allowlist-file: ${RAG_ALLOWLIST_FILE:}
+  agent-advice:
+    base-url: ${AGENT_BASE_URL:http://localhost:8000}
+    total-budget-ms: ${ADVICE_TOTAL_BUDGET_MS:90000}
+    finish-reserve-ms: ${JAVA_FINISH_RESERVE_MS:10000}
+    http-max-seconds: ${AGENT_HTTP_MAX_SECONDS:120}
+    context-version: ${AI_CONTEXT_VERSION:ai-context-v1}
   storage:
     attachment-path: ${ATTACHMENT_STORAGE_PATH:}
   alarm:

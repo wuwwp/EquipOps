@@ -1,0 +1,138 @@
+{
+  "corpus_version": "ai-corpus-v1",
+  "equipment_type": "air_compressor",
+  "documents": [
+    {
+      "doc_id": "syn_overheat_sop",
+      "title": "螺杆空压机排气温度高排查与处置 SOP（示例）",
+      "path": "corpus/synthetic/syn_overheat_sop.md",
+      "source_type": "markdown",
+      "version": "1.0",
+      "license_status": "confirmed",
+      "license_tag": "external_ok",
+      "applicable_equipment_types": ["air_compressor"],
+      "corpus_role": "in_index",
+      "document_kind": "synthetic"
+    },
+    {
+      "doc_id": "syn_low_pressure_sop",
+      "title": "螺杆空压机排气压力低排查与处置 SOP（示例）",
+      "path": "corpus/synthetic/syn_low_pressure_sop.md",
+      "source_type": "markdown",
+      "version": "1.0",
+      "license_status": "confirmed",
+      "license_tag": "external_ok",
+      "applicable_equipment_types": ["air_compressor"],
+      "corpus_role": "in_index",
+      "document_kind": "synthetic"
+    },
+    {
+      "doc_id": "syn_oil_leak_sop",
+      "title": "螺杆空压机润滑油泄漏与油位异常处置 SOP（示例）",
+      "path": "corpus/synthetic/syn_oil_leak_sop.md",
+      "source_type": "markdown",
+      "version": "1.0",
+      "license_status": "confirmed",
+      "license_tag": "external_ok",
+      "applicable_equipment_types": ["air_compressor"],
+      "corpus_role": "in_index",
+      "document_kind": "synthetic"
+    },
+    {
+      "doc_id": "syn_vibration_noise_sop",
+      "title": "螺杆空压机振动异常与异常噪声排查 SOP（示例）",
+      "path": "corpus/synthetic/syn_vibration_noise_sop.md",
+      "source_type": "markdown",
+      "version": "1.0",
+      "license_status": "confirmed",
+      "license_tag": "external_ok",
+      "applicable_equipment_types": ["air_compressor"],
+      "corpus_role": "in_index",
+      "document_kind": "synthetic"
+    },
+    {
+      "doc_id": "syn_daily_inspection_sop",
+      "title": "螺杆空压机日常巡检与安全许可 SOP（示例）",
+      "path": "corpus/synthetic/syn_daily_inspection_sop.md",
+      "source_type": "markdown",
+      "version": "1.0",
+      "license_status": "confirmed",
+      "license_tag": "external_ok",
+      "applicable_equipment_types": ["air_compressor"],
+      "corpus_role": "in_index",
+      "document_kind": "synthetic"
+    },
+    {
+      "doc_id": "syn_parts_maintenance_sop",
+      "title": "螺杆空压机备件、保养周期与领用核验 SOP（示例）",
+      "path": "corpus/synthetic/syn_parts_maintenance_sop.md",
+      "source_type": "markdown",
+      "version": "1.0",
+      "license_status": "confirmed",
+      "license_tag": "external_ok",
+      "applicable_equipment_types": ["air_compressor"],
+      "corpus_role": "in_index",
+      "document_kind": "synthetic"
+    },
+    {
+      "doc_id": "syn_motor_bearing_sop",
+      "title": "空压机电机与主机轴承巡检维护 SOP（示例）",
+      "path": "corpus/synthetic/syn_motor_bearing_sop.md",
+      "source_type": "markdown",
+      "version": "1.0",
+      "license_status": "confirmed",
+      "license_tag": "external_ok",
+      "applicable_equipment_types": ["air_compressor"],
+      "corpus_role": "in_index",
+      "document_kind": "synthetic"
+    },
+    {
+      "doc_id": "fault_diagnosis_guide",
+      "title": "Bearing Fault Diagnosis Guide (MIT-0, adapted as air-compressor bearing reference)",
+      "path": "corpus/external/aws/fault_diagnosis_guide.pdf",
+      "source_type": "pdf",
+      "version": "aws-98fd3f8",
+      "license_status": "confirmed",
+      "license_tag": "external_ok",
+      "applicable_equipment_types": ["air_compressor"],
+      "corpus_role": "in_index",
+      "document_kind": "existing_mit0"
+    },
+    {
+      "doc_id": "technician_training_manual",
+      "title": "Technician Training Manual: Bearing Fault Detection & Analysis (MIT-0)",
+      "path": "corpus/external/aws/technician_training_manual.pdf",
+      "source_type": "pdf",
+      "version": "aws-98fd3f8",
+      "license_status": "confirmed",
+      "license_tag": "external_ok",
+      "applicable_equipment_types": ["air_compressor"],
+      "corpus_role": "in_index",
+      "document_kind": "existing_mit0"
+    },
+    {
+      "doc_id": "holdout_cooling_water_sop",
+      "title": "空压机冷却水系统清洗与水质管理 SOP（留出集，不建索引）",
+      "path": "corpus/holdout/holdout_cooling_water_sop.md",
+      "source_type": "markdown",
+      "version": "1.0",
+      "license_status": "confirmed",
+      "license_tag": "external_ok",
+      "applicable_equipment_types": ["air_compressor"],
+      "corpus_role": "holdout",
+      "document_kind": "synthetic_holdout"
+    },
+    {
+      "doc_id": "holdout_vfd_overtemp",
+      "title": "空压机变频器过温与散热风扇维护 SOP（留出集，不建索引）",
+      "path": "corpus/holdout/holdout_vfd_overtemp.md",
+      "source_type": "markdown",
+      "version": "1.0",
+      "license_status": "confirmed",
+      "license_tag": "external_ok",
+      "applicable_equipment_types": ["air_compressor"],
+      "corpus_role": "holdout",
+      "document_kind": "synthetic_holdout"
+    }
+  ]
+}

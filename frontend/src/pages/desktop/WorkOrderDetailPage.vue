@@ -16,6 +16,7 @@ import type {
   WorkOrderDetailView,
 } from '@/api/types'
 import AcceptanceHistory from '@/components/AcceptanceHistory.vue'
+import AgentAdviceCard from '@/components/AgentAdviceCard.vue'
 import PermitHistory from '@/components/PermitHistory.vue'
 import RepairHistory from '@/components/RepairHistory.vue'
 import ReservationHistory from '@/components/ReservationHistory.vue'
@@ -48,6 +49,12 @@ const showSafety = computed(() => role.value !== 'storekeeper')
 const showRepair = computed(() => role.value === 'supervisor' || role.value === 'technician')
 const showAcceptance = computed(() => role.value !== 'storekeeper')
 const showSources = computed(() => role.value !== 'storekeeper')
+const canUseAgent = computed(() =>
+  role.value === 'technician' &&
+  detail.value?.status === 'in_progress' &&
+  !!auth.user &&
+  auth.user.id === basicFull.value?.assigned_to,
+)
 
 const basicFull = computed<WorkOrderBasicFull | null>(() => {
   if (!detail.value) return null
@@ -232,6 +239,8 @@ watch(workOrderId, load)
               <RepairHistory :cycles="repairCycles" />
             </div>
           </section>
+
+          <AgentAdviceCard v-if="canUseAgent" :work-order-id="workOrderId" />
 
           <section v-if="showAcceptance" class="panel">
             <div class="panel-head">
