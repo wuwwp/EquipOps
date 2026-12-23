@@ -1,0 +1,65 @@
+:root {
+  color-scheme: light;
+
+  --eq-paper: #f1f4f0;
+  --eq-paper-deep: #e8ede8;
+  --eq-panel: #ffffff;
+  --eq-ink: #1c2a2e;
+  --eq-ink-soft: #3f5054;
+  --eq-muted: #6b7a7c;
+  --eq-line: #d5ddd8;
+  --eq-line-strong: #b8c5be;
+  --eq-primary: #17646b;
+  --eq-primary-deep: #104a50;
+  --eq-amber: #d88a00;
+  --eq-amber-soft: #f5e7c8;
+  --eq-green: #2f7d5b;
+  --eq-green-soft: #dfeee5;
+  --eq-red: #b23a2f;
+  --eq-red-soft: #f4deda;
+  --eq-blue: #3e6e8e;
+  --eq-blue-soft: #e0ebf2;
+  --eq-neutral: #5b6b70;
+  --eq-neutral-soft: #e7eceb;
+
+  --eq-radius: 5px;
+  --eq-shadow: 0 8px 24px rgba(28, 42, 46, 0.08);
+  --eq-shadow-soft: 0 2px 10px rgba(28, 42, 46, 0.05);
+  --eq-font-body: 'Noto Sans SC', 'Source Han Sans SC', 'Microsoft YaHei', 'PingFang SC', sans-serif;
+  --eq-font-num: 'Bahnschrift', 'DIN Alternate', 'Segoe UI', sans-serif;
+
+  --el-color-primary: #17646b;
+  --el-color-primary-light-3: #4b8a90;
+  --el-color-primary-light-5: #7bafb3;
+  --el-color-primary-light-7: #aed1d3;
+  --el-color-primary-light-8: #c9e1e2;
+  --el-color-primary-light-9: #e6f0f0;
+  --el-color-primary-dark-2: #104a50;
+  --el-color-success: #2f7d5b;
+  --el-color-warning: #d88a00;
+  --el-color-danger: #b23a2f;
+  --el-color-info: #5b6b70;
+  --el-border-radius-base: 4px;
+  --el-border-color: #d5ddd8;
+  --el-border-color-light: #e3e9e5;
+  --el-fill-color-light: #f4f7f4;
+  --el-bg-color-page: #f1f4f0;
+  --el-font-family: var(--eq-font-body);
+
+  --van-primary-color: #17646b;
+  --van-success-color: #2f7d5b;
+  --van-warning-color: #d88a00;
+  --van-danger-color: #b23a2f;
+  --van-text-color: #1c2a2e;
+  --van-text-color-2: #66777a;
+  --van-background: #f1f4f0;
+  --van-background-2: #ffffff;
+  --van-border-color: #d5ddd8;
+  --van-nav-bar-background: #1c2a2e;
+  --van-nav-bar-title-text-color: #f8faf8;
+  --van-nav-bar-icon-color: #f8faf8;
+  --van-nav-bar-text-color: #f8faf8;
+  --van-tabbar-item-text-color: #6b7a7c;
+  --van-tabbar-item-active-color: #17646b;
+  --van-tabbar-background: #ffffff;
+}
