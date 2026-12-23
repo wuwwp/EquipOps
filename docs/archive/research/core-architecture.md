@@ -1,7 +1,7 @@
 # EquipOps 第一阶段核心流程实现骨架（架构研究）
 
 > 状态：架构研究基线；第一阶段 Java 核心闭环已按 #01~#25 落地验收，结构差异已在本文标注（如未单独抽出 `EquipmentStatusSynchronizer`、持久化实际使用 Spring `JdbcTemplate`）。
-> 基线：`README.md`、`docs/design.md` §4/§9、`docs/domain-model.md`、`docs/api.md` §4/§6、`docs/permissions.md`、`docs/testing.md`、`docs/research/tech-stack-verification.md`（2026-12-19）。
+> 基线：`README.md`、`docs/design.md` §4/§9、`docs/domain-model.md`、`docs/api.md` §4/§6、`docs/permissions.md`、`docs/testing.md`、`docs/archive/research/tech-stack-verification.md`（2026-12-19）。
 > 约束：MyBatis-Plus 依赖固定为 `mybatis-plus-spring-boot4-starter:3.5.19`（第一阶段主代码未调用其 API，实际持久化实现使用 Spring `JdbcTemplate`）；Testcontainers 使用 `org.testcontainers:testcontainers-mysql:2.0.5`；Docker 镜像 digest 与 Python/Docker 运行时实测留待后续放行门。
 
 ## 1. 第一阶段范围

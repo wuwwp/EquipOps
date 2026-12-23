@@ -33,7 +33,7 @@
 **明确不读**
 
 - `docs/operations-rules.md` — SLA、通知、报表为后置口径，本单不涉及。
-- `docs/data-license.md`、`docs/contracts/canonicalization.md`、`docs/archive/pre-coding-audit.md`、`docs/research/core-architecture.md` — 与取消工单实现无关。
+- `docs/data-license.md`、`docs/contracts/canonicalization.md`、`docs/archive/pre-coding-audit.md`、`docs/archive/research/core-architecture.md` — 与取消工单实现无关。
 - `docs/design.md` 的 AI 助手与放行门章节 — 后置能力，本单不读。
 
 ## Decision

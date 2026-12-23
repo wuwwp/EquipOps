@@ -2,7 +2,7 @@
 
 > 状态：第一阶段前端设计基线。
 > 依据：[设计基线](design.md)、[API 契约](api.md)、[角色权限矩阵](permissions.md)、[领域数据模型](domain-model.md)、[OpenAPI 契约](../openapi/equipops-v1.yaml)、[测试设计](testing.md)。
-> 范围：桌面端管理界面与手机 H5，先覆盖第一阶段已实现的 36 个 OpenAPI operation；后续 MQTT/WebSocket 与 AI 能力只预留扩展位。
+> 范围：桌面端管理界面与手机 H5；第一阶段覆盖 36 个 OpenAPI operation，第二阶段当前步骤同步暂停缺料明细/继续维修缺料提示、取消不自动退库提示与备件页待退库任务（机器契约 39 个 operation）；后续 MQTT/WebSocket 与 AI 能力只预留扩展位。
 
 ## 1. 目标与边界
 

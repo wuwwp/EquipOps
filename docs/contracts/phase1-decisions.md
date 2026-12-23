@@ -1,7 +1,7 @@
 # 第一阶段核心契约冻结决策（#01~#05）
 
 > 状态：已冻结（2026-12-19）。适用于第一阶段核心闭环实现与门一/门二/门四资产。
-> 基线：`docs/domain-model.md` v14、`docs/api.md` v14、`docs/testing.md` v14、`docs/research/core-architecture.md`。
+> 基线：`docs/domain-model.md` v14、`docs/api.md` v14、`docs/testing.md` v14、`docs/archive/research/core-architecture.md`。
 
 ## 1. `equipment_type` 建模方式（#01）
 

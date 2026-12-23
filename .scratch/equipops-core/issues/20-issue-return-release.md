@@ -34,7 +34,7 @@
 
 - `docs/design.md#4.6 SLA、通知与报表（冻结）` — SLA、通知、报表后置，本单不涉及。
 - `docs/operations-rules.md` — 同上，后置口径。
-- `docs/data-license.md`、`docs/contracts/canonicalization.md`、`docs/archive/pre-coding-audit.md`、`docs/research/core-architecture.md` — 与备件发料/退库/释放实现无关。
+- `docs/data-license.md`、`docs/contracts/canonicalization.md`、`docs/archive/pre-coding-audit.md`、`docs/archive/research/core-architecture.md` — 与备件发料/退库/释放实现无关。
 
 ## Decision
 

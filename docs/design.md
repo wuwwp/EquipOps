@@ -1,6 +1,6 @@
 # EquipOps 设计基线
 
-> 状态：**设计基线 v14（冻结）**。第一阶段 Java 后端核心闭环已按 #01~#25 落地并验收通过（36 接口、24 张核心表、61 个测试类/367 个自动化测试：本机 Windows 287 通过/80 个真实 MySQL 用例跳过；验收方在独立 Linux VM 用 MySQL 8.4.13 全量复测 367/0/0/0、0 skipped；迁移 V1～V6 含 V2 幂等作用域 ASCII 二进制排序规则、V3 第二轮审计修复、V4 按审计证据重建暂停发料基线、V5 状态历史非负约束与清理、V6 旧版未来/负区间停机校正；第一轮 10 项、第二轮 F-01～F-11、第三轮 11 项、第四轮 9 项及第五轮关闭确认问题全部关闭，R-01～R-03 口径保持冻结；见 [验收报告](../.scratch/equipops-core/phase1-core-loop-acceptance-report.md) §14～§17）；本文保留全量产品设计基线，未实现的前端、Python Agent、附件、转单、更正、通知、SLA 计算、报表、设备履历等后置能力见 [架构研究](research/core-architecture.md) §1.2 与 [README 当前实现状态](../README.md)。
+> 状态：**设计基线 v14（冻结）**；实施状态更新至 2026-12-23：第一阶段 Java 后端核心闭环（#01~#25）与第一阶段前端（F0–F5）已完成；第二阶段当前步骤三项业务修正已落地（取消工单不自动退库与待退库任务、暂停缺料明细与逐项恢复判定、持续告警周期聚合与恢复；迁移 V7～V8，共 26 张表；OpenAPI 39 operations / 19 个 JSON 请求体路由；后端 392 个自动化测试，本机 Windows 310 通过 / 82 个真实 MySQL 用例跳过，VM MySQL 8.4 全量 392/0/0/0）。第一阶段历史验收见 [验收报告](../.scratch/equipops-core/phase1-core-loop-acceptance-report.md) §14～§17，冻结决策与五轮审计见 [phase1-decisions](contracts/phase1-decisions.md)。本文保留全量产品设计基线，未实现的 MQTT/模拟器、WebSocket/实时大屏、报表、Compose、Python Agent、附件、转单、更正、通知、SLA 计算、设备履历等后置能力见 [架构研究](archive/research/core-architecture.md) §1.2 与 [README 当前实现状态](../README.md)。
 >
 > 更新：2026-12-22
 

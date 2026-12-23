@@ -36,7 +36,7 @@
 
 - `docs/operations-rules.md` — SLA、通知、报表为后置，本单只确认排除项。
 - `docs/data-license.md` — RAG 语料许可，非本阶段核心闭环验收对象。
-- `docs/archive/pre-coding-audit.md`、`docs/research/core-architecture.md` — 历史审计与架构调研，结论已并入冻结文档。
+- `docs/archive/pre-coding-audit.md`、`docs/archive/research/core-architecture.md` — 历史审计与架构调研，结论已并入冻结文档。
 
 ## Decision
 

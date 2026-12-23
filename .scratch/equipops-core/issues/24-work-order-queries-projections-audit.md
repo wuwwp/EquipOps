@@ -34,7 +34,7 @@
 **明确不读**
 
 - `docs/operations-rules.md` — SLA、通知、报表统计口径，本单只做查询与投影。
-- `docs/data-license.md`、`docs/contracts/canonicalization.md`、`docs/archive/pre-coding-audit.md`、`docs/research/core-architecture.md` — 与工单查询/投影无关。
+- `docs/data-license.md`、`docs/contracts/canonicalization.md`、`docs/archive/pre-coding-audit.md`、`docs/archive/research/core-architecture.md` — 与工单查询/投影无关。
 - `docs/design.md` 的 AI 助手与放行门章节 — 后置能力与流程资产，本单不读。
 
 ## Decision
