@@ -1,0 +1,193 @@
+name: equipops
+
+x-backend-env: &backend-env
+  MYSQL_HOST: mysql
+  MYSQL_PORT: "3306"
+  MYSQL_DATABASE: ${MYSQL_DATABASE:-equipops}
+  MYSQL_USER: ${MYSQL_USER:-equipops}
+  MYSQL_PASSWORD: ${MYSQL_PASSWORD:?MYSQL_PASSWORD is required in .env}
+  JWT_SECRET: ${JWT_SECRET:?JWT_SECRET is required in .env}
+  JWT_SECRET_PREVIOUS: ${JWT_SECRET_PREVIOUS:-}
+  DEMO_PASSWORD: ${DEMO_PASSWORD:?DEMO_PASSWORD is required in .env}
+  AGENT_INTERNAL_TOKEN: ${AGENT_INTERNAL_TOKEN:?AGENT_INTERNAL_TOKEN is required in .env}
+  ALARM_API_KEY: ${ALARM_API_KEY:?ALARM_API_KEY is required in .env}
+  ALARM_API_KEY_PREVIOUS: ${ALARM_API_KEY_PREVIOUS:-}
+  MQTT_ENABLED: "true"
+  MQTT_BROKER_URL: tcp://mosquitto:1883
+  MQTT_CLIENT_ID: ${MQTT_CLIENT_ID:-equipops-backend}
+  MQTT_TOPIC: ${MQTT_TOPIC:-equipops/telemetry/+}
+  MQTT_QOS: ${MQTT_QOS:-1}
+  TELEMETRY_OVERHEAT_TRIGGER: ${TELEMETRY_OVERHEAT_TRIGGER:-100.0}
+  TELEMETRY_OVERHEAT_RECOVER: ${TELEMETRY_OVERHEAT_RECOVER:-95.0}
+  TELEMETRY_LOW_PRESSURE_TRIGGER: ${TELEMETRY_LOW_PRESSURE_TRIGGER:-0.55}
+  TELEMETRY_LOW_PRESSURE_RECOVER: ${TELEMETRY_LOW_PRESSURE_RECOVER:-0.65}
+  TELEMETRY_VIBRATION_TRIGGER: ${TELEMETRY_VIBRATION_TRIGGER:-7.1}
+  TELEMETRY_VIBRATION_RECOVER: ${TELEMETRY_VIBRATION_RECOVER:-6.0}
+  TELEMETRY_STALE_AFTER: ${TELEMETRY_STALE_AFTER:-PT30S}
+  # 仅信任 Compose 内网 Nginx 覆盖后的 X-Forwarded-*，让登录限流/审计拿到真实客户端 IP。
+  SERVER_FORWARD_HEADERS_STRATEGY: native
+
+services:
+  mysql:
+    image: mysql:8.4
+    restart: unless-stopped
+    environment:
+      MYSQL_DATABASE: ${MYSQL_DATABASE:-equipops}
+      MYSQL_USER: ${MYSQL_USER:-equipops}
+      MYSQL_PASSWORD: ${MYSQL_PASSWORD:?MYSQL_PASSWORD is required in .env}
+      MYSQL_ROOT_PASSWORD: ${MYSQL_ROOT_PASSWORD:?MYSQL_ROOT_PASSWORD is required in .env}
+      TZ: UTC
+    command:
+      - --character-set-server=utf8mb4
+      - --collation-server=utf8mb4_0900_ai_ci
+    volumes:
+      - equipops-mysql-data:/var/lib/mysql
+    healthcheck:
+      test: ["CMD-SHELL", "mysqladmin ping -h 127.0.0.1 -uroot -p\"$$MYSQL_ROOT_PASSWORD\" --silent"]
+      interval: 5s
+      timeout: 5s
+      retries: 30
+      start_period: 20s
+    deploy:
+      resources:
+        limits:
+          memory: 768M
+    networks:
+      - equipops
+
+  mosquitto:
+    image: eclipse-mosquitto:2
+    restart: unless-stopped
+    volumes:
+      - ./simulator/mosquitto.conf:/mosquitto/config/mosquitto.conf:ro
+    healthcheck:
+      test: ["CMD-SHELL", "mosquitto_pub -h 127.0.0.1 -p 1883 -t equipops/healthcheck -m ok >/dev/null 2>&1"]
+      interval: 5s
+      timeout: 3s
+      retries: 12
+      start_period: 5s
+    deploy:
+      resources:
+        limits:
+          memory: 64M
+    networks:
+      - equipops
+
+  backend:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile
+    image: equipops-backend:local
+    restart: unless-stopped
+    environment:
+      <<: *backend-env
+    depends_on:
+      mysql:
+        condition: service_healthy
+      mosquitto:
+        condition: service_healthy
+    healthcheck:
+      test:
+        - CMD-SHELL
+        - >-
+          timeout 3 bash -c 'exec 3<>/dev/tcp/127.0.0.1/8080 &&
+          printf "GET /actuator/health HTTP/1.0\r\nHost: localhost\r\n\r\n" >&3 &&
+          grep -q "\"status\":\"UP\"" <&3'
+      interval: 5s
+      timeout: 5s
+      retries: 30
+      start_period: 30s
+    deploy:
+      resources:
+        limits:
+          memory: 640M
+    networks:
+      - equipops
+
+  seed:
+    image: equipops-backend:local
+    restart: "no"
+    environment:
+      MYSQL_HOST: mysql
+      MYSQL_PORT: "3306"
+      MYSQL_DATABASE: ${MYSQL_DATABASE:-equipops}
+      MYSQL_USER: ${MYSQL_USER:-equipops}
+      MYSQL_PASSWORD: ${MYSQL_PASSWORD:?MYSQL_PASSWORD is required in .env}
+      DEMO_PASSWORD: ${DEMO_PASSWORD:?DEMO_PASSWORD is required in .env}
+    entrypoint:
+      - java
+      - -Dloader.main=com.equipops.bootstrap.SeedApplication
+      - -cp
+      - /app/app.jar
+      - org.springframework.boot.loader.launch.PropertiesLauncher
+    depends_on:
+      backend:
+        condition: service_healthy
+    deploy:
+      resources:
+        limits:
+          memory: 256M
+    networks:
+      - equipops
+
+  frontend:
+    build:
+      context: ./frontend
+      dockerfile: Dockerfile
+    image: equipops-frontend:local
+    restart: unless-stopped
+    ports:
+      - "${HTTP_PORT:-80}:80"
+    depends_on:
+      backend:
+        condition: service_healthy
+      seed:
+        condition: service_completed_successfully
+    healthcheck:
+      test: ["CMD-SHELL", "wget -q -O /dev/null http://127.0.0.1/ || exit 1"]
+      interval: 5s
+      timeout: 3s
+      retries: 12
+      start_period: 5s
+    deploy:
+      resources:
+        limits:
+          memory: 64M
+    networks:
+      - equipops
+
+  simulator:
+    build:
+      context: ./simulator
+      dockerfile: Dockerfile
+    image: equipops-simulator:local
+    restart: unless-stopped
+    command:
+      - --host
+      - mosquitto
+      - --port
+      - "1883"
+      - --device
+      - ${SIMULATOR_DEVICE:-CP-01-001}
+      - --interval
+      - ${SIMULATOR_INTERVAL_SECONDS:-3}
+      - --scenario
+      - ${SIMULATOR_SCENARIO:-normal}
+    depends_on:
+      mosquitto:
+        condition: service_healthy
+      seed:
+        condition: service_completed_successfully
+    deploy:
+      resources:
+        limits:
+          memory: 64M
+    networks:
+      - equipops
+
+volumes:
+  equipops-mysql-data:
+
+networks:
+  equipops:
+    driver: bridge

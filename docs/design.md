@@ -1,6 +1,6 @@
 # EquipOps 设计基线
 
-> 状态：**设计基线 v14（冻结）**；实施状态更新至 2026-12-23：第一阶段 Java 后端核心闭环（#01~#25）与第一阶段前端（F0–F5）已完成；第二阶段三项业务修正（取消工单不自动退库与待退库任务、暂停缺料明细与逐项恢复判定、持续告警周期聚合与恢复）与工业数据接入/实时推送（MQTT 模拟空压机、阈值告警聚合/恢复、WebSocket、实时大屏）已落地；迁移 V7～V9，共 26 张表（V9 仅新增遥测复合索引）；OpenAPI 41 operations / 19 个 JSON 请求体路由；后端 413 个自动化测试，本机 Windows 329 通过 / 84 个真实 MySQL 用例跳过，VM MySQL 8.4 全量 413/0/0/0；前端 Vitest 27 用例与真实链路 Chrome 大屏验证通过。第一阶段历史验收见 [验收报告](../.scratch/equipops-core/phase1-core-loop-acceptance-report.md) §14～§17，冻结决策与五轮审计见 [phase1-decisions](contracts/phase1-decisions.md)。本文保留全量产品设计基线，未实现的报表、Compose、Python Agent、附件、转单、更正、通知、SLA 计算、设备履历与真实 PLC/SCADA 等后置能力见 [架构研究](archive/research/core-architecture.md) §1.2 与 [README 当前实现状态](../README.md)。
+> 状态：**设计基线 v14（冻结）**；实施状态更新至 2026-12-23：第一阶段 Java 后端核心闭环（#01~#25）与第一阶段前端（F0–F5）已完成；第二阶段三项业务修正（取消工单不自动退库与待退库任务、暂停缺料明细与逐项恢复判定、持续告警周期聚合与恢复）、工业数据接入/实时推送（MQTT 模拟空压机、阈值告警聚合/恢复、WebSocket、实时大屏）与 Docker Compose 一键演示栈（Nginx/后端/MySQL/Mosquitto/模拟器/幂等 seed）已落地；迁移 V7～V9，共 26 张表（V9 仅新增遥测复合索引）；OpenAPI 41 operations / 19 个 JSON 请求体路由；后端 413 个自动化测试，本机 Windows 329 通过 / 84 个真实 MySQL 用例跳过，VM MySQL 8.4 全量 413/0/0/0；前端 Vitest 27 用例、真实链路 Chrome 大屏与 Compose 容器化 E2E 3/3 验证通过。第一阶段历史验收见 [验收报告](../.scratch/equipops-core/phase1-core-loop-acceptance-report.md) §14～§17，冻结决策与五轮审计见 [phase1-decisions](contracts/phase1-decisions.md)。本文保留全量产品设计基线，未实现的报表、Python Agent、附件、转单、更正、通知、SLA 计算、设备履历与真实 PLC/SCADA 等后置能力见 [架构研究](archive/research/core-architecture.md) §1.2 与 [README 当前实现状态](../README.md)。
 >
 > 更新：2026-12-23
 
@@ -157,9 +157,9 @@
 - Java：Java 21 LTS、Spring Boot 4.2.1、`spring-boot-starter-webmvc`、MyBatis-Plus 3.5.19（依赖已固定；第一阶段实际持久化实现采用 Spring `JdbcTemplate`，未调用 MyBatis-Plus API）、Spring Security 7.2.1（OAuth2 Resource Server / Nimbus JWT）、MySQL 8.4 LTS、Flyway 12.11.0、springdoc-openapi 3.3.0（第一阶段用静态 `openapi/equipops-v1.yaml` 与契约校验）、Actuator + Micrometer、Apache Tika 3.4.0（附件阶段后置）、ZXing 3.5.4（扫码/附件阶段后置）、Testcontainers MySQL 2.0.5、Maven 3.9.16。
 - 前端：Vue 3.5.47 + Vite 7.3.8 + TypeScript + Element Plus 2.14.10（电脑端）+ Vant 4.10.2（H5）+ ECharts 6.1.0 + Axios 1.22.0。
 - Python：Python 3.12 + FastAPI 0.168.3 + LangChain 1.7.0（单次编排）+ Uvicorn 0.58.0 + Pydantic 2.14.4 + SQLite FTS5；测试 pytest 9.2.0、httpx 0.29.0。
-- 部署：Docker Compose v5.8.1 + Nginx（HTTPS）；基础镜像以 digest 固定；目标 2C4G 部署并设置内存上限；正式项目提交精确版本与锁文件。
-- 以上版本号均为**目标版本**：依赖可解析性、BOM/锁文件、兼容性矩阵与镜像 digest 尚未验证，须在 §9 放行门完成后才可称为冻结；验证前 README/design 统称“目标版本”。
-- 一期明确不做：Redis、MQ、MQTT、SSE、向量数据库、RRF/重排、工作流引擎、Spring AI、原生 App、多租户 SaaS。
+- 部署：Docker Compose（演示栈已落地，VM 实测 Docker 29.9.2 + Compose v5.6.1）+ Nginx 1.27 同源静态与 `/api`、`/ws` 反向代理、安全头与无查询串访问日志；MySQL 8.4、Mosquitto 2、`eclipse-temurin:21-jre-noble`、`node:22-alpine`、`maven:3.9-eclipse-temurin-21`、`python:3.12-alpine` 均为多阶段构建；目标 2C4G 部署并设置内存上限（实测运行态约 704 MiB）；HTTPS/WSS、MQTT 认证与 TLS、基础镜像 digest 固定及锁文件为后续加固项。
+- 以上版本号中，已落地演示栈按上列 tag 消费；基础镜像实际 digest 记录在 [部署设计](deployment.md) §10，生产验收要求以 digest 固定。正式项目提交精确版本与锁文件仍待补齐。
+- 一期明确不做：Redis、MQ、SSE、向量数据库、RRF/重排、工作流引擎、Spring AI、原生 App、多租户 SaaS（第一阶段冻结口径；第二阶段已追加 MQTT 与 WebSocket 实时大屏，见 [工业数据接入与实时推送](industrial-iot.md)）。
 
 ## 8. 许可与数据
 
@@ -196,7 +196,7 @@
 
 ### 本地开发环境
 - **开发拓扑**：宿主机（Windows）负责 IDE 编码与单元测试（`mvn test` / `pytest`）。
-- 一台 2C4G Linux 虚拟机（或 WSL2）提供 Docker 引擎，运行开发态 Docker Compose 栈（MySQL 8.4、Java 后端、Python Agent、前端，Nginx 可选）。
+- 一台 2C4G Linux 虚拟机（或 WSL2）提供 Docker 引擎，运行 Docker Compose 栈（MySQL 8.4、Mosquitto 2、Java 后端、Nginx 前端、Python 模拟器、幂等 seed，见 [部署设计](deployment.md)）；第三阶段加入 Python Agent 容器。
 - **集成测试与 E2E**：Testcontainers 使用该 VM 内 Docker（或云 MySQL）；5 个 E2E 场景 + A-01 打到开发 VM 的 Compose 栈。
 - 该 VM 同时兼作 2C4G 内存/验收基线：整栈内存上限 ≤ 2GB，记录启动后实际内存峰值。
 - **共享卷**：只读 allowlist（`RAG_ALLOWLIST_FILE`）与附件目录以命名卷/只读挂载同时提供给 Java 与 Python，保证两侧读到同一份 allowlist。

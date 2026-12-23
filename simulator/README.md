@@ -8,8 +8,24 @@
 
 - `equipops_simulator.py`：纯 Python 3 标准库实现的最小 MQTT 客户端与模拟器（无需 pip 安装依赖）。
 - `mosquitto.conf`：本地/内网演示用 Mosquitto 配置（匿名、明文，禁止暴露公网）。
+- `Dockerfile`：`python:3.12-alpine` 非 root 运行镜像，由根目录 `compose.yaml` 构建为 `equipops-simulator:local`。
 
 ## 启动
+
+### Compose 一键演示（推荐）
+
+在仓库根目录执行 `bash scripts/compose-up.sh`，Compose 会以 `normal` 场景每 3 秒向内部 Mosquitto 发布 `CP-01-001` 模拟遥测，并等待 `seed` 完成后再启动，避免设备尚未入库导致首条消息被拒。相关环境变量：`SIMULATOR_DEVICE`、`SIMULATOR_SCENARIO`、`SIMULATOR_INTERVAL_SECONDS`。
+
+临时触发一次故障演示（在 VM Compose 目录执行，使用 Compose 内网 broker）：
+
+```bash
+docker compose run --rm --no-deps simulator --host mosquitto --port 1883 \
+  --device CP-01-001 --scenario overheat --interval 0.35 --count 6
+docker compose run --rm --no-deps simulator --host mosquitto --port 1883 \
+  --device CP-01-001 --scenario normal --interval 0.35 --count 5
+```
+
+### 手动分步启动
 
 ```bash
 # 1) 启动 broker

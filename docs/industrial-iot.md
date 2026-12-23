@@ -111,7 +111,12 @@ Vue 3 大屏（实时参数卡、遥测曲线、告警流、连接状态；断�
 | `TELEMETRY_VIBRATION_TRIGGER` / `_RECOVER` | `7.1` / `6.0` | 振动阈值（mm/s） |
 | `TELEMETRY_STALE_AFTER` | `PT30S` | 在线判定超时 |
 
-演示启动：
+演示启动（推荐使用根目录一键 Compose 栈，自动包含 Mosquitto、模拟器、后端 MQTT 订阅与持久化卷，见 [部署设计](deployment.md)）：
+```bash
+bash scripts/compose-up.sh
+# 浏览器访问 http://<主机>:80，登录后打开实时大屏
+```
+手动分步启动：
 ```bash
 docker run -d --name equipops-mqtt -p 1883:1883 \
   -v "$PWD/simulator/mosquitto.conf:/mosquitto/config/mosquitto.conf:ro" eclipse-mosquitto:2
@@ -124,7 +129,7 @@ python3 simulator/equipops_simulator.py --host 127.0.0.1 --port 1883 \
 ## 8. 安全与边界
 
 - MQTT broker 仅本地/内网演示，生产需独立内网、认证与 TLS；后端 MQTT 入站不走 `X-Alarm-Key`（broker 侧隔离）。
-- WebSocket 使用短期 JWT 查询参数握手；生产必须 HTTPS/WSS，避免 token 出现在代理访问日志（部署文档需关闭查询串记录）。
+- WebSocket 使用短期 JWT 查询参数握手；生产必须 HTTPS/WSS，避免 token 出现在代理访问日志（`frontend/nginx.conf` 已使用 `noquery` 日志格式关闭查询串记录，Compose 验收 `token=` 计数为 0）。
 - 恢复事件不自动关单/不复位设备状态；维修闭环仍由主管关单或取消；AI/附件等仍后置。
 - 不引入 Redis/消息队列：MQTT 消费直接落 MySQL，WebSocket 为单实例内存会话；明确单实例边界。
 
