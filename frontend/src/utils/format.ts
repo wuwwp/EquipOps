@@ -55,3 +55,23 @@ export function stringifyJson(value: unknown): string {
 export function isDecimalString(value: string): boolean {
   return /^\d+(\.\d{1,2})?$/.test(value.trim()) && Number(value) > 0
 }
+
+export function decimalToCents(value: string): bigint {
+  const raw = value.trim()
+  const match = /^(-?)(\d+)(?:\.(\d{1,2}))?$/.exec(raw)
+  if (!match) throw new Error(`非法的十进制字符串: ${value}`)
+  const sign = match[1] === '-' ? -1n : 1n
+  const integerPart = BigInt(match[2]) * 100n
+  const fractionPart = BigInt((match[3] ?? '').padEnd(2, '0'))
+  return sign * (integerPart + fractionPart)
+}
+
+export function centsToDecimalString(cents: bigint): string {
+  const negative = cents < 0n
+  const abs = negative ? -cents : cents
+  return `${negative ? '-' : ''}${abs / 100n}.${(abs % 100n).toString().padStart(2, '0')}`
+}
+
+export function isLowStock(available: string, safetyStock: string): boolean {
+  return decimalToCents(available) < decimalToCents(safetyStock)
+}

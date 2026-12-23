@@ -249,7 +249,12 @@ watch(workOrderId, load)
               <span class="panel-meta">{{ reservations.length }} 条</span>
             </div>
             <div class="panel-body">
-              <ReservationHistory :reservations="reservations" />
+              <ReservationHistory
+                :reservations="reservations"
+                :actions="role === 'storekeeper' || role === 'supervisor'"
+                :work-order-id="workOrderId"
+                @refresh="load"
+              />
             </div>
           </section>
         </div>
