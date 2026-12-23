@@ -61,8 +61,16 @@ const canCancel = computed(() =>
 const canReviewSafety = computed(
   () => latestPermit.value?.result === 'APPROVAL_REQUIRED' && pendingApprovalChecks.value.length > 0,
 )
+const hasRejectedApproval = computed(
+  () =>
+    pendingApprovalChecks.value.length === 0 &&
+    latestPermit.value?.result === 'APPROVAL_REQUIRED' &&
+    (latestPermit.value?.checks.some(
+      (check) => check.check_type === 'approval' && check.status === 'rejected',
+    ) ?? false),
+)
 const hasActions = computed(
-  () => canDispatch.value || canClose.value || canCancel.value || canReviewSafety.value,
+  () => canDispatch.value || canClose.value || canCancel.value || canReviewSafety.value || hasRejectedApproval.value,
 )
 
 interface ApprovalInput {
@@ -242,6 +250,13 @@ async function submitCancel(): Promise<void> {
             确认派单
           </el-button>
         </form>
+      </div>
+
+      <div v-if="hasRejectedApproval" class="action-block">
+        <div class="action-label">安全许可等待重新提交</div>
+        <p class="action-hint">
+          最新版本的审批项已被拒绝，工单不能开工。需要维修工重新提交安全确认并生成新版本后，再由主管审批。
+        </p>
       </div>
 
       <div v-if="canReviewSafety && latestPermit" class="action-block">

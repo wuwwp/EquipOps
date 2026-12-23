@@ -402,6 +402,15 @@ export async function listAuditLogs(params: AuditLogQuery = {}): Promise<AuditLo
 }
 
 export async function listAllEquipment(): Promise<Equipment[]> {
-  const first = await listEquipment({ page: 1, size: 100 })
-  return first.items
+  const collected: Equipment[] = []
+  let page = 1
+  let total = 0
+  do {
+    const response = await listEquipment({ page, size: 100 })
+    collected.push(...response.items)
+    total = response.total
+    if (response.items.length === 0) break
+    page += 1
+  } while (collected.length < total)
+  return collected
 }

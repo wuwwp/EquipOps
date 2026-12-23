@@ -291,6 +291,8 @@
   padding: 1px 6px;
   border-radius: 3px;
   font-size: 11px;
+  background: transparent;
+  cursor: pointer;
 }
 
 .mobile-tabbar {
@@ -330,4 +332,115 @@
 
 .mobile-tab.router-link-active .tab-glyph {
   color: var(--eq-amber);
+}
+
+/* H5 page utilities */
+.mobile-page {
+  width: 100%;
+  max-width: 720px;
+  margin: 0 auto;
+  padding: 14px 12px 24px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.mobile-page.has-dock {
+  padding-bottom: 92px;
+}
+
+.mobile-card {
+  background: var(--eq-panel);
+  border: 1px solid var(--eq-line);
+  border-radius: var(--eq-radius);
+  box-shadow: var(--eq-shadow-soft);
+}
+
+.mobile-card-pad {
+  padding: 14px;
+}
+
+.mobile-card-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 12px 14px;
+  border-bottom: 1px solid var(--eq-line);
+}
+
+.mobile-card-head h2 {
+  font-size: 14px;
+  font-weight: 700;
+}
+
+.mobile-card-head .meta {
+  color: var(--eq-muted);
+  font-size: 11px;
+}
+
+.mobile-dock {
+  position: fixed;
+  left: 0;
+  right: 0;
+  bottom: calc(54px + env(safe-area-inset-bottom));
+  z-index: 35;
+  display: flex;
+  gap: 8px;
+  padding: 9px 12px;
+  background: rgba(255, 255, 255, 0.97);
+  border-top: 1px solid var(--eq-line);
+  box-shadow: 0 -6px 18px rgba(28, 42, 46, 0.08);
+}
+
+.mobile-dock .el-button {
+  margin-left: 0;
+  flex: 1;
+  min-height: 42px;
+}
+
+.mobile-field {
+  display: grid;
+  gap: 6px;
+  margin-bottom: 12px;
+}
+
+.mobile-field:last-child {
+  margin-bottom: 0;
+}
+
+.mobile-field > label,
+.mobile-field-label {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--eq-ink-soft);
+}
+
+.mobile-field .el-select,
+.mobile-field .el-input-number,
+.mobile-field .el-date-editor {
+  width: 100%;
+}
+
+.mobile-error {
+  padding: 10px 12px;
+  border: 1px solid #e5c4bf;
+  border-radius: 4px;
+  background: var(--eq-red-soft);
+  color: var(--eq-red);
+  font-size: 12px;
+  line-height: 1.55;
+}
+
+.mobile-hint {
+  color: var(--eq-muted);
+  font-size: 12px;
+  line-height: 1.6;
+}
+
+.mobile-empty {
+  padding: 28px 14px;
+  text-align: center;
+  color: var(--eq-muted);
+  font-size: 13px;
 }
