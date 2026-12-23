@@ -20,6 +20,8 @@ tags:
     description: 人工报修、告警接收与疑似重复裁决
   - name: WorkOrders
     description: 工单生命周期、安全许可与维修验收
+  - name: Telemetry
+    description: 第二阶段工业遥测最新快照与历史序列（只读，模拟设备数据）
   - name: SpareParts
     description: 备件库存、预占、发料、退库与释放
   - name: Audit
@@ -1011,6 +1013,71 @@ paths:
           $ref: "#/components/responses/NotFound"
         "409":
           $ref: "#/components/responses/Conflict"
+  /api/telemetry/latest:
+    get:
+      tags:
+        - Telemetry
+      summary: 全部设备最新遥测快照
+      operationId: getLatestTelemetry
+      responses:
+        "405":
+          $ref: "#/components/responses/MethodNotAllowed"
+        "406":
+          $ref: "#/components/responses/NotAcceptable"
+        "415":
+          $ref: "#/components/responses/UnsupportedMediaType"
+        "500":
+          $ref: "#/components/responses/InternalError"
+        "200":
+          description: 全部设备最新遥测；从未上报的设备 online=false 且指标为 null
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/TelemetryLatestResponse"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+  /api/equipment/{id}/telemetry:
+    get:
+      tags:
+        - Telemetry
+      summary: 单设备最近遥测序列
+      operationId: listEquipmentTelemetry
+      parameters:
+        - $ref: "#/components/parameters/PathId"
+        - name: limit
+          in: query
+          required: false
+          description: 返回最近 N 条，按 occurred_at 升序、id 升序排列；超界返回 400
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 200
+            default: 60
+      responses:
+        "405":
+          $ref: "#/components/responses/MethodNotAllowed"
+        "406":
+          $ref: "#/components/responses/NotAcceptable"
+        "415":
+          $ref: "#/components/responses/UnsupportedMediaType"
+        "500":
+          $ref: "#/components/responses/InternalError"
+        "200":
+          description: 单设备遥测序列
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/TelemetryHistoryResponse"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
   /api/source-events:
     get:
       tags:
@@ -3915,6 +3982,186 @@ components:
             - string
             - "null"
         created_at:
+          $ref: "#/components/schemas/DateTime"
+    TelemetryRunStatus:
+      type: string
+      enum:
+        - running
+        - idle
+        - fault
+        - stopped
+    TelemetryMetric:
+      type:
+        - number
+        - "null"
+    TelemetryItem:
+      type: object
+      additionalProperties: false
+      required:
+        - equipment_id
+        - asset_code
+        - equipment_name
+        - equipment_status
+        - online
+        - active_alarm_count
+        - simulated
+      properties:
+        equipment_id:
+          type: integer
+          format: int64
+        asset_code:
+          type: string
+        equipment_name:
+          type: string
+        equipment_status:
+          $ref: "#/components/schemas/EquipmentStatus"
+        online:
+          type: boolean
+          description: 按服务端 received_at 与 stale_after_seconds 计算
+        last_seen_at:
+          oneOf:
+            - $ref: "#/components/schemas/DateTime"
+            - type: "null"
+        occurred_at:
+          oneOf:
+            - $ref: "#/components/schemas/DateTime"
+            - type: "null"
+        temperature_c:
+          $ref: "#/components/schemas/TelemetryMetric"
+        discharge_pressure_mpa:
+          $ref: "#/components/schemas/TelemetryMetric"
+        vibration_mm_s:
+          $ref: "#/components/schemas/TelemetryMetric"
+        current_a:
+          $ref: "#/components/schemas/TelemetryMetric"
+        run_status:
+          oneOf:
+            - $ref: "#/components/schemas/TelemetryRunStatus"
+            - type: "null"
+        active_alarm_count:
+          type: integer
+          minimum: 0
+        simulated:
+          type: boolean
+          const: true
+          description: 当前遥测来源为模拟空压机（演示数据）
+    TelemetryLatestResponse:
+      type: object
+      additionalProperties: false
+      required:
+        - server_time
+        - stale_after_seconds
+        - items
+      properties:
+        server_time:
+          $ref: "#/components/schemas/DateTime"
+        stale_after_seconds:
+          type: integer
+          minimum: 1
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/TelemetryItem"
+    TelemetryHistoryItem:
+      type: object
+      additionalProperties: false
+      required:
+        - source_event_id
+        - occurred_at
+        - received_at
+        - temperature_c
+        - discharge_pressure_mpa
+        - vibration_mm_s
+        - current_a
+        - run_status
+      properties:
+        source_event_id:
+          type: string
+          format: uuid
+        occurred_at:
+          $ref: "#/components/schemas/DateTime"
+        received_at:
+          $ref: "#/components/schemas/DateTime"
+        temperature_c:
+          type: number
+        discharge_pressure_mpa:
+          type: number
+        vibration_mm_s:
+          type: number
+        current_a:
+          type: number
+        run_status:
+          $ref: "#/components/schemas/TelemetryRunStatus"
+    TelemetryHistoryResponse:
+      type: object
+      additionalProperties: false
+      required:
+        - equipment_id
+        - asset_code
+        - limit
+        - items
+      properties:
+        equipment_id:
+          type: integer
+          format: int64
+        asset_code:
+          type: string
+        limit:
+          type: integer
+          minimum: 1
+          maximum: 200
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/TelemetryHistoryItem"
+    TelemetryAlarmPush:
+      type: object
+      additionalProperties: false
+      required:
+        - action
+        - equipment_id
+        - asset_code
+        - fault_type_code
+        - fault_type_name
+        - occurred_at
+      description: WebSocket /ws/telemetry alarm 帧的 data；action=recovered 时带 recovered_at
+      properties:
+        action:
+          type: string
+          enum:
+            - triggered
+            - aggregated
+            - recovered
+        equipment_id:
+          type: integer
+          format: int64
+        asset_code:
+          type: string
+        fault_type_code:
+          type: string
+        fault_type_name:
+          type: string
+        episode_id:
+          oneOf:
+            - type: integer
+            - type: "null"
+        work_order_id:
+          oneOf:
+            - type: integer
+            - type: "null"
+        order_no:
+          oneOf:
+            - type: string
+            - type: "null"
+        occurrence_count:
+          oneOf:
+            - type: integer
+            - type: "null"
+        recovered_at:
+          oneOf:
+            - $ref: "#/components/schemas/DateTime"
+            - type: "null"
+        occurred_at:
           $ref: "#/components/schemas/DateTime"
     AuditLogListResponse:
       allOf:

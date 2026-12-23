@@ -40,6 +40,8 @@ import type {
   StartRequest,
   StockMutationResponse,
   StockMovementListResponse,
+  TelemetryHistoryResponse,
+  TelemetryLatestResponse,
   UserListResponse,
   UserProfile,
   WorkOrderActionResult,
@@ -407,6 +409,21 @@ export async function releaseReservation(
 export async function listAuditLogs(params: AuditLogQuery = {}): Promise<AuditLogListResponse> {
   const { data } = await http.get<AuditLogListResponse>('/api/audit-logs', {
     params: compactParams(params),
+  })
+  return data
+}
+
+export async function getLatestTelemetry(): Promise<TelemetryLatestResponse> {
+  const { data } = await http.get<TelemetryLatestResponse>('/api/telemetry/latest')
+  return data
+}
+
+export async function listEquipmentTelemetry(
+  equipmentId: number,
+  limit = 60,
+): Promise<TelemetryHistoryResponse> {
+  const { data } = await http.get<TelemetryHistoryResponse>(`/api/equipment/${equipmentId}/telemetry`, {
+    params: { limit },
   })
   return data
 }

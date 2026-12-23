@@ -108,6 +108,8 @@ public interface IntakeRepository {
 
     long countAlarmEpisodes(String status, Long equipmentId);
 
+    long countActiveAlarmEpisodes(long equipmentId);
+
     List<AlarmEpisodeRecord> findAlarmEpisodes(String status, Long equipmentId, int page, int size);
 
     long insertSourceEvent(NewSourceEvent event);

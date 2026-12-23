@@ -63,7 +63,7 @@ class OpenApiContractConsistencyTest {
     @Test
     void implementedApiRoutesMustBeDeclaredInContract() {
         Set<String> contractOperations = readContractOperations();
-        assertThat(contractOperations).hasSize(39);
+        assertThat(contractOperations).hasSize(41);
 
         Set<String> implementedRoutes = implementedApiRoutes();
         CheckResult result = ContractRouteChecker.compare(contractOperations, implementedRoutes);

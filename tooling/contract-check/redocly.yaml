@@ -1,2 +1,5 @@
 extends:
   - recommended
+# WebSocket 推送帧不在 HTTP paths 中；TelemetryAlarmPush 作为 WS 协议 schema 复用，保留并关闭未使用组件告警。
+rules:
+  no-unused-components: off

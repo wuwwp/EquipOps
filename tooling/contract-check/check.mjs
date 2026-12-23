@@ -70,18 +70,23 @@ const expectedOperations = [
   ['POST', '/api/work-orders/{id}/close', 'closeWorkOrder'],
   ['POST', '/api/work-orders/{id}/cancel', 'cancelWorkOrder'],
   ['POST', '/api/integrations/alarms', 'receiveAlarm'],
+  ['POST', '/api/integrations/alarms/recovery', 'receiveAlarmRecovery'],
+  ['GET', '/api/alarm-episodes', 'listAlarmEpisodes'],
   ['POST', '/api/equipment/{id}/simulated-alarms', 'triggerSimulatedAlarm'],
   ['GET', '/api/source-events', 'listSourceEvents'],
   ['POST', '/api/source-events/{event_row_id}/dedup-review', 'reviewDedupSourceEvent'],
   ['GET', '/api/spare-parts', 'listSpareParts'],
   ['GET', '/api/spare-parts/{id}/movements', 'listStockMovements'],
   ['POST', '/api/spare-parts/{id}/receive', 'receiveSparePart'],
+  ['GET', '/api/spare-parts/return-tasks', 'listReturnTasks'],
   ['POST', '/api/work-orders/{id}/reservations', 'createReservation'],
   ['GET', '/api/work-orders/{id}/reservations', 'listWorkOrderReservations'],
   ['POST', '/api/reservations/{id}/issue', 'issueReservation'],
   ['POST', '/api/reservations/{id}/return', 'returnReservation'],
   ['POST', '/api/reservations/{id}/release', 'releaseReservation'],
-  ['GET', '/api/audit-logs', 'listAuditLogs']
+  ['GET', '/api/audit-logs', 'listAuditLogs'],
+  ['GET', '/api/telemetry/latest', 'getLatestTelemetry'],
+  ['GET', '/api/equipment/{id}/telemetry', 'listEquipmentTelemetry']
 ];
 
 check(String(doc.openapi || '').startsWith('3.1.'), 'openapi version must be 3.1.x');
@@ -97,7 +102,7 @@ for (const [p, item] of Object.entries(doc.paths || {})) {
     }
   }
 }
-check(contractOps.length === 36, `expected 36 operations, got ${contractOps.length}`);
+check(contractOps.length === 41, `expected 41 operations, got ${contractOps.length}`);
 const expectedKeys = expectedOperations.map(([m, p]) => `${m} ${p}`);
 for (const key of expectedKeys) {
   check(contractOps.includes(key), `missing expected operation ${key}`);
@@ -126,19 +131,22 @@ check(Array.isArray(topSecurity) && topSecurity.some((s) => Object.prototype.has
   'top-level security must declare bearerAuth');
 check(Array.isArray(opByKey.get('POST /api/auth/login').security) && opByKey.get('POST /api/auth/login').security.length === 0,
   'login must override security to []');
-check((opByKey.get('POST /api/integrations/alarms').security || []).some((s) => Object.prototype.hasOwnProperty.call(s, 'alarmKey')),
-  'alarm endpoint must use alarmKey security');
+const alarmKeyOperations = ['POST /api/integrations/alarms', 'POST /api/integrations/alarms/recovery'];
+for (const key of alarmKeyOperations) {
+  check((opByKey.get(key).security || []).some((s) => Object.prototype.hasOwnProperty.call(s, 'alarmKey')),
+    `${key} must use alarmKey security`);
+}
 for (const key of contractOps) {
-  if (key === 'POST /api/auth/login' || key === 'POST /api/integrations/alarms') continue;
+  if (key === 'POST /api/auth/login' || alarmKeyOperations.includes(key)) continue;
   const effective = opByKey.get(key).security || topSecurity;
   check(effective.some((s) => Object.prototype.hasOwnProperty.call(s, 'bearerAuth')),
     `${key} must be protected by bearerAuth`);
 }
 
-// Idempotency-Key required on every write except login and alarm receive.
+// Idempotency-Key required on every write except login and alarm receive/recovery.
 const idempotentWrites = expectedOperations
   .filter(([m, p]) => ['POST', 'PUT', 'PATCH', 'DELETE'].includes(m))
-  .filter(([, p]) => p !== '/api/auth/login' && p !== '/api/integrations/alarms')
+  .filter(([, p]) => p !== '/api/auth/login' && !alarmKeyOperations.map((key) => key.split(' ')[1]).includes(p))
   .map(([m, p]) => `${m} ${p}`);
 check(idempotentWrites.length === 20, `expected 20 idempotent write operations, got ${idempotentWrites.length}`);
 for (const key of idempotentWrites) {

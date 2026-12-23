@@ -447,6 +447,40 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/telemetry/latest": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** 全部设备最新遥测快照 */
+        get: operations["getLatestTelemetry"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/equipment/{id}/telemetry": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** 单设备最近遥测序列 */
+        get: operations["listEquipmentTelemetry"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/source-events": {
         parameters: {
             query?: never;
@@ -1451,6 +1485,70 @@ export interface components {
             trace_id?: string | null;
             ip?: string | null;
             created_at: components["schemas"]["DateTime"];
+        };
+        /** @enum {string} */
+        TelemetryRunStatus: "running" | "idle" | "fault" | "stopped";
+        TelemetryMetric: number | null;
+        TelemetryItem: {
+            /** Format: int64 */
+            equipment_id: number;
+            asset_code: string;
+            equipment_name: string;
+            equipment_status: components["schemas"]["EquipmentStatus"];
+            /** @description 按服务端 received_at 与 stale_after_seconds 计算 */
+            online: boolean;
+            last_seen_at?: components["schemas"]["DateTime"] | null;
+            occurred_at?: components["schemas"]["DateTime"] | null;
+            temperature_c?: components["schemas"]["TelemetryMetric"];
+            discharge_pressure_mpa?: components["schemas"]["TelemetryMetric"];
+            vibration_mm_s?: components["schemas"]["TelemetryMetric"];
+            current_a?: components["schemas"]["TelemetryMetric"];
+            run_status?: components["schemas"]["TelemetryRunStatus"] | null;
+            active_alarm_count: number;
+            /**
+             * @description 当前遥测来源为模拟空压机（演示数据）
+             * @constant
+             */
+            simulated: true;
+        };
+        TelemetryLatestResponse: {
+            server_time: components["schemas"]["DateTime"];
+            stale_after_seconds: number;
+            items: components["schemas"]["TelemetryItem"][];
+        };
+        TelemetryHistoryItem: {
+            /** Format: uuid */
+            source_event_id: string;
+            occurred_at: components["schemas"]["DateTime"];
+            received_at: components["schemas"]["DateTime"];
+            temperature_c: number;
+            discharge_pressure_mpa: number;
+            vibration_mm_s: number;
+            current_a: number;
+            run_status: components["schemas"]["TelemetryRunStatus"];
+        };
+        TelemetryHistoryResponse: {
+            /** Format: int64 */
+            equipment_id: number;
+            asset_code: string;
+            limit: number;
+            items: components["schemas"]["TelemetryHistoryItem"][];
+        };
+        /** @description WebSocket /ws/telemetry alarm 帧的 data；action=recovered 时带 recovered_at */
+        TelemetryAlarmPush: {
+            /** @enum {string} */
+            action: "triggered" | "aggregated" | "recovered";
+            /** Format: int64 */
+            equipment_id: number;
+            asset_code: string;
+            fault_type_code: string;
+            fault_type_name: string;
+            episode_id?: number | null;
+            work_order_id?: number | null;
+            order_no?: string | null;
+            occurrence_count?: number | null;
+            recovered_at?: components["schemas"]["DateTime"] | null;
+            occurred_at: components["schemas"]["DateTime"];
         };
         AuditLogListResponse: components["schemas"]["PageMeta"] & {
             items: components["schemas"]["AuditLog"][];
@@ -2479,6 +2577,65 @@ export interface operations {
             405: components["responses"]["MethodNotAllowed"];
             406: components["responses"]["NotAcceptable"];
             409: components["responses"]["Conflict"];
+            415: components["responses"]["UnsupportedMediaType"];
+            500: components["responses"]["InternalError"];
+        };
+    };
+    getLatestTelemetry: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 全部设备最新遥测；从未上报的设备 online=false 且指标为 null */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TelemetryLatestResponse"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            405: components["responses"]["MethodNotAllowed"];
+            406: components["responses"]["NotAcceptable"];
+            415: components["responses"]["UnsupportedMediaType"];
+            500: components["responses"]["InternalError"];
+        };
+    };
+    listEquipmentTelemetry: {
+        parameters: {
+            query?: {
+                /** @description 返回最近 N 条，按 occurred_at 升序、id 升序排列；超界返回 400 */
+                limit?: number;
+            };
+            header?: never;
+            path: {
+                id: components["parameters"]["PathId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 单设备遥测序列 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TelemetryHistoryResponse"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            405: components["responses"]["MethodNotAllowed"];
+            406: components["responses"]["NotAcceptable"];
             415: components["responses"]["UnsupportedMediaType"];
             500: components["responses"]["InternalError"];
         };

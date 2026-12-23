@@ -170,6 +170,14 @@ public class InMemoryIntakeRepository implements IntakeRepository, TestTransacti
     }
 
     @Override
+    public synchronized long countActiveAlarmEpisodes(long equipmentId) {
+        return episodes.values().stream()
+                .filter(episode -> "active".equals(episode.status())
+                        && episode.equipmentId() == equipmentId)
+                .count();
+    }
+
+    @Override
     public synchronized long countAlarmEpisodes(String status, Long equipmentId) {
         return filteredEpisodes(status, equipmentId).size();
     }

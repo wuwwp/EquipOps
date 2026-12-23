@@ -228,6 +228,14 @@ public class JdbcIntakeRepository implements IntakeRepository {
     }
 
     @Override
+    public long countActiveAlarmEpisodes(long equipmentId) {
+        Long count = jdbcTemplate.queryForObject(
+                "select count(*) from alarm_episode where equipment_id = ? and status = 'active'",
+                Long.class, equipmentId);
+        return count == null ? 0L : count;
+    }
+
+    @Override
     public long countAlarmEpisodes(String status, Long equipmentId) {
         Long count = jdbcTemplate.queryForObject(COUNT_ALARM_EPISODES, (resultSet, rowNumber) -> {
             long value = resultSet.getLong(1);

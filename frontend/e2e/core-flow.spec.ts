@@ -173,7 +173,7 @@ test('核心闭环：报修 → 派单 → 接单 → 安全许可 → 开工 �
     await expect(supervisorPage.locator('canvas').first()).toBeVisible()
     await supervisorPage.goto('/dashboard')
     await expect(supervisorPage.locator('h1.page-title')).toContainText('工厂设备监控大屏')
-    await expect(supervisorPage.getByText('实时遥测待接入', { exact: true })).toBeVisible()
+    await expect(supervisorPage.getByTestId('telemetry-panel')).toContainText('模拟设备遥测（MQTT）')
   } finally {
     await operatorContext.close()
     await technicianContext.close()

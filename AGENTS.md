@@ -44,7 +44,7 @@ Issue 与 spec 以 markdown 文件形式存放在本仓库 `.scratch/<feature-sl
 
 - 已确认顺序：先完成第一阶段前端 F0–F5，再进入第二阶段后端完善 + MQTT 模拟接入，最后第三阶段 AI 辅助诊断。
 - 第一阶段前端 F0–F5 已完成并提交；真实联调和 Playwright E2E 已通过，文档记录在 `docs/frontend-design.md` 的 `8.3 阶段实施记录`。
-- 第二阶段当前步骤只做后端三项业务修正：取消工单不自动退库改为待退库任务、暂停等备件关联缺料备件与数量并按项判定恢复、持续告警按周期聚合与恢复；MQTT/模拟器/WebSocket/大屏/报表/Compose/AI 等后续仍保留。前端已同步暂停缺料填报/展示、取消待退库提示与备件页待退库任务列表。
+- 第二阶段三项业务修正已完成并提交；第二阶段工业数据接入与实时推送已完成（Python MQTT 模拟空压机、Mosquitto 演示配置、后端阈值判定/周期聚合/恢复、WebSocket 实时帧、前端大屏实时遥测与告警流，迁移 V9，OpenAPI 41 operations），设计、实施记录与真实链路验收见 `docs/industrial-iot.md`。报表/Compose/AI 以及真实 PLC/SCADA 等后续仍保留。
 
 ### 本机工具路径（Windows / PowerShell）
 
@@ -61,12 +61,13 @@ Issue 与 spec 以 markdown 文件形式存放在本仓库 `.scratch/<feature-sl
 - 后端 jar：`~/equipops-demo/backend/target/equipops-backend-0.1.0-SNAPSHOT.jar`；日志 `~/equipops-demo/backend.log`；PID 文件 `~/equipops-demo/backend.pid`。
 - 构建（VM）：
   `cd ~/equipops-demo/backend && export JAVA_HOME=/opt/jdk-21 && export PATH=/opt/jdk-21/bin:/opt/maven/bin:$PATH && mvn -B -ntp -Dmaven.repo.local=/home/wwp/.m2/equipops-repo -DskipTests package`
-- 启动后端（VM，需先确保 MySQL 已就绪并完成 Flyway 迁移）：
+- 启动后端（VM，需先确保 MySQL 已就绪并完成 Flyway 迁移；需要 MQTT 时加 `MQTT_ENABLED=true MQTT_BROKER_URL=tcp://127.0.0.1:1883`）：
   `MYSQL_HOST=127.0.0.1 MYSQL_PORT=3306 MYSQL_DATABASE=equipops MYSQL_USER=root MYSQL_PASSWORD= DEMO_PASSWORD=DemoPass123 JWT_SECRET=equipops-demo-jwt-secret-32bytes-minimum-2026 ALARM_API_KEY=equipops-demo-alarm-key AGENT_INTERNAL_TOKEN=equipops-demo-internal-token-32bytes-min nohup /opt/jdk-21/bin/java -jar target/equipops-backend-0.1.0-SNAPSHOT.jar > ~/equipops-demo/backend.log 2>&1 < /dev/null &`
+- MQTT 演示：配置见 `simulator/mosquitto.conf` 与 `simulator/README.md`；本机/VM 无 Docker 镜像时可用系统包解包的 Mosquitto 2 直接运行（仅内网/本地匿名明文演示，禁止暴露公网）。
 - 种子（后端首次启动完成迁移后执行；重复执行不会更新已有用户密码）：
   `cd ~/equipops-demo/backend && export DEMO_PASSWORD=DemoPass123 MYSQL_HOST=127.0.0.1 MYSQL_DATABASE=equipops MYSQL_USER=root MYSQL_PASSWORD= && /opt/jdk-21/bin/java -Dloader.main=com.equipops.bootstrap.SeedApplication -cp target/equipops-backend-0.1.0-SNAPSHOT.jar org.springframework.boot.loader.launch.PropertiesLauncher`
 - 本机隧道：`C:\Windows\System32\OpenSSH\ssh.exe -N -L 127.0.0.1:8080:127.0.0.1:8080 user-center-vm`；健康检查 `http://127.0.0.1:8080/actuator/health`。
-- 前端入口：Vite dev server `http://127.0.0.1:5173`（`/api` 代理到 `127.0.0.1:8080`）。
+- 前端入口：Vite dev server `http://127.0.0.1:5173`（`/api` 与 `/ws` 代理到 `127.0.0.1:8080`，`/ws` 启用 WebSocket）。
 - VM 注意：从 Windows `git archive` 同步出的 `./mvnw` 是 CRLF 且无执行位，直接用 `/opt/maven/bin/mvn`；`scripts/seed` 同理。
 
 ### 演示账号与登录约束
@@ -78,10 +79,10 @@ Issue 与 spec 以 markdown 文件形式存放在本仓库 `.scratch/<feature-sl
 ### 前端与验证命令
 
 - 前端目录 `D:\AIProject\EquipOps\frontend`；Vue 3 + TS + Vite + Element Plus/Vant + ECharts + Axios。
-- 常用命令（在 `frontend` 目录）：`npm run typecheck`、`npm run test`（Vitest 24 用例）、`npm run build`、`npm run test:e2e`。
+- 常用命令（在 `frontend` 目录）：`npm run typecheck`、`npm run test`（Vitest 27 用例）、`npm run build`、`npm run test:e2e`。
 - Playwright 配置 `frontend/playwright.config.ts`；真实后端 E2E `frontend/e2e/core-flow.spec.ts`；默认使用系统 Chrome。
 - 跑真实后端 E2E 前需确保 Vite、SSH 隧道、VM 后端、MySQL 在线，并设置 `$env:E2E_DEMO_PASSWORD='DemoPass123'`。
 - 文档校验：仓库根目录运行 `D:\nodejs\node.exe tooling/context-check/check.mjs`；改 `docs/` 标题或行数后需同步 `docs/INDEX.md` 起止行。
 - 文档按需读：`docs/` 下超过 300 行的文件禁止不带 `offset`/`limit` 整篇 Read。
 - `.scratch/` 是未跟踪草稿区（含历史验收报告和求职字样材料，明确不提交）；提交时显式列路径，禁止 `git add .`。
-- 后端测试基线：392 用例（含第二阶段三项修正新增用例）；Windows 无 Docker 时 82 个 MySQL 用例跳过，真实 MySQL 8.4 全量验收在 VM 执行。后续后端改动须同步迁移、OpenAPI、权限、幂等与真实 MySQL 测试。
+- 后端测试基线：413 用例（含第二阶段三项修正与工业数据接入/实时推送新增用例）；Windows 无 Docker 时 84 个 MySQL 用例跳过，真实 MySQL 8.4 全量验收在 VM 执行。后续后端改动须同步迁移、OpenAPI、权限、幂等与真实 MySQL 测试。

@@ -42,3 +42,23 @@ equipops:
   alarm:
     api-key: ${ALARM_API_KEY:}
     api-key-previous: ${ALARM_API_KEY_PREVIOUS:}
+  telemetry:
+    stale-after: ${TELEMETRY_STALE_AFTER:PT30S}
+    mqtt:
+      enabled: ${MQTT_ENABLED:false}
+      broker-url: ${MQTT_BROKER_URL:tcp://127.0.0.1:1883}
+      client-id: ${MQTT_CLIENT_ID:equipops-backend}
+      username: ${MQTT_USERNAME:}
+      password: ${MQTT_PASSWORD:}
+      topic: ${MQTT_TOPIC:equipops/telemetry/+}
+      qos: ${MQTT_QOS:1}
+    thresholds:
+      overheat:
+        trigger: ${TELEMETRY_OVERHEAT_TRIGGER:100.0}
+        recover: ${TELEMETRY_OVERHEAT_RECOVER:95.0}
+      low-pressure:
+        trigger: ${TELEMETRY_LOW_PRESSURE_TRIGGER:0.55}
+        recover: ${TELEMETRY_LOW_PRESSURE_RECOVER:0.65}
+      vibration:
+        trigger: ${TELEMETRY_VIBRATION_TRIGGER:7.1}
+        recover: ${TELEMETRY_VIBRATION_RECOVER:6.0}

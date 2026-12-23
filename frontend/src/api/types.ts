@@ -96,6 +96,13 @@ export type StockMovementListResponse = SchemaMap['StockMovementListResponse']
 export type SparePartListResponse = SchemaMap['SparePartListResponse']
 export type AuditLogListResponse = SchemaMap['AuditLogListResponse']
 
+export type TelemetryRunStatus = SchemaMap['TelemetryRunStatus']
+export type TelemetryItem = SchemaMap['TelemetryItem']
+export type TelemetryLatestResponse = SchemaMap['TelemetryLatestResponse']
+export type TelemetryHistoryItem = SchemaMap['TelemetryHistoryItem']
+export type TelemetryHistoryResponse = SchemaMap['TelemetryHistoryResponse']
+export type TelemetryAlarmPush = SchemaMap['TelemetryAlarmPush']
+
 export interface WorkOrderDetailView extends WorkOrderBasicFull {
   source_events?: Array<SourceEventFull | SourceEventBrief>
   safety_permits?:

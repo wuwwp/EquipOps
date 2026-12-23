@@ -122,6 +122,7 @@ public class JwtSecurityConfig {
                         .requestMatchers(HttpMethod.POST, "/api/integrations/alarms").permitAll()
                         .requestMatchers(HttpMethod.POST, "/api/integrations/alarms/recovery").permitAll()
                         .requestMatchers(HttpMethod.GET, "/actuator/health").permitAll()
+                        .requestMatchers("/ws/**").permitAll()
                         .anyRequest().authenticated())
                 .oauth2ResourceServer(resourceServer -> resourceServer
                         .jwt(jwt -> jwt.decoder(jwtDecoder)

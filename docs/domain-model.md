@@ -167,6 +167,7 @@
 - **人工报修落库**：`POST /api/work-orders` 每次成功创建或并入时，由服务端生成 `source_event_id`（UUID v4），在同一事务原子写入 `equipment_event`（`source_type=manual_report`、`event_type=report`、`occurred_at=请求的 occurred_at ?? 最终 now`、`payload={equipment_id, fault_type_code, description, is_downtime, reporter_id}`、`payload_hash`）与 `work_order_source_event` 及工单（新建或并入）。响应返回该 `source_event_id`。
 - Agent 读取 `payload` 时只取字段白名单（`temperature_c`、`discharge_pressure_mpa`、`vibration_mm_s`、`current_a`、`alarm_code`、`is_downtime`、`raw_fault_text`），并写审计。
 - V8 约束：`event_type` check 扩为 `alarm/telemetry/report/recovery`；`aggregated` check `in (0,1)`；`alarm_episode_id`/`result_work_order_id` 外键到 `alarm_episode(id)`/`work_order(id)`（restrict），并建 `alarm_episode_id` 索引。
+- V9 约束（第二阶段工业接入）：`V9__phase2_telemetry_index.sql` 为 `equipment_event` 增加复合索引 `(equipment_id, source_type, event_type, occurred_at, id)`，用于最新遥测与历史曲线查询；telemetry 事件复用本表（`source_type='telemetry'`、`event_type='telemetry'`、`payload` 规范化字段见 [工业数据接入与实时推送](industrial-iot.md)），不新增表。`source_type='alarm'` 的阈值告警/恢复事件仍由 `IntakeService`/`AlarmEpisodeService` 写入并挂接周期。
 
 #### alarm_episode（持续告警周期，V8）
 `id`、`equipment_id`、`fault_type_code`、`work_order_id`（当前关联工单，持续告警重建单时更新）、`status`（active/recovered）、`active_key`（存储生成列：`status='active'` 时 `concat(equipment_id, ':', fault_type_code)`，否则 null）+ 唯一索引（同设备同故障同时最多一个活跃周期）、`started_at`、`last_seen_at`、`recovered_at`、`window_started_at`、`window_count`（当前聚合窗口内已计入事件数）、`occurrence_count`（周期累计告警次数）、`recovery_event_id`（恢复事件的 `source_event_id`，可空）、`created_at`、`updated_at`。

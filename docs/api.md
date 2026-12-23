@@ -1,7 +1,7 @@
 # EquipOps API 契约（v14）
 
 > 配套：[设计基线](design.md)、[领域数据模型](domain-model.md)、[角色权限矩阵](permissions.md)、[SLA、通知与报表口径](operations-rules.md)、[测试设计](testing.md)。
-> 一期后端：Java（Spring Boot 4.2.1）+ 独立 Python Agent 服务。所有业务接口在 Java；Python 只暴露内部 `/advise`。**当前实现状态（2026-12-23）**：Java 核心闭环已通过 #25 验收，第二阶段三项业务修正（取消工单不自动退库与待退库任务、暂停缺料明细与逐项恢复判定、持续告警周期聚合与恢复）已落地，机器契约与实现为 `openapi/equipops-v1.yaml` 的 39 个 operation（新增 `/api/integrations/alarms/recovery`、`/api/alarm-episodes`、`/api/spare-parts/return-tasks`）；本文保留 v14 全量设计清单，未出现在 OpenAPI 中的接口（设备履历、转单、附件、更正、通知标记、报表、AI 助手/Python、转单队列读取）及通知写入、SLA 计算、`overdue` 过滤、MQTT/WebSocket 实时大屏等仍属后续阶段；第一阶段字段/错误码以 OpenAPI 与 `docs/contracts/phase1-decisions.md` 为准。
+> 一期后端：Java（Spring Boot 4.2.1）+ 独立 Python Agent 服务。所有业务接口在 Java；Python 只暴露内部 `/advise`。**当前实现状态（2026-12-23）**：Java 核心闭环已通过 #25 验收，第二阶段三项业务修正（取消工单不自动退库与待退库任务、暂停缺料明细与逐项恢复判定、持续告警周期聚合与恢复）与工业数据接入/实时推送（`GET /api/telemetry/latest`、`GET /api/equipment/{id}/telemetry`、`WS /ws/telemetry?token=<JWT>`，详见 [industrial-iot.md](industrial-iot.md)）已落地，机器契约与实现为 `openapi/equipops-v1.yaml` 的 41 个 operation（含新增 `/api/integrations/alarms/recovery`、`/api/alarm-episodes`、`/api/spare-parts/return-tasks` 与两个遥测查询 GET；19 个 JSON 请求体路由不变）；本文保留 v14 全量设计清单，未出现在 OpenAPI 中的接口（设备履历、转单、附件、更正、通知标记、报表、AI 助手/Python、转单队列读取）及通知写入、SLA 计算、`overdue` 过滤等仍属后续阶段；第一阶段字段/错误码以 OpenAPI 与 `docs/contracts/phase1-decisions.md` 为准。
 
 ## 1. 通用约定
 
@@ -82,6 +82,9 @@
 | GET | `/api/scan/{token}` | 已登录 | — | 根据二维码 token 返回设备基础信息 + 当前活跃停机 + 该设备开放工单摘要；token 无效/撤销 404 |
 | GET | `/api/equipment` | 全部 | — | 设备列表（本厂公开设备台账，四个已登录角色均可见，不按车间裁剪；分页） |
 | GET | `/api/equipment/{id}` | 全部 | — | 设备档案 |
+| GET | `/api/equipment/{id}/telemetry` | 已登录 | — | 设备遥测历史（第二阶段）：`?limit=60`（默认 60，1–200，非法 400 `VALIDATION_ERROR`；设备不存在 404）；返回最近 `limit` 条按 `occurred_at asc, id asc` 排序，字段 `equipment_id/asset_code/limit/items[{source_event_id,occurred_at,received_at,temperature_c,discharge_pressure_mpa,vibration_mm_s,current_a,run_status}]` |
+| GET | `/api/telemetry/latest` | 已登录 | — | 全部设备最新遥测快照（第二阶段）：返回 `server_time/stale_after_seconds/items[]`，item 含 `equipment_id/asset_code/equipment_name/equipment_status/online/last_seen_at/occurred_at/temperature_c/discharge_pressure_mpa/vibration_mm_s/current_a/run_status/active_alarm_count/simulated`；`online` 按服务端 `received_at` 在 `equipops.telemetry.stale-after`（默认 30s）内判定；无遥测指标为 null、`online=false` |
+| WS | `/ws/telemetry?token=<JWT>` | 已登录 | — | 实时推送（第二阶段，非 `/api/**`、不进 OpenAPI path）：握手校验 JWT 失败 401；连接后先发 `snapshot`，随后推送 `telemetry` 与 `alarm` 文本 JSON 帧；协议与字段见 [工业数据接入与实时推送](industrial-iot.md) §4 |
 | GET | `/api/equipment/{id}/history` | 全部 | — | **第二阶段后置，当前未实现**。设备履历：停机记录、已完成工单摘要、备件更换。设备公开档案/停机记录各角色可见；已完成工单摘要按查看者的工单数据范围裁剪（操作工本车间设备+自己报的、维修工被指派给自己的+自己报的、主管全部、备件员仅领用关联）；备件更换汇总不含价格 |
 | GET | `/api/fault-types` | 已登录 | — | 启用的标准故障类型列表 `{code, name, default_priority, equipment_type}`（人工报修下拉；不返回 aliases） |
 | GET | `/api/users` | 维修主管 | — | 用户列表，仅支持 `?role=technician`（启用的维修工：id、display_name、workshop、enabled），供派单/转单选择；缺省或传入其他 role 值 → 400 `VALIDATION_ERROR` |

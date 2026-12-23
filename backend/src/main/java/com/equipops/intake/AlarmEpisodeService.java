@@ -104,40 +104,9 @@ public class AlarmEpisodeService {
         Optional<AlarmEpisodeRecord> activeEpisode = intakeRepository.lockActiveAlarmEpisode(
                 equipment.id(), faultType.code());
         if (activeEpisode.isPresent()) {
-            AlarmEpisodeRecord episode = activeEpisode.get();
-            intakeRepository.insertEquipmentEvent(new NewEquipmentEvent(
-                    equipment.id(), IntakeService.SOURCE_TYPE_ALARM, sourceEventId,
-                    IntakeService.EVENT_TYPE_RECOVERY, occurredAt, payloadJson, payloadHash,
-                    now, now, episode.id(), episode.workOrderId(), false));
-            int recovered = intakeRepository.recoverAlarmEpisode(
-                    episode.id(), now, sourceEventId, now);
-            if (recovered != 1) {
-                throw new ApiException(HttpStatus.CONFLICT, "INVALID_TRANSITION",
-                        "告警周期状态已变化", Map.of(), null);
-            }
-            Map<String, Object> before = new LinkedHashMap<>();
-            before.put("status", episode.status());
-            before.put("work_order_id", episode.workOrderId());
-            before.put("occurrence_count", episode.occurrenceCount());
-            Map<String, Object> after = new LinkedHashMap<>();
-            after.put("episode_id", episode.id());
-            after.put("equipment_id", equipment.id());
-            after.put("fault_type_code", faultType.code());
-            after.put("work_order_id", episode.workOrderId());
-            after.put("occurrence_count", episode.occurrenceCount());
-            long durationSeconds = Math.max(0L,
-                    Duration.between(episode.startedAt(), now).getSeconds());
-            after.put("duration_seconds", durationSeconds);
-            after.put("started_at", episode.startedAt());
-            after.put("recovered_at", now);
-            after.put("recovery_event_id", sourceEventId);
-            after.put("source_event_id", sourceEventId);
-            auditRecorder.record(new AuditEntry(
-                    null, null, "alarm.recovered", "alarm_episode", episode.id(),
-                    before, after, TraceIdFilter.currentTraceId(), ip, now));
-            return new AlarmRecoveryResult(
-                    equipment.assetCode(), faultType.code(), episode.id(),
-                    "recovered", now, true, false);
+            return recoverActiveEpisode(
+                    equipment, faultType, activeEpisode.get(), sourceEventId,
+                    occurredAt, request.occurred_at(), payloadJson, payloadHash, now, ip);
         }
 
         intakeRepository.insertEquipmentEvent(new NewEquipmentEvent(
@@ -146,6 +115,87 @@ public class AlarmEpisodeService {
                 now, now, null, null, false));
         return new AlarmRecoveryResult(
                 equipment.assetCode(), faultType.code(), null, null, null, false, false);
+    }
+
+    /**
+     * MQTT threshold recovery entry. Caller already holds the equipment row lock
+     * and generated a fresh recovery source_event_id. Returns null without
+     * writing an orphan recovery event when no active episode exists for the
+     * equipment/fault pair (normal telemetry must not flood equipment_event).
+     */
+    public AlarmRecoveryResult recoverFromTelemetry(EquipmentRecord equipment,
+                                                    String faultTypeCode,
+                                                    Instant occurredAt,
+                                                    String sourceEventId,
+                                                    String ip) {
+        Instant now = clock.instant().truncatedTo(ChronoUnit.MILLIS);
+        validateEventTimeWindow(now, occurredAt);
+        FaultTypeDetailRecord faultType = catalogRepository
+                .findActiveFaultTypeByCode(faultTypeCode)
+                .orElseThrow(() -> new ApiException(
+                        HttpStatus.BAD_REQUEST, "FAULT_TYPE_UNKNOWN",
+                        "故障类型不存在或未启用", Map.of(), null));
+        Optional<AlarmEpisodeRecord> activeEpisode = intakeRepository.lockActiveAlarmEpisode(
+                equipment.id(), faultType.code());
+        if (activeEpisode.isEmpty()) {
+            return null;
+        }
+        String occurredAtLiteral = occurredAt.toString();
+        String payloadJson = buildRecoveryPayloadJson(
+                equipment.assetCode(), faultType.code(), occurredAtLiteral);
+        String payloadHash = hashPayload(payloadJson);
+        return recoverActiveEpisode(
+                equipment, faultType, activeEpisode.get(), sourceEventId,
+                occurredAt, occurredAtLiteral, payloadJson, payloadHash, now, ip);
+    }
+
+    private AlarmRecoveryResult recoverActiveEpisode(EquipmentRecord equipment,
+                                                     FaultTypeDetailRecord faultType,
+                                                     AlarmEpisodeRecord episode,
+                                                     String sourceEventId,
+                                                     Instant occurredAt,
+                                                     String occurredAtLiteral,
+                                                     String payloadJson,
+                                                     String payloadHash,
+                                                     Instant now,
+                                                     String ip) {
+        String recoveryPayloadJson = payloadJson != null
+                ? payloadJson
+                : buildRecoveryPayloadJson(equipment.assetCode(), faultType.code(), occurredAtLiteral);
+        String recoveryPayloadHash = payloadHash != null ? payloadHash : hashPayload(recoveryPayloadJson);
+        intakeRepository.insertEquipmentEvent(new NewEquipmentEvent(
+                equipment.id(), IntakeService.SOURCE_TYPE_ALARM, sourceEventId,
+                IntakeService.EVENT_TYPE_RECOVERY, occurredAt, recoveryPayloadJson, recoveryPayloadHash,
+                now, now, episode.id(), episode.workOrderId(), false));
+        int recovered = intakeRepository.recoverAlarmEpisode(
+                episode.id(), now, sourceEventId, now);
+        if (recovered != 1) {
+            throw new ApiException(HttpStatus.CONFLICT, "INVALID_TRANSITION",
+                    "告警周期状态已变化", Map.of(), null);
+        }
+        Map<String, Object> before = new LinkedHashMap<>();
+        before.put("status", episode.status());
+        before.put("work_order_id", episode.workOrderId());
+        before.put("occurrence_count", episode.occurrenceCount());
+        Map<String, Object> after = new LinkedHashMap<>();
+        after.put("episode_id", episode.id());
+        after.put("equipment_id", equipment.id());
+        after.put("fault_type_code", faultType.code());
+        after.put("work_order_id", episode.workOrderId());
+        after.put("occurrence_count", episode.occurrenceCount());
+        long durationSeconds = Math.max(0L,
+                Duration.between(episode.startedAt(), now).getSeconds());
+        after.put("duration_seconds", durationSeconds);
+        after.put("started_at", episode.startedAt());
+        after.put("recovered_at", now);
+        after.put("recovery_event_id", sourceEventId);
+        after.put("source_event_id", sourceEventId);
+        auditRecorder.record(new AuditEntry(
+                null, null, "alarm.recovered", "alarm_episode", episode.id(),
+                before, after, TraceIdFilter.currentTraceId(), ip, now));
+        return new AlarmRecoveryResult(
+                equipment.assetCode(), faultType.code(), episode.id(),
+                "recovered", now, true, false);
     }
 
     public AlarmEpisodePage list(String status, Long equipmentId, int page, int size) {

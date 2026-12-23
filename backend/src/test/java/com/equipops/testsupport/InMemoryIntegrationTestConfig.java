@@ -32,6 +32,13 @@ abstract class InMemoryIntegrationTestConfig {
 
     @Bean
     @Primary
+    InMemoryTelemetryRepository inMemoryTelemetryRepository(
+            InMemoryIntakeRepository inMemoryIntakeRepository) {
+        return new InMemoryTelemetryRepository(inMemoryIntakeRepository);
+    }
+
+    @Bean
+    @Primary
     InMemoryWorkOrderRepository inMemoryWorkOrderRepository() {
         return new InMemoryWorkOrderRepository();
     }
