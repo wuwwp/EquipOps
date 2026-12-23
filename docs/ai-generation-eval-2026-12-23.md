@@ -65,13 +65,33 @@
 | 引用精确率 | 9 / 29 = **31.0%** | 29 条展示引用中 9 条属于金标集合 |
 | 空结果对照 | 1 / 10（H17，`limited`） | 唯一明确未作答的可答对照 |
 
-## 4. 结论
+## 4. 延迟与输出长度
+
+- `wall_ms` 统计范围：Python `AgentService.advise` 单次调用（检索、上下文/Prompt 预算、真实模型调用、输出与引用校验），**不含** Java 编排、MySQL、HTTP 和前端；VM 上完整 HTTP API 冒烟为 5.8–7.1 s，说明 Java 侧增量有限。
+- 70 题耗时：平均 **5,308 ms**，P50 **5,998 ms**，P95 **9,106 ms**；最短 427 ms（H02，26 completion tokens），最长 10,382 ms（H04，1,086 completion tokens）。
+- 输出 token：平均 **686.5 / 题**（范围 26–1,205，合计 48,052），按评测总耗时折算约 **129 tokens/s**；离线检索 P50 8.58 ms / P95 9.7 ms，在总耗时中可忽略。
+- 判断：9 秒是 P95 尾部而非平均值，主要由模型生成较长 JSON（最多 5 条原因 + 10 条步骤 + 5 条备件建议）的逐 token 解码决定，不是检索、数据库或 Java 慢。90 秒预算内安全，可接受；但当前无流式输出，等待感明显。若要压到 5 秒级，应优先约束输出条目与长度，而不是优化检索。
+
+## 5. 当前 AI 模块技术栈
+
+| 层 | 技术 | 当前用途 |
+|---|---|---|
+| Java 编排与权限 | Java 21、Spring Boot 4.2.1、Spring `JdbcTemplate`、MySQL 8.4、Flyway V10 | `POST /api/work-orders/{id}/advice`、`GET /api/agent-runs/{id}`；只读快照装配、脱敏、权限、幂等键、90 秒统一预算、allowlist/引用二次校验、`agent_run` 持久化与快照过期校验 |
+| 服务间调用 | JDK `java.net.http.HttpClient`（HTTP/1.1）+ 内网 `X-Internal-Token` | Java 调用 `agent:8000/advise`；`agent` 仅在 Compose 内网暴露，不发布宿主端口 |
+| Python AI 服务 | Python 3.12、FastAPI 0.168.3、Uvicorn 0.58.0、Pydantic 2.14.4、httpx 0.29.0 | `POST /advise`、`GET /health`、请求/响应模型、输出校验与降级；独立容器 `agent`，`mem_limit=256m`，实测 90.19 MiB |
+| 模型调用 | LangChain 1.7.0、langchain-core 1.9.6、langchain-openai 1.8.11（`ChatOpenAI`） | OpenAI 兼容接口调用 `qwen-flash`；`temperature=0`；默认超时 30 s、最大并发 2；Key 仅经环境变量注入，不入库、不落盘、不提交 |
+| RAG 索引与检索 | SQLite FTS5 + BM25、父子分块（当前语料 11 文档 / 23 父块 / 67 子块 / 23 allowlist）、`zh-domain-v2` 版本化词典分词、pypdf 7.4.2 | 子块检索、整父块引用；受控 `MATCH` 查询构造；强制设备类型过滤 + 规则加权 + top-K + Prompt 整父块裁剪；MVP 不使用向量库/embedding/rerank |
+| 一次性建库 | Compose `rag-index` 任务、命名卷 `equipops-rag-data` | 生成 `rag.sqlite3`、`allowlist.json`、`build_report.json` 后退出；`agent` 与 backend 只读消费，保证索引版本一致 |
+| 前端 | Vue 3.5.47、TypeScript、Vant / Element Plus、Axios（`AgentAdviceCard.vue`） | 维修工端只读诊断卡片，展示 `local_excerpts` 与 `citations` 两区；带幂等键请求与失败/降级提示 |
+| 测试与评测 | Python `unittest`（17 项）、`eval_retrieval.py`、`eval_generation.py`、Java JUnit + Testcontainers MySQL 8.4（全量 422 项） | 离线检索评测、真实模型 50+20 题生成/引用/拒答评测、Python 校验单测、Java 编排/权限/幂等/并发集成测试 |
+
+## 6. 结论
 
 **通过的部分（安全与可追溯性）**
 
 - 校验前无效引用 0/1154、校验后展示违规引用 0/212，强制约束“展示零违规引用”通过。
 - 金标引用命中 47/50 = 94%，达到主指标 ≥90% 目标；结合离线 Recall@5 0.96，说明检索与引用落地链路基本有效。
-- 70 次正式调用无超时、无重试、无解析失败；端到端 P95 9.1 s，远低于 90 s 预算。
+- 70 次正式调用无超时、无重试、无解析失败；P95 9.1 s，远低于 90 s 预算；按 5 秒体验目标看偏慢，但主因是输出长度。
 
 **未通过或明显不足的部分（生成质量与拒答）**
 
@@ -80,9 +100,10 @@
 - 留出不可答题严格 `no_evidence` 拒答 0/10，40% 的留出题被自信误答，20% 因危险词校验降级；无依据识别能力不达标。
 - 自动判分未评估额外引用是否语义支持对应建议（按设计 §10.3 应再做 20 条人工对齐）；但现有现象已足以表明引用冗余和拒答行为需要下一轮优化。
 
-**建议的下一轮方向（尚未实施，等待确认）**
+**下一步优先级（尚未实施，等待确认）**
 
-1. 在提示词中要求“只引用直接支持该条建议的最少资料”，并评估是否把展示引用裁剪为每条原因/步骤各自支持的父块，先降低冗余引用。
-2. 对 `evidence_label=sufficient` 增加非空原因/步骤校验，或对空输出降级为 `no_evidence`/`manual_review_required`，避免 Q37 类空壳结果。
-3. 强化“资料不足时 no_evidence”的提示与少样本约束，并在检索与生成之间增加可答性判定（或对留出题采用更严格的拒答策略），再复测 70 题。
-4. 按设计补 20 条人工对齐样本，确认额外引用的语义正确率后，再决定是否调整主引用指标口径。
+1. **P0 拒答与空结果**：强化“资料不足返回 `no_evidence`”的 Prompt/少样本约束；对 `evidence_label=sufficient` 且无原因/无步骤的空壳结果降级为 `no_evidence` 或 `manual_review_required`；把 10 道留出不可答题和 Q37 类空输出作为必测回归。
+2. **P0 引用精简**：提示词要求每条建议只引用直接支持的父块；解析时只展示实际被 `causes/steps` 引用的资料，并验证是否导致金标漏引；先不要改离线主指标口径。
+3. **P1 省 token 的复测顺序**：先只跑 10 道 TSR 失败题 + 10 道留出不可答题 + 10 道对照题做门禁，通过后再跑完整 70 题；20 条人工对齐不消耗模型调用，可在复测后补。
+4. **P1 工程收尾**：VM 重建包含危险词同分句否定修复的 `agent` 镜像并复跑冒烟；若需改善等待体验，先加阶段进度提示与限制输出条目，不直接流式展示未校验模型文本。
+5. **暂缓**：向量库、embedding、RRF、Cross-Encoder 与 `agent_review` 复核队列；当前检索 Recall@5 0.96 不是瓶颈，只有归因数据证明检索不足时再引入。

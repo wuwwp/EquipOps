@@ -15,15 +15,15 @@
   - 阈值触发（温度高/压力低/振动异常）复用告警周期聚合与建单，滞回恢复写 recovery 事件且不自动关单、无活跃周期不写 orphan 事件；
   - `GET /api/telemetry/latest`、`GET /api/equipment/{id}/telemetry` 与 `WS /ws/telemetry?token=<JWT>` 提供快照/遥测/告警帧；前端大屏实时展示参数、ECharts 曲线、告警流，断线保留最后帧并明确提示，模拟数据统一标注“模拟设备遥测（MQTT）”。
 - **第三阶段只读 AI 辅助诊断 MVP 已实现（2026-12-23，按 [ai-assistant.md](docs/ai-assistant.md)）**：`agent/`（SQLite FTS5 本地检索 + FastAPI `/advise` + LangChain 模型客户端 + 11 文档/23 父块/67 子块/23 allowlist，in-index Recall@5 0.96、holdout 对照 1.0）、MySQL `V10__agent_run.sql`（共 27 张表）与 Java 编排/脱敏/allowlist 二次校验/90s 端到端预算/快照一致性/幂等持久化、前端 `AgentAdviceCard.vue` 只读卡片、Compose `rag-index` 与 `agent` 服务。模型默认 `qwen-flash`，Key 仅从环境变量/不提交 `.env` 读取；`review_required` 仅页面提示，不实现 `agent_review` 复核队列/通知/重开。
-- **验证基线**：第一阶段/第二阶段历史基线保持；第三阶段新增 Python unittest（含 HTTP 层与检索评测）与 Java AI 校验/脱敏测试，详见 [测试设计](docs/testing.md) 与 [AI 实施设计](docs/ai-assistant.md)。
-- **Docker Compose 一键演示栈已落地并验证（2026-12-23）**：`bash scripts/compose-up.sh` 首次自动生成 `.env` 并完成构建、启动、Flyway V9、幂等种子与等待健康；第三阶段已追加 `rag-index`（一次性建索引写 `equipops-rag-data` 命名卷）与 `agent`（FastAPI，仅内网），Nginx 为 `/api/work-orders/{id}/advice` 单独配置 130s 读超时；仅发布宿主 `${HTTP_PORT:-80}`，其余服务内网可达。详见 [部署设计](docs/deployment.md)。
+- **验证基线**：第一阶段/第二阶段历史基线保持；第三阶段新增 Python unittest 17 项、Java AI 校验/脱敏测试与全量 422 项（VM MySQL 8.4）通过；真实模型 50+20 题评测报告见 [ai-generation-eval-2026-12-23.md](docs/ai-generation-eval-2026-12-23.md)（索引内金标引用命中 47/50、TSR 40/50、留出不可答严格拒答 0/10，生成质量仍待优化）。详见 [测试设计](docs/testing.md) 与 [AI 实施设计](docs/ai-assistant.md)。
+- **Docker Compose 一键演示栈已落地并验证（2026-12-23）**：`bash scripts/compose-up.sh` 首次自动生成 `.env` 并完成构建、启动、Flyway V10、幂等种子与等待健康；第三阶段已追加 `rag-index`（一次性建索引写 `equipops-rag-data` 命名卷）与 `agent`（FastAPI，仅内网），Nginx 为 `/api/work-orders/{id}/advice` 单独配置 130s 读超时；仅发布宿主 `${HTTP_PORT:-80}`，其余服务内网可达。详见 [部署设计](docs/deployment.md)。
 - **后续仍保留**：报表/通知/SLA 计算、附件/转单/更正、`agent_review` 主管复核队列与重开、真实 PLC/SCADA（OPC UA、Modbus TCP）接入；演示栈的 HTTPS/WSS、MQTT 认证与 TLS、镜像 digest 固定属于后续加固项。
 
 ## 项目简介
 
 EquipOps 面向中小制造工厂的设备维修与故障应急场景，覆盖“故障报修 / 模拟设备告警 → 工单 → 派工 → 安全许可 → 维修 / 备件 → 验收 → 关单 → 可靠性报表”的完整闭环，并支持模拟空压机经 MQTT 上报运行参数、后端阈值告警与 WebSocket 实时大屏展示。
 
-Java 后端负责业务状态、备件、安全许可、权限与审计；Python AI 助手（后续阶段）只提供只读的诊断建议，基于有许可的文档检索，给出引用和依据标签；AI 助手不改工单状态、不动库存、不控制设备。
+Java 后端负责业务状态、备件、安全许可、权限与审计；Python AI 助手（第三阶段，只读）提供基于受控文档检索的诊断建议、引用和依据标签；AI 助手不改工单状态、不动库存、不控制设备。
 
 ## 能力概览
 
@@ -63,8 +63,8 @@ flowchart LR
 | Java 后端 | Java 21 LTS、Spring Boot 4.2.1、Spring `JdbcTemplate`（MyBatis-Plus 仅为已固定依赖，未调用 API）、Spring Security 7.2.1（JWT）、MySQL 8.4 LTS、Flyway 12.11.0、springdoc-openapi 3.3.0 |
 | 工业接入与实时 | Eclipse Paho MQTT v3 1.2.5（QoS1 订阅、手动 ack）、Spring WebSocket、Mosquitto 2（演示）、Python 3 标准库模拟器（零第三方依赖） |
 | 前端 | Vue 3.5.47、Vite 7.3.8、TypeScript、Element Plus 2.14.10（电脑端）、Vant 4.10.2（H5）、ECharts 6.1.0、Axios 1.22.0 |
-| AI 助手（第三阶段） | Python 3.12、FastAPI、LangChain、Uvicorn、Pydantic、SQLite FTS5 / BM25 |
-| 部署（演示栈已落地） | Docker Compose、Nginx 1.27（同源静态 + `/api` / `/ws` 反向代理、安全头、无查询串访问日志）、MySQL 8.4、Mosquitto 2、Python 模拟器容器；运行态内存实测约 704 MiB；HTTPS、镜像 digest 固定为后续加固 |
+| AI 助手（第三阶段） | Java 21 编排（JDK `HttpClient`、MySQL `agent_run`、幂等/脱敏/二次 allowlist 校验）；Python 3.12、FastAPI、Uvicorn、Pydantic、LangChain 1.7（`ChatOpenAI` 调 `qwen-flash`）、httpx、pypdf、SQLite FTS5 / BM25、版本化词典 `zh-domain-v2`；Vue 3 `AgentAdviceCard.vue` 只读卡片；MVP 不建向量库/rerank |
+| 部署（演示栈已落地） | Docker Compose、Nginx 1.27（同源静态 + `/api` / `/ws` 反向代理、安全头、无查询串访问日志）、MySQL 8.4、Mosquitto 2、Python 模拟器容器、`rag-index` 与内网 `agent` 容器；六容器运行态内存合计约 800 MiB（`agent` 90.19 MiB）；HTTPS、镜像 digest 固定为后续加固 |
 
 > 设计基线中的目标版本与放行门以 [docs/design.md](docs/design.md) §7、§9 为准。
 
@@ -99,6 +99,7 @@ equipops/
 - [角色权限矩阵](docs/permissions.md)
 - [SLA、通知与报表口径（后置）](docs/operations-rules.md)
 - [测试设计](docs/testing.md)
+- [真实模型生成与引用评测报告（第三阶段）](docs/ai-generation-eval-2026-12-23.md)
 - [数据与许可](docs/data-license.md)
 - 冻结决策与规范化：[第一阶段冻结决策](docs/contracts/phase1-decisions.md)、[规范化与哈希](docs/contracts/canonicalization.md)
 - 历史归档：[编码前审计](docs/archive/pre-coding-audit.md)、[架构研究](docs/archive/research/core-architecture.md)、[技术栈核对记录](docs/archive/research/tech-stack-verification.md)

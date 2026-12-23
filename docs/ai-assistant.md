@@ -11,7 +11,7 @@
 
 - **业务**：面向制造企业的设备智能运维与故障管理平台；一期只做空压机（10–20 台）、3 个车间、4 个角色（操作工、维修工、维修主管、备件员）。工单状态为 `pending_dispatch → assigned → accepted → in_progress → pending_acceptance → pending_close → completed`，另有 `paused/returned/cancelled`。
 - **已落地并验收**：工单状态机与四角色权限、安全许可闸门（A/B/C 类、版本与放行）、备件预占/发料/退库、幂等/并发/审计；Flyway V1–V9 共 26 张表；MQTT 模拟空压机 → 后端阈值告警/周期恢复 → WebSocket 大屏；Docker Compose 6 服务一键启动。后端 413 个自动化测试通过，前端 Vitest 27 通过，真实链路与容器化 E2E 3/3 通过。
-- **现有技术边界**：Java/Spring Boot + MySQL 8.4 是业务权威；Vue 3 + TypeScript 前端；Python 3.12 模拟器；目标部署为 2C4G，当前 Compose 运行态约 704 MiB（AI 增量尚未实测）。AI 模块计划用 Python 3.12 + FastAPI + LangChain + SQLite FTS5，独立容器、只读业务数据。
+- **现有技术边界**：Java 21 / Spring Boot 4.2.1 + MySQL 8.4 是业务权威；Vue 3 + TypeScript 前端；Python 3.12 模拟器；目标部署为 2C4G。第三阶段已落地 Python 3.12 + FastAPI + LangChain（`ChatOpenAI` 调 `qwen-flash`）+ SQLite FTS5/BM25 的独立 `agent` 容器（`mem_limit=256m`，实测 90.19 MiB）与一次性 `rag-index` 任务，六容器合计约 800 MiB；只读业务数据。
 - **现有 AI 基线（v14 已冻结的方向）**：只在“维修中”出现；Java 组装只读上下文，Python 不直连业务库、无写接口；`POST /api/work-orders/{id}/advice`（维修工本人、幂等）、`GET /api/agent-runs/{id}`、Python 内网 `POST /advise` + `X-Internal-Token`；SQLite FTS5/BM25；`confirmed + external_ok` 才可进模型，Python 前置 allowlist 门禁 + Java 二次校验；`local_excerpts`（可含 `local_only`）与 `citations` 两区展示；危险操作词过滤；50 条索引内 RAG 题引用正确率 ≥90%。
 - **已有资料与现状**：AWS MIT-0 样例 12 份已登记 `docs/licenses/manifest.jsonl`，但其中含 `tron_*` 车辆维修/零件资料，**许可合法不等于适用于空压机**；原始 PDF 位于仓库外。自编空压机 SOP/故障案例、特种设备安全法条文当前仍为 `review_required`（补 manifest 后才能转为 `external_ok`）。鑫磊等版权手册只能 `local_only`。默认种子只有主数据，没有已完成历史工单。
 - **两轮评审结论**：第一轮结论为“技术路线通过，修改后再冻结”；第二轮复审确认大部分设计缺口已关闭，剩 1 项 P0（原始告警码外发边界）与若干 P1 边界需收口，修订后可冻结 M0/M1 并开始实施，不需要再扩大技术范围。两轮均未声称模型质量、真实浏览器/代理或 2C4G 性能已达标。
