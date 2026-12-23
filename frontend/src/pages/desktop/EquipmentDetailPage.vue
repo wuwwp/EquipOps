@@ -3,7 +3,13 @@ import { computed, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { getEquipment, listWorkOrders } from '@/api/endpoints'
 import { normalizeApiError } from '@/api/client'
-import type { Equipment, WorkOrderBasicFull, WorkOrderBasicStorekeeper } from '@/api/types'
+import type {
+  Equipment,
+  IntakeResult,
+  WorkOrderBasicFull,
+  WorkOrderBasicStorekeeper,
+} from '@/api/types'
+import SimulatedAlarmDialog from '@/components/SimulatedAlarmDialog.vue'
 import StatusPill from '@/components/StatusPill.vue'
 import { useAuthStore } from '@/stores/auth'
 import { formatDateTime } from '@/utils/format'
@@ -29,6 +35,12 @@ const workOrderError = ref('')
 
 const equipmentId = computed(() => Number(route.params.id))
 const isStorekeeperView = computed(() => auth.user?.role === 'storekeeper')
+const isSupervisor = computed(() => auth.user?.role === 'supervisor')
+const alarmDialogOpen = ref(false)
+
+function handleAlarmCreated(result: IntakeResult): void {
+  router.push({ name: 'work-order-detail', params: { id: result.work_order_id } })
+}
 
 function isFullOrder(order: WorkOrderBasicFull | WorkOrderBasicStorekeeper): order is WorkOrderBasicFull {
   return 'equipment_name' in order
@@ -80,6 +92,9 @@ watch(equipmentId, load)
       </div>
       <div class="page-actions">
         <el-button @click="load">刷新</el-button>
+        <el-button v-if="isSupervisor && equipment" type="warning" plain @click="alarmDialogOpen = true">
+          模拟告警
+        </el-button>
         <el-button v-if="equipment" @click="router.push({ name: 'work-orders', query: { equipment_id: String(equipment.id) } })">
           查看全部工单
         </el-button>
@@ -205,6 +220,14 @@ watch(equipmentId, load)
         </div>
       </section>
     </template>
+
+    <SimulatedAlarmDialog
+      v-if="equipment && isSupervisor"
+      v-model="alarmDialogOpen"
+      :equipment-id="equipment.id"
+      :equipment-label="`${equipment.asset_code} · ${equipment.name}`"
+      @created="handleAlarmCreated"
+    />
   </div>
 </template>
 

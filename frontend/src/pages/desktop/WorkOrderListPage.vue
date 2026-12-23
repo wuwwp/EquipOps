@@ -1,15 +1,19 @@
 <script setup lang="ts">
 import { computed, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
-import { listAllEquipment, listWorkOrders } from '@/api/endpoints'
+import { listAllEquipment, listUsers, listWorkOrders } from '@/api/endpoints'
 import { normalizeApiError } from '@/api/client'
 import type {
   Equipment,
+  IntakeResult,
   SlaClass,
+  UserSummary,
   WorkOrderBasicFull,
   WorkOrderBasicStorekeeper,
   WorkOrderStatus,
 } from '@/api/types'
+import ManualWorkOrderDialog from '@/components/ManualWorkOrderDialog.vue'
+import SourceDedupQueue from '@/components/SourceDedupQueue.vue'
 import StatusPill from '@/components/StatusPill.vue'
 import { useAuthStore } from '@/stores/auth'
 import { useDictionaryStore } from '@/stores/dictionary'
@@ -35,12 +39,16 @@ const loading = ref(false)
 const errorMessage = ref('')
 
 const equipmentOptions = ref<Equipment[]>([])
+const technicianOptions = ref<UserSummary[]>([])
 const statusFilter = ref<WorkOrderStatus | ''>('')
 const equipmentId = ref<number | undefined>(undefined)
+const assignedTo = ref<number | undefined>(undefined)
 const faultTypeCode = ref('')
 const slaClass = ref<SlaClass | ''>('')
+const reportDialogOpen = ref(false)
 
 const isStorekeeperView = computed(() => auth.user?.role === 'storekeeper')
+const isSupervisor = computed(() => auth.user?.role === 'supervisor')
 
 function isFullOrder(order: WorkOrderBasicFull | WorkOrderBasicStorekeeper): order is WorkOrderBasicFull {
   return 'equipment_name' in order
@@ -55,6 +63,7 @@ async function load(): Promise<void> {
       size: pageSize,
       status: statusFilter.value || undefined,
       equipment_id: equipmentId.value || undefined,
+      assigned_to: assignedTo.value || undefined,
       fault_type_code: faultTypeCode.value || undefined,
       sla_class: slaClass.value || undefined,
     })
@@ -71,7 +80,13 @@ async function load(): Promise<void> {
 
 async function loadOptions(): Promise<void> {
   try {
-    const [equipment] = await Promise.all([listAllEquipment(), dictionary.loadFaultTypes()])
+    const [equipment] = await Promise.all([
+      listAllEquipment(),
+      dictionary.loadFaultTypes(),
+      isSupervisor.value ? listUsers('technician').then((response) => {
+        technicianOptions.value = response.items
+      }) : Promise.resolve(),
+    ])
     equipmentOptions.value = equipment
   } catch {
     // 筛选选项加载失败不阻塞工单列表；用户仍可按状态查看。
@@ -81,6 +96,7 @@ async function loadOptions(): Promise<void> {
 function resetFilters(): void {
   statusFilter.value = ''
   equipmentId.value = undefined
+  assignedTo.value = undefined
   faultTypeCode.value = ''
   slaClass.value = ''
   page.value = 1
@@ -88,12 +104,18 @@ function resetFilters(): void {
   load()
 }
 
+function handleCreated(result: IntakeResult): void {
+  if (result.work_order_id) {
+    router.push({ name: 'work-order-detail', params: { id: result.work_order_id } })
+  }
+}
+
 function changePage(next: number): void {
   page.value = next
   load()
 }
 
-watch([statusFilter, equipmentId, faultTypeCode, slaClass], () => {
+watch([statusFilter, equipmentId, assignedTo, faultTypeCode, slaClass], () => {
   page.value = 1
   load()
 })
@@ -116,6 +138,9 @@ onMounted(async () => {
       </div>
       <div class="page-actions">
         <el-button @click="load">刷新</el-button>
+        <el-button v-if="isSupervisor" type="primary" @click="reportDialogOpen = true">
+          新建报修
+        </el-button>
       </div>
     </div>
 
@@ -144,6 +169,21 @@ onMounted(async () => {
               :key="item.code"
               :label="item.name"
               :value="item.code"
+            />
+          </el-select>
+          <el-select
+            v-if="isSupervisor"
+            v-model="assignedTo"
+            placeholder="全部维修工"
+            clearable
+            filterable
+            style="width: 170px"
+          >
+            <el-option
+              v-for="tech in technicianOptions"
+              :key="tech.id"
+              :label="tech.workshop ? `${tech.display_name}（${tech.workshop}）` : tech.display_name"
+              :value="tech.id"
             />
           </el-select>
           <el-select v-model="slaClass" placeholder="全部 SLA 等级" clearable style="width: 150px">
@@ -245,6 +285,10 @@ onMounted(async () => {
         </div>
       </div>
     </section>
+
+    <SourceDedupQueue v-if="isSupervisor" />
+
+    <ManualWorkOrderDialog v-model="reportDialogOpen" @created="handleCreated" />
   </div>
 </template>
 

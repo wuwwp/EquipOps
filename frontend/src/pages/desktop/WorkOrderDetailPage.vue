@@ -20,6 +20,7 @@ import PermitHistory from '@/components/PermitHistory.vue'
 import RepairHistory from '@/components/RepairHistory.vue'
 import ReservationHistory from '@/components/ReservationHistory.vue'
 import SourceEventsPanel from '@/components/SourceEventsPanel.vue'
+import SupervisorActions from '@/components/SupervisorActions.vue'
 import StatusPill from '@/components/StatusPill.vue'
 import WorkOrderTimeline from '@/components/WorkOrderTimeline.vue'
 import { useAuthStore } from '@/stores/auth'
@@ -203,6 +204,12 @@ watch(workOrderId, load)
           </dl>
         </div>
       </section>
+
+      <SupervisorActions
+        v-if="role === 'supervisor'"
+        :detail="detail"
+        @refreshed="load"
+      />
 
       <div class="wo-layout">
         <div class="wo-main">
