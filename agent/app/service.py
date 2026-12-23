@@ -694,6 +694,17 @@ class AgentService:
             steps = []
             result["part_suggestions"] = []
             evidence_conflict = False
+        # A parseable response cannot claim sufficient evidence while returning
+        # no causes, steps, or parts at all. Normalize the empty shell to an
+        # explicit no-evidence result instead of exposing contradictory state.
+        if (
+            evidence_label == "sufficient"
+            and not evidence_conflict
+            and not causes
+            and not steps
+            and not result["part_suggestions"]
+        ):
+            evidence_label = "no_evidence"
         result["evidence_conflict"] = evidence_conflict
         result["evidence_label"] = evidence_label
         result["causes"] = causes

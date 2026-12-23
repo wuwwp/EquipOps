@@ -161,6 +161,28 @@ class ServiceTests(unittest.TestCase):
             retriever=FakeRetriever(local if local is not None else self.local, external),
         )
 
+    def test_empty_sufficient_output_is_normalized_to_no_evidence(self):
+        model = FakeModel(json_response({
+            "evidence_label": "sufficient", "evidence_conflict": False,
+            "causes": [], "steps": [], "part_suggestions": [],
+        }))
+        out = self.service(model=model).advise(request())
+        self.assertEqual(out["status"], "succeeded")
+        self.assertEqual(out["evidence_label"], "no_evidence")
+        self.assertEqual(out["causes"], [])
+        self.assertEqual(out["steps"], [])
+        self.assertEqual(out["citations"], [])
+        self.assertEqual(out["model_citation_stats"], {"raw_total": 0, "invalid": 0})
+
+    def test_empty_limited_output_keeps_limited_label(self):
+        model = FakeModel(json_response({
+            "evidence_label": "limited", "evidence_conflict": False,
+            "causes": [], "steps": [], "part_suggestions": [],
+        }))
+        out = self.service(model=model).advise(request())
+        self.assertEqual(out["status"], "succeeded")
+        self.assertEqual(out["evidence_label"], "limited")
+
     def test_success_and_excerpt_is_substring(self):
         model = FakeModel(json_response({
             "evidence_label": "sufficient", "evidence_conflict": False,

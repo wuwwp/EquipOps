@@ -389,6 +389,7 @@ def main() -> None:
     parser.add_argument("--out", default=str(ROOT / "data" / "generation_eval_report.json"))
     parser.add_argument("--resume", action="store_true")
     parser.add_argument("--from-raw", action="store_true", help="recompute report from existing raw JSONL without model calls")
+    parser.add_argument("--ids", default="", help="comma-separated question IDs for a subset gate run")
     args = parser.parse_args()
 
     raw_path = Path(args.raw)
@@ -398,15 +399,18 @@ def main() -> None:
 
     if args.from_raw:
         records = load_jsonl(raw_path)
+        raw_in = sum(1 for r in records if r.get("split") == "in_index")
+        raw_control = sum(1 for r in records if r.get("split") == "holdout_control")
+        raw_unanswerable = sum(1 for r in records if r.get("split") == "holdout_unanswerable")
         report = build_report(
             records,
             os.getenv("LLM_MODEL") or "qwen-flash",
             os.getenv("LLM_API_BASE") or "https://ws-hq0t1m9rw95cloea.cn-beijing.maas.aliyuncs.com/compatible-mode/v1",
             None,
-            len(in_index_rows),
-            len(holdout_rows),
-            sum(1 for r in holdout_rows if not r.get("answerable")),
-            sum(1 for r in holdout_rows if r.get("answerable")),
+            raw_in,
+            raw_control + raw_unanswerable,
+            raw_unanswerable,
+            raw_control,
         )
         out_path.write_text(json.dumps(report, ensure_ascii=False, indent=2), encoding="utf-8")
         print("REPORT_WRITTEN " + str(out_path), flush=True)
@@ -437,6 +441,13 @@ def main() -> None:
         ("holdout_unanswerable" if not r.get("answerable") else "holdout_control", r)
         for r in holdout_rows
     ]
+    if args.ids:
+        wanted = {item.strip() for item in args.ids.split(",") if item.strip()}
+        available = {row["id"] for _, row in jobs}
+        unknown = sorted(wanted - available)
+        if unknown:
+            raise SystemExit("unknown question ids: " + ", ".join(unknown))
+        jobs = [job for job in jobs if job[1]["id"] in wanted]
 
     raw_path.parent.mkdir(parents=True, exist_ok=True)
     records: list[dict[str, Any]] = []
@@ -510,15 +521,18 @@ def main() -> None:
             else:
                 bad_request_streak = 0
 
+    in_count = sum(1 for split, _ in jobs if split == "in_index")
+    unanswerable_count = sum(1 for split, _ in jobs if split == "holdout_unanswerable")
+    control_count = sum(1 for split, _ in jobs if split == "holdout_control")
     report = build_report(
         records,
         model_name,
         api_base,
         retriever,
-        len(in_index_rows),
-        len(holdout_rows),
-        sum(1 for r in holdout_rows if not r.get("answerable")),
-        sum(1 for r in holdout_rows if r.get("answerable")),
+        in_count,
+        unanswerable_count + control_count,
+        unanswerable_count,
+        control_count,
     )
     out_path.write_text(json.dumps(report, ensure_ascii=False, indent=2), encoding="utf-8")
     print("REPORT_WRITTEN " + str(out_path), flush=True)
