@@ -10,7 +10,7 @@ sys.path.insert(0, str(ROOT))
 from app.config import Settings
 from app.model_client import ModelCallError, ModelResponse
 from app.retrieval import RetrievedChunk
-from app.service import AgentService, estimate_tokens
+from app.service import AgentService, estimate_tokens, is_dangerous_text
 from app.tokenizer import build_fts_query, normalize_text, tokenize
 
 
@@ -228,6 +228,13 @@ class ServiceTests(unittest.TestCase):
         self.assertEqual(out["causes"], [])
         self.assertEqual(out["citations"], [])
         self.assertEqual(len(out["local_excerpts"]), 1)
+
+    def test_negated_dangerous_text_in_same_clause_is_allowed(self):
+        self.assertFalse(is_dangerous_text("若温度仍异常，不得强制复位或短接联锁，应升级维修主管。"))
+        self.assertFalse(is_dangerous_text("禁止带电拆装或短接联锁。"))
+        # A comma ends the negation scope: the second clause is an instruction.
+        self.assertTrue(is_dangerous_text("不得强制复位，短接联锁后继续运行。"))
+        self.assertTrue(is_dangerous_text("可以直接短接联锁启动。"))
 
     def test_model_failure_maps_error_and_keeps_local(self):
         model = FakeModel(error=ModelCallError("timeout"))

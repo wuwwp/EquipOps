@@ -127,8 +127,12 @@ def select_excerpt(parent_text: str, query: str, evidence_text: str = "", max_ch
 def is_dangerous_text(text: str) -> bool:
     for pattern in DANGEROUS_PATTERNS:
         for match in re.finditer(re.escape(pattern), text):
-            prefix = text[max(0, match.start() - 4) : match.start()]
-            if not any(prefix.endswith(neg) for neg in NEGATION_PREFIXES):
+            prefix = text[max(0, match.start() - 24) : match.start()]
+            boundary = max(prefix.rfind(ch) for ch in "。；;！？!?，,\n")
+            clause = prefix[boundary + 1 :] if boundary >= 0 else prefix
+            # Negation covers coordinated verbs in the same clause, e.g.
+            # "不得强制复位或短接联锁" is a prohibition, not an instruction.
+            if not any(neg in clause for neg in NEGATION_PREFIXES):
                 return True
     return False
 

@@ -404,7 +404,7 @@
 ## 12. 第三阶段只读 AI MVP 测试记录（2026-12-23）
 
 **Python 服务与检索**：
-- `agent` 目录 `python -m unittest discover -s tests -v`：16 项通过（`test_agent.py` 12 项：分词/索引构建/检索/许可过滤/输出校验/预算/拒答等；`test_http.py` 4 项：`/advise` 缺/错 token 401、422、额外字段忽略）。
+- `agent` 目录 `python -m unittest discover -s tests -v`：17 项通过（`test_agent.py` 13 项：分词/索引构建/检索/许可过滤/输出校验/预算/拒答及危险词同分句否定回归等；`test_http.py` 4 项：`/advise` 缺/错 token 401、422、额外字段忽略）。
 - 离线检索评测（`agent/scripts/eval_retrieval.py`）：索引内 50 题 Recall@5 = 0.96（48/50，Q06、Q40 未命中）、evidence_coverage@5 = 0.96；留出对照集 Recall@5 = 1.0；检索耗时 P50 8.58 ms / P95 9.7 ms。索引 `index_version=31d9cbd31e18780c32348dbac0852df52a107a938b1c44bbc795a93af70be043`，分词器 `zh-domain-v2`。
 
 **Java 后端（VM 真实 MySQL 8.4 / Testcontainers 严格模式）**：
@@ -419,4 +419,5 @@
 
 **Compose / VM 部署**：见 [deployment.md](deployment.md) §11；`rag-index` 退出 0、`agent /health` 就绪、`backend` 健康、六容器合计约 800 MiB。
 
-**未执行项（边界）**：按节省真实模型额度约定，未运行 50 题 + 20 题真实模型生成式评测；真实模型仅执行上述 API/UI 冒烟。输出校验/伪造引用清空/危险词降级/脱敏有单测覆盖；许可校验失败、Python 不可用、模型未配置、快照过期/并发暂停恢复等真实 VM 注入场景未逐条执行，实施时不能以单测替代集成证据。
+**真实模型生成式评测（2026-12-23）**：已运行 `agent/scripts/eval_generation.py` 对 50 道索引内题 + 20 道留出题（10 不可答 + 10 可答对照）进行真实 `qwen-flash` 评测，正式调用 70 次（另约 10 次调试调用），报告见 [ai-generation-eval-2026-12-23.md](ai-generation-eval-2026-12-23.md)。核心结果：索引内金标引用命中 47/50（94%）、集合完全一致 4/50（8%）、引用精确率 28.0%、TSR 40/50（80%）；留出不可答严格 `no_evidence` 拒答 0/10、空内容未作答 4/10、误答 4/10、校验降级 2/10；校验前无效引用 0/1154、校验后展示违规 0/212。评测中发现并修复“不得强制复位或短接联锁”类同分句否定误报（新增 Python 单测，总计 17 项通过）。
+**未执行项（边界）**：20 条人工对齐（按设计 §10.3 检查额外引用是否语义支持每条建议）尚未执行；许可校验失败、Python 不可用、模型未配置、快照过期/并发暂停恢复等真实 VM 注入场景未逐条执行；VM 上的 `agent` 容器尚未重建包含本次危险词过滤修复的镜像。
