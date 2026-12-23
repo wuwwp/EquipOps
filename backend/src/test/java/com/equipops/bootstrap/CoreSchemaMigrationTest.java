@@ -27,6 +27,7 @@ class CoreSchemaMigrationTest {
         ClassPathResource resource = new ClassPathResource("db/migration/V1__core_schema.sql");
         assertThat(resource.exists()).isTrue();
         String sql = new String(resource.getInputStream().readAllBytes(), StandardCharsets.UTF_8);
+
         assertThat(countOccurrences(sql, "create table ")).isEqualTo(24);
         for (String table : CORE_TABLES) {
             if (table.equals("user")) {

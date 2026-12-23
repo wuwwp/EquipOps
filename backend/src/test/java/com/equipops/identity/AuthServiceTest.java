@@ -73,11 +73,13 @@ class AuthServiceTest {
     @Test
     void successClearsFailuresRefreshesLastLoginAndIssuesFrozenClaims() throws Exception {
         users.updateLoginFailure(userId, 3, null);
+
         LoginSuccess success = authService.login("operator1", PASSWORD, IP);
         assertAccountState(userId, 0, null);
         assertThat(users.lastLoginAt(userId)).contains(T0);
         assertThat(audits.entries()).isEmpty();
         assertThat(success.user().displayName()).isEqualTo("演示操作工");
+
         SignedJWT signed = SignedJWT.parse(success.token().value());
         assertThat(signed.getHeader().getAlgorithm().getName()).isEqualTo("HS256");
         JWTClaimsSet claims = signed.getJWTClaimsSet();
@@ -102,11 +104,13 @@ class AuthServiceTest {
                     .containsExactly(HttpStatus.UNAUTHORIZED, "AUTH_INVALID_CREDENTIALS");
             assertAccountState(userId, attempt, null);
         }
+
         ApiException fifth = assertLoginFails("operator1", WRONG_PASSWORD);
         assertThat(fifth).extracting(ApiException::status, ApiException::code)
                 .containsExactly(HttpStatus.UNAUTHORIZED, "AUTH_INVALID_CREDENTIALS");
         assertAccountState(userId, 5, T0.plus(Duration.ofMinutes(15)));
         assertThat(audits.entries()).hasSize(5);
+
         AuditEntry fifthAudit = audits.entries().get(4);
         assertThat(fifthAudit).extracting(AuditEntry::action, AuditEntry::objectType, AuditEntry::objectId)
                 .containsExactly("auth.login_failed", "user", userId);
@@ -122,6 +126,7 @@ class AuthServiceTest {
     @Test
     void sixthRequestDuringLockReturns429WithRetryAfterForAnyPassword() {
         failTimes(5);
+
         ApiException locked = assertLoginFails("operator1", PASSWORD);
         assertThat(locked).extracting(ApiException::status, ApiException::code, ApiException::retryAfterSeconds)
                 .containsExactly(HttpStatus.TOO_MANY_REQUESTS, "AUTH_ACCOUNT_LOCKED", 900L);
@@ -130,6 +135,7 @@ class AuthServiceTest {
                 .containsEntry("reason", "account_locked")
                 .containsEntry("failed_login_count", 5)
                 .containsEntry("locked_until", "2026-12-17T01:15:00Z");
+
         clock.advance(Duration.ofMinutes(1));
         ApiException stillLocked = assertLoginFails("operator1", WRONG_PASSWORD);
         assertThat(stillLocked).extracting(ApiException::code, ApiException::retryAfterSeconds)
@@ -140,6 +146,7 @@ class AuthServiceTest {
     void lockExpiryStartsANewRoundForFailureAndSuccess() {
         failTimes(5);
         clock.advance(Duration.ofMinutes(15));
+
         ApiException retryAfterExpiry = assertLoginFails("operator1", WRONG_PASSWORD);
         assertThat(retryAfterExpiry).extracting(ApiException::status, ApiException::code)
                 .containsExactly(HttpStatus.UNAUTHORIZED, "AUTH_INVALID_CREDENTIALS");
@@ -154,7 +161,9 @@ class AuthServiceTest {
     void lockExpiryFollowedBySuccessClearsExpiredLock() {
         failTimes(5);
         clock.advance(Duration.ofSeconds(901));
+
         LoginSuccess success = authService.login("operator1", PASSWORD, IP);
+
         assertThat(success.token().value()).isNotBlank();
         assertAccountState(userId, 0, null);
         assertThat(users.lastLoginAt(userId)).contains(T0.plusSeconds(901));
@@ -182,6 +191,7 @@ class AuthServiceTest {
     void disabledUserCannotLoginAndIsCountedAsInvalidCredentials() {
         long disabledId = users.addUser(
                 "disabled1", "禁用账号", PASSWORD, Role.TECHNICIAN, "workshop_1", false);
+
         ApiException error = assertLoginFails("disabled1", PASSWORD);
         assertThat(error.code()).isEqualTo("AUTH_INVALID_CREDENTIALS");
         assertAccountState(disabledId, 1, null);
@@ -195,11 +205,13 @@ class AuthServiceTest {
             assertThat(assertLoginFails("operator1", PASSWORD).code()).isEqualTo("AUTH_ACCOUNT_LOCKED");
         }
         int auditsBeforeRateLimit = audits.entries().size();
+
         ApiException rateLimited = assertLoginFails("operator1", PASSWORD);
         assertThat(rateLimited).extracting(ApiException::status, ApiException::code,
                         ApiException::retryAfterSeconds)
                 .containsExactly(HttpStatus.TOO_MANY_REQUESTS, "AUTH_RATE_LIMITED", 60L);
         assertThat(audits.entries()).hasSize(auditsBeforeRateLimit);
+
         clock.advance(Duration.ofMinutes(1));
         ApiException lockedAgain = assertLoginFails("operator1", PASSWORD);
         assertThat(lockedAgain).extracting(ApiException::code, ApiException::retryAfterSeconds)
@@ -209,7 +221,9 @@ class AuthServiceTest {
     @Test
     void loginFailureAuditIsRedactedAndUsesTraceIdAndIp() {
         MDC.put(TraceIdFilter.TRACE_ID_MDC_KEY, "trace-auth-0001");
+
         assertLoginFails("operator1", WRONG_PASSWORD);
+
         AuditEntry audit = audits.entries().getFirst();
         assertThat(audit).extracting(AuditEntry::actorId, AuditEntry::actorRole, AuditEntry::action,
                         AuditEntry::objectType, AuditEntry::objectId, AuditEntry::traceId,

@@ -67,8 +67,10 @@ class CoreDatabaseIntegrationTest {
 
     @Autowired
     private DataSource dataSource;
+
     @Autowired
     private JdbcTemplate jdbcTemplate;
+
     @Autowired
     private JsonMapper jsonMapper;
 
@@ -98,6 +100,7 @@ class CoreDatabaseIntegrationTest {
                 "insert into spare_part (part_code, name, unit, on_hand_quantity, reserved_quantity) "
                         + "values ('SP-CONSTRAINT-CHECK', 'x', '个', 1, 2)"))
                 .isInstanceOf(Exception.class);
+
         try (Connection connection = dataSource.getConnection()) {
             connection.setAutoCommit(false);
             try {
@@ -145,6 +148,7 @@ class CoreDatabaseIntegrationTest {
         assertDecimal(movement.get("quantity"), "3.00");
         assertThat(JdbcRowAssertions.longValue(movement, "operator_id")).isEqualTo(storekeeperId);
         assertThat(movement.get("created_at")).isNotNull();
+
         Map<String, Object> oilPart = jdbcTemplate.queryForMap(
                 "select * from spare_part where id = ?", oilPartId);
         assertDecimals(oilPart, "on_hand_quantity", "3.00", "reserved_quantity", "0.00",
@@ -156,10 +160,12 @@ class CoreDatabaseIntegrationTest {
         Integer filterMovements = jdbcTemplate.queryForObject(
                 "select count(*) from stock_movement where part_id = ?", Integer.class, filterPartId);
         assertThat(filterMovements).isZero();
+
         assertThat(count("stock_movement")).isEqualTo(1);
         assertThat(scalarCount("select count(*) from stock_movement where part_id = ? and `type` = 'receive' "
                 + "and quantity = 3.00 and note = '期初库存'", oilPartId)).isEqualTo(1);
         assertThat(filterMovements).isZero();
+
         Map<String, Object> audit = jdbcTemplate.queryForMap("select * from audit_log");
         JdbcRowAssertions.assertFields(audit, "action", "spare_part.received", "actor_role", "storekeeper",
                 "object_type", "spare_part");
@@ -188,9 +194,11 @@ class CoreDatabaseIntegrationTest {
                 assertThat(resultSet.next()).isTrue();
                 assertThat(resultSet.getInt(1)).isZero();
             }
+
             try (Connection seedConnection = dataSource.getConnection()) {
                 DatabaseSeeder.seed(seedConnection, PASSWORD);
             }
+
             try (Statement statement = snapshotConnection.createStatement();
                  var resultSet = statement.executeQuery("select count(*) from stock_movement")) {
                 assertThat(resultSet.next()).isTrue();

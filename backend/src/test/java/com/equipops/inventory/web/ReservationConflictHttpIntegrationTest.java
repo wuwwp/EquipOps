@@ -605,6 +605,7 @@ class ReservationConflictHttpIntegrationTest extends HttpTestSupport {
         private volatile CountDownLatch gateEntered = new CountDownLatch(1);
         private volatile CountDownLatch gateRelease = new CountDownLatch(1);
         private final AtomicBoolean gateConsumed = new AtomicBoolean();
+
         void armClaimGate(String idempotencyKey, int lockErrorCode) {
             gatedKey = idempotencyKey;
             gateLockErrorCode = lockErrorCode;
@@ -612,6 +613,7 @@ class ReservationConflictHttpIntegrationTest extends HttpTestSupport {
             gateRelease = new CountDownLatch(1);
             gateConsumed.set(false);
         }
+
         void disarm() {
             gatedKey = null;
             gateLockErrorCode = 0;
@@ -638,6 +640,7 @@ class ReservationConflictHttpIntegrationTest extends HttpTestSupport {
             }
             return super.claim(request);
         }
+
         private static DeadlockLoserDataAccessException injectedLockFailure(int errorCode) {
             String sqlState = errorCode == 1213 ? "40001" : "HY000";
             return new DeadlockLoserDataAccessException("injected claim lock failure",
@@ -646,6 +649,7 @@ class ReservationConflictHttpIntegrationTest extends HttpTestSupport {
     }
 
     static final class BarrierInventoryRepository extends InMemoryInventoryRepository {
+
         private volatile CountDownLatch snapshotBarrier;
         private volatile boolean serializeFirstWriter;
         private volatile Set<String> barrierStatuses = Set.of("active");
@@ -657,6 +661,7 @@ class ReservationConflictHttpIntegrationTest extends HttpTestSupport {
         private volatile int lockGateErrorCode;
         private volatile CountDownLatch lockGateEntered = new CountDownLatch(1);
         private volatile CountDownLatch lockGateRelease = new CountDownLatch(1);
+
         @Override
         public void clear() {
             super.clear();
@@ -672,17 +677,20 @@ class ReservationConflictHttpIntegrationTest extends HttpTestSupport {
             lockGateEntered = new CountDownLatch(1);
             lockGateRelease = new CountDownLatch(1);
         }
+
         void armLockGate(int lockErrorCode) {
             lockGateErrorCode = lockErrorCode;
             lockGateEntered = new CountDownLatch(1);
             lockGateRelease = new CountDownLatch(1);
             lockGateArmed.set(true);
         }
+
         void disarmLockGate() {
             lockGateArmed.set(false);
             lockGateErrorCode = 0;
             lockGateRelease.countDown();
         }
+
         boolean awaitLockGateEntered() throws InterruptedException {
             return lockGateEntered.await(5, TimeUnit.SECONDS);
         }
@@ -699,6 +707,7 @@ class ReservationConflictHttpIntegrationTest extends HttpTestSupport {
             lockEntries.set(0);
             firstWriteDone = new CountDownLatch(1);
         }
+
         @Override
         public Optional<ReservationRecord> findReservationById(long id) {
             Optional<ReservationRecord> snapshot = super.findReservationById(id);
@@ -716,6 +725,7 @@ class ReservationConflictHttpIntegrationTest extends HttpTestSupport {
             }
             return snapshot;
         }
+
         @Override
         public Optional<ReservationRecord> lockReservationById(long id) {
             if (lockGateArmed.compareAndSet(true, false)) {
@@ -747,11 +757,13 @@ class ReservationConflictHttpIntegrationTest extends HttpTestSupport {
             }
             return super.lockReservationById(id);
         }
+
         private static DeadlockLoserDataAccessException injectedLockFailure(int errorCode) {
             String sqlState = errorCode == 1213 ? "40001" : "HY000";
             return new DeadlockLoserDataAccessException("injected lock failure",
                     new SQLException("injected lock failure", sqlState, errorCode));
         }
+
         @Override
         public int issueReservation(long reservationId, BigDecimal quantity, Instant updatedAt) {
             int updated = super.issueReservation(reservationId, quantity, updatedAt);
@@ -760,6 +772,7 @@ class ReservationConflictHttpIntegrationTest extends HttpTestSupport {
             }
             return updated;
         }
+
         @Override
         public int returnReservation(long reservationId, BigDecimal quantity, BigDecimal releaseRemaining, Instant updatedAt) {
             int updated = super.returnReservation(reservationId, quantity, releaseRemaining, updatedAt);
@@ -768,6 +781,7 @@ class ReservationConflictHttpIntegrationTest extends HttpTestSupport {
             }
             return updated;
         }
+
         @Override
         public int releaseReservation(long reservationId, BigDecimal remainingQuantity, Instant updatedAt) {
             int updated = super.releaseReservation(reservationId, remainingQuantity, updatedAt);
@@ -780,6 +794,7 @@ class ReservationConflictHttpIntegrationTest extends HttpTestSupport {
 
     @TestConfiguration(proxyBeanMethods = false)
     static class TestConfig {
+
         @Bean
         @Primary
         MutableClock mutableClock() { return new MutableClock(T0, ZoneOffset.UTC); }
@@ -794,6 +809,7 @@ class ReservationConflictHttpIntegrationTest extends HttpTestSupport {
         InMemoryWorkOrderRepository inMemoryWorkOrderRepository() {
             return new InMemoryWorkOrderRepository();
         }
+
         @Bean
         @Primary
         InMemoryIntakeRepository inMemoryIntakeRepository() { return new InMemoryIntakeRepository(); }
@@ -803,12 +819,14 @@ class ReservationConflictHttpIntegrationTest extends HttpTestSupport {
                 InMemoryCatalogRepository catalogRepository) {
             return new InMemoryDowntimeRepository(workOrderRepository, catalogRepository);
         }
+
         @Bean
         @Primary
         InMemoryPermitRepository inMemoryPermitRepository(InMemoryWorkOrderRepository workOrderRepository,
                                                           InMemoryCatalogRepository catalogRepository) {
             return new InMemoryPermitRepository(workOrderRepository, catalogRepository);
         }
+
         @Bean
         @Primary
         InMemoryRepairRepository inMemoryRepairRepository() { return new InMemoryRepairRepository(); }

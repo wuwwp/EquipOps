@@ -58,6 +58,7 @@ class CatalogMySqlIntegrationTest extends MySqlTestSupport {
                 + "values ('inactive_catalog_test', '未启用类型', '[]', 'air_compressor', 'low', 0) "
                 + "on duplicate key update active = 0");
         String token = token(1L, "operator1", Role.OPERATOR, "workshop_1");
+
         HttpResponse<String> faultTypes = get("/api/fault-types", token);
         assertThat(faultTypes.statusCode()).isEqualTo(200);
         List<Map<String, Object>> faultItems = mapList(json(faultTypes).get("items"));
@@ -81,6 +82,7 @@ class CatalogMySqlIntegrationTest extends MySqlTestSupport {
         assertThat(firstItems).allSatisfy(item -> assertThat(item.keySet()).containsExactlyInAnyOrder(
                 "id", "asset_code", "name", "equipment_type", "workshop", "location",
                 "criticality", "status", "commissioned_on", "created_at", "updated_at"));
+
         HttpResponse<String> thirdPage = get("/api/equipment?page=3&size=5", token);
         assertThat(thirdPage.statusCode()).isEqualTo(200);
         List<Map<String, Object>> thirdItems = mapList(json(thirdPage).get("items"));
@@ -96,6 +98,7 @@ class CatalogMySqlIntegrationTest extends MySqlTestSupport {
                 "equipment_type", "air_compressor", "workshop", "workshop_1");
         JsonAssertions.assertFields(detailBody, "criticality", "A", "status", "running", "commissioned_on", "2024-01-15");
         assertThat((String) detailBody.get("created_at")).endsWith("Z");
+
         HttpResponse<String> missing = get("/api/equipment/999999", token);
         assertError(missing, 404, "NOT_FOUND");
     }
@@ -106,6 +109,7 @@ class CatalogMySqlIntegrationTest extends MySqlTestSupport {
         long extraTechId = createUser("catalog_enabled_tech", "启用维修工", "technician", "workshop_2", true);
         String supervisorToken = token(10L, "supervisor1", Role.SUPERVISOR, null);
         String operatorToken = token(1L, "operator1", Role.OPERATOR, "workshop_1");
+
         HttpResponse<String> allowed = get("/api/users?role=technician", supervisorToken);
         assertThat(allowed.statusCode()).isEqualTo(200);
         List<Map<String, Object>> items = mapList(json(allowed).get("items"));
@@ -151,6 +155,7 @@ class CatalogMySqlIntegrationTest extends MySqlTestSupport {
                 + "'noise', 'medium', 'completed', '已完成工单', 'catalog:closed:1')",
                 equipmentId);
         String operatorToken = token(1L, "operator1", Role.OPERATOR, "workshop_1");
+
         HttpResponse<String> scan = get("/api/scan/" + oldToken, operatorToken);
         assertThat(scan.statusCode()).isEqualTo(200);
         Map<String, Object> scanBody = json(scan);
@@ -172,6 +177,7 @@ class CatalogMySqlIntegrationTest extends MySqlTestSupport {
         Long reissuedId = jdbcTemplate.queryForObject(
                 "select id from qr_token where token = ?", Long.class, reissuedToken);
         jdbcTemplate.update("update equipment set qr_token_id = ? where id = ?", reissuedId, equipmentId);
+
         HttpResponse<String> oldScan = get("/api/scan/" + oldToken, operatorToken);
         assertError(oldScan, 404, "NOT_FOUND");
         HttpResponse<String> reissuedScan = get("/api/scan/" + reissuedToken, operatorToken);

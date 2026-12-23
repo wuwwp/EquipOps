@@ -26,6 +26,7 @@ import org.springframework.boot.test.web.server.LocalServerPort;
 import com.equipops.shared.security.JwtTokenService;
 import com.equipops.shared.security.Role;
 
+import tools.jackson.core.JacksonException;
 import tools.jackson.databind.json.JsonMapper;
 
 /**
@@ -188,9 +189,75 @@ public abstract class HttpTestSupport {
         String description = scenario == null ? "error response" : scenario;
         assertThat(response.statusCode()).as("%s: HTTP status", description).isEqualTo(status);
         Map<String, Object> body = json(response, description);
-        assertThat(body).as("%s: JSON body must contain code", description).containsKey("code");
-        assertThat(body.get("code")).as("%s: error code", description).isEqualTo(code);
+        assertErrorFieldEquals(response, body, "code", code, scenario);
         return body;
+    }
+
+    protected void assertErrorFieldPresent(HttpResponse<String> response, Map<String, Object> body,
+                                           String field, String scenario) {
+        boolean present = body.containsKey(field);
+        assertThat(present)
+                .as("%s: HTTP %d field '%s' must be present", description(scenario), response.statusCode(), field)
+                .isTrue();
+    }
+
+    protected void assertErrorFieldType(HttpResponse<String> response, Map<String, Object> body,
+                                        String field, Class<?> expectedType, String scenario) {
+        assertErrorFieldPresent(response, body, field, scenario);
+        Object value = body.get(field);
+        boolean matches = expectedType.isInstance(value);
+        String actualType = value == null ? "null" : value.getClass().getSimpleName();
+        assertThat(matches)
+                .as("%s: HTTP %d field '%s' must be %s but was %s", description(scenario),
+                        response.statusCode(), field, expectedType.getSimpleName(), actualType)
+                .isTrue();
+    }
+
+    protected void assertErrorFieldEquals(HttpResponse<String> response, Map<String, Object> body,
+                                          String field, Object expected, String scenario) {
+        assertErrorFieldType(response, body, field, expected.getClass(), scenario);
+        boolean matches = expected.equals(body.get(field));
+        assertThat(matches)
+                .as("%s: HTTP %d field '%s' did not match the expected value", description(scenario),
+                        response.statusCode(), field)
+                .isTrue();
+    }
+
+    protected void assertErrorStringFieldNonBlank(HttpResponse<String> response, Map<String, Object> body,
+                                                  String field, String scenario) {
+        assertErrorFieldType(response, body, field, String.class, scenario);
+        boolean nonBlank = !((String) body.get(field)).isBlank();
+        assertThat(nonBlank)
+                .as("%s: HTTP %d field '%s' must not be blank", description(scenario),
+                        response.statusCode(), field)
+                .isTrue();
+    }
+
+    protected void assertSafeTraceEnvelope(HttpResponse<String> response, Map<String, Object> body) {
+        assertSafeTraceEnvelope(response, body, null);
+    }
+
+    protected void assertSafeTraceEnvelope(HttpResponse<String> response, Map<String, Object> body,
+                                           String scenario) {
+        var traceHeader = response.headers().firstValue("X-Trace-Id");
+        boolean headerPresent = traceHeader.isPresent();
+        assertThat(headerPresent)
+                .as("%s: HTTP %d response header 'X-Trace-Id' must be present", description(scenario),
+                        response.statusCode())
+                .isTrue();
+        String traceId = traceHeader.get();
+        boolean validFormat = traceId.matches("[A-Za-z0-9_-]{8,64}");
+        assertThat(validFormat)
+                .as("%s: HTTP %d response header 'X-Trace-Id' has an invalid format", description(scenario),
+                        response.statusCode())
+                .isTrue();
+        assertErrorFieldEquals(response, body, "trace_id", traceId, scenario);
+        assertErrorFieldType(response, body, "details", Map.class, scenario);
+        assertErrorStringFieldNonBlank(response, body, "message", scenario);
+    }
+
+    private static String description(String scenario) {
+        return scenario == null ? "error response" : scenario;
     }
 
     protected List<HttpResponse<String>> runConcurrently(int count,
@@ -230,9 +297,28 @@ public abstract class HttpTestSupport {
             return jsonMapper.readValue(response.body(), Map.class);
         } catch (RuntimeException exception) {
             String description = scenario == null ? "JSON response" : scenario + ": JSON response";
-            throw new AssertionError(description + " could not be parsed (HTTP "
-                    + response.statusCode() + ")", exception);
+            String location = parseLocation(exception);
+            String causeType = exception.getClass().getName();
+            String reason = causeType + (location.isEmpty() ? "" : " at " + location);
+            RuntimeException sanitizedCause = new RuntimeException("Sanitized JSON parse failure: " + reason);
+            sanitizedCause.setStackTrace(exception.getStackTrace());
+            throw new AssertionError(description + ": HTTP " + response.statusCode()
+                    + " response JSON could not be parsed (" + reason + ")", sanitizedCause);
         }
+    }
+
+    private static String parseLocation(Throwable exception) {
+        Throwable current = exception;
+        while (current != null) {
+            if (current instanceof JacksonException jackson) {
+                var location = jackson.getLocation();
+                if (location != null && location.getLineNr() > 0) {
+                    return "line " + location.getLineNr() + ", column " + location.getColumnNr();
+                }
+            }
+            current = current.getCause() == current ? null : current.getCause();
+        }
+        return "";
     }
 
     @SuppressWarnings("unchecked")

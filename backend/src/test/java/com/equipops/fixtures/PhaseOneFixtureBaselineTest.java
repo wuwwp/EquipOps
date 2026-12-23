@@ -54,6 +54,7 @@ class PhaseOneFixtureBaselineTest {
         assertThat(e2e.get("spare_parts").get("SP-OIL-001").get("opening_movements").get(0).get("note").stringValue())
                 .isEqualTo("期初库存");
         assertThat(e2e.get("spare_parts").get("SP-FILTER-001").get("opening_movements")).isEmpty();
+
         Set<String> scenarioIds = new HashSet<>();
         for (JsonNode scenario : e2e.get("scenarios")) {
             scenarioIds.add(scenario.get("id").stringValue());
@@ -74,6 +75,7 @@ class PhaseOneFixtureBaselineTest {
         List<String> lines = Files.readAllLines(FIXTURE_DIR.resolve("golden-work-orders.jsonl"), StandardCharsets.UTF_8)
                 .stream().filter(line -> !line.isBlank()).toList();
         assertThat(lines).hasSize(10);
+
         Set<String> ids = new HashSet<>();
         for (String line : lines) {
             JsonNode record = MAPPER.readTree(line);
@@ -84,15 +86,18 @@ class PhaseOneFixtureBaselineTest {
             assertThat(record.get("fixed_data").isObject()).isTrue();
             assertThat(record.get("timeline").isArray()).isTrue();
             assertThat(record.get("timeline").size()).isPositive();
+
             JsonNode expected = record.get("expected");
             assertThat(expected.get("work_order").get("status").stringValue())
                     .as("%s work_order.status", id).isIn(WORK_ORDER_STATUSES);
             assertThat(expected.get("work_order").get("order_no").stringValue()).isNotBlank();
             assertTimestampsAreUtc(expected.get("work_order"), id);
+
             JsonNode permit = expected.get("safety_permit");
             assertThat(permit.isObject()).as("%s safety_permit", id).isTrue();
             assertThat(permit.has("latest_version")).isTrue();
             assertThat(permit.get("versions").isArray()).isTrue();
+
             JsonNode inventory = expected.get("inventory");
             assertThat(inventory.isObject()).as("%s inventory", id).isTrue();
             assertThat(inventory.propertyNames()).contains("SP-OIL-001");
@@ -104,6 +109,7 @@ class PhaseOneFixtureBaselineTest {
                             .matches("^-?\\d+\\.\\d{2}$");
                 }
             }
+
             JsonNode audit = expected.get("audit");
             assertThat(audit.isArray()).as("%s audit", id).isTrue();
             assertThat(audit.size()).as("%s audit not empty", id).isPositive();
@@ -111,6 +117,7 @@ class PhaseOneFixtureBaselineTest {
                 assertThat(FROZEN_AUDIT_ACTIONS).as("%s audit action", id).contains(entry.get("action").stringValue());
                 assertThat(entry.get("object_type").stringValue()).isIn("work_order", "spare_part");
             }
+
             assertThat(expected.get("notifications").isNull()).as("%s notifications placeholder", id).isTrue();
             assertThat(expected.get("sla").isNull()).as("%s sla placeholder", id).isTrue();
             assertThat(record.get("deferred").has("notifications")).isTrue();
@@ -159,8 +166,10 @@ class PhaseOneFixtureBaselineTest {
         assertThat(permit.get("check_sets").get("full_A_B").get("approval").size()).isEqualTo(2);
         assertThat(permit.get("check_sets").get("simplified_C").get("blocking").size()).isEqualTo(1);
         assertThat(permit.get("cases").size()).isEqualTo(11);
+
         JsonNode downtime = readJson("downtime-cases.json");
         assertThat(downtime.get("cases").size()).isEqualTo(10);
+
         JsonNode inventory = readJson("inventory-invariants.json");
         assertThat(inventory.get("invariants")).extracting(node -> node.get("id").stringValue())
                 .containsExactlyInAnyOrder("I-01", "I-02", "I-03", "I-04", "I-05", "I-06");

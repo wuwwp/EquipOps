@@ -53,6 +53,7 @@ class StockLimitUnitTest {
         BigDecimal nearMax = MAX.subtract(new BigDecimal("0.01"));
         long partId = addPart("SP-MAX-R", "入库上限件", nearMax, BigDecimal.ZERO, BigDecimal.ZERO);
         inventory.insertStockMovement(partId, null, null, "receive", nearMax, 4L, "期初库存", T0);
+
         service.receive(partId, "{\"quantity\":\"0.01\"}", storekeeper, "127.0.0.1");
         assertQuantity(part(partId).onHandQuantity(), MAX);
         long movementsAfterSuccess = inventory.countMovementsByPartId(partId);
@@ -123,6 +124,7 @@ class StockLimitUnitTest {
         long partId = inventory.addSparePart("SP-LOW-RV", "库存不足件", null, "个", "备件库",
                 new BigDecimal("1.00"), BigDecimal.ZERO, BigDecimal.ZERO, BigDecimal.ZERO,
                 BigDecimal.ZERO, "CNY", BigDecimal.ONE, T0, T0);
+
         ApiException error = assertApi(() -> service.reserve(ORDER_ID,
                 "{\"part_id\":" + partId + ",\"quantity\":\"2.00\"}", technician, "127.0.0.1"));
         assertThat(error.status()).isEqualTo(HttpStatus.CONFLICT);

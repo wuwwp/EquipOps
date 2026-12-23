@@ -79,6 +79,7 @@ class AuditLogHttpIntegrationTest extends InMemoryHttpTestSupport {
         assertError(get("/api/audit-logs", technicianToken), 403, "FORBIDDEN");
         assertError(get("/api/audit-logs", storekeeperToken), 403, "FORBIDDEN");
         assertError(get("/api/audit-logs?object_id=abc", operatorToken), 403, "FORBIDDEN");
+
         HttpResponse<String> response = get("/api/audit-logs", supervisorToken);
         assertThat(response.statusCode()).isEqualTo(200);
         OpenApiSchemaValidator.validate("AuditLogListResponse", response.body());
@@ -185,6 +186,7 @@ class AuditLogHttpIntegrationTest extends InMemoryHttpTestSupport {
                 "internal-secret", "Bearer abc.def.ghi", "abc.def.ghi", "full prompt text",
                 "attachment-secret-bytes", "eyJhbGciOiJIUzI1NiJ9", "signaturevalue");
         assertThat(rawBody).contains("[REDACTED]");
+
         Map<String, Object> body = json(response);
         Map<String, Object> entry2 = itemById(body, 2L);
         JsonAssertions.assertFields(map(entry2.get("before")),
@@ -249,6 +251,7 @@ class AuditLogHttpIntegrationTest extends InMemoryHttpTestSupport {
                 storekeeperId, "storekeeper", "spare_part.reserved", "spare_part", 5L,
                 Map.of("on_hand_quantity", "10.00"), Map.of("on_hand_quantity", "8.00"),
                 "trace-6", "10.0.0.4", A3));
+
         auditRecorder.record(new AuditEntry(
                 null, null, "auth.logout", "user", 5L,
                 null, null, null, null, A5));

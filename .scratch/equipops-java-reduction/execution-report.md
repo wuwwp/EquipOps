@@ -72,7 +72,7 @@
 
 - 入库（intake 7 文件）：`AlarmIntakeHttpIntegrationTest` 1,259 → 1,016；`AlarmIntakeMySqlIntegrationTest` 887 → 666；`ManualReportHttpIntegrationTest` 1,077 → 913；`ManualReportMySqlIntegrationTest` 769 → 608；`EventTimeWindowRecheckHttpIntegrationTest` 619 → 570；`AlarmTransactionLockRetryHttpIntegrationTest` 272 → 251；`IntakeServiceTest` 459 → 446。合计 5,342 → 4,470（-16.3%）。Alarm/Manual HTTP 迁入 `InMemoryHttpTestSupport`，MySQL 迁入 `MySqlTestSupport`；EventTimeWindow 与 AlarmTransaction 保留自定义门控/锁失败配置并继承 `HttpTestSupport`。测试名与输入组合未变。验证：5 个 HTTP/单元测试类 28 通过 / 0 失败 / 0 跳过；MySQL 2 类编译通过、运行跳过（待验）。
 - 许可（permit 2 文件）：`SafetyPermitHttpIntegrationTest` 1,441 → 1,193；`SafetyPermitMySqlIntegrationTest` 934 → 751；合计 2,375 → 1,944（-18.1%）。HTTP 改用 `QueryIntegrationTestConfig` + `InMemoryHttpTestSupport`；MySQL 迁入 `MySqlTestSupport`。9 个 HTTP 用例、3 个 MySQL 用例名称不变。验证：`SafetyPermitHttpIntegrationTest` 9 通过 / 0 失败 / 0 跳过；MySQL 编译通过、运行跳过（待验）。
-- 工单（workorder 4 文件）：`WorkOrderQueryHttpIntegrationTest` 1,043 → 863；`WorkOrderQueryMySqlIntegrationTest` 810 → 676；`WorkOrderDispatchAcceptHttpIntegrationTest` 681 → 543；`WorkOrderDispatchAcceptMySqlIntegrationTest` 661 → 527。合计 3,195 → 2,609（-18.3%）。HTTP 迁入 `InMemoryHttpTestSupport`，MySQL 迁入 `MySqlTestSupport`；保留角色投影字段集断言、C-01/C-01b 并发与严格请求校验。Query HTTP 8 个/ Dispatch 4 个用例名称不变。验证：两 HTTP 类 13 通过 / 0 失败 / 0 跳过；MySQL 编译通过、运行跳过（待验）。
+- 工单（workorder 4 文件）：`WorkOrderQueryHttpIntegrationTest` 1,043 → 863；`WorkOrderQueryMySqlIntegrationTest` 810 → 676；`WorkOrderDispatchAcceptHttpIntegrationTest` 681 → 543；`WorkOrderDispatchAcceptMySqlIntegrationTest` 661 → 527。合计 3,195 → 2,609（-18.3%）。HTTP 迁入 `InMemoryHttpTestSupport`，MySQL 迁入 `MySqlTestSupport`；保留角色投影字段集断言、C-01/C-01b 并发与严格请求校验。Query HTTP 9 个/ Dispatch 4 个用例名称不变。验证：两 HTTP 类 13 通过 / 0 失败 / 0 跳过；MySQL 编译通过、运行跳过（待验）。
 - 共享与测试支撑（shared 20 文件 + testsupport）：shared 3,678 → 3,297（-10.4%）；testsupport 3,872 → 3,734（-3.6%；含新增 `InMemoryIntegrationTestConfig` 公共基类抽取）。`NoBodyEndpointsHttpIntegrationTest`、`ApiMediaPathIntegrationTest`、`ApiMediaContextPathIntegrationTest` 迁入共享基类，媒体类型/过滤器矩阵保留。**该批次完成后执行全量严格测试：367 用例中 287 通过 / 0 失败 / 0 错误 / 80 跳过（MySQL，无 Docker），BUILD SUCCESS。**
 
 ### 其余模块（identity / audit / catalog / fixtures / bootstrap）
@@ -290,3 +290,71 @@
 ### 是否满足最终合并条件
 
 - **满足**。所有 P2/P3 问题已关闭并通过负向测试与 VM 实库验证；全量严格测试零失败、零错误、零跳过（Windows MySQL 跳过项未计入通过）；契约与静态检查全部通过；生产代码未改动；本轮新增负向测试独立证明了修复有效。建议在创建本地提交后合并 `main`。
+
+## 第三轮合并前审查修复（2026-12-23，基于 `9dbd747`）
+
+本轮仅修改测试代码、测试支撑与验收报告；生产代码未变化（`git diff --name-only -- backend/src/main` 为空）。新增本轮证据目录与日志均以 `round3-*` 命名，旧证据未覆盖。
+
+### 1. 登录失败信息场景定位与敏感信息保护（已修复）
+
+- 根因：`HttpTestSupport.assertError` 对响应 Map 使用 `containsKey`、对原始字段值直接 `isEqualTo`/`isInstanceOf`，失败时 AssertJ 默认渲染整个响应 Map 或原始值；`json()` 将原始 Jackson 解析异常挂为 cause，`printStackTrace` 会打印包含原始响应片段的异常消息；`AuthHttpIntegrationTest.assertTraceEnvelope` 对 `details`、`message`、`trace_id` 的断言也会渲染原值。审查复现的 `{"access_token":"REVIEW_MARKER"}`、`{"code":{"token":"REVIEW_MARKER"}}` 与 `{"token":REVIEW_MARKER}` 均会经上述路径泄露虚构标记。
+- 修复：
+  - `HttpTestSupport` 新增 `assertErrorFieldPresent`、`assertErrorFieldType`、`assertErrorFieldEquals`、`assertErrorStringFieldNonBlank`，全部基于布尔/类型判断结果断言；失败描述仅包含场景名、HTTP 状态、字段名以及期望/实际类型名，不渲染响应 Map、原始值或异常消息。`assertError` 使用这些安全断言校验 `code` 的字段存在性、类型和值。
+  - `json(response, scenario)` 解析失败时构造脱敏 `RuntimeException` 作为 cause：保留原异常类名、Jackson `TokenStreamLocation` 的行列位置和原异常栈帧（仅类/方法/文件/行号），不把原异常挂为 cause 或 suppressed，不输出原始异常消息或响应体。仍在异常消息中保留场景名、HTTP 状态与可诊断原因类型/位置。
+  - `HttpTestSupport` 新增 `assertSafeTraceEnvelope`：以布尔断言校验 `X-Trace-Id` 存在与格式（不打印 header 值）、`trace_id` 字段存在性/类型/值与 header 相等（不回显值）、`details` 为 Map、`message` 为非空 String；失败描述带场景名与字段/类型信息。
+  - `AuthHttpIntegrationTest` 删除重复的 message/details/trace_id 字段存在检查与私有 trace 断言实现，统一调用 `assertError` + `assertSafeTraceEnvelope`；五组非法登录输入与请求异常场景名包装保持不变；状态、字段存在性、类型、值、非空、追踪头及响应体匹配等原有校验全部保留。
+- 新增负向测试（虚构标记 `REVIEW_MARKER`，覆盖三组指定响应、错误信封缺字段/错类型、追踪头缺失/非法、畸形响应）：
+  - `AssertionStrictnessTest`：拆分 `httpErrorAssertionMissingCodeKeepsScenarioAndHidesMarker`、`httpErrorAssertionWrongCodeTypeKeepsScenarioAndHidesMarker`、`httpErrorAssertionMalformedJsonSanitizesCauseAndHidesMarker`、`httpErrorAssertionWrongCodeValueKeepsScenarioAndHidesMarker` 四个用例；断言异常消息和完整 `printStackTrace` 均包含场景名且不含虚构标记；畸形 JSON 额外断言脱敏 cause 保留 `tools.jackson.` 类型与 `line 1` 位置、栈帧非空、无 suppressed。
+  - `AuthHttpIntegrationTest`：`errorEnvelopeMissingFieldsKeepScenarioAndHideMarkers`、`errorEnvelopeWrongTypesKeepScenarioAndHideMarkers`、`missingTraceHeaderKeepsScenarioAndHidesMarkers`、`invalidTraceHeaderKeepsScenarioAndHidesMarkers`、`malformedErrorResponseKeepsScenarioAndSanitizesCause` 五个用例，覆盖 code/message/details/trace_id/X-Trace-Id 失败路径，均验证场景名且无虚构标记。
+  - 修复前证据：在临时 worktree 检出 `9dbd747` 后仅加入新增负向测试运行 `mvn -Dtest=AssertionStrictnessTest,AuthHttpIntegrationTest test`，**9 个失败**（Auth 4 个：缺字段、错误类型、非法 trace header、畸形响应；AssertionStrictness 5 个：4 个 HTTP 标记用例 + 1 个领域整型类型用例）。缺失追踪头用例因上一轮已具备场景化存在性断言在旧版未失败，仍纳入覆盖。日志 `.scratch/equipops-java-reduction/round3-red-negative.log`，Surefire XML 归档 `round3-red-reports/`。
+  - 修复后：定向受影响测试 108 通过 / 0 失败 / 0 跳过，日志 `.scratch/equipops-java-reduction/round3-targeted-after.log`；随后 Windows 与 VM 全量通过（见下）。
+
+### 2. 领域审计 Map 整型类型断言（已修复）
+
+- 根因：`DomainAssertions.assertFields` 的整型分支把实际值与期望值都转成 `BigInteger` 比较，`Integer(3)` 与 `Long(3)` 同值异型可通过；基线 `containsEntry` 使用对象 `equals`，要求包装类型一致。涉及 `new_permit_version`（Integer）以及 `part_id`/`reservation_id`（Long）等审计字段。
+- 修复：领域 Map 的整型分支改为要求 `TestValues.isIntegral(expected)`、`isInstanceOf(expected.getClass())` 且 `isEqualTo(expected)`，恢复基线的对象类型+值比较；BigDecimal 精确 scale 语义与 Boolean/String 严格语义保持不变；JSON 与 JDBC 数值/类型边界未放宽。
+- 调用方核查：全部 58 处 `DomainAssertions.assertFields` 调用（报修入库、手工报修、库存、验收、取消）逐项核对期望包装类型，实际值来源与期望一致；库存/取消审计 `part_id`、`reservation_id`、`movement_id` 等均为 `long` → `Long`；验收到期 `new_permit_version` 来自 `int version` → `Integer` 与期望字面量 `3` 一致。受影响的定向测试全部通过，无调用方因恢复严格类型而失败。
+- 负向测试：`AssertionStrictnessTest.domainAuditIntegralAssertionsRequireExactWrapperType` 覆盖 Integer/Long 同值两个异型方向均失败、同型同值通过；修复前该用例在旧版失败（计入上述 9 个失败），修复后通过。
+
+### 3. 验收记录更正与纯排版删行恢复
+
+- 修正 `.scratch/equipops-java-reduction/execution-report.md` 工单 04 工单模块记录：Query HTTP 用例数由 8 更正为 **9**，Dispatch 4，合计 13。已用基线 XML 与当前 XML 核对两者均为 9/4；有明确时间标注的历史运行结果保持不变。
+- 恢复纯空行删减：复核 `git diff -U0 070833b..9dbd747 -- '*.java'`，独立空行删除共 137 处（审查估计 136 处；另有 1 行仅含空格的删除，为避免尾随空格不恢复），覆盖 18 个测试文件。已恢复全部 137 处空行，其中 `bootstrap/SeedDataTest.java` 恢复 4 个分段空行。未做整体格式化，未覆盖现有逻辑修改；`PauseBaselineMigrationUpgradeTest` 中 3 条注释行 diff 为注释随重构移动到 `runSingleOrderFallback`，内容未丢失。复核后无其他纯为减行或损害可读性的删行。
+- 合并登录错误信封重复的字段存在检查：缺失/类型/非空检查集中在 `assertError` 与 `assertSafeTraceEnvelope` 各执行一次。
+
+### 4. 本轮验证（修复后）
+
+- 受影响定向测试（Windows）：`AssertionStrictnessTest,AuthHttpIntegrationTest,WorkOrderAcceptanceHttpIntegrationTest,WorkOrderCancelHttpIntegrationTest,SparePartsHttpIntegrationTest,ManualReportHttpIntegrationTest,AlarmIntakeHttpIntegrationTest,IntakeServiceTest,WorkOrderDispatchAcceptHttpIntegrationTest,WorkOrderCancelLockOrderTest,StatusHistoryClockGuardTest,TimeOrderingInterleavingTest`，**108 通过 / 0 失败 / 0 错误 / 0 跳过**。日志 `round3-targeted-after.log`。
+- **Windows 全量严格测试**（Windows 11，JDK 21.0.13，Maven 3.9.16；`backend/` 执行 `mvn.cmd -B -ntp '-Dcontract.strict=true' clean test`，退出码 0，BUILD SUCCESS）：62 个测试类、**386 用例：305 通过、0 失败、0 错误、81 跳过**。分层：
+
+| 分层 | 测试类 | 用例 | 通过 | 失败 | 错误 | 跳过 | 跳过原因 |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| 真实 MySQL | 16 | 81 | 0 | 0 | 0 | 81 | `@Testcontainers(disabledWithoutDocker = true)`，无 Docker，不计为通过 |
+| 内存 HTTP | 18 | 162 | 162 | 0 | 0 | 0 | — |
+| 其他单元/契约 | 28 | 143 | 143 | 0 | 0 | 0 | — |
+| 合计 | 62 | 386 | 305 | 0 | 0 | 81 | — |
+
+  - 证据：日志 `.scratch/equipops-java-reduction/round3-windows-mvn.log`；Surefire XML `.scratch/equipops-java-reduction/round3-windows-reports/`（62 份）。
+- **Ubuntu VM 真实 MySQL 全量严格测试**（Ubuntu 24.04.5 LTS，Docker 29.9.2，`mysql:8.4` digest `sha256:a0225d1ea6631c8bc2385dc4c2faba17bbf1834ecf369e1659a9a382bd8d5dd7`，实跑 mysqld 8.4.13，JDK 21.0.13.1，Maven 3.9.16；同步至 `/home/wwp/equipops-java-reduction-round3` 后执行 `JAVA_HOME=/opt/jdk-21 /opt/maven/bin/mvn -B -ntp -Dcontract.strict=true clean test`，退出码 0，BUILD SUCCESS，Total time 05:41 min）：62 个测试类、**386 用例：386 通过、0 失败、0 错误、0 跳过**；真实 MySQL 16 类 / 81 用例全部通过，内存 HTTP 18 类 / 162 用例通过，其他 28 类 / 143 用例通过。
+  - 证据：日志 `.scratch/equipops-java-reduction/round3-vm-mvn.log`；Surefire XML `.scratch/equipops-java-reduction/round3-vm-reports/`（62 份，汇总一致）。
+  - 上一轮补充的真实 MySQL 唯一键冲突分支用例 `ManualReportMySqlIntegrationTest.duplicateActiveDedupKeyRaceUpdatesEquipmentEventTimesInMysql` 仍存在且在本轮 VM XML 中通过（该类 6 个用例全部通过）。
+- 相对上一轮 377 用例：本轮 **+9**（`AuthHttpIntegrationTest` 8 → 13，+5；`AssertionStrictnessTest` 9 → 13，+4），无原有场景/断言删除。新增负向用例覆盖三组指定标记场景、错误信封字段/类型、追踪头缺失/非法、畸形响应及领域整型同值异型。
+- 根目录静态检查全部退出码 0：`node scripts/verify_hash_vectors.mjs`（25 vectors）、`node tooling/context-check/check.mjs`（13 个 Context Pack）、`node tooling/contract-check/check.mjs`（36 operations / 20 idempotent writes / 4 role projections / 27 error codes）、`npm --prefix tooling/contract-check run lint`、`git diff --check`、`git diff --cached --check`、`git diff --check 070833b`。
+
+### 5. 本轮行数变化（按 spec 口径，含未跟踪新增 Java 文件）
+
+| 组 | 基线 `070833b` | `9dbd747`（上轮结束） | 本轮结束 | 相对基线 | 相对 `9dbd747` |
+| --- | --- | --- | --- | --- | --- |
+| 生产 | 210 / 16,352 | 212 / 16,333 | 212 / 16,333 | -19（-0.1%） | 0 |
+| 测试 | 81 / 40,501 | 92 / 33,191 | 92 / 33,546 | -6,955（-17.2%） | +355 |
+| 合计 | 291 / 56,853 | 304 / 49,524 | 304 / 49,879 | -6,974（-12.3%） | +355 |
+
+- 相对 `9dbd747` 的 +355 行中，137 行为恢复基线分段空行，218 行为本轮安全断言、负向测试与领域类型断言代码；生产代码本轮 0 变化。精简比例相对基线仍为 12.3%，未追求 50% 行数指标。
+
+### 6. 剩余风险与合并建议
+
+- Windows 本机 81 个真实 MySQL 用例因无 Docker 跳过且未计入通过；已由 VM 真实 MySQL 8.4.13 全量 81/81 通过补齐证据。
+- 解析失败异常为保护敏感信息，主动丢弃了原始 Jackson 异常消息（可能回显响应片段），保留异常类型名、行列位置和栈帧；如需完整原始解析消息，应在受控环境本地复现而非在测试失败信息中回显。
+- `DomainAssertions` 领域 Map 整型比较现在依赖包装类型完全一致（整数版本号为 Integer、`long` ID 为 Long）；已核查全部现有调用点，后续新增领域审计字段需按生产实际包装类型传入期望值，JSON/JDBC 断言边界保持不变。
+- 未推送远程、未合并 `main`、未改写 Git 历史、未删除旧证据；本轮改动将在验收通过后仅作为本地提交保存。
+- **合并建议**：**建议合并**。三组问题均已修复并由新增负向测试证明（修复前 9 项失败、修复后全部通过），Windows 305/305 可运行用例与 VM 386/386 全量用例通过，静态检查及基线 diff 检查通过，生产代码无变化。

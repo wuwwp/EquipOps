@@ -24,16 +24,20 @@ class LoginRateLimiterTest {
     void allowsTenAttemptsPerMinuteAndRejectsEleventhWithRetryAfter() {
         MutableClock clock = new MutableClock(T0, ZoneOffset.UTC);
         LoginRateLimiter limiter = new LoginRateLimiter(clock);
+
         for (int attempt = 1; attempt <= LoginRateLimiter.MAX_ATTEMPTS; attempt++) {
             assertThat(limiter.tryAcquire("operator1", "10.0.0.1").allowed()).isTrue();
         }
+
         LoginRateLimiter.RateLimitResult denied = limiter.tryAcquire("operator1", "10.0.0.1");
         assertThat(denied.allowed()).isFalse();
         assertThat(denied.retryAfterSeconds()).isEqualTo(60);
+
         clock.advance(Duration.ofSeconds(59));
         LoginRateLimiter.RateLimitResult almostReset = limiter.tryAcquire("operator1", "10.0.0.1");
         assertThat(almostReset.allowed()).isFalse();
         assertThat(almostReset.retryAfterSeconds()).isEqualTo(1);
+
         clock.advance(Duration.ofSeconds(1));
         assertThat(limiter.tryAcquire("operator1", "10.0.0.1").allowed()).isTrue();
     }

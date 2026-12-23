@@ -3,15 +3,15 @@ package com.equipops.testsupport;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import java.math.BigDecimal;
-import java.math.BigInteger;
 import java.util.Map;
 
 /**
  * Strict assertions for Java domain maps (for example audit before/after
  * snapshots) and direct domain values. Keys must exist, booleans and integral
- * numbers must keep their Java types. Map values require exact BigDecimal
- * equality (value, type and scale); direct domain values compare BigDecimal
- * numerically, matching the original domain getter assertions.
+ * numbers must keep their exact Java wrapper types and values. Map values
+ * require exact BigDecimal equality (value, type and scale); direct domain
+ * values compare BigDecimal numerically, matching the original domain getter
+ * assertions.
  */
 public final class DomainAssertions {
 
@@ -38,8 +38,9 @@ public final class DomainAssertions {
             } else if (TestValues.isIntegral(expected)) {
                 assertThat(value).as("field %s must be an integral number", key)
                         .matches(TestValues::isIntegral);
-                assertThat(TestValues.toBigInteger(value)).as("field %s", key)
-                        .isEqualTo(TestValues.toBigInteger(expected));
+                assertThat(value).as("field %s must be %s", key, expected.getClass().getSimpleName())
+                        .isInstanceOf(expected.getClass())
+                        .isEqualTo(expected);
             } else {
                 assertThat(value).as("field %s", key).isEqualTo(expected);
             }

@@ -1,7 +1,12 @@
 package com.equipops.identity.web;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.when;
 
+import java.io.PrintWriter;
+import java.io.StringWriter;
+import java.net.http.HttpHeaders;
 import java.net.http.HttpResponse;
 import java.time.Duration;
 import java.time.Instant;
@@ -93,6 +98,7 @@ class AuthHttpIntegrationTest extends HttpTestSupport {
         assertThat(login.headers().firstValue("X-Content-Type-Options")).contains("nosniff");
         assertThat(login.headers().firstValue("X-Frame-Options")).contains("DENY");
         assertThat(login.headers().firstValue("Referrer-Policy")).isPresent();
+
         Map<String, Object> body = json(login);
         assertThat(body.keySet()).containsExactlyInAnyOrder("access_token", "token_type", "expires_in", "user");
         JsonAssertions.assertFields(body, "token_type", "Bearer");
@@ -121,6 +127,7 @@ class AuthHttpIntegrationTest extends HttpTestSupport {
     @Test
     void loginFailureBoundaryLockAuditAndExpiryWorkThroughHttp() throws Exception {
         long userId = users.addUser("http_lock", "锁定用户", PASSWORD, Role.OPERATOR, "workshop_1", true);
+
         for (int attempt = 1; attempt <= 4; attempt++) {
             assertUnauthorizedEnvelope(postLogin(credentials("http_lock", WRONG_PASSWORD), Map.of()));
         }
@@ -142,8 +149,9 @@ class AuthHttpIntegrationTest extends HttpTestSupport {
         assertThat(sixth.headers().firstValue("Retry-After")).contains("900");
         Map<String, Object> sixthBody = json(sixth);
         assertThat(sixthBody.get("code")).isEqualTo("AUTH_ACCOUNT_LOCKED");
-        assertTraceEnvelope(sixth, sixthBody);
+        assertSafeTraceEnvelope(sixth, sixthBody);
         assertThat(audits.entries().get(5).after()).containsEntry("reason", "account_locked");
+
         clock.advance(Duration.ofMinutes(15));
         HttpResponse<String> afterExpiry = postLogin(credentials("http_lock", PASSWORD), Map.of());
         assertThat(afterExpiry.statusCode()).isEqualTo(200);
@@ -169,8 +177,9 @@ class AuthHttpIntegrationTest extends HttpTestSupport {
         assertThat(rateLimited.headers().firstValue("Retry-After")).contains("60");
         Map<String, Object> rateLimitedBody = json(rateLimited);
         assertThat(rateLimitedBody.get("code")).isEqualTo("AUTH_RATE_LIMITED");
-        assertTraceEnvelope(rateLimited, rateLimitedBody);
+        assertSafeTraceEnvelope(rateLimited, rateLimitedBody);
         assertThat(audits.entries()).hasSize(auditsBeforeRateLimit);
+
         clock.advance(Duration.ofMinutes(1));
         HttpResponse<String> afterWindow = postLogin(credentials("http_rate", PASSWORD), Map.of());
         assertThat(afterWindow.statusCode()).isEqualTo(429);
@@ -199,6 +208,86 @@ class AuthHttpIntegrationTest extends HttpTestSupport {
             assertErrorEnvelope(response, 400, "VALIDATION_ERROR", invalidCase.scenario());
         }
         assertThat(users.findByUsernameForUpdate("http_ok")).isEmpty();
+    }
+
+    @Test
+    void errorEnvelopeMissingFieldsKeepScenarioAndHideMarkers() {
+        String marker = "REVIEW_MARKER";
+        String traceId = "trace-12345678";
+        assertEnvelopeFailure("missing message field", mockResponse(400,
+                "{\"code\":\"VALIDATION_ERROR\",\"details\":{},\"trace_id\":\"" + traceId
+                        + "\",\"token\":\"" + marker + "\"}", traceId), marker);
+        assertEnvelopeFailure("missing details field", mockResponse(400,
+                "{\"code\":\"VALIDATION_ERROR\",\"message\":\"" + marker + "\",\"trace_id\":\"" + traceId + "\"}",
+                traceId), marker);
+        assertEnvelopeFailure("missing trace_id field", mockResponse(400,
+                "{\"code\":\"VALIDATION_ERROR\",\"message\":\"" + marker + "\",\"details\":{}}",
+                traceId), marker);
+    }
+
+    @Test
+    void errorEnvelopeWrongTypesKeepScenarioAndHideMarkers() {
+        String marker = "REVIEW_MARKER";
+        String traceId = "trace-12345678";
+        assertEnvelopeFailure("message wrong type", mockResponse(400,
+                "{\"code\":\"VALIDATION_ERROR\",\"message\":{\"token\":\"" + marker
+                        + "\"},\"details\":{},\"trace_id\":\"" + traceId + "\"}", traceId), marker);
+        assertEnvelopeFailure("details wrong type", mockResponse(400,
+                "{\"code\":\"VALIDATION_ERROR\",\"message\":\"ok\",\"details\":\"" + marker
+                        + "\",\"trace_id\":\"" + traceId + "\"}", traceId), marker);
+        assertEnvelopeFailure("trace_id wrong type", mockResponse(400,
+                "{\"code\":\"VALIDATION_ERROR\",\"message\":\"ok\",\"details\":{},\"trace_id\":{\"token\":\""
+                        + marker + "\"}}", traceId), marker);
+    }
+
+    @Test
+    void missingTraceHeaderKeepsScenarioAndHidesMarkers() {
+        String marker = "REVIEW_MARKER";
+        String traceId = "trace-12345678";
+        assertEnvelopeFailure("missing trace header", mockResponse(400,
+                "{\"code\":\"VALIDATION_ERROR\",\"message\":\"" + marker + "\",\"details\":{},\"trace_id\":\""
+                        + traceId + "\"}", null), marker);
+    }
+
+    @Test
+    void invalidTraceHeaderKeepsScenarioAndHidesMarkers() {
+        String marker = "REVIEW_MARKER";
+        String invalidHeader = marker + "!";
+        assertEnvelopeFailure("invalid trace header", mockResponse(400,
+                "{\"code\":\"VALIDATION_ERROR\",\"message\":\"ok\",\"details\":{},\"trace_id\":\""
+                        + invalidHeader + "\"}", invalidHeader), marker);
+    }
+
+    @Test
+    void malformedErrorResponseKeepsScenarioAndSanitizesCause() {
+        String marker = "REVIEW_MARKER";
+        assertEnvelopeFailure("malformed response json", mockResponse(400,
+                "{\"token\":" + marker + "}", "trace-12345678"), marker);
+    }
+
+    private void assertEnvelopeFailure(String scenario, HttpResponse<String> response, String marker) {
+        AssertionError failure = null;
+        try {
+            assertErrorEnvelope(response, 400, "VALIDATION_ERROR", scenario);
+        } catch (AssertionError caught) {
+            failure = caught;
+        }
+        assertThat(failure).as("%s: expected an AssertionError", scenario).isNotNull();
+        assertThat(failure.getMessage()).contains(scenario).doesNotContain(marker);
+        StringWriter output = new StringWriter();
+        failure.printStackTrace(new PrintWriter(output));
+        assertThat(output.toString()).contains(scenario).doesNotContain(marker);
+    }
+
+    @SuppressWarnings("unchecked")
+    private static HttpResponse<String> mockResponse(int status, String body, String traceHeader) {
+        HttpResponse<String> response = mock(HttpResponse.class);
+        when(response.statusCode()).thenReturn(status);
+        when(response.body()).thenReturn(body);
+        Map<String, List<String>> headers = traceHeader == null
+                ? Map.of() : Map.of("X-Trace-Id", List.of(traceHeader));
+        when(response.headers()).thenReturn(HttpHeaders.of(headers, (name, value) -> true));
+        return response;
     }
 
     @Test
@@ -320,31 +409,7 @@ class AuthHttpIntegrationTest extends HttpTestSupport {
     private void assertErrorEnvelope(HttpResponse<String> response, int status, String code,
                                      String scenario) {
         Map<String, Object> body = assertError(response, status, code, scenario);
-        String description = scenario == null ? "error body" : scenario + ": error body";
-        assertThat(body).as(description).containsKeys("message", "details", "trace_id");
-        assertTraceEnvelope(response, body, scenario);
-    }
-
-    private void assertTraceEnvelope(HttpResponse<String> response, Map<String, Object> body) {
-        assertTraceEnvelope(response, body, null);
-    }
-
-    private void assertTraceEnvelope(HttpResponse<String> response, Map<String, Object> body,
-                                     String scenario) {
-        String description = scenario == null ? "trace envelope" : scenario + ": trace envelope";
-        var traceHeader = response.headers().firstValue("X-Trace-Id");
-        assertThat(traceHeader).as("%s: X-Trace-Id header", description).isPresent();
-        String traceId = traceHeader.get();
-        assertThat(traceId).as("%s: X-Trace-Id header", description).matches("[A-Za-z0-9_-]{8,64}");
-        assertThat(body).as("%s: trace_id field", description).containsKey("trace_id");
-        assertThat(body.get("trace_id")).as("%s: trace_id", description)
-                .isInstanceOf(String.class)
-                .isEqualTo(traceId);
-        assertThat(body).as("%s: details field", description).containsKey("details");
-        assertThat(body.get("details")).as("%s: details", description).isInstanceOf(Map.class);
-        assertThat(body).as("%s: message field", description).containsKey("message");
-        assertThat(body.get("message")).as("%s: message", description).isInstanceOf(String.class);
-        assertThat((String) body.get("message")).as("%s: message", description).isNotBlank();
+        assertSafeTraceEnvelope(response, body, scenario);
     }
 
     private void assertAccountState(long userId, int failedLoginCount, Instant lockedUntil) {
@@ -362,20 +427,24 @@ class AuthHttpIntegrationTest extends HttpTestSupport {
         MutableClock mutableClock() {
             return new MutableClock(T0, ZoneOffset.UTC);
         }
+
         @Bean
         @Primary
         InMemoryUserRepository inMemoryUserRepository() {
             return new InMemoryUserRepository();
         }
+
         @Bean
         @Primary
         RecordingAuditRecorder recordingAuditRecorder() {
             return new RecordingAuditRecorder();
         }
+
         @Bean
         PlatformTransactionManager platformTransactionManager() {
             return new NoOpTransactionManager();
         }
+
         @Bean
         @Primary
         TestTransactionRunner testTransactionRunner() {

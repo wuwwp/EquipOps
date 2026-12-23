@@ -6,6 +6,8 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
 
+import java.io.PrintWriter;
+import java.io.StringWriter;
 import java.math.BigDecimal;
 import java.net.http.HttpResponse;
 import java.time.Instant;
@@ -102,6 +104,28 @@ class AssertionStrictnessTest {
                 .isInstanceOf(AssertionError.class);
         assertThatCode(() -> DomainAssertions.assertValues(new BigDecimal("1.00"), "1.0"))
                 .doesNotThrowAnyException();
+    }
+
+    @Test
+    void domainAuditIntegralAssertionsRequireExactWrapperType() {
+        assertThatCode(() -> DomainAssertions.assertFields(
+                Map.of("new_permit_version", 3), "new_permit_version", 3))
+                .doesNotThrowAnyException();
+        assertThatCode(() -> DomainAssertions.assertFields(
+                Map.of("part_id", 100L), "part_id", 100L))
+                .doesNotThrowAnyException();
+        assertThatThrownBy(() -> DomainAssertions.assertFields(
+                Map.of("new_permit_version", 3L), "new_permit_version", 3))
+                .isInstanceOf(AssertionError.class)
+                .hasMessageContaining("new_permit_version");
+        assertThatThrownBy(() -> DomainAssertions.assertFields(
+                Map.of("part_id", 100), "part_id", 100L))
+                .isInstanceOf(AssertionError.class)
+                .hasMessageContaining("part_id");
+        assertThatThrownBy(() -> DomainAssertions.assertFields(
+                Map.of("part_id", 100L), "part_id", 100))
+                .isInstanceOf(AssertionError.class)
+                .hasMessageContaining("part_id");
     }
 
     @Test
@@ -227,32 +251,78 @@ class AssertionStrictnessTest {
     }
 
     @Test
-    @SuppressWarnings("unchecked")
-    void httpAssertionFailuresIncludeScenarioAndPreserveCause() {
+    void httpErrorAssertionMissingCodeKeepsScenarioAndHidesMarker() {
+        String marker = "REVIEW_MARKER";
+        HttpTestSupport support = support();
+        AssertionError failure = captureAssertionError(() -> support.assertError(
+                mockResponse(400, "{\"access_token\":\"" + marker + "\"}"),
+                400, "VALIDATION_ERROR", "missing code field"));
+        assertScenarioAndNoMarker(failure, "missing code field", marker);
+    }
+
+    @Test
+    void httpErrorAssertionWrongCodeTypeKeepsScenarioAndHidesMarker() {
+        String marker = "REVIEW_MARKER";
+        HttpTestSupport support = support();
+        AssertionError failure = captureAssertionError(() -> support.assertError(
+                mockResponse(400, "{\"code\":{\"token\":\"" + marker + "\"}}"),
+                400, "VALIDATION_ERROR", "wrong code type"));
+        assertScenarioAndNoMarker(failure, "wrong code type", marker);
+    }
+
+    @Test
+    void httpErrorAssertionMalformedJsonSanitizesCauseAndHidesMarker() {
+        String marker = "REVIEW_MARKER";
+        HttpTestSupport support = support();
+        AssertionError failure = captureAssertionError(() -> support.assertError(
+                mockResponse(400, "{\"token\":" + marker + "}"),
+                400, "VALIDATION_ERROR", "malformed response json"));
+        assertScenarioAndNoMarker(failure, "malformed response json", marker);
+        assertThat(failure.getCause()).isNotNull().isInstanceOf(RuntimeException.class);
+        assertThat(failure.getCause().getMessage()).contains("tools.jackson.", "line 1")
+                .doesNotContain(marker);
+        assertThat(failure.getCause().getStackTrace()).isNotEmpty();
+        assertThat(failure.getSuppressed()).isEmpty();
+    }
+
+    @Test
+    void httpErrorAssertionWrongCodeValueKeepsScenarioAndHidesMarker() {
+        String marker = "REVIEW_MARKER";
+        HttpTestSupport support = support();
+        AssertionError failure = captureAssertionError(() -> support.assertError(
+                mockResponse(400, "{\"code\":\"" + marker + "\"}"),
+                400, "VALIDATION_ERROR", "wrong code value"));
+        assertScenarioAndNoMarker(failure, "wrong code value", marker);
+    }
+
+    private static HttpTestSupport support() {
         HttpTestSupport support = new HttpTestSupport() {
         };
         support.jsonMapper = JsonMapper.builder().build();
+        return support;
+    }
 
-        HttpResponse<String> malformed = mock(HttpResponse.class);
-        when(malformed.statusCode()).thenReturn(400);
-        when(malformed.body()).thenReturn("{");
-        assertThatThrownBy(() -> support.assertError(malformed, 400, "VALIDATION_ERROR", "malformed json"))
-                .isInstanceOf(AssertionError.class)
-                .hasMessageContaining("malformed json")
-                .hasCauseInstanceOf(RuntimeException.class);
+    private static AssertionError captureAssertionError(Runnable action) {
+        try {
+            action.run();
+        } catch (AssertionError failure) {
+            return failure;
+        }
+        throw new AssertionError("expected an AssertionError");
+    }
 
-        HttpResponse<String> missingCode = mock(HttpResponse.class);
-        when(missingCode.statusCode()).thenReturn(400);
-        when(missingCode.body()).thenReturn("{}");
-        assertThatThrownBy(() -> support.assertError(missingCode, 400, "VALIDATION_ERROR", "missing code field"))
-                .isInstanceOf(AssertionError.class)
-                .hasMessageContaining("missing code field");
+    private static void assertScenarioAndNoMarker(AssertionError failure, String scenario, String marker) {
+        assertThat(failure.getMessage()).contains(scenario).doesNotContain(marker);
+        StringWriter output = new StringWriter();
+        failure.printStackTrace(new PrintWriter(output));
+        assertThat(output.toString()).contains(scenario).doesNotContain(marker);
+    }
 
-        HttpResponse<String> wrongCodeType = mock(HttpResponse.class);
-        when(wrongCodeType.statusCode()).thenReturn(400);
-        when(wrongCodeType.body()).thenReturn("{\"code\":123}");
-        assertThatThrownBy(() -> support.assertError(wrongCodeType, 400, "VALIDATION_ERROR", "wrong code type"))
-                .isInstanceOf(AssertionError.class)
-                .hasMessageContaining("wrong code type");
+    @SuppressWarnings("unchecked")
+    private static HttpResponse<String> mockResponse(int status, String body) {
+        HttpResponse<String> response = mock(HttpResponse.class);
+        when(response.statusCode()).thenReturn(status);
+        when(response.body()).thenReturn(body);
+        return response;
     }
 }

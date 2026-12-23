@@ -20,12 +20,14 @@ class SeedDataTest {
                 .containsExactlyInAnyOrder("overheat", "low_pressure", "oil_leak", "noise", "vibration", "other");
         assertThat(SeedData.FAULT_TYPES).extracting(SeedData.FaultType::defaultPriority)
                 .contains("urgent", "high", "medium");
+
         Set<String> roles = SeedData.USERS.stream().map(SeedData.User::role).collect(Collectors.toSet());
         assertThat(roles).containsExactlyInAnyOrder("operator", "technician", "supervisor", "storekeeper");
         assertThat(SeedData.USERS).allSatisfy(user ->
                 assertThat(user.username()).matches("^[a-z0-9_]{3,32}$"));
         assertThat(SeedData.USERS).filteredOn(user -> user.role().equals("operator"))
                 .allSatisfy(user -> assertThat(user.workshop()).isNotBlank());
+
         assertThat(SeedData.EQUIPMENT).hasSizeBetween(10, 20);
         assertThat(SeedData.EQUIPMENT).anySatisfy(equipment -> {
             assertThat(equipment.assetCode()).isEqualTo("CP-01-001");
@@ -39,6 +41,7 @@ class SeedDataTest {
         });
         assertThat(SeedData.EQUIPMENT).allSatisfy(equipment ->
                 assertThat(equipment.equipmentType()).isEqualTo("air_compressor"));
+
         assertThat(SeedData.SPARE_PARTS).extracting(SeedData.SparePart::partCode)
                 .contains("SP-OIL-001", "SP-FILTER-001");
         assertThat(SeedData.SPARE_PARTS).allSatisfy(sparePart -> {
@@ -64,6 +67,7 @@ class SeedDataTest {
     void bcryptHashesDemoPasswordAndVerifies() {
         BCryptPasswordEncoder encoder = new BCryptPasswordEncoder();
         String hash = encoder.encode("DemoPass123");
+
         assertThat(hash).startsWith("$2");
         assertThat(encoder.matches("DemoPass123", hash)).isTrue();
         assertThat(encoder.matches("WrongPass123", hash)).isFalse();

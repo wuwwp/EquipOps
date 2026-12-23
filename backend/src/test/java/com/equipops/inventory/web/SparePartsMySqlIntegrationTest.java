@@ -142,6 +142,7 @@ class SparePartsMySqlIntegrationTest extends MySqlTestSupport {
         Map<String, Object> filterPart = partRow(filterId);
         assertDecimals(filterPart, "on_hand_quantity", "0.00", "available_quantity", "0.00");
         assertInventoryInvariants();
+
         assertThat(get("/api/spare-parts", null).statusCode()).isEqualTo(401);
         assertError(get("/api/spare-parts", operatorToken), 403, "FORBIDDEN");
         Map<String, Object> technicianBody = jsonOf(get("/api/spare-parts", technicianToken), 200);
@@ -177,6 +178,7 @@ class SparePartsMySqlIntegrationTest extends MySqlTestSupport {
         Map<String, Object> storekeeperList = jsonOf(get("/api/spare-parts", storekeeperToken), 200);
         assertThat(mapList(storekeeperList.get("items"))).allSatisfy(item ->
                 assertThat(item.keySet()).contains("unit_price", "currency"));
+
         for (String invalidQuery : List.of("page=0", "size=0", "size=101", "page=abc")) {
             HttpResponse<String> invalid = get("/api/spare-parts?" + invalidQuery, supervisorToken);
             assertThat(invalid.statusCode()).as(invalidQuery).isEqualTo(400);
@@ -249,6 +251,7 @@ class SparePartsMySqlIntegrationTest extends MySqlTestSupport {
                 "note", "补货");
         assertDecimals(filterMovementRow, "quantity", "2.00");
         assertThat(timestamp(filterMovementRow.get("created_at"))).isEqualTo(T0);
+
         Map<String, Object> filterAudit = jdbcTemplate.queryForMap(
                 "select * from audit_log where action = 'spare_part.received' and object_id = ?", filterId);
         JdbcRowAssertions.assertFields(filterAudit, "actor_id", storekeeperId, "actor_role", "storekeeper",
@@ -358,6 +361,7 @@ class SparePartsMySqlIntegrationTest extends MySqlTestSupport {
         assertThat(countWhere("spare_part_reservation", "1 = 1")).isZero();
         assertPartQuantity(oilId, "reserved_quantity", "0.00");
         assertThat(countWhere("audit_log", "action = 'spare_part.reserved'")).isZero();
+
         HttpResponse<String> reserved = postJson(reservePath, reserveBody, technicianToken,
                 "mysql-reserve-0001", Map.of("X-Trace-Id", "trace-mysql-reserve-0001"));
         assertStatus(reserved, 201);
@@ -383,6 +387,7 @@ class SparePartsMySqlIntegrationTest extends MySqlTestSupport {
                 "released_quantity", "0.00", "returned_quantity", "0.00");
         assertThat(timestamp(reservationRow.get("created_at"))).isEqualTo(T0);
         assertThat(timestamp(reservationRow.get("updated_at"))).isEqualTo(T0);
+
         Map<String, Object> reservedAudit = jdbcTemplate.queryForMap(
                 "select * from audit_log where action = 'spare_part.reserved' and object_id = ?",
                 acceptedOrderId);
@@ -434,6 +439,7 @@ class SparePartsMySqlIntegrationTest extends MySqlTestSupport {
         assertThat(retriedReserve.headers().firstValue("Idempotent-Replay")).isEmpty();
         assertPartQuantity(filterId, "reserved_quantity", "1.00");
         assertThat(countWhere("audit_log", "action = 'spare_part.reserved'")).isEqualTo(2);
+
         long otherWorkshopOrderId = insertOtherWorkshopOrder("CP-02-001", technicianId);
         Map<String, Object> supervisorViewBody = jsonOf(
                 get("/api/work-orders/" + acceptedOrderId + "/reservations", supervisorToken), 200);
@@ -600,6 +606,7 @@ class SparePartsMySqlIntegrationTest extends MySqlTestSupport {
                 "mysql-expiry-receive-0001", Map.of());
         assertStatus(replayReceive, 200);
         assertThat(replayReceive.headers().firstValue("Idempotent-Replay")).contains("true");
+
         clock.setInstant(T0.plus(IdempotencyConstants.RETENTION_DURATION).plusSeconds(1));
         storekeeperToken = token(storekeeperId, "storekeeper1", Role.STOREKEEPER, null);
         technicianToken = token(technicianId, "technician1", Role.TECHNICIAN, "workshop_1");
@@ -615,6 +622,7 @@ class SparePartsMySqlIntegrationTest extends MySqlTestSupport {
                 HashService.requestHash("POST", receivePath, null, receiveBody2));
         assertThat(timestamp(renewedReceiveIdem.get("expires_at")))
                 .isEqualTo(clock.instant().plus(IdempotencyConstants.RETENTION_DURATION));
+
         String reservePath = "/api/work-orders/" + acceptedOrderId + "/reservations";
         String reserveBody1 = reservationBody(oilId, "0.50");
         assertStatus(postJson(reservePath, reserveBody1, technicianToken, "mysql-expiry-reserve-0001", Map.of()), 201);
@@ -622,6 +630,7 @@ class SparePartsMySqlIntegrationTest extends MySqlTestSupport {
                 "mysql-expiry-reserve-0001", Map.of());
         assertStatus(replayReserve, 201);
         assertThat(replayReserve.headers().firstValue("Idempotent-Replay")).contains("true");
+
         clock.setInstant(clock.instant().plus(IdempotencyConstants.RETENTION_DURATION).plusSeconds(1));
         storekeeperToken = token(storekeeperId, "storekeeper1", Role.STOREKEEPER, null);
         technicianToken = token(technicianId, "technician1", Role.TECHNICIAN, "workshop_1");
@@ -680,6 +689,7 @@ class SparePartsMySqlIntegrationTest extends MySqlTestSupport {
         JdbcRowAssertions.assertFields(receiveCompleted, "state", "completed", "response_status", 200);
         assertThat(receiveCompleted.get("owner_token")).isNotEqualTo("takeover-owner-token");
         assertThat(jsonText(receiveCompleted.get("response_body"))).contains("SP-FILTER-001");
+
         InventoryActor technician = new InventoryActor(technicianId, "technician", "workshop_1");
         String reserveBody = reservationBody(oilId, "1.50");
         String reservePath = "/api/work-orders/" + acceptedOrderId + "/reservations";
@@ -736,6 +746,7 @@ class SparePartsMySqlIntegrationTest extends MySqlTestSupport {
                 "mysql-i20-issue-key-0001", Map.of()), 409, "RESERVATION_EXCEEDED");
         assertThat(countWhere("idempotency_record", "idempotency_key = 'mysql-i20-issue-key-0001'")).isZero();
         assertThat(countWhere("stock_movement", "part_id = " + oilId)).isEqualTo(1);
+
         HttpResponse<String> issued = postJson(issuePath, issueBody, storekeeperToken,
                 "mysql-i20-issue-key-0001", Map.of("X-Trace-Id", "trace-mysql-issue-0001"));
         assertStatus(issued, 200);
@@ -1221,6 +1232,7 @@ class SparePartsMySqlIntegrationTest extends MySqlTestSupport {
 
     @TestConfiguration(proxyBeanMethods = false)
     static class TestClockConfig {
+
         @Bean
         @Primary
         MutableClock mutableClock() {

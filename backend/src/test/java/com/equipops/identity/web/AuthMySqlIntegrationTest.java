@@ -74,10 +74,12 @@ class AuthMySqlIntegrationTest extends MySqlTestSupport {
     void loginSuccessPersistsClearedCountersAndMeReadsProfile() throws Exception {
         long userId = createUser("mysql_ok", "演示维修工", "technician", "workshop_1", true);
         jdbcTemplate.update("update `user` set failed_login_count = 3 where id = ?", userId);
+
         HttpResponse<String> login = login("mysql_ok", PASSWORD);
         assertThat(login.statusCode()).isEqualTo(200);
         String token = stringValue(json(login), "access_token");
         assertThat(token).isNotBlank();
+
         Map<String, Object> row = jdbcTemplate.queryForMap(
                 "select failed_login_count, locked_until, last_login_at from `user` where id = ?", userId);
         assertThat(intValue(row, "failed_login_count")).isZero();
@@ -87,6 +89,7 @@ class AuthMySqlIntegrationTest extends MySqlTestSupport {
                 (resultSet, rowNumber) -> resultSet.getObject("last_login_at", LocalDateTime.class),
                 userId);
         assertThat(lastLoginAt.toInstant(ZoneOffset.UTC)).isEqualTo(T0);
+
         HttpResponse<String> me = get("/api/auth/me", token);
         assertThat(me.statusCode()).isEqualTo(200);
         Map<String, Object> body = json(me);
@@ -99,6 +102,7 @@ class AuthMySqlIntegrationTest extends MySqlTestSupport {
     @Test
     void loginWithoutWorkshopReturnsNullWorkshopAndTokenOmitsOptionalClaim() throws Exception {
         long userId = createUser("mysql_null_ws", "演示主管", "supervisor", null, true);
+
         HttpResponse<String> login = login("mysql_null_ws", PASSWORD);
         assertThat(login.statusCode()).isEqualTo(200);
         Map<String, Object> loginBody = json(login);
@@ -116,12 +120,14 @@ class AuthMySqlIntegrationTest extends MySqlTestSupport {
     @Test
     void failureBoundaryLockExpiryAndAuditArePersistedInMysql() throws Exception {
         long userId = createUser("mysql_lock", "锁定用户", "operator", "workshop_1", true);
+
         for (int attempt = 1; attempt <= 4; attempt++) {
             assertThat(login("mysql_lock", WRONG_PASSWORD).statusCode()).isEqualTo(401);
         }
         HttpResponse<String> fifth = login("mysql_lock", WRONG_PASSWORD);
         assertThat(fifth.statusCode()).isEqualTo(401);
         assertThat(json(fifth).get("code")).isEqualTo("AUTH_INVALID_CREDENTIALS");
+
         Map<String, Object> lockedRow = jdbcTemplate.queryForMap(
                 "select failed_login_count, locked_until from `user` where id = ?", userId);
         assertThat(intValue(lockedRow, "failed_login_count")).isEqualTo(5);
@@ -130,10 +136,12 @@ class AuthMySqlIntegrationTest extends MySqlTestSupport {
                 (resultSet, rowNumber) -> resultSet.getObject("locked_until", LocalDateTime.class),
                 userId);
         assertThat(lockedUntil.toInstant(ZoneOffset.UTC)).isEqualTo(T0.plus(Duration.ofMinutes(15)));
+
         HttpResponse<String> sixth = login("mysql_lock", PASSWORD);
         assertThat(sixth.statusCode()).isEqualTo(429);
         assertThat(sixth.headers().firstValue("Retry-After")).contains("900");
         assertThat(json(sixth).get("code")).isEqualTo("AUTH_ACCOUNT_LOCKED");
+
         List<Map<String, Object>> auditRows = jdbcTemplate.queryForList(
                 "select actor_id, actor_role, action, object_type, object_id, `before`, `after`, trace_id, ip "
                         + "from audit_log where action = 'auth.login_failed' and object_id = ? order by id",
@@ -165,6 +173,7 @@ class AuthMySqlIntegrationTest extends MySqlTestSupport {
                 .doesNotContain(WRONG_PASSWORD)
                 .doesNotContain("$2a$")
                 .doesNotContain("mysql-test-jwt-secret");
+
         clock.advance(Duration.ofMinutes(15));
         HttpResponse<String> afterExpiry = login("mysql_lock", PASSWORD);
         assertThat(afterExpiry.statusCode()).isEqualTo(200);

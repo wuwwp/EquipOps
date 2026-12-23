@@ -68,6 +68,7 @@ class CatalogHttpIntegrationTest extends HttpTestSupport {
                 "/api/fault-types",
                 "/api/users?role=technician")) {
             HttpResponse<String> response = get(path, null);
+
             assertThat(response.statusCode()).as(path).isEqualTo(401);
             Map<String, Object> body = json(response);
             assertThat(body.get("code")).isEqualTo("AUTH_INVALID_CREDENTIALS");
@@ -81,6 +82,7 @@ class CatalogHttpIntegrationTest extends HttpTestSupport {
         catalogRepository.addEquipment(equipment);
         catalogRepository.addQrToken("token-active", 10L, true);
         String operatorToken = token(1L, "operator1", Role.OPERATOR, "workshop_1");
+
         HttpResponse<String> noDowntime = get("/api/scan/token-active", operatorToken);
         assertThat(noDowntime.statusCode()).isEqualTo(200);
         Map<String, Object> noDowntimeBody = json(noDowntime);
@@ -89,10 +91,12 @@ class CatalogHttpIntegrationTest extends HttpTestSupport {
         assertEquipmentShape(map(noDowntimeBody.get("equipment")), equipment);
         assertThat(noDowntimeBody).containsEntry("active_downtime", null);
         assertThat((List<?>) noDowntimeBody.get("open_work_orders")).isEmpty();
+
         catalogRepository.addActiveDowntime(10L,
                 new ActiveDowntimeRecord(5L, T0, "设备故障停机", "active"));
         catalogRepository.addOpenWorkOrder(10L,
                 new OpenWorkOrderRecord(20L, "WO-20261217-0001", "in_progress", "overheat"));
+
         HttpResponse<String> withDowntime = get("/api/scan/token-active", operatorToken);
         assertThat(withDowntime.statusCode()).isEqualTo(200);
         Map<String, Object> withDowntimeBody = json(withDowntime);
@@ -131,6 +135,7 @@ class CatalogHttpIntegrationTest extends HttpTestSupport {
         catalogRepository.addEquipment(first);
         catalogRepository.addEquipment(second);
         catalogRepository.addEquipment(third);
+
         Map<String, String> tokens = Map.of(
                 "operator", token(1L, "operator1", Role.OPERATOR, "workshop_1"),
                 "technician", token(2L, "technician1", Role.TECHNICIAN, "workshop_1"),
@@ -149,6 +154,7 @@ class CatalogHttpIntegrationTest extends HttpTestSupport {
                     "criticality", "status", "commissioned_on", "created_at", "updated_at");
             assertThat(items.getFirst()).containsEntry("commissioned_on", null);
         }
+
         HttpResponse<String> secondPage = get("/api/equipment?page=2&size=2", tokens.get("operator"));
         assertThat(secondPage.statusCode()).isEqualTo(200);
         Map<String, Object> pageBody = json(secondPage);
@@ -171,9 +177,11 @@ class CatalogHttpIntegrationTest extends HttpTestSupport {
         EquipmentRecord equipment = equipment(7L, "CP-01-007", "7号空压机", "workshop_2");
         catalogRepository.addEquipment(equipment);
         String technicianToken = token(2L, "technician1", Role.TECHNICIAN, "workshop_1");
+
         HttpResponse<String> found = get("/api/equipment/7", technicianToken);
         assertThat(found.statusCode()).isEqualTo(200);
         assertEquipmentShape(json(found), equipment);
+
         HttpResponse<String> missing = get("/api/equipment/99999", technicianToken);
         assertTraceEnvelope(missing, assertError(missing, 404, "NOT_FOUND"));
         HttpResponse<String> zero = get("/api/equipment/0", technicianToken);
@@ -189,7 +197,9 @@ class CatalogHttpIntegrationTest extends HttpTestSupport {
         catalogRepository.addFaultType(
                 new FaultTypeRecord("noise", "异常噪声", "medium", "air_compressor"), false);
         String operatorToken = token(1L, "operator1", Role.OPERATOR, "workshop_1");
+
         HttpResponse<String> response = get("/api/fault-types", operatorToken);
+
         assertThat(response.statusCode()).isEqualTo(200);
         Map<String, Object> body = json(response);
         assertThat(body.keySet()).containsExactly("items");
@@ -237,6 +247,7 @@ class CatalogHttpIntegrationTest extends HttpTestSupport {
         String operatorToken = token(1L, "operator1", Role.OPERATOR, "workshop_1");
         String technicianToken = token(2L, "technician1", Role.TECHNICIAN, "workshop_1");
         String storekeeperToken = token(4L, "storekeeper1", Role.STOREKEEPER, null);
+
         HttpResponse<String> allowed = get("/api/users?role=technician", supervisorToken);
         assertThat(allowed.statusCode()).isEqualTo(200);
         Map<String, Object> body = json(allowed);
@@ -251,10 +262,12 @@ class CatalogHttpIntegrationTest extends HttpTestSupport {
         assertThat(items.get(1)).containsEntry("workshop", null);
         assertThat(items).noneMatch(item -> "禁用维修工".equals(item.get("display_name")));
         assertThat(items).noneMatch(item -> "操作工".equals(item.get("display_name")));
+
         for (String forbiddenToken : List.of(operatorToken, technicianToken, storekeeperToken)) {
             HttpResponse<String> forbidden = get("/api/users?role=technician", forbiddenToken);
             assertTraceEnvelope(forbidden, assertError(forbidden, 403, "FORBIDDEN"));
         }
+
         for (String path : List.of("/api/users", "/api/users?role=operator", "/api/users?role=",
                 "/api/users?role=Technician")) {
             HttpResponse<String> invalid = get(path, supervisorToken);
@@ -299,11 +312,13 @@ class CatalogHttpIntegrationTest extends HttpTestSupport {
         InMemoryCatalogRepository inMemoryCatalogRepository() {
             return new InMemoryCatalogRepository();
         }
+
         @Bean
         @Primary
         InMemoryUserRepository inMemoryUserRepository() {
             return new InMemoryUserRepository();
         }
+
         @Bean
         @Primary
         TestTransactionRunner testTransactionRunner() {

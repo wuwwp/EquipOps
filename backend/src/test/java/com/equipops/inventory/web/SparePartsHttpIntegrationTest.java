@@ -151,6 +151,7 @@ class SparePartsHttpIntegrationTest extends InMemoryHttpTestSupport {
         List<Map<String, Object>> secondPageItems = mapList(json(supervisorSecondPage).get("items"));
         assertThat(secondPageItems).hasSize(1);
         assertThat(secondPageItems.getFirst().get("part_code")).isEqualTo("SP-FILTER-001");
+
         HttpResponse<String> storekeeperList = get("/api/spare-parts", storekeeperToken);
         assertStatus(storekeeperList, 200);
         assertThat(mapList(json(storekeeperList).get("items"))).allSatisfy(item ->
@@ -171,6 +172,7 @@ class SparePartsHttpIntegrationTest extends InMemoryHttpTestSupport {
         assertStatus(emptyMovements, 200);
         assertThat(intValue(json(emptyMovements), "total")).isZero();
         assertThat((List<?>) json(emptyMovements).get("items")).isEmpty();
+
         inventoryRepository.setSparePartQuantities(filterPartId,
                 amount("1.00"), amount("0.00"), amount("0.00"), amount("0.00"), T0.plusSeconds(60));
         long movementId = inventoryRepository.insertStockMovement(filterPartId, null, null, "receive",
@@ -426,6 +428,7 @@ class SparePartsHttpIntegrationTest extends InMemoryHttpTestSupport {
         assertThat(inventoryRepository.allReservations()).isEmpty();
         assertThat(part(oilPartId).reservedQuantity()).isEqualByComparingTo("0.00");
         assertThat(auditsWithAction("spare_part.reserved")).isEmpty();
+
         HttpResponse<String> reserved = postJson(reservePath, reserveBody, technicianToken,
                 "reserve-key-0001", Map.of("X-Trace-Id", "trace-reserve-0001"));
         assertStatus(reserved, 201);
@@ -645,6 +648,7 @@ class SparePartsHttpIntegrationTest extends InMemoryHttpTestSupport {
         assertThat(auditsWithAction("spare_part.reserved")).isEmpty();
         assertThat(idempotencyStore.allRecords().stream()
                 .noneMatch(record -> "rollback-reserve-0001".equals(record.idempotencyKey()))).isTrue();
+
         // Re-sync the deliberately broken fixtures so the shared invariant check can run.
         inventoryRepository.setSparePartQuantities(filterPartId,
                 amount("1.00"), amount("0.00"), amount("0.00"), amount("0.00"), T0);
@@ -664,6 +668,7 @@ class SparePartsHttpIntegrationTest extends InMemoryHttpTestSupport {
                 "expiry-receive-0001", Map.of());
         assertStatus(replayReceive, 200);
         assertThat(replayReceive.headers().firstValue("Idempotent-Replay")).contains("true");
+
         clock.setInstant(T0.plus(IdempotencyConstants.RETENTION_DURATION).plusSeconds(1));
         storekeeperToken = token(storekeeperId, "storekeeper1", Role.STOREKEEPER, null);
         technicianToken = token(technicianId, "technician1", Role.TECHNICIAN, "workshop_1");
@@ -691,6 +696,7 @@ class SparePartsHttpIntegrationTest extends InMemoryHttpTestSupport {
                 "expiry-reserve-0001", Map.of());
         assertStatus(replayReserve, 201);
         assertThat(replayReserve.headers().firstValue("Idempotent-Replay")).contains("true");
+
         clock.setInstant(clock.instant().plus(IdempotencyConstants.RETENTION_DURATION).plusSeconds(1));
         storekeeperToken = token(storekeeperId, "storekeeper1", Role.STOREKEEPER, null);
         technicianToken = token(technicianId, "technician1", Role.TECHNICIAN, "workshop_1");
@@ -1270,6 +1276,7 @@ class SparePartsHttpIntegrationTest extends InMemoryHttpTestSupport {
         long emptyCloseOrder = seedOrder(1201L, "pending_close", technicianId, operatorId, "fault-close-empty");
         List<Long> pendingCloseOrders = List.of(emptyCloseOrder, reservedCloseOrder);
         List<Long> partIds = List.of(oilPartId, filterPartId);
+
         List<String> operations = new ArrayList<>();
         addOperations(operations, "receive", 30);
         addOperations(operations, "reserve", 50);
@@ -1281,6 +1288,7 @@ class SparePartsHttpIntegrationTest extends InMemoryHttpTestSupport {
         Collections.shuffle(operations, new Random(20261217L));
         Map<String, Integer> successes = new HashMap<>();
         operations.forEach(name -> successes.put(name, 0));
+
         for (int step = 0; step < operations.size(); step++) {
             String operation = operations.get(step);
             String keyPrefix = "random-" + operation + "-" + step;
@@ -1295,6 +1303,7 @@ class SparePartsHttpIntegrationTest extends InMemoryHttpTestSupport {
             }
             assertRandomInventoryState();
         }
+
         assertThat(successes.get("receive")).as("receive successes %s", successes).isPositive();
         assertThat(successes.get("reserve")).as("reserve successes %s", successes).isPositive();
         assertThat(successes.get("issue")).as("issue successes %s", successes).isPositive();

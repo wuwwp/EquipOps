@@ -114,6 +114,7 @@ class WorkOrderCancelLockOrderTest {
                 WORK_ORDER_ID, partTwo, new BigDecimal("1.00"), 3L, T0, T0);
         long secondReservation = inventory.insertReservation(
                 WORK_ORDER_ID, partOne, new BigDecimal("1.00"), 3L, T0, T0);
+
         InventoryService inventoryService = new InventoryService(
                 inventory, workOrders, auditRecorder, Clock.fixed(T0, ZoneOffset.UTC));
         WorkOrderCancelService service = cancelService(inventoryService, catalog, workOrders,
@@ -193,6 +194,7 @@ class WorkOrderCancelLockOrderTest {
                 new BigDecimal("5.00"), SUPERVISOR_ID, "期初库存", T0);
         inventory.insertReservation(WORK_ORDER_ID, partOne, new BigDecimal("1.00"), 3L, T0, T0);
         inventory.insertReservation(WORK_ORDER_ID, partTwo, new BigDecimal("1.00"), 3L, T0, T0);
+
         InventoryService inventoryService = new InventoryService(
                 inventory, workOrders, auditRecorder, clock);
         WorkOrderCancelService service = cancelService(inventoryService, catalog, workOrders,
@@ -270,6 +272,7 @@ class WorkOrderCancelLockOrderTest {
                 "returned", T0);
         long activeReservation = inventory.insertReservation(
                 WORK_ORDER_ID, activePart, new BigDecimal("1.00"), 3L, T0, T0);
+
         InventoryService inventoryService = new InventoryService(
                 inventory, workOrders, auditRecorder, Clock.fixed(T0, ZoneOffset.UTC));
         WorkOrderCancelService service = cancelService(inventoryService, catalog, workOrders,
