@@ -19,7 +19,6 @@ import MobileHomePage from '@/pages/mobile/MobileHomePage.vue'
 import MobileWorkOrderListPage from '@/pages/mobile/MobileWorkOrderListPage.vue'
 import MobileWorkOrderDetailPage from '@/pages/mobile/MobileWorkOrderDetailPage.vue'
 import MobileReportPage from '@/pages/mobile/MobileReportPage.vue'
-import MobileAcceptancePage from '@/pages/mobile/MobileAcceptancePage.vue'
 import ScanPage from '@/pages/ScanPage.vue'
 
 const router = createRouter({
