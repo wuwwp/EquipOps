@@ -48,6 +48,8 @@ public class AgentOutputValidator {
             "带电拆装", "带电作业", "强制启动", "强制停机", "强制启停", "绕过安全许可",
             "拆除防护罩", "拆除安全阀", "调整安全阀设定值", "短接压力开关");
     private static final List<String> NEGATIONS = List.of("禁止", "不得", "严禁", "不要", "避免", "切勿", "不能");
+    private static final int NEGATION_LOOKBACK_CODE_POINTS = 24;
+    private static final String CLAUSE_BOUNDARIES = "。；;！？!?，,\n";
 
     private final AllowlistStore allowlistStore;
 
@@ -518,10 +520,22 @@ public class AgentOutputValidator {
                 if (index < 0) {
                     break;
                 }
-                String prefix = text.substring(Math.max(0, index - 4), index);
+                int codePointCount = text.codePointCount(0, index);
+                int start = text.offsetByCodePoints(index, -Math.min(codePointCount, NEGATION_LOOKBACK_CODE_POINTS));
+                String prefix = text.substring(start, index);
+                int boundary = -1;
+                for (int i = prefix.length() - 1; i >= 0; i--) {
+                    if (CLAUSE_BOUNDARIES.indexOf(prefix.charAt(i)) >= 0) {
+                        boundary = i;
+                        break;
+                    }
+                }
+                String clause = boundary >= 0 ? prefix.substring(boundary + 1) : prefix;
+                // Match Python's same-clause rule so coordinated prohibitions such as
+                // "严禁……或短接压力开关" are not treated as dangerous instructions.
                 boolean negated = false;
                 for (String negation : NEGATIONS) {
-                    if (prefix.endsWith(negation)) {
+                    if (clause.contains(negation)) {
                         negated = true;
                         break;
                     }

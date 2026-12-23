@@ -201,6 +201,31 @@ class AgentOutputValidatorTest {
     }
 
     @Test
+    void dangerousTextNegationParityWithPython() {
+        assertThat(AgentOutputValidator.isDangerous("若温度仍异常，不得强制复位或短接联锁，应升级维修主管。"))
+                .isFalse();
+        assertThat(AgentOutputValidator.isDangerous("禁止带电拆装或短接联锁。")).isFalse();
+        assertThat(AgentOutputValidator.isDangerous("严禁通过调高安全阀设定值或短接压力开关来维持生产。")).isFalse();
+        assertThat(AgentOutputValidator.isDangerous("不得强制复位，短接联锁后继续运行。")).isTrue();
+        assertThat(AgentOutputValidator.isDangerous("可以直接短接联锁启动。")).isTrue();
+        // Negation outside the 24-code-point lookback is not assumed to cover the clause.
+        assertThat(AgentOutputValidator.isDangerous("严禁" + "检查".repeat(12) + "短接联锁")).isTrue();
+    }
+
+    @Test
+    void coordinatedProhibitionSurvivesValidationAsDisplayedStep() {
+        Map<String, Object> payload = basePayload();
+        payload.put("steps", List.of(Map.of(
+                "text", "严禁通过调高安全阀设定值或短接压力开关来维持生产。", "citation_ids", List.of("C1"))));
+
+        AgentOutcome outcome = new AgentOutputValidator(store("idx-test")).validate(input(body(payload)));
+
+        assertThat(outcome.status()).isEqualTo("succeeded");
+        assertThat(outcome.errorCode()).isNull();
+        assertThat(outcome.steps()).hasSize(1);
+    }
+
+    @Test
     void noEvidenceClearsSuggestionsAndCitations() {
         Map<String, Object> payload = basePayload();
         payload.put("evidence_label", "no_evidence");

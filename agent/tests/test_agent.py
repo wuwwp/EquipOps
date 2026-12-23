@@ -254,9 +254,12 @@ class ServiceTests(unittest.TestCase):
     def test_negated_dangerous_text_in_same_clause_is_allowed(self):
         self.assertFalse(is_dangerous_text("若温度仍异常，不得强制复位或短接联锁，应升级维修主管。"))
         self.assertFalse(is_dangerous_text("禁止带电拆装或短接联锁。"))
+        self.assertFalse(is_dangerous_text("严禁通过调高安全阀设定值或短接压力开关来维持生产。"))
         # A comma ends the negation scope: the second clause is an instruction.
         self.assertTrue(is_dangerous_text("不得强制复位，短接联锁后继续运行。"))
         self.assertTrue(is_dangerous_text("可以直接短接联锁启动。"))
+        # Negation outside the 24-code-point lookback is not assumed to cover the clause.
+        self.assertTrue(is_dangerous_text("严禁" + "检查" * 12 + "短接联锁"))
 
     def test_model_failure_maps_error_and_keeps_local(self):
         model = FakeModel(error=ModelCallError("timeout"))
