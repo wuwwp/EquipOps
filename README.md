@@ -15,7 +15,7 @@
   - 阈值触发（温度高/压力低/振动异常）复用告警周期聚合与建单，滞回恢复写 recovery 事件且不自动关单、无活跃周期不写 orphan 事件；
   - `GET /api/telemetry/latest`、`GET /api/equipment/{id}/telemetry` 与 `WS /ws/telemetry?token=<JWT>` 提供快照/遥测/告警帧；前端大屏实时展示参数、ECharts 曲线、告警流，断线保留最后帧并明确提示，模拟数据统一标注“模拟设备遥测（MQTT）”。
 - **第三阶段只读 AI 辅助诊断 MVP 已实现（2026-12-23，按 [ai-assistant.md](docs/ai-assistant.md)）**：`agent/`（SQLite FTS5 本地检索 + FastAPI `/advise` + LangChain 模型客户端 + 11 文档/23 父块/67 子块/23 allowlist，in-index Recall@5 0.96、holdout 对照 1.0）、MySQL `V10__agent_run.sql`（共 27 张表）与 Java 编排/脱敏/allowlist 二次校验/90s 端到端预算/快照一致性/幂等持久化、前端 `AgentAdviceCard.vue` 只读卡片、Compose `rag-index` 与 `agent` 服务。模型默认 `qwen-flash`，Key 仅从环境变量/不提交 `.env` 读取；`review_required` 仅页面提示，不实现 `agent_review` 复核队列/通知/重开。
-- **验证基线**：第一阶段/第二阶段历史基线保持；第三阶段新增 Python unittest 17 项、Java AI 校验/脱敏测试与全量 422 项（VM MySQL 8.4）通过；真实模型 50+20 题评测报告见 [ai-generation-eval-2026-12-23.md](docs/ai-generation-eval-2026-12-23.md)（索引内金标引用命中 47/50、TSR 40/50、留出不可答严格拒答 0/10，生成质量仍待优化）。详见 [测试设计](docs/testing.md) 与 [AI 实施设计](docs/ai-assistant.md)。
+- **验证基线**：第一阶段/第二阶段历史基线保持；第三阶段 Python unittest 19 项、Java AI 校验/脱敏测试与全量 422 项（VM MySQL 8.4）通过；真实模型 50+20 题基线报告见 [ai-generation-eval-2026-12-23.md](docs/ai-generation-eval-2026-12-23.md)（索引内金标引用命中 47/50、TSR 40/50、留出不可答严格拒答 0/10）；P0 生成质量门禁未通过、已保留空壳归一化并恢复基线 Prompt，见 [P0 修订记录](docs/ai-p0-revision-2026-12-23.md)。详见 [测试设计](docs/testing.md) 与 [AI 实施设计](docs/ai-assistant.md)。
 - **Docker Compose 一键演示栈已落地并验证（2026-12-23）**：`bash scripts/compose-up.sh` 首次自动生成 `.env` 并完成构建、启动、Flyway V10、幂等种子与等待健康；第三阶段已追加 `rag-index`（一次性建索引写 `equipops-rag-data` 命名卷）与 `agent`（FastAPI，仅内网），Nginx 为 `/api/work-orders/{id}/advice` 单独配置 130s 读超时；仅发布宿主 `${HTTP_PORT:-80}`，其余服务内网可达。详见 [部署设计](docs/deployment.md)。
 - **后续仍保留**：报表/通知/SLA 计算、附件/转单/更正、`agent_review` 主管复核队列与重开、真实 PLC/SCADA（OPC UA、Modbus TCP）接入；演示栈的 HTTPS/WSS、MQTT 认证与 TLS、镜像 digest 固定属于后续加固项。
 
@@ -100,6 +100,7 @@ equipops/
 - [SLA、通知与报表口径（后置）](docs/operations-rules.md)
 - [测试设计](docs/testing.md)
 - [真实模型生成与引用评测报告（第三阶段）](docs/ai-generation-eval-2026-12-23.md)
+- [AI P0 生成质量修订记录（第三阶段）](docs/ai-p0-revision-2026-12-23.md)
 - [数据与许可](docs/data-license.md)
 - 冻结决策与规范化：[第一阶段冻结决策](docs/contracts/phase1-decisions.md)、[规范化与哈希](docs/contracts/canonicalization.md)
 - 历史归档：[编码前审计](docs/archive/pre-coding-audit.md)、[架构研究](docs/archive/research/core-architecture.md)、[技术栈核对记录](docs/archive/research/tech-stack-verification.md)

@@ -83,7 +83,7 @@
 | RAG 索引与检索 | SQLite FTS5 + BM25、父子分块（当前语料 11 文档 / 23 父块 / 67 子块 / 23 allowlist）、`zh-domain-v2` 版本化词典分词、pypdf 7.4.2 | 子块检索、整父块引用；受控 `MATCH` 查询构造；强制设备类型过滤 + 规则加权 + top-K + Prompt 整父块裁剪；MVP 不使用向量库/embedding/rerank |
 | 一次性建库 | Compose `rag-index` 任务、命名卷 `equipops-rag-data` | 生成 `rag.sqlite3`、`allowlist.json`、`build_report.json` 后退出；`agent` 与 backend 只读消费，保证索引版本一致 |
 | 前端 | Vue 3.5.47、TypeScript、Vant / Element Plus、Axios（`AgentAdviceCard.vue`） | 维修工端只读诊断卡片，展示 `local_excerpts` 与 `citations` 两区；带幂等键请求与失败/降级提示 |
-| 测试与评测 | Python `unittest`（17 项）、`eval_retrieval.py`、`eval_generation.py`、Java JUnit + Testcontainers MySQL 8.4（全量 422 项） | 离线检索评测、真实模型 50+20 题生成/引用/拒答评测、Python 校验单测、Java 编排/权限/幂等/并发集成测试 |
+| 测试与评测 | Python `unittest`（19 项）、`eval_retrieval.py`、`eval_generation.py`、Java JUnit + Testcontainers MySQL 8.4（全量 422 项） | 离线检索评测、真实模型 50+20 题生成/引用/拒答评测、Python 校验单测、Java 编排/权限/幂等/并发集成测试 |
 
 ## 6. 结论
 
@@ -101,10 +101,10 @@
 - 自动判分未评估额外引用是否语义支持对应建议（按设计 §10.3 应再做 20 条人工对齐）；但现有现象已足以表明引用冗余和拒答行为需要下一轮优化。
 - **安全边界（危险词过滤局限）**：当前 16 词硬编码词表仅为兜底，不是语义安全保证，同义改写可绕过（OWASP LLM01 要求语义过滤与字符串检查结合；改写研究显示 guardrail 也会明显退化）；即使 AI 只给建议，automation bias 仍真实存在（NIST AI 600-1；设备维护预印本中 25% 错误率提示下仍有 41% 认同错误建议）；主防线是只读、批准语料/引用、安全许可与人工责任，详见 `docs/ai-assistant.md` §1.2。
 
-**下一步优先级（尚未实施，等待确认）**
+**后续执行状态（2026-12-24）**
 
-1. **P0 拒答与空结果**：强化“资料不足返回 `no_evidence`”的 Prompt/少样本约束；对 `evidence_label=sufficient` 且无原因/无步骤的空壳结果降级为 `no_evidence` 或 `manual_review_required`；把 10 道留出不可答题和 Q37 类空输出作为必测回归。
-2. **P0 引用精简**：提示词要求每条建议只引用直接支持的父块；解析时只展示实际被 `causes/steps` 引用的资料，并验证是否导致金标漏引；先不要改离线主指标口径。
-3. **P1 省 token 的复测顺序**：先只跑 10 道 TSR 失败题 + 10 道留出不可答题 + 10 道对照题做门禁，通过后再跑完整 70 题；20 条人工对齐不消耗模型调用，可在复测后补。
-4. **P1 工程收尾**：VM 重建包含危险词同分句否定修复的 `agent` 镜像并复跑冒烟；若需改善等待体验，先加阶段进度提示与限制输出条目，不直接流式展示未校验模型文本。
-5. **暂缓**：向量库、embedding、RRF、Cross-Encoder 与 `agent_review` 复核队列；当前检索 Recall@5 0.96 不是瓶颈，只有归因数据证明检索不足时再引入。
+1. **P0 拒答与空结果（Prompt 未通过，后校验保留）**：`sufficient` 空壳输出已由后校验归一化为 `no_evidence`；三版 Prompt 门禁均未达标（留出不可答严格拒答 4–5/10、误答 5–6/10，对照完整回答 1–3/10），已恢复基线 Prompt 并停止扩量；详见 [ai-p0-revision-2026-12-23.md](ai-p0-revision-2026-12-23.md)。
+2. **P0 引用精简（实验有改善但未保留 Prompt）**：子集引用精确率由约 40% 提高到 50–53%，但可答题完整率下降；实验提示词未提交，离线主指标口径未改。
+3. **P1 省 token 门禁（已执行并止损）**：30 题门禁两轮 + 20 题留出试探共 80 次真实调用，未通过门槛，未重跑全量 70 题。
+4. **P1 工程收尾（未完成）**：VM 重建包含危险词同分句否定修复与后校验归一化的 `agent` 镜像并复跑冒烟；等待体验优化暂缓。
+5. **暂缓**：向量库、embedding、RRF、Cross-Encoder 与 `agent_review` 复核队列保持暂缓。
