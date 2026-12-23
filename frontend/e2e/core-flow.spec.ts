@@ -182,16 +182,198 @@ test('核心闭环：报修 → 派单 → 接单 → 安全许可 → 开工 �
   }
 })
 
+test('暂停缺料明细、继续维修缺料提示、取消不退库与备件页待退库任务', async ({ browser }) => {
+  const operatorContext = await mobileContext(browser)
+  const technicianContext = await mobileContext(browser)
+  const supervisorContext = await browser.newContext({ viewport: { width: 1440, height: 900 } })
+  const storekeeperContext = await browser.newContext({ viewport: { width: 1440, height: 900 } })
+
+  const operatorPage = await operatorContext.newPage()
+  const technicianPage = await technicianContext.newPage()
+  const supervisorPage = await supervisorContext.newPage()
+  const storekeeperPage = await storekeeperContext.newPage()
+
+  const runTag = `E2E-PHASE2-${Date.now()}`
+
+  try {
+    // 1. 操作工报修 → 主管派单 → 维修工接单并提交安全确认 → 主管放行
+    await login(operatorPage, 'operator1', '/m/home')
+    await operatorPage.goto('/m/report')
+    await pickSelectOption(
+      operatorPage,
+      operatorPage.locator('.mobile-field').filter({ has: operatorPage.locator('label[for="report-equipment"]') }).locator('.el-select'),
+      'CP-01-002',
+    )
+    await pickSelectOption(
+      operatorPage,
+      operatorPage.locator('.mobile-field').filter({ has: operatorPage.locator('label[for="report-fault"]') }).locator('.el-select'),
+      '振动异常',
+    )
+    await operatorPage.locator('.mobile-field').filter({ has: operatorPage.locator('label[for="report-desc"]') }).locator('textarea').fill(`${runTag} 暂停缺料与待退库 UI 验收。`)
+    await operatorPage.getByRole('button', { name: '提交报修', exact: true }).click()
+    await operatorPage.waitForURL('**/m/work-orders/*')
+    const workOrderId = Number(operatorPage.url().split('/').pop())
+    const orderNo = (await operatorPage.locator('.detail-hero .order-no').innerText()).trim()
+
+    await login(supervisorPage, 'supervisor1', '/dashboard')
+    await supervisorPage.goto(`/work-orders/${workOrderId}`)
+    await pickSelectOption(supervisorPage, supervisorPage.locator('.inline-form .el-select').first(), '演示维修工')
+    await supervisorPage.getByRole('button', { name: '确认派单', exact: true }).click()
+    await expect(supervisorPage.locator('.title-line')).toContainText('已派单')
+
+    await login(technicianPage, 'technician1', '/m/home')
+    await technicianPage.goto(`/m/work-orders/${workOrderId}`)
+    await technicianPage.locator('.mobile-dock').getByRole('button', { name: '确认接单', exact: true }).click()
+    await confirmMessageBox(technicianPage, '确认接单')
+    const safetyRows = technicianPage.locator('.safety-row')
+    const safetyCount = await safetyRows.count()
+    expect(safetyCount).toBeGreaterThan(0)
+    for (let index = 0; index < safetyCount; index += 1) {
+      const row = safetyRows.nth(index)
+      await row.locator('.el-checkbox').click()
+      await row.locator('input.el-input__inner').fill(`${runTag} 安全确认凭证-${index + 1}`)
+    }
+    await technicianPage.locator('.mobile-dock').getByRole('button', { name: '提交安全确认', exact: true }).click()
+    await expect(technicianPage.getByText(/等待维修主管审批|安全许可已放行/).first()).toBeVisible()
+
+    await supervisorPage.reload()
+    const approvalItems = supervisorPage.locator('.approval-item')
+    const approvalCount = await approvalItems.count()
+    if (approvalCount > 0) {
+      for (let index = 0; index < approvalCount; index += 1) {
+        await approvalItems.nth(index).locator('.el-radio').filter({ hasText: '批准' }).click()
+      }
+      await supervisorPage.getByRole('button', { name: '提交安全审批', exact: true }).click()
+      await expect(supervisorPage.getByText('已放行').first()).toBeVisible()
+    }
+
+    // 2. 备件员先补足空气滤芯与空压机油库存
+    await login(storekeeperPage, 'storekeeper1', '/spare-parts')
+    const inventoryPanel = storekeeperPage.locator('.panel').filter({ hasText: '库存台账' })
+    for (const replenish of [
+      { part: '空气滤芯', quantity: '2' },
+      { part: '空压机油', quantity: '5' },
+    ]) {
+      const partRow = inventoryPanel.locator('.el-table__body tr').filter({ hasText: replenish.part }).first()
+      await partRow.getByRole('button', { name: '补货', exact: true }).click()
+      const receiveDialog = storekeeperPage.locator('.el-dialog:visible')
+      await expect(receiveDialog).toBeVisible()
+      await receiveDialog.locator('input').first().fill(replenish.quantity)
+      await receiveDialog.getByRole('button', { name: '确认入库', exact: true }).click()
+      await expect(receiveDialog).toHaveCount(0)
+    }
+
+    // 3. 维修工在已接单阶段申请两项备件预占，再暂停并填写缺料明细（空气滤芯 x1）
+    await technicianPage.reload()
+    await expect(technicianPage.locator('.reserve-form')).toBeVisible()
+    const reservePartSelect = technicianPage
+      .locator('.mobile-field')
+      .filter({ has: technicianPage.locator('label[for="reserve-part"]') })
+      .locator('.el-select')
+    const reserveQtyInput = technicianPage
+      .locator('.mobile-field')
+      .filter({ has: technicianPage.locator('label[for="reserve-qty"]') })
+      .locator('input')
+    await pickSelectOption(technicianPage, reservePartSelect, 'SP-OIL-001')
+    await reserveQtyInput.fill('1')
+    await technicianPage.getByRole('button', { name: '申请预占', exact: true }).click()
+    await expect(technicianPage.locator('.reserve-card').filter({ hasText: '空压机油' })).toBeVisible()
+    await pickSelectOption(technicianPage, reservePartSelect, 'SP-FILTER-001')
+    await reserveQtyInput.fill('1')
+    await technicianPage.getByRole('button', { name: '申请预占', exact: true }).click()
+    await expect(technicianPage.locator('.reserve-card').filter({ hasText: '空气滤芯' })).toBeVisible()
+
+    await technicianPage.locator('.mobile-dock').getByRole('button', { name: '暂停等备件', exact: true }).click()
+    const pauseDialog = technicianPage.locator('.el-dialog:visible')
+    await expect(pauseDialog).toContainText('暂停等备件')
+    await pickSelectOption(technicianPage, pauseDialog.locator('.pause-part-edit .el-select'), 'SP-FILTER-001')
+    await pauseDialog.locator('.pause-part-edit .el-input input').fill('1')
+    await pauseDialog.getByRole('button', { name: '确认暂停', exact: true }).click()
+    await expect(pauseDialog).toHaveCount(0)
+    await expect(technicianPage.locator('.detail-hero')).toContainText('暂停等备件')
+    await expect(technicianPage.locator('.pause-parts')).toContainText('SP-FILTER-001')
+    await expect(technicianPage.locator('.pause-parts')).toContainText('缺料')
+
+    // 4. 备件员只发空压机油：继续维修返回缺料明细（空气滤芯）
+    await storekeeperPage.goto(`/work-orders/${workOrderId}`)
+    const oilCard = storekeeperPage.locator('.reserve-card').filter({ hasText: '空压机油' })
+    await expect(oilCard).toBeVisible()
+    await oilCard.getByRole('button', { name: '发料', exact: true }).click()
+    const issueDialog = storekeeperPage.locator('.el-dialog:visible')
+    await expect(issueDialog).toBeVisible()
+    await issueDialog.getByRole('button', { name: '确认发料', exact: true }).click()
+    await expect(issueDialog).toHaveCount(0)
+    await expect(oilCard).toContainText('已发料')
+
+    await technicianPage.reload()
+    await technicianPage.locator('.mobile-dock').getByRole('button', { name: '继续维修', exact: true }).click()
+    await expect(technicianPage.locator('.mobile-error[role="alert"]')).toContainText('仍缺备件：SP-FILTER-001')
+
+    // 4. 备件员再发空气滤芯（不具备恢复操作时主流程只验证取消）：主管取消，已发两项不自动退库
+    await storekeeperPage.reload()
+    const filterCard = storekeeperPage.locator('.reserve-card').filter({ hasText: '空气滤芯' })
+    await expect(filterCard).toBeVisible()
+    await filterCard.getByRole('button', { name: '发料', exact: true }).click()
+    const issueFilterDialog = storekeeperPage.locator('.el-dialog:visible')
+    await expect(issueFilterDialog).toBeVisible()
+    await issueFilterDialog.getByRole('button', { name: '确认发料', exact: true }).click()
+    await expect(issueFilterDialog).toHaveCount(0)
+    await expect(filterCard).toContainText('已发料')
+
+    await supervisorPage.goto(`/work-orders/${workOrderId}`)
+    await supervisorPage.getByRole('button', { name: '取消工单', exact: true }).click()
+    const cancelDialog = supervisorPage.locator('.el-dialog:visible')
+    await expect(cancelDialog).toBeVisible()
+    await cancelDialog.locator('textarea').fill('E2E 验证取消后已发备件待退库')
+    await cancelDialog.getByRole('button', { name: '确认取消', exact: true }).click()
+    await expect(cancelDialog).toHaveCount(0)
+    await expect(supervisorPage.getByText(/工单已取消，2 项已发备件待退库/)).toBeVisible()
+    await expect(supervisorPage.locator('.title-line')).toContainText('已取消')
+
+    // 5. 备件页待退库任务列出两项待退数量，可跳转工单详情退库核销
+    await storekeeperPage.goto('/spare-parts')
+    const returnPanel = storekeeperPage.locator('.panel').filter({ hasText: '待退库任务' })
+    const taskRows = returnPanel.locator('.el-table__body tr').filter({ hasText: orderNo })
+    await expect(taskRows).toHaveCount(2)
+    await expect(taskRows.filter({ hasText: '空压机油' }).locator('td').nth(5)).toHaveText('1')
+    await expect(taskRows.filter({ hasText: '空气滤芯' }).locator('td').nth(5)).toHaveText('1')
+    await taskRows.filter({ hasText: '空压机油' }).getByRole('button', { name: '去工单处理', exact: true }).click()
+    await expect(storekeeperPage).toHaveURL(new RegExp(`/work-orders/${workOrderId}$`))
+    const oilCardAfterCancel = storekeeperPage.locator('.reserve-card').filter({ hasText: '空压机油' })
+    await oilCardAfterCancel.getByRole('button', { name: '退库', exact: true }).click()
+    const returnDialog = storekeeperPage.locator('.el-dialog:visible')
+    await expect(returnDialog).toBeVisible()
+    await returnDialog.getByRole('button', { name: '确认退库', exact: true }).click()
+    await expect(returnDialog).toHaveCount(0)
+    await expect(oilCardAfterCancel).toContainText('已退库')
+
+    await storekeeperPage.goto('/spare-parts')
+    const taskRowsAfterReturn = storekeeperPage
+      .locator('.panel')
+      .filter({ hasText: '待退库任务' })
+      .locator('.el-table__body tr')
+      .filter({ hasText: orderNo })
+    await expect(taskRowsAfterReturn).toHaveCount(1)
+    await expect(taskRowsAfterReturn.first()).toContainText('空气滤芯')
+  } finally {
+    await operatorContext.close()
+    await technicianContext.close()
+    await supervisorContext.close()
+    await storekeeperContext.close()
+  }
+})
+
 test('备件员：库存台账加载、补货入库与库存流水', async ({ browser }) => {
   const context = await browser.newContext({ viewport: { width: 1440, height: 900 } })
   const page = await context.newPage()
   try {
     await login(page, 'storekeeper1', '/spare-parts')
     await expect(page.locator('h1.page-title')).toContainText('备件管理')
-    await expect(page.locator('.el-table__body')).toContainText('空压机油')
-    await expect(page.locator('.el-table__body')).toContainText('空气滤芯')
+    const inventoryPanel = page.locator('.panel').filter({ hasText: '库存台账' })
+    await expect(inventoryPanel.locator('.el-table__body')).toContainText('空压机油')
+    await expect(inventoryPanel.locator('.el-table__body')).toContainText('空气滤芯')
 
-    const row = page.locator('.el-table__body tr').filter({ hasText: '空压机油' }).first()
+    const row = inventoryPanel.locator('.el-table__body tr').filter({ hasText: '空压机油' }).first()
     await row.getByRole('button', { name: '补货', exact: true }).click()
     const receiveDialog = page.locator('.el-dialog:visible')
     await expect(receiveDialog).toBeVisible()

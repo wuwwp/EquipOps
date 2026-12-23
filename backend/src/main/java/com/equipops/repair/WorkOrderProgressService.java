@@ -7,10 +7,12 @@ import java.time.Clock;
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
 
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
@@ -20,9 +22,13 @@ import com.equipops.catalog.CatalogRepository.EquipmentRecord;
 import com.equipops.downtime.DowntimeRepository;
 import com.equipops.downtime.EquipmentStatusRules;
 import com.equipops.inventory.InventoryRepository;
+import com.equipops.inventory.InventoryRepository.SparePartRecord;
+import com.equipops.inventory.InventoryRepository.StockMovementRecord;
+import com.equipops.inventory.StockLimits;
 import com.equipops.permit.PermitGateException;
 import com.equipops.permit.PermitRepository.PermitRecord;
 import com.equipops.permit.SafetyPermitService;
+import com.equipops.repair.RepairRepository.PausePartRecord;
 import com.equipops.repair.RepairRepository.PauseRecord;
 import com.equipops.repair.RepairRepository.RepairCycleRecord;
 import com.equipops.repair.RepairRepository.RepairRecordRecord;
@@ -61,6 +67,7 @@ public class WorkOrderProgressService {
     private static final int MAX_AUDIT_TEXT_LENGTH = 500;
     private static final int MAX_TEXT_UTF8_BYTES = 65535;
     private static final int MAX_PAUSE_NOTE_CODE_POINTS = 200;
+    private static final int MAX_PAUSE_PARTS = 20;
     private static final BigDecimal MAX_LABOR_HOURS = new BigDecimal("9999.99");
 
     private final WorkOrderRepository workOrderRepository;
@@ -204,11 +211,20 @@ public class WorkOrderProgressService {
         if (STATUS_ACCEPTED.equals(fromStatus)) {
             safetyPermitService.requireLatestReleased(workOrderId);
         }
+        Map<Long, SparePartRecord> lockedParts = lockPauseParts(request.parts());
         Instant now = currentTime();
         long issueBaselineMovementId = inventoryRepository.findLatestIssueMovementId(workOrderId);
         long pauseId = repairRepository.insertPause(
                 workOrderId, fromStatus, PAUSE_REASON_WAITING_PARTS, request.note(), now, now,
                 issueBaselineMovementId);
+        List<PausePartResult> pauseParts = new ArrayList<>();
+        for (ValidatedPausePart part : request.parts()) {
+            repairRepository.insertPausePart(pauseId, part.partId(), part.quantity(), now);
+            SparePartRecord sparePart = lockedParts.get(part.partId());
+            pauseParts.add(new PausePartResult(
+                    sparePart.id(), sparePart.partCode(), sparePart.name(),
+                    sparePart.unit(), part.quantity()));
+        }
         int updated = workOrderRepository.updatePaused(
                 workOrderId, fromStatus, PAUSE_REASON_WAITING_PARTS, request.note(), now, now);
         if (updated != 1) {
@@ -234,11 +250,22 @@ public class WorkOrderProgressService {
         after.put("pause_note", request.note());
         after.put("pause_started_at", now);
         after.put("pause_id", pauseId);
+        List<Map<String, Object>> auditParts = new ArrayList<>();
+        for (PausePartResult part : pauseParts) {
+            Map<String, Object> entry = new LinkedHashMap<>();
+            entry.put("part_id", part.partId());
+            entry.put("part_code", part.partCode());
+            entry.put("part_name", part.partName());
+            entry.put("unit", part.unit());
+            entry.put("required_quantity", part.requiredQuantity());
+            auditParts.add(entry);
+        }
+        after.put("parts", auditParts);
         auditRecorder.record(new AuditEntry(
                 actor.userId(), actor.role(),
                 "work_order.paused", "work_order", workOrderId,
                 before, after, TraceIdFilter.currentTraceId(), ip, now));
-        return new PauseResult(workOrderId, state.orderNo(), STATUS_PAUSED, now, pauseId);
+        return new PauseResult(workOrderId, state.orderNo(), STATUS_PAUSED, now, pauseId, pauseParts);
     }
 
     public ContinueResult continueRepair(long workOrderId, String rawBody, WorkOrderActor actor, String ip) {
@@ -265,11 +292,49 @@ public class WorkOrderProgressService {
                 .orElseThrow(() -> new ApiException(
                         HttpStatus.CONFLICT, "INVALID_TRANSITION",
                         "工单缺少打开的暂停区间", Map.of(), null));
-        if (inventoryRepository.findLatestIssueMovementId(workOrderId)
-                <= openPause.issueBaselineMovementId()) {
-            throw new ApiException(
-                    HttpStatus.CONFLICT, "CONTINUE_CONDITION_NOT_MET",
-                    "自本次暂停以来尚无发料记录，不能恢复维修", Map.of(), null);
+        List<PausePartRecord> pauseParts = repairRepository.findPauseParts(openPause.id());
+        List<Map<String, Object>> partsFulfilled = new ArrayList<>();
+        if (pauseParts.isEmpty()) {
+            if (inventoryRepository.findLatestIssueMovementId(workOrderId)
+                    <= openPause.issueBaselineMovementId()) {
+                throw new ApiException(
+                        HttpStatus.CONFLICT, "CONTINUE_CONDITION_NOT_MET",
+                        "自本次暂停以来尚无发料记录，不能恢复维修", Map.of(), null);
+            }
+        } else {
+            List<StockMovementRecord> movements =
+                    inventoryRepository.findMovementsByWorkOrderId(workOrderId);
+            List<Map<String, Object>> missingParts = new ArrayList<>();
+            for (PausePartRecord pausePart : pauseParts) {
+                SparePartRecord part = inventoryRepository.findSparePartById(pausePart.partId())
+                        .orElseThrow(() -> new IllegalStateException(
+                                "Pause part disappeared: part_id=" + pausePart.partId()));
+                BigDecimal issued = issuedAfterBaseline(
+                        movements, pausePart.partId(), openPause.issueBaselineMovementId());
+                Map<String, Object> fulfilled = new LinkedHashMap<>();
+                fulfilled.put("part_id", part.id());
+                fulfilled.put("part_code", part.partCode());
+                fulfilled.put("required_quantity", pausePart.requiredQuantity());
+                fulfilled.put("issued_quantity", issued);
+                partsFulfilled.add(fulfilled);
+                if (issued.compareTo(pausePart.requiredQuantity()) < 0) {
+                    Map<String, Object> missing = new LinkedHashMap<>();
+                    missing.put("part_id", part.id());
+                    missing.put("part_code", part.partCode());
+                    missing.put("required_quantity", pausePart.requiredQuantity());
+                    missing.put("issued_quantity", issued);
+                    missing.put("shortage", pausePart.requiredQuantity().subtract(issued));
+                    missingParts.add(missing);
+                }
+            }
+            if (!missingParts.isEmpty()) {
+                Map<String, Object> details = new LinkedHashMap<>();
+                details.put("pause_id", openPause.id());
+                details.put("missing_parts", missingParts);
+                throw new ApiException(
+                        HttpStatus.CONFLICT, "CONTINUE_CONDITION_NOT_MET",
+                        "暂停等待的备件尚未满足，不能恢复维修", details, null);
+            }
         }
         Instant now = currentTime();
         long durationSeconds = TimeIntervals.durationSeconds(
@@ -318,6 +383,9 @@ public class WorkOrderProgressService {
         after.put("cycle_no", cycle.cycleNo());
         after.put("pause_seconds", cycle.pauseSeconds());
         after.put("start_repair_at", now);
+        if (!pauseParts.isEmpty()) {
+            after.put("parts_fulfilled", partsFulfilled);
+        }
         auditRecorder.record(new AuditEntry(
                 actor.userId(), actor.role(),
                 "work_order.resumed", "work_order", workOrderId,
@@ -424,7 +492,69 @@ public class WorkOrderProgressService {
         if (note != null && note.codePointCount(0, note.length()) > MAX_PAUSE_NOTE_CODE_POINTS) {
             throw ApiException.badRequest("note 超过最大长度");
         }
-        return new ValidatedPause(note);
+        List<PausePartRequest> rawParts = request.parts();
+        if (rawParts == null || rawParts.isEmpty()) {
+            throw ApiException.badRequest("parts 至少包含一项缺料备件");
+        }
+        if (rawParts.size() > MAX_PAUSE_PARTS) {
+            throw ApiException.badRequest("parts 最多包含 20 项缺料备件");
+        }
+        Set<Long> seenPartIds = new HashSet<>();
+        List<ValidatedPausePart> parts = new ArrayList<>();
+        for (PausePartRequest rawPart : rawParts) {
+            Long partId = rawPart.part_id();
+            if (partId == null || partId < 1) {
+                throw ApiException.badRequest("part_id 不合法");
+            }
+            if (!seenPartIds.add(partId)) {
+                throw ApiException.badRequest("parts 中存在重复备件");
+            }
+            parts.add(new ValidatedPausePart(partId, normalizePausePartQuantity(rawPart.quantity())));
+        }
+        return new ValidatedPause(note, List.copyOf(parts));
+    }
+
+    private Map<Long, SparePartRecord> lockPauseParts(List<ValidatedPausePart> parts) {
+        List<Long> partIds = parts.stream()
+                .map(ValidatedPausePart::partId)
+                .sorted()
+                .toList();
+        Map<Long, SparePartRecord> locked = new LinkedHashMap<>();
+        for (Long partId : partIds) {
+            SparePartRecord part = inventoryRepository.lockSparePartById(partId)
+                    .orElseThrow(() -> ApiException.badRequest("备件不存在: part_id=" + partId));
+            locked.put(partId, part);
+        }
+        return locked;
+    }
+
+    private static BigDecimal normalizePausePartQuantity(BigDecimal value) {
+        if (value == null) {
+            throw ApiException.badRequest("quantity 必须为十进制字符串");
+        }
+        if (value.signum() <= 0) {
+            throw ApiException.badRequest("quantity 必须大于 0");
+        }
+        if (value.compareTo(StockLimits.MAX_QUANTITY) > 0) {
+            throw ApiException.badRequest("quantity 超出范围");
+        }
+        if (value.stripTrailingZeros().scale() > 2) {
+            throw ApiException.badRequest("quantity 最多两位小数");
+        }
+        return value.setScale(2, RoundingMode.UNNECESSARY);
+    }
+
+    private static BigDecimal issuedAfterBaseline(List<StockMovementRecord> movements, long partId,
+                                                  long baselineMovementId) {
+        BigDecimal total = new BigDecimal("0.00");
+        for (StockMovementRecord movement : movements) {
+            if (movement.partId() == partId
+                    && "issue".equals(movement.type())
+                    && movement.id() > baselineMovementId) {
+                total = total.add(movement.quantity());
+            }
+        }
+        return total.setScale(2, RoundingMode.UNNECESSARY);
     }
 
     private static void requireTechnicianOrSupervisor(WorkOrderActor actor) {
@@ -525,7 +655,16 @@ public class WorkOrderProgressService {
             String orderNo,
             String status,
             Instant updatedAt,
-            long pauseId) {
+            long pauseId,
+            List<PausePartResult> parts) {
+    }
+
+    public record PausePartResult(
+            long partId,
+            String partCode,
+            String partName,
+            String unit,
+            BigDecimal requiredQuantity) {
     }
 
     public record ContinueResult(
@@ -543,6 +682,9 @@ public class WorkOrderProgressService {
             BigDecimal laborHours) {
     }
 
-    private record ValidatedPause(String note) {
+    private record ValidatedPause(String note, List<ValidatedPausePart> parts) {
+    }
+
+    private record ValidatedPausePart(long partId, BigDecimal quantity) {
     }
 }

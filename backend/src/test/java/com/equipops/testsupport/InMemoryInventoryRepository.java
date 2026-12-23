@@ -23,6 +23,7 @@ public class InMemoryInventoryRepository implements InventoryRepository, TestTra
     private final Map<Long, ReservationRecord> reservations = new LinkedHashMap<>();
     private final List<StockMovementRecord> movements = new ArrayList<>();
     private final Map<Long, WorkOrderScopeRecord> workOrderScopes = new HashMap<>();
+    private final Map<Long, CancelledWorkOrderInfo> cancelledWorkOrders = new HashMap<>();
 
     public synchronized void clear() {
         partIds.set(1);
@@ -32,6 +33,11 @@ public class InMemoryInventoryRepository implements InventoryRepository, TestTra
         reservations.clear();
         movements.clear();
         workOrderScopes.clear();
+        cancelledWorkOrders.clear();
+    }
+
+    public synchronized void registerCancelledWorkOrder(long workOrderId, String orderNo, Instant cancelledAt) {
+        cancelledWorkOrders.put(workOrderId, new CancelledWorkOrderInfo(orderNo, cancelledAt));
     }
 
     public synchronized long addSparePart(String partCode, String name, String unit,
@@ -237,6 +243,40 @@ public class InMemoryInventoryRepository implements InventoryRepository, TestTra
     }
 
     @Override
+    public synchronized List<PendingReturnRecord> findPendingReturns(int page, int size) {
+        List<PendingReturnRecord> sorted = pendingReturns();
+        int from = Math.min(sorted.size(), (page - 1) * size);
+        int to = Math.min(sorted.size(), from + size);
+        return List.copyOf(sorted.subList(from, to));
+    }
+
+    @Override
+    public synchronized long countPendingReturns() {
+        return pendingReturns().size();
+    }
+
+    private List<PendingReturnRecord> pendingReturns() {
+        return reservations.values().stream()
+                .filter(reservation -> cancelledWorkOrders.containsKey(reservation.workOrderId()))
+                .filter(reservation -> reservation.issuedQuantity()
+                        .subtract(reservation.returnedQuantity()).signum() > 0)
+                .sorted(Comparator
+                        .comparing((ReservationRecord reservation) -> cancelledWorkOrders
+                                .get(reservation.workOrderId()).cancelledAt(),
+                                Comparator.nullsLast(Comparator.reverseOrder()))
+                        .thenComparingLong(ReservationRecord::id))
+                .map(reservation -> {
+                    CancelledWorkOrderInfo info = cancelledWorkOrders.get(reservation.workOrderId());
+                    return new PendingReturnRecord(
+                            reservation.id(), reservation.workOrderId(), info.orderNo(), info.cancelledAt(),
+                            reservation.partId(), reservation.partCode(), reservation.name(), reservation.unit(),
+                            reservation.issuedQuantity(), reservation.returnedQuantity(),
+                            reservation.issuedQuantity().subtract(reservation.returnedQuantity()));
+                })
+                .toList();
+    }
+
+    @Override
     public synchronized Optional<WorkOrderScopeRecord> findWorkOrderScope(long workOrderId) {
         return Optional.ofNullable(workOrderScopes.get(workOrderId));
     }
@@ -391,7 +431,8 @@ public class InMemoryInventoryRepository implements InventoryRepository, TestTra
         return new Snapshot(
                 partIds.get(), reservationIds.get(), movementIds.get(),
                 new LinkedHashMap<>(parts), new LinkedHashMap<>(reservations),
-                new ArrayList<>(movements), new HashMap<>(workOrderScopes));
+                new ArrayList<>(movements), new HashMap<>(workOrderScopes),
+                new HashMap<>(cancelledWorkOrders));
     }
 
     @Override
@@ -409,6 +450,11 @@ public class InMemoryInventoryRepository implements InventoryRepository, TestTra
         movements.addAll(snapshot.movements());
         workOrderScopes.clear();
         workOrderScopes.putAll(snapshot.workOrderScopes());
+        cancelledWorkOrders.clear();
+        cancelledWorkOrders.putAll(snapshot.cancelledWorkOrders());
+    }
+
+    private record CancelledWorkOrderInfo(String orderNo, Instant cancelledAt) {
     }
 
     private record Snapshot(
@@ -418,7 +464,8 @@ public class InMemoryInventoryRepository implements InventoryRepository, TestTra
             Map<Long, SparePartRecord> parts,
             Map<Long, ReservationRecord> reservations,
             List<StockMovementRecord> movements,
-            Map<Long, WorkOrderScopeRecord> workOrderScopes) {
+            Map<Long, WorkOrderScopeRecord> workOrderScopes,
+            Map<Long, CancelledWorkOrderInfo> cancelledWorkOrders) {
     }
 
     private static SparePartRecord withStock(SparePartRecord current, BigDecimal onHand,

@@ -31,9 +31,9 @@ public abstract class MySqlTestSupport extends HttpTestSupport {
     protected void cleanupBusinessRows() {
         for (String table : new String[] {
                 "acceptance_record", "stock_movement", "spare_part_reservation",
-                "repair_record", "repair_cycle", "work_order_pause", "safety_permit_check",
+                "repair_record", "repair_cycle", "work_order_pause_part", "work_order_pause", "safety_permit_check",
                 "safety_permit", "work_order_source_event", "work_order_status_history",
-                "downtime_work_order", "downtime", "equipment_event", "idempotency_record",
+                "downtime_work_order", "downtime", "equipment_event", "alarm_episode", "idempotency_record",
                 "audit_log", "work_order", "work_order_no_seq"}) {
             jdbcTemplate.update("delete from " + table);
         }

@@ -1,6 +1,10 @@
 package com.equipops.workorder.query;
 
+import java.math.BigDecimal;
+import java.math.RoundingMode;
+import java.util.ArrayList;
 import java.util.List;
+import java.util.Optional;
 import java.util.Set;
 
 import org.springframework.stereotype.Service;
@@ -9,10 +13,14 @@ import com.equipops.intake.IntakeRepository;
 import com.equipops.intake.IntakeRepository.SourceEventView;
 import com.equipops.inventory.InventoryRepository;
 import com.equipops.inventory.InventoryRepository.ReservationRecord;
+import com.equipops.inventory.InventoryRepository.SparePartRecord;
+import com.equipops.inventory.InventoryRepository.StockMovementRecord;
 import com.equipops.permit.PermitRepository;
 import com.equipops.permit.PermitRepository.PermitRecord;
 import com.equipops.repair.RepairRepository;
 import com.equipops.repair.RepairRepository.AcceptanceRecordRecord;
+import com.equipops.repair.RepairRepository.PausePartRecord;
+import com.equipops.repair.RepairRepository.PauseRecord;
 import com.equipops.repair.RepairRepository.RepairCycleRecord;
 import com.equipops.repair.RepairRepository.RepairRecordRecord;
 import com.equipops.shared.web.ApiException;
@@ -83,6 +91,7 @@ public class WorkOrderQueryService {
         List<RepairCycleDetail> repairCycles = List.of();
         List<AcceptanceRecordRecord> acceptanceRecords = List.of();
         List<ReservationRecord> reservations = List.of();
+        PauseDetail pause = null;
         switch (role) {
             case "operator" -> {
                 sourceEvents = intakeRepository.findSourceEventsByWorkOrderId(workOrderId);
@@ -100,12 +109,46 @@ public class WorkOrderQueryService {
                         .toList();
                 acceptanceRecords = repairRepository.findAcceptanceRecordsByWorkOrderId(workOrderId);
                 reservations = inventoryRepository.findReservationsByWorkOrderId(workOrderId);
+                pause = loadPauseDetail(workOrderId);
             }
             case "storekeeper" -> reservations = inventoryRepository.findReservationsByWorkOrderId(workOrderId);
             default -> throw ApiException.forbidden("无权限执行该操作");
         }
         return new WorkOrderDetailData(
-                row, sourceEvents, permits, repairCycles, acceptanceRecords, reservations);
+                row, sourceEvents, permits, repairCycles, acceptanceRecords, reservations, pause);
+    }
+
+    private PauseDetail loadPauseDetail(long workOrderId) {
+        Optional<PauseRecord> openPause = repairRepository.findOpenPause(workOrderId);
+        if (openPause.isEmpty()) {
+            return null;
+        }
+        PauseRecord pause = openPause.get();
+        List<PausePartRecord> pauseParts = repairRepository.findPauseParts(pause.id());
+        if (pauseParts.isEmpty()) {
+            return new PauseDetail(pause, List.of());
+        }
+        List<StockMovementRecord> movements = inventoryRepository.findMovementsByWorkOrderId(workOrderId);
+        List<PausePartDetail> parts = new ArrayList<>();
+        for (PausePartRecord pausePart : pauseParts) {
+            SparePartRecord part = inventoryRepository.findSparePartById(pausePart.partId())
+                    .orElseThrow(() -> new IllegalStateException(
+                            "Pause part disappeared: part_id=" + pausePart.partId()));
+            BigDecimal issued = BigDecimal.ZERO.setScale(2, RoundingMode.UNNECESSARY);
+            for (StockMovementRecord movement : movements) {
+                if (movement.partId() == pausePart.partId()
+                        && "issue".equals(movement.type())
+                        && movement.id() > pause.issueBaselineMovementId()) {
+                    issued = issued.add(movement.quantity());
+                }
+            }
+            issued = issued.setScale(2, RoundingMode.UNNECESSARY);
+            parts.add(new PausePartDetail(
+                    part.id(), part.partCode(), part.name(), part.unit(),
+                    pausePart.requiredQuantity(), issued,
+                    issued.compareTo(pausePart.requiredQuantity()) >= 0));
+        }
+        return new PauseDetail(pause, List.copyOf(parts));
     }
 
     private boolean canView(WorkOrderRow row, String role, long actorId, String workshop) {
@@ -126,12 +169,26 @@ public class WorkOrderQueryService {
     public record RepairCycleDetail(RepairCycleRecord cycle, RepairRecordRecord record) {
     }
 
+    public record PausePartDetail(
+            long partId,
+            String partCode,
+            String partName,
+            String unit,
+            BigDecimal requiredQuantity,
+            BigDecimal issuedQuantity,
+            boolean satisfied) {
+    }
+
+    public record PauseDetail(PauseRecord pause, List<PausePartDetail> parts) {
+    }
+
     public record WorkOrderDetailData(
             WorkOrderRow row,
             List<SourceEventView> sourceEvents,
             List<PermitRecord> permits,
             List<RepairCycleDetail> repairCycles,
             List<AcceptanceRecordRecord> acceptanceRecords,
-            List<ReservationRecord> reservations) {
+            List<ReservationRecord> reservations,
+            PauseDetail pause) {
     }
 }

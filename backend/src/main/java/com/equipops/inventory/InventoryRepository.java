@@ -70,6 +70,24 @@ public interface InventoryRepository {
             String workshop) {
     }
 
+    record PendingReturnRecord(
+            long reservationId,
+            long workOrderId,
+            String orderNo,
+            Instant cancelledAt,
+            long partId,
+            String partCode,
+            String partName,
+            String unit,
+            BigDecimal issuedQuantity,
+            BigDecimal returnedQuantity,
+            BigDecimal pendingReturnQuantity) {
+    }
+
+    List<PendingReturnRecord> findPendingReturns(int page, int size);
+
+    long countPendingReturns();
+
     Optional<SparePartRecord> findSparePartById(long id);
 
     Optional<SparePartRecord> lockSparePartById(long id);

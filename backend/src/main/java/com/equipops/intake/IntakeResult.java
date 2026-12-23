@@ -9,5 +9,7 @@ public record IntakeResult(
         boolean merged,
         boolean duplicate,
         String dedupReviewStatus,
-        String dedupReviewReason) {
+        String dedupReviewReason,
+        Long alarmEpisodeId,
+        boolean aggregated) {
 }

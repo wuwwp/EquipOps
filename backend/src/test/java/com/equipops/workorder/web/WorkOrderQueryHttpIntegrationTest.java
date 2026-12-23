@@ -301,7 +301,7 @@ class WorkOrderQueryHttpIntegrationTest extends InMemoryHttpTestSupport {
         Map<String, Object> body = assertJson(response, 200);
         assertThat(body.keySet()).isEqualTo(with(
                 BASIC_FULL_FIELDS, "source_events", "safety_permits", "repair_cycles",
-                "acceptance_records", "reservations"));
+                "acceptance_records", "reservations", "pause"));
         assertNoPostPhaseFields(body);
         JsonAssertions.assertFields(body,
                 "id", ORDER_RICH, "order_no", "WO-20261217-0101",
@@ -450,7 +450,7 @@ class WorkOrderQueryHttpIntegrationTest extends InMemoryHttpTestSupport {
         Map<String, Object> body = assertJson(response, 200);
         assertThat(body.keySet()).isEqualTo(with(
                 BASIC_FULL_FIELDS, "source_events", "safety_permits", "repair_cycles",
-                "acceptance_records", "reservations"));
+                "acceptance_records", "reservations", "pause"));
         assertNoPostPhaseFields(body);
 
         List<Map<String, Object>> permits = mapList(body.get("safety_permits"));

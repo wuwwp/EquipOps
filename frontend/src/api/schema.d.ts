@@ -396,6 +396,40 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/integrations/alarms/recovery": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** 接收告警恢复事件 */
+        post: operations["receiveAlarmRecovery"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/alarm-episodes": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** 告警周期列表 */
+        get: operations["listAlarmEpisodes"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/equipment/{id}/simulated-alarms": {
         parameters: {
             query?: never;
@@ -456,6 +490,23 @@ export interface paths {
         };
         /** 备件列表 */
         get: operations["listSpareParts"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/spare-parts/return-tasks": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** 待退库任务列表 */
+        get: operations["listReturnTasks"];
         put?: never;
         post?: never;
         delete?: never;
@@ -780,6 +831,51 @@ export interface components {
             duplicate: boolean;
             dedup_review_status?: components["schemas"]["DedupReviewStatus"];
             dedup_review_reason?: components["schemas"]["DedupReviewReason"] | null;
+            /** Format: int64 */
+            alarm_episode_id?: number | null;
+            /** @default false */
+            aggregated: boolean;
+        };
+        AlarmRecoveryRequest: {
+            equipment_code: string;
+            fault_type_code: string;
+            /** Format: uuid */
+            source_event_id: string;
+            occurred_at: components["schemas"]["DateTime"];
+        };
+        AlarmRecoveryResponse: {
+            equipment_code: string;
+            fault_type_code: string;
+            /** Format: int64 */
+            episode_id: number | null;
+            /** @enum {string|null} */
+            status: "active" | "recovered" | null;
+            recovered_at: components["schemas"]["DateTime"] | null;
+            recovered: boolean;
+            duplicate: boolean;
+        };
+        AlarmEpisode: {
+            /** Format: int64 */
+            id: number;
+            /** Format: int64 */
+            equipment_id: number;
+            asset_code: string;
+            fault_type_code: string;
+            fault_type_name: string;
+            /** Format: int64 */
+            work_order_id: number;
+            order_no: string;
+            /** @enum {string} */
+            status: "active" | "recovered";
+            started_at: components["schemas"]["DateTime"];
+            last_seen_at: components["schemas"]["DateTime"];
+            recovered_at: components["schemas"]["DateTime"] | null;
+            occurrence_count: number;
+            window_started_at: components["schemas"]["DateTime"];
+            window_count: number;
+        };
+        AlarmEpisodeListResponse: components["schemas"]["PageMeta"] & {
+            items: components["schemas"]["AlarmEpisode"][];
         };
         SourceEventFull: {
             /** Format: int64 */
@@ -1082,6 +1178,7 @@ export interface components {
             repair_cycles?: components["schemas"]["RepairCycle"][];
             acceptance_records?: components["schemas"]["AcceptanceRecord"][];
             reservations?: components["schemas"]["ReservationFull"][];
+            pause?: components["schemas"]["WorkOrderPause"] | null;
         };
         WorkOrderDetailOperator: components["schemas"]["WorkOrderBasicFull"] & {
             source_events?: components["schemas"]["SourceEventBrief"][];
@@ -1095,6 +1192,25 @@ export interface components {
             repair_cycles?: components["schemas"]["RepairCycle"][];
             acceptance_records?: components["schemas"]["AcceptanceRecord"][];
             reservations?: components["schemas"]["ReservationTechnician"][];
+            pause?: components["schemas"]["WorkOrderPause"] | null;
+        };
+        WorkOrderPause: {
+            /** Format: int64 */
+            pause_id: number;
+            reason: components["schemas"]["PauseReason"];
+            note: string | null;
+            started_at: components["schemas"]["DateTime"];
+            parts: components["schemas"]["WorkOrderPausePart"][];
+        };
+        WorkOrderPausePart: {
+            /** Format: int64 */
+            part_id: number;
+            part_code: string;
+            part_name: string;
+            unit: string;
+            required_quantity: components["schemas"]["DecimalString"];
+            issued_quantity: components["schemas"]["DecimalString"];
+            satisfied: boolean;
         };
         WorkOrderDetailStorekeeper: components["schemas"]["WorkOrderBasicStorekeeper"] & {
             reservations?: components["schemas"]["ReservationFull"][];
@@ -1143,6 +1259,12 @@ export interface components {
         PauseRequest: {
             reason: components["schemas"]["PauseReason"];
             note?: string | null;
+            parts: components["schemas"]["PausePartInput"][];
+        };
+        PausePartInput: {
+            /** Format: int64 */
+            part_id: number;
+            quantity: components["schemas"]["DecimalString"];
         };
         RepairRecordRequest: {
             cause: string;
@@ -1157,6 +1279,44 @@ export interface components {
         };
         CancelRequest: {
             reason: string;
+        };
+        PauseWorkOrderResponse: {
+            /** Format: int64 */
+            work_order_id: number;
+            order_no: string;
+            status: components["schemas"]["WorkOrderStatus"];
+            updated_at: components["schemas"]["DateTime"];
+            /** Format: int64 */
+            pause_id: number;
+            parts: components["schemas"]["PausePart"][];
+        };
+        PausePart: {
+            /** Format: int64 */
+            part_id: number;
+            part_code: string;
+            part_name: string;
+            unit: string;
+            required_quantity: components["schemas"]["DecimalString"];
+        };
+        CancelWorkOrderResponse: {
+            /** Format: int64 */
+            work_order_id: number;
+            order_no: string;
+            status: components["schemas"]["WorkOrderStatus"];
+            updated_at: components["schemas"]["DateTime"];
+            cancel_reason: string;
+            released_reservation_ids: number[];
+            pending_returns: components["schemas"]["CancelPendingReturn"][];
+        };
+        CancelPendingReturn: {
+            /** Format: int64 */
+            reservation_id: number;
+            /** Format: int64 */
+            part_id: number;
+            part_code: string;
+            part_name: string;
+            unit: string;
+            quantity: components["schemas"]["DecimalString"];
         };
         WorkOrderActionResult: {
             /** Format: int64 */
@@ -1214,6 +1374,25 @@ export interface components {
             items: components["schemas"]["SparePartCatalog"][];
         };
         SparePartListResponse: components["schemas"]["SparePartListFullResponse"] | components["schemas"]["SparePartListCatalogResponse"];
+        ReturnTask: {
+            /** Format: int64 */
+            reservation_id: number;
+            /** Format: int64 */
+            work_order_id: number;
+            order_no: string;
+            cancelled_at: components["schemas"]["DateTime"];
+            /** Format: int64 */
+            part_id: number;
+            part_code: string;
+            part_name: string;
+            unit: string;
+            issued_quantity: components["schemas"]["DecimalString"];
+            returned_quantity: components["schemas"]["DecimalString"];
+            pending_return_quantity: components["schemas"]["DecimalString"];
+        };
+        ReturnTaskListResponse: components["schemas"]["PageMeta"] & {
+            items: components["schemas"]["ReturnTask"][];
+        };
         StockMovementListResponse: components["schemas"]["PageMeta"] & {
             items: components["schemas"]["StockMovement"][];
         };
@@ -1925,7 +2104,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["WorkOrderActionResult"];
+                    "application/json": components["schemas"]["PauseWorkOrderResponse"];
                 };
             };
             400: components["responses"]["BadRequest"];
@@ -2145,7 +2324,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["WorkOrderActionResult"];
+                    "application/json": components["schemas"]["CancelWorkOrderResponse"];
                 };
             };
             400: components["responses"]["BadRequest"];
@@ -2198,6 +2377,71 @@ export interface operations {
             409: components["responses"]["Conflict"];
             415: components["responses"]["UnsupportedMediaType"];
             429: components["responses"]["TooManyRequests"];
+            500: components["responses"]["InternalError"];
+        };
+    };
+    receiveAlarmRecovery: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AlarmRecoveryRequest"];
+            };
+        };
+        responses: {
+            /** @description 告警恢复事件已处理 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AlarmRecoveryResponse"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            404: components["responses"]["NotFound"];
+            405: components["responses"]["MethodNotAllowed"];
+            406: components["responses"]["NotAcceptable"];
+            409: components["responses"]["Conflict"];
+            415: components["responses"]["UnsupportedMediaType"];
+            429: components["responses"]["TooManyRequests"];
+            500: components["responses"]["InternalError"];
+        };
+    };
+    listAlarmEpisodes: {
+        parameters: {
+            query?: {
+                status?: "active" | "recovered";
+                equipment_id?: number;
+                page?: components["parameters"]["Page"];
+                size?: components["parameters"]["Size"];
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 告警周期列表 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AlarmEpisodeListResponse"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            405: components["responses"]["MethodNotAllowed"];
+            406: components["responses"]["NotAcceptable"];
+            415: components["responses"]["UnsupportedMediaType"];
             500: components["responses"]["InternalError"];
         };
     };
@@ -2327,6 +2571,36 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["SparePartListResponse"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            405: components["responses"]["MethodNotAllowed"];
+            406: components["responses"]["NotAcceptable"];
+            415: components["responses"]["UnsupportedMediaType"];
+            500: components["responses"]["InternalError"];
+        };
+    };
+    listReturnTasks: {
+        parameters: {
+            query?: {
+                page?: components["parameters"]["Page"];
+                size?: components["parameters"]["Size"];
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 已取消工单的待退库任务 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ReturnTaskListResponse"];
                 };
             };
             400: components["responses"]["BadRequest"];

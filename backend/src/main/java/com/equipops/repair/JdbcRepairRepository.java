@@ -49,6 +49,13 @@ public class JdbcRepairRepository implements RepairRepository {
     private static final String SELECT_OPEN_PAUSE_FOR_UPDATE = "select " + PAUSE_COLUMNS
             + " from work_order_pause where work_order_id = ? and ended_at is null "
             + "order by id desc limit 1 for update";
+    private static final String SELECT_OPEN_PAUSE = "select " + PAUSE_COLUMNS
+            + " from work_order_pause where work_order_id = ? and ended_at is null "
+            + "order by id desc limit 1";
+    private static final String INSERT_PAUSE_PART = "insert into work_order_pause_part "
+            + "(pause_id, part_id, required_quantity, created_at) values (?, ?, ?, ?)";
+    private static final String SELECT_PAUSE_PARTS = "select id, pause_id, part_id, required_quantity, "
+            + "created_at from work_order_pause_part where pause_id = ? order by id asc";
     private static final String CLOSE_PAUSE = "update work_order_pause set ended_at = ?, "
             + "duration_seconds = ? where id = ? and ended_at is null";
     private static final String SELECT_RECORD_BY_CYCLE = "select id, work_order_id, repair_cycle_id, cause, "
@@ -205,20 +212,55 @@ public class JdbcRepairRepository implements RepairRepository {
     }
 
     @Override
-    public Optional<PauseRecord> findOpenPauseForUpdate(long workOrderId) {
-        return jdbcTemplate.query(SELECT_OPEN_PAUSE_FOR_UPDATE, (resultSet, rowNumber) ->
-                new PauseRecord(
+    public long insertPausePart(long pauseId, long partId, BigDecimal requiredQuantity, Instant createdAt) {
+        KeyHolder keyHolder = new GeneratedKeyHolder();
+        jdbcTemplate.update(connection -> {
+            PreparedStatement statement = connection.prepareStatement(
+                    INSERT_PAUSE_PART, Statement.RETURN_GENERATED_KEYS);
+            statement.setLong(1, pauseId);
+            statement.setLong(2, partId);
+            statement.setBigDecimal(3, requiredQuantity);
+            statement.setObject(4, toLocalDateTime(createdAt));
+            return statement;
+        }, keyHolder);
+        return requireKey(keyHolder, "work order pause part");
+    }
+
+    @Override
+    public List<PausePartRecord> findPauseParts(long pauseId) {
+        return jdbcTemplate.query(SELECT_PAUSE_PARTS, (resultSet, rowNumber) ->
+                new PausePartRecord(
                         resultSet.getLong("id"),
-                        resultSet.getLong("work_order_id"),
-                        resultSet.getString("paused_from_status"),
-                        resultSet.getString("reason"),
-                        resultSet.getString("note"),
-                        toInstant(resultSet.getObject("started_at", LocalDateTime.class)),
-                        toInstant(resultSet.getObject("ended_at", LocalDateTime.class)),
-                        resultSet.getObject("duration_seconds", Long.class),
-                        resultSet.getLong("issue_baseline_movement_id"),
-                        toInstant(resultSet.getObject("created_at", LocalDateTime.class))), workOrderId)
+                        resultSet.getLong("pause_id"),
+                        resultSet.getLong("part_id"),
+                        resultSet.getBigDecimal("required_quantity"),
+                        toInstant(resultSet.getObject("created_at", LocalDateTime.class))), pauseId);
+    }
+
+    @Override
+    public Optional<PauseRecord> findOpenPause(long workOrderId) {
+        return jdbcTemplate.query(SELECT_OPEN_PAUSE, this::mapPause, workOrderId)
                 .stream().findFirst();
+    }
+
+    @Override
+    public Optional<PauseRecord> findOpenPauseForUpdate(long workOrderId) {
+        return jdbcTemplate.query(SELECT_OPEN_PAUSE_FOR_UPDATE, this::mapPause, workOrderId)
+                .stream().findFirst();
+    }
+
+    private PauseRecord mapPause(java.sql.ResultSet resultSet, int rowNumber) throws java.sql.SQLException {
+        return new PauseRecord(
+                resultSet.getLong("id"),
+                resultSet.getLong("work_order_id"),
+                resultSet.getString("paused_from_status"),
+                resultSet.getString("reason"),
+                resultSet.getString("note"),
+                toInstant(resultSet.getObject("started_at", LocalDateTime.class)),
+                toInstant(resultSet.getObject("ended_at", LocalDateTime.class)),
+                resultSet.getObject("duration_seconds", Long.class),
+                resultSet.getLong("issue_baseline_movement_id"),
+                toInstant(resultSet.getObject("created_at", LocalDateTime.class)));
     }
 
     @Override

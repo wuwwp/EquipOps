@@ -83,10 +83,13 @@ class StatusHistoryClockGuardTest {
     void pauseRollsBackOnClockRollbackAndSucceedsWithZeroDurationAtSameMillisecond() {
         Fixture fixture = new Fixture("accepted", TECHNICIAN_ID, "C");
         fixture.seedPermit("RELEASE");
+        long partId = fixture.inventory.addSparePart("SP-CLOCK-001", "时钟件", "个",
+                new BigDecimal("0.00"), new BigDecimal("0.00"), "CNY", new BigDecimal("1.00"), T0, T0);
         WorkOrderActor technician = new WorkOrderActor(TECHNICIAN_ID, "technician");
         fixture.assertRollsBackThenSucceeds("accepted",
                 () -> fixture.progress.pause(WORK_ORDER_ID,
-                        "{\"reason\":\"waiting_parts\",\"note\":\"等件\"}",
+                        "{\"reason\":\"waiting_parts\",\"note\":\"等件\",\"parts\":[{\"part_id\":"
+                                + partId + ",\"quantity\":\"1.00\"}]}",
                         technician, "127.0.0.1"),
                 "paused",
                 () -> assertThat(fixture.repairs.allPauses()).isEmpty(),

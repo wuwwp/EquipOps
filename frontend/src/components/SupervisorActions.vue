@@ -210,11 +210,15 @@ async function submitCancel(): Promise<void> {
     return
   }
   try {
-    await cancelAction.run((key) =>
+    const result = await cancelAction.run((key) =>
       cancelWorkOrder(props.detail.id, { reason }, { idempotencyKey: key }),
     )
     cancelDialogOpen.value = false
-    ElMessage.success('工单已取消')
+    ElMessage.success(
+      result.pending_returns.length > 0
+        ? `工单已取消，${result.pending_returns.length} 项已发备件待退库`
+        : '工单已取消',
+    )
     emit('refreshed')
   } catch (error) {
     showActionError(error, cancelError)

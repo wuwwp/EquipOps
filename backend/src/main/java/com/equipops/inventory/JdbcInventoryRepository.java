@@ -102,6 +102,18 @@ public class JdbcInventoryRepository implements InventoryRepository {
             + "join equipment e on e.id = w.equipment_id where w.id = ?";
     private static final String COUNT_ACTIVE_RESERVATIONS = "select count(*) from spare_part_reservation "
             + "where work_order_id = ? and status in ('active', 'partially_issued')";
+    private static final String COUNT_PENDING_RETURNS = "select count(*) from spare_part_reservation r "
+            + "join work_order w on w.id = r.work_order_id "
+            + "where w.status = 'cancelled' and r.issued_quantity - r.returned_quantity > 0";
+    private static final String SELECT_PENDING_RETURNS = "select r.id as reservation_id, r.work_order_id, "
+            + "w.order_no, w.updated_at as cancelled_at, r.part_id, p.part_code, p.name as part_name, "
+            + "p.unit, r.issued_quantity, r.returned_quantity, "
+            + "r.issued_quantity - r.returned_quantity as pending_return_quantity "
+            + "from spare_part_reservation r "
+            + "join work_order w on w.id = r.work_order_id "
+            + "join spare_part p on p.id = r.part_id "
+            + "where w.status = 'cancelled' and r.issued_quantity - r.returned_quantity > 0 "
+            + "order by w.updated_at desc, r.id asc limit ? offset ?";
 
     private final JdbcTemplate jdbcTemplate;
 
@@ -322,6 +334,34 @@ public class JdbcInventoryRepository implements InventoryRepository {
     public boolean hasActiveReservationForWorkOrder(long workOrderId) {
         Integer count = jdbcTemplate.queryForObject(COUNT_ACTIVE_RESERVATIONS, Integer.class, workOrderId);
         return count != null && count > 0;
+    }
+
+    @Override
+    public List<PendingReturnRecord> findPendingReturns(int page, int size) {
+        long offset = (long) (page - 1) * size;
+        return jdbcTemplate.query(SELECT_PENDING_RETURNS, this::mapPendingReturn, size, offset);
+    }
+
+    @Override
+    public long countPendingReturns() {
+        Long count = jdbcTemplate.queryForObject(COUNT_PENDING_RETURNS, Long.class);
+        return count == null ? 0L : count;
+    }
+
+    private PendingReturnRecord mapPendingReturn(java.sql.ResultSet resultSet, int rowNumber)
+            throws java.sql.SQLException {
+        return new PendingReturnRecord(
+                resultSet.getLong("reservation_id"),
+                resultSet.getLong("work_order_id"),
+                resultSet.getString("order_no"),
+                toInstant(resultSet.getObject("cancelled_at", LocalDateTime.class)),
+                resultSet.getLong("part_id"),
+                resultSet.getString("part_code"),
+                resultSet.getString("part_name"),
+                resultSet.getString("unit"),
+                scale2(resultSet.getBigDecimal("issued_quantity")),
+                scale2(resultSet.getBigDecimal("returned_quantity")),
+                scale2(resultSet.getBigDecimal("pending_return_quantity")));
     }
 
     @Override

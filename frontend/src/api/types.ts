@@ -53,6 +53,10 @@ export type ReservationFull = SchemaMap['ReservationFull']
 export type ReservationTechnician = SchemaMap['ReservationTechnician']
 export type ReservationSummary = SchemaMap['ReservationSummary']
 export type StockMovement = SchemaMap['StockMovement']
+export type ReturnTask = SchemaMap['ReturnTask']
+export type ReturnTaskListResponse = SchemaMap['ReturnTaskListResponse']
+export type WorkOrderPause = SchemaMap['WorkOrderPause']
+export type WorkOrderPausePart = SchemaMap['WorkOrderPausePart']
 export type SparePartFull = SchemaMap['SparePartFull']
 export type SparePartCatalog = SchemaMap['SparePartCatalog']
 export type AuditLog = SchemaMap['AuditLog']
@@ -66,10 +70,13 @@ export type SafetyCheckInput = SchemaMap['SafetyCheckInput']
 export type SafetyDecisionInput = SchemaMap['SafetyDecisionInput']
 export type StartRequest = SchemaMap['StartRequest']
 export type PauseRequest = SchemaMap['PauseRequest']
+export type PausePart = SchemaMap['PausePart']
+export type PauseWorkOrderResponse = SchemaMap['PauseWorkOrderResponse']
 export type ContinueRepairRequest = SchemaMap['ContinueRepairRequest']
 export type RepairRecordRequest = SchemaMap['RepairRecordRequest']
 export type AcceptanceRequest = SchemaMap['AcceptanceRequest']
 export type CancelRequest = SchemaMap['CancelRequest']
+export type CancelWorkOrderResponse = SchemaMap['CancelWorkOrderResponse']
 export type ReceiveRequest = SchemaMap['ReceiveRequest']
 export type StockMutationResponse = SchemaMap['StockMutationResponse']
 export type ReservationCreateRequest = SchemaMap['ReservationCreateRequest']
@@ -97,6 +104,7 @@ export interface WorkOrderDetailView extends WorkOrderBasicFull {
   repair_cycles?: RepairCycle[]
   acceptance_records?: AcceptanceRecord[]
   reservations?: Array<ReservationFull | ReservationTechnician | ReservationSummary>
+  pause?: WorkOrderPause | null
 }
 
 export interface PageQuery {

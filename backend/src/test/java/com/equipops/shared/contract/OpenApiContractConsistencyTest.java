@@ -63,7 +63,7 @@ class OpenApiContractConsistencyTest {
     @Test
     void implementedApiRoutesMustBeDeclaredInContract() {
         Set<String> contractOperations = readContractOperations();
-        assertThat(contractOperations).hasSize(36);
+        assertThat(contractOperations).hasSize(39);
 
         Set<String> implementedRoutes = implementedApiRoutes();
         CheckResult result = ContractRouteChecker.compare(contractOperations, implementedRoutes);
@@ -158,7 +158,7 @@ class OpenApiContractConsistencyTest {
                 }
             }
         }
-        assertThat(requestBodyOperations).isEqualTo(18);
+        assertThat(requestBodyOperations).isEqualTo(19);
     }
 
     @Test
@@ -185,7 +185,7 @@ class OpenApiContractConsistencyTest {
                 contractJsonBodyRoutes.add(method.toUpperCase() + " " + pathEntry.getKey());
             }
         }
-        assertThat(contractJsonBodyRoutes).hasSize(18);
+        assertThat(contractJsonBodyRoutes).hasSize(19);
         assertThat(com.equipops.shared.web.ApiMediaTypeFilter.registeredJsonBodyRoutes())
                 .containsExactlyInAnyOrderElementsOf(contractJsonBodyRoutes);
     }

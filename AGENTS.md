@@ -35,3 +35,53 @@ Issue 与 spec 以 markdown 文件形式存放在本仓库 `.scratch/<feature-sl
 | 测试 | 按用例编号查 `docs/testing.md`：并发 `docs/testing.md#4. 并发测试（唯一预期）`、E2E `docs/testing.md#5. 端到端场景（固定数据）`、业务规则 `docs/testing.md#6. 业务规则测试（补充）`、门槛 `docs/testing.md#9. 总体通过标准（验收门槛，待执行）`；编码前放行门 `docs/design.md#9. 编码前放行门（v13 建立，v14 沿用）` |
 | SLA、通知、报表（后置） | `docs/operations-rules.md`；`docs/design.md#4.6 SLA、通知与报表（冻结）` |
 | AI 助手（最后做） | `docs/design.md#5. AI 助手边界`；`docs/data-license.md`；`docs/api.md#4.5 AI 助手`；`docs/testing.md#7. 故障注入（Agent/工具）与状态唯一断言` |
+
+## 项目运行记忆（本地开发与联调环境）
+
+> 记录不易变动、跨会话复用的事实；当前进度看 Context Pack 与 `docs/frontend-design.md#8.3 阶段实施记录`。本节的演示密码仅用于本地演示环境，生产/公网部署必须替换为强密码并改为不入库配置。
+
+### 实施顺序与当前阶段
+
+- 已确认顺序：先完成第一阶段前端 F0–F5，再进入第二阶段后端完善 + MQTT 模拟接入，最后第三阶段 AI 辅助诊断。
+- 第一阶段前端 F0–F5 已完成并提交；真实联调和 Playwright E2E 已通过，文档记录在 `docs/frontend-design.md` 的 `8.3 阶段实施记录`。
+- 第二阶段当前步骤只做后端三项业务修正：取消工单不自动退库改为待退库任务、暂停等备件关联缺料备件与数量并按项判定恢复、持续告警按周期聚合与恢复；MQTT/模拟器/WebSocket/大屏/报表/Compose/AI 等后续仍保留。前端已同步暂停缺料填报/展示、取消待退库提示与备件页待退库任务列表。
+
+### 本机工具路径（Windows / PowerShell）
+
+- 仓库：`D:\AIProject\EquipOps`；主分支 `main`；远端 `origin=https://github.com/wuwwp/EquipOps.git`。
+- Node/npm：`D:\nodejs\node.exe`、`D:\nodejs\npm.cmd`；运行前端命令前先 `$env:Path='D:\nodejs;' + $env:Path`。
+- Git：`D:\Git\cmd\git.exe`（直接调用完整路径）。
+- SSH：`C:\Windows\System32\OpenSSH\ssh.exe`、`scp.exe`；`~/.ssh/config` 已配 `Host user-center-vm`（`192.168.216.128`，用户 `wwp`，密钥 `~/.ssh/id_ed25519`）。
+- 本机无 Docker/MySQL；真实 MySQL 联调用 VM。
+
+### VM 真实 MySQL 与后端联调环境
+
+- VM 演示目录：`~/equipops-demo/`（由本机 `git archive HEAD backend scripts` 同步；改后端后需重新同步）。
+- MySQL 容器：`equipops-demo-mysql`，镜像 `mysql:8.4`，`127.0.0.1:3306:3306`，数据卷 `equipops-demo-mysql`，`MYSQL_ALLOW_EMPTY_PASSWORD=yes`，数据库 `equipops`，root 空密码。
+- 后端 jar：`~/equipops-demo/backend/target/equipops-backend-0.1.0-SNAPSHOT.jar`；日志 `~/equipops-demo/backend.log`；PID 文件 `~/equipops-demo/backend.pid`。
+- 构建（VM）：
+  `cd ~/equipops-demo/backend && export JAVA_HOME=/opt/jdk-21 && export PATH=/opt/jdk-21/bin:/opt/maven/bin:$PATH && mvn -B -ntp -Dmaven.repo.local=/home/wwp/.m2/equipops-repo -DskipTests package`
+- 启动后端（VM，需先确保 MySQL 已就绪并完成 Flyway 迁移）：
+  `MYSQL_HOST=127.0.0.1 MYSQL_PORT=3306 MYSQL_DATABASE=equipops MYSQL_USER=root MYSQL_PASSWORD= DEMO_PASSWORD=DemoPass123 JWT_SECRET=equipops-demo-jwt-secret-32bytes-minimum-2026 ALARM_API_KEY=equipops-demo-alarm-key AGENT_INTERNAL_TOKEN=equipops-demo-internal-token-32bytes-min nohup /opt/jdk-21/bin/java -jar target/equipops-backend-0.1.0-SNAPSHOT.jar > ~/equipops-demo/backend.log 2>&1 < /dev/null &`
+- 种子（后端首次启动完成迁移后执行；重复执行不会更新已有用户密码）：
+  `cd ~/equipops-demo/backend && export DEMO_PASSWORD=DemoPass123 MYSQL_HOST=127.0.0.1 MYSQL_DATABASE=equipops MYSQL_USER=root MYSQL_PASSWORD= && /opt/jdk-21/bin/java -Dloader.main=com.equipops.bootstrap.SeedApplication -cp target/equipops-backend-0.1.0-SNAPSHOT.jar org.springframework.boot.loader.launch.PropertiesLauncher`
+- 本机隧道：`C:\Windows\System32\OpenSSH\ssh.exe -N -L 127.0.0.1:8080:127.0.0.1:8080 user-center-vm`；健康检查 `http://127.0.0.1:8080/actuator/health`。
+- 前端入口：Vite dev server `http://127.0.0.1:5173`（`/api` 代理到 `127.0.0.1:8080`）。
+- VM 注意：从 Windows `git archive` 同步出的 `./mvnw` 是 CRLF 且无执行位，直接用 `/opt/maven/bin/mvn`；`scripts/seed` 同理。
+
+### 演示账号与登录约束
+
+- 账号：`operator1`（操作工）、`technician1`（维修工）、`supervisor1`（维修主管）、`storekeeper1`（备件员）。
+- 密码规则：文档约定由运行时环境变量 `DEMO_PASSWORD` 提供；当前本地 VM 演示密码为 `DemoPass123`。
+- 登录限流：用户名+IP 10 次/分钟；连续 5 次失败锁 15 分钟，第 6 次起 429；测试时不要反复输错密码。
+
+### 前端与验证命令
+
+- 前端目录 `D:\AIProject\EquipOps\frontend`；Vue 3 + TS + Vite + Element Plus/Vant + ECharts + Axios。
+- 常用命令（在 `frontend` 目录）：`npm run typecheck`、`npm run test`（Vitest 24 用例）、`npm run build`、`npm run test:e2e`。
+- Playwright 配置 `frontend/playwright.config.ts`；真实后端 E2E `frontend/e2e/core-flow.spec.ts`；默认使用系统 Chrome。
+- 跑真实后端 E2E 前需确保 Vite、SSH 隧道、VM 后端、MySQL 在线，并设置 `$env:E2E_DEMO_PASSWORD='DemoPass123'`。
+- 文档校验：仓库根目录运行 `D:\nodejs\node.exe tooling/context-check/check.mjs`；改 `docs/` 标题或行数后需同步 `docs/INDEX.md` 起止行。
+- 文档按需读：`docs/` 下超过 300 行的文件禁止不带 `offset`/`limit` 整篇 Read。
+- `.scratch/` 是未跟踪草稿区（含历史验收报告和求职字样材料，明确不提交）；提交时显式列路径，禁止 `git add .`。
+- 后端测试基线：392 用例（含第二阶段三项修正新增用例）；Windows 无 Docker 时 82 个 MySQL 用例跳过，真实 MySQL 8.4 全量验收在 VM 执行。后续后端改动须同步迁移、OpenAPI、权限、幂等与真实 MySQL 测试。

@@ -160,12 +160,20 @@
 - 换码：同一事务把旧 token 置 `revoked`（写 `revoked_at`）并插入新 active token、更新 `equipment.qr_token_id`；旧 token 扫码 404。
 
 #### equipment_event（设备事件 / 遥测原始内容）
-`id`、`equipment_id`、`source_type`（alarm/telemetry/manual_report）、`source_event_id`（UUID v4）、`event_type`（alarm/telemetry/report）、`occurred_at`（存 UTC；入参为带偏移 ISO-8601）、`payload`（json，原始正文：告警含温度、振动、电流、报警码、是否停机、原始故障文本等；人工报修含 description、fault_type_code、is_downtime、reporter_id）、`payload_hash`（`char(64)`，按 [API 契约](api.md) §3 规范化 JSON 的 sha256，64 位小写十六进制）、`received_at`、`created_at`。
+`id`、`equipment_id`、`alarm_episode_id`（V8，可空，关联告警周期）、`result_work_order_id`（V8，可空，该事件对应的结果工单）、`source_type`（alarm/telemetry/manual_report）、`source_event_id`（UUID v4）、`event_type`（alarm/telemetry/report/recovery）、`aggregated`（V8，0/1，周期内重复告警仅留原始事件、未逐条写来源事件时为 1）、`occurred_at`（存 UTC；入参为带偏移 ISO-8601）、`payload`（json，原始正文：告警含温度、振动、电流、报警码、是否停机、原始故障文本等；人工报修含 description、fault_type_code、is_downtime、reporter_id；恢复含 equipment_code/fault_type_code/occurred_at）、`payload_hash`（`char(64)`，按 [API 契约](api.md) §3 规范化 JSON 的 sha256，64 位小写十六进制）、`received_at`、`created_at`。
 - **事件时间窗口（冻结）**：告警 `occurred_at` 必填，人工报修缺省 `now`；入参必须带偏移（如 `+08:00`），服务端转 UTC 存储；合法窗口 `[now-24h, now+5min]`，越界返回 400 `EVENT_TIME_OUT_OF_RANGE` 且不落库（不写本表/来源事件/工单/停机）。三种受理入口在取得设备行锁以及并入已有开放工单时的 `work_order` 行锁后再确定最终 `now` 并重新校验窗口，人工报修缺省 `occurred_at` 使用最终 `now`，校验通过后才写来源事件/停机/审计（第四轮 P2-03）。`active_dedup_key` 唯一键冲突回查已有开放工单的分支在重新锁定 `work_order` 后以最终锁后时间复核窗口，并把已写入的本表 `occurred_at`（缺省时间时）/`received_at`/`created_at` 同步为该最终时间，再写来源事件、停机/关联与合并审计，保证整次受理只使用一套锁后时间（第五轮 P3-01）。
 - 唯一约束 `(source_type, source_event_id)`。
 - `source_event_id` 要求：一期模拟器与服务端生成 UUID v4；外部来源必须保证同一 `source_type` 内不复用；同 ID 不同 `payload_hash` 返回 409 `SOURCE_EVENT_CONFLICT`。
 - **人工报修落库**：`POST /api/work-orders` 每次成功创建或并入时，由服务端生成 `source_event_id`（UUID v4），在同一事务原子写入 `equipment_event`（`source_type=manual_report`、`event_type=report`、`occurred_at=请求的 occurred_at ?? 最终 now`、`payload={equipment_id, fault_type_code, description, is_downtime, reporter_id}`、`payload_hash`）与 `work_order_source_event` 及工单（新建或并入）。响应返回该 `source_event_id`。
 - Agent 读取 `payload` 时只取字段白名单（`temperature_c`、`discharge_pressure_mpa`、`vibration_mm_s`、`current_a`、`alarm_code`、`is_downtime`、`raw_fault_text`），并写审计。
+- V8 约束：`event_type` check 扩为 `alarm/telemetry/report/recovery`；`aggregated` check `in (0,1)`；`alarm_episode_id`/`result_work_order_id` 外键到 `alarm_episode(id)`/`work_order(id)`（restrict），并建 `alarm_episode_id` 索引。
+
+#### alarm_episode（持续告警周期，V8）
+`id`、`equipment_id`、`fault_type_code`、`work_order_id`（当前关联工单，持续告警重建单时更新）、`status`（active/recovered）、`active_key`（存储生成列：`status='active'` 时 `concat(equipment_id, ':', fault_type_code)`，否则 null）+ 唯一索引（同设备同故障同时最多一个活跃周期）、`started_at`、`last_seen_at`、`recovered_at`、`window_started_at`、`window_count`（当前聚合窗口内已计入事件数）、`occurrence_count`（周期累计告警次数）、`recovery_event_id`（恢复事件的 `source_event_id`，可空）、`created_at`、`updated_at`。
+- 约束：`status in ('active','recovered')`、`window_count >= 1`、`occurrence_count >= 1`；外键 `equipment_id`/`fault_type_code`/`work_order_id` 均 restrict；索引 `(equipment_id, status)`、`(work_order_id)`。
+- 首次告警建周期：`started_at=last_seen_at=window_started_at=now`、`window_count=occurrence_count=1`，写 `alarm.episode_started` 审计；周期内重复告警更新 `last_seen_at`、`occurrence_count+1`、窗口计数；窗口满（`now >= window_started_at + aggregation-window`，默认 `PT5M`）后首条告警写一条 `dedup_review_status=none` 的汇总来源事件、写 `alarm.window_aggregated` 审计并重置窗口为 `now/1`；`content_conflict` 不聚合（仍写 `pending` 来源事件与 `work_order.merged`）。
+- 原工单关闭/取消后持续告警重建工单并回写 `work_order_id`、重置窗口（`window_started_at=now, window_count=1`）；若仍存在其他开放工单则重新挂接并写来源事件与合并审计（`aggregated=false`）。
+- 恢复：`POST /api/integrations/alarms/recovery` 锁设备后锁活跃周期，命中时插入 `equipment_event(event_type='recovery', alarm_episode_id, result_work_order_id)`、更新 `status='recovered'`/`recovered_at`/`recovery_event_id`/`updated_at`、写 `alarm.recovered` 审计（actor 为空，`object_type='alarm_episode'`）；不修改 `work_order`/`equipment`/`downtime`。无活跃周期时不写审计，仅落 `alarm_episode_id=null` 的 orphan recovery 事件。相同 `source_event_id` 重放按 payload 哈希比对，相同返回 `duplicate=true` 并读取其关联周期当前状态，不同 409 `SOURCE_EVENT_CONFLICT`。
 
 ### 2.2 工单与维修
 
@@ -202,11 +210,18 @@
 
 #### work_order_pause（暂停区间）
 `id`、`work_order_id`、`paused_from_status`（accepted/in_progress）、`reason`（`waiting_parts`）、`note`（`varchar(200)`，可空；来自 `/pause` 请求的 `note`）、`issue_baseline_movement_id`（V3；暂停时该工单最大 `issue` 流水 ID，无流水为 0，历史数据回填暂停开始前最新 issue 流水 id）、`started_at`、`ended_at`、`duration_seconds`、`created_at`。
-- 每次进入暂停写一行；`/pause` 在 `work_order` 行锁内查询该工单当前最大 `issue` 流水 ID 并写入 `issue_baseline_movement_id`；正常恢复时要求该工单当前最大 `issue` 流水 ID 严格大于基线（不再用 `created_at >= started_at` 比较），否则 409 `CONTINUE_CONDITION_NOT_MET`。V4 迁移用审计证据重建历史基线：优先匹配 `audit_log(action='work_order.paused')` 的 `after.pause_id`、`audit_log(action='spare_part.issued')` 的 `after.movement_id` 并按 `audit_log.id` 顺序取暂停审计前最大 issue 流水 ID；仅在暂停审计唯一且该工单所有 issue 流水审计唯一时视为可靠；`pause_id`/`movement_id` 必须是 JSON 整数（`json_type='INTEGER'`）且在 `[1, 9223372036854775807]`，JSON null、字符串（含数字前缀如 `"1001abc"`）、浮点、负数与超范围值不参与匹配且不触发严格模式转换错误（第四轮 P2-02）；无法可靠还原的暂停保守回退为该工单当前最大 issue 流水 ID（无则 0），开放暂停必须等待新的更大 ID 发料才可恢复，不静默放行（第三轮 P1-03）。
-- 正常恢复、**取消**时都要闭合当前打开的暂停区间：补 `ended_at`（=操作时间）、`duration_seconds`，更新工单 `pause_ended_at`（=操作时间）；所有操作时间在取得行锁后读取，区间由 `TimeIntervals` 校验非负；取消仅限无任何维修周期的工单，不涉及 `repair_cycle.pause_seconds`。`/pause` 请求的 `note` 超过 200 字 → 400；保存到本表 `note`、工单 `pause_note` 并写入 `audit_log` after。
+- 每次进入暂停写一行；`/pause` 在 `work_order` 行锁内按 `part_id` 升序锁备件后写 `work_order_pause_part` 明细，并查询该工单当前最大 `issue` 流水 ID 写入 `issue_baseline_movement_id`；有明细时正常恢复要求逐项满足缺料数量（按该工单该备件 `issue` 流水 `id > 基线` 累加），无明细的历史暂停沿用“当前最大 `issue` 流水 ID 严格大于基线”（不再用 `created_at >= started_at` 比较），不满足 409 `CONTINUE_CONDITION_NOT_MET`（有明细时 details 为 `{pause_id, missing_parts:[{part_id, part_code, required_quantity, issued_quantity, shortage}]}`）。V4 迁移用审计证据重建历史基线：优先匹配 `audit_log(action='work_order.paused')` 的 `after.pause_id`、`audit_log(action='spare_part.issued')` 的 `after.movement_id` 并按 `audit_log.id` 顺序取暂停审计前最大 issue 流水 ID；仅在暂停审计唯一且该工单所有 issue 流水审计唯一时视为可靠；`pause_id`/`movement_id` 必须是 JSON 整数（`json_type='INTEGER'`）且在 `[1, 9223372036854775807]`，JSON null、字符串（含数字前缀如 `"1001abc"`）、浮点、负数与超范围值不参与匹配且不触发严格模式转换错误（第四轮 P2-02）；无法可靠还原的暂停保守回退为该工单当前最大 issue 流水 ID（无则 0），开放暂停必须等待新的更大 ID 发料才可恢复，不静默放行（第三轮 P1-03）。V7 给 `stock_movement(work_order_id, part_id, id)` 加索引支撑按工单+备件统计基线后发料。
+- 正常恢复、**取消**时都要闭合当前打开的暂停区间：补 `ended_at`（=操作时间）、`duration_seconds`，更新工单 `pause_ended_at`（=操作时间）；所有操作时间在取得行锁后读取，区间由 `TimeIntervals` 校验非负；取消仅限无任何维修周期的工单，不涉及 `repair_cycle.pause_seconds`。`/pause` 请求的 `note` 超过 200 字 → 400；保存到本表 `note`、工单 `pause_note` 并写入 `audit_log` after（含 `parts`）。
 - **取消后的快照语义（冻结）**：**不清空**工单暂停快照；`paused_from_status`/`pause_reason`/`pause_note`/`pause_started_at` 保留最近一次值，`pause_ended_at` 更新为操作时间（非空），表示最近一次暂停已闭合。当前是否处于暂停只由 `work_order.status = 'paused'` 判断；不存在“打开的暂停区间”（`work_order_pause.ended_at is null`）与 `status='paused'` 不一致的提交状态。
 - SLA 扣除和 `repair_cycle.pause_seconds` 都从这里计算。
 - 工单表上的 `paused_from_status/pause_note/pause_started_at/pause_ended_at/pause_reason` 只保留“最近一次暂停”快照（取消后仍保留，不清空）。
+
+#### work_order_pause_part（暂停缺料明细，V7）
+`id`、`pause_id`、`part_id`、`required_quantity`（`decimal(20,2)`）、`created_at`。唯一 `(pause_id, part_id)`；外键 `pause_id → work_order_pause(id)`、`part_id → spare_part(id)` 均 restrict；check `required_quantity > 0`；索引 `part_id`。
+- `/pause` 请求 `parts` 必填 1–20 项、`part_id` 不重复、每项数量 >0 且最多两位小数（单笔在应用层按 `DECIMAL(12,2)` 上限 `9999999999.99` 校验），不存在备件 400；事务内按 `part_id` 升序锁备件后写明细。
+- 暂停响应 `parts` 返回 `part_id/part_code/part_name/unit/required_quantity`；工单详情 `pause.parts` 实时计算 `issued_quantity`（该工单该备件 `issue` 流水 `id > 基线` 之和）与 `satisfied = issued_quantity >= required_quantity`，不落“已满足”列，避免与流水不一致。
+- 恢复：逐项比较明细，缺料 409 `CONTINUE_CONDITION_NOT_MET`（details `{pause_id, missing_parts[...]}`），全部满足才闭合暂停并写 `work_order.resumed` 审计，after 含 `parts_fulfilled:[{part_id, part_code, required_quantity, issued_quantity}]`。
+- 取消：当前打开暂停闭合、明细保留作历史；不开新的删除或状态字段。
 
 #### repair_cycle（维修周期，方案 B）
 `id`、`work_order_id`、`cycle_no`、`started_at`（**该周期**进入维修中的时间；返工周期为自己重新开工的时间，不是工单首次开工时间）、`ended_at`（该周期进入待验收的时间）、`pause_seconds`（累加，暂停→恢复时累加）、`is_rework`、`created_at`。唯一约束 `(work_order_id, cycle_no)`。
@@ -302,9 +317,15 @@
 - `issue`：`on_hand -= qty`，`reserved -= qty`，`issued += qty`，预占 `issued_quantity += qty`（部分发料 `partially_issued`，全部发料 `issued`）。
 - `return`：`on_hand += qty`，`returned += qty`，预占 `returned_quantity += qty`；预占全部已发料退回后状态 `returned`。
 
+#### 待退库任务（return-tasks，派生查询，不建表）
+- 取消工单不再自动生成 `return` 流水；已发未退部分继续保留在 `spare_part_reservation(issued_quantity, returned_quantity)` 与 `spare_part` 当前库存中。
+- `GET /api/spare-parts/return-tasks` 实时查询：`work_order.status='cancelled'` 且 `spare_part_reservation.issued_quantity - returned_quantity > 0`，关联 `spare_part` 输出 `reservation_id/work_order_id/order_no/cancelled_at(work_order.updated_at)/part_id/part_code/part_name/unit/issued_quantity/returned_quantity/pending_return_quantity`，按 `work_order.updated_at desc, reservation_id asc` 分页。
+- 不建独立任务表：任务与预占天然同源，备件员部分退库后剩余量自动减少，全部退回后预占变 `returned` 并自动离开列表，不存在任务状态与预占/流水双写漂移。
+- 取消响应 `pending_returns` 与取消审计 `after.pending_returns` 记录同一组未退数量快照（`reservation_id/part_id/part_code/part_name/unit/quantity`），供请求当下展示；后续进度以实时列表与预占行为准。
+
 #### 备件锁顺序与并发规则（与 [API 契约](api.md) §6 一致）
 - **条件前缀加锁顺序（唯一）**：
-  - 涉及设备/停机的路径（建单/告警处理、`/start`、`/continue-repair`、`/pause`、`/submit-acceptance`、`/acceptance` 的 passed 分支、`/cancel` 等**一切会写 `equipment.status` 或停机关联的迁移**；`/cancel` 无条件先锁设备）：`equipment → work_order（多张按 id 升序）→ spare_part（按 id 升序）→ spare_part_reservation（按 id 升序）`；
+  - 涉及设备/停机的路径（建单/告警处理、告警恢复、`/start`、`/continue-repair`、`/pause`、`/submit-acceptance`、`/acceptance` 的 passed 分支、`/cancel` 等**一切会写 `equipment.status` 或停机关联的迁移**；`/cancel` 无条件先锁设备）：`equipment → 活跃告警周期（告警路径存在时）→ work_order（多张按 id 升序）→ spare_part（按 id 升序）→ spare_part_reservation（按 id 升序）`；
   - 不涉及设备的库存路径（预占、发料、退库、释放、关单）：`work_order → spare_part（按 id 升序）→ spare_part_reservation（按 id 升序）`；
   - `receive` 只锁对应 `spare_part` 行；安全许可提交/审批及不写 `equipment`/`downtime` 的纯工单迁移只锁 `work_order` 行；
   - 需要锁预占但尚未知 `part_id` 时，先无锁读取候选预占的 `part_id` 集合，按上述顺序锁备件行后再锁预占行并复核状态；`/cancel` 选择开放预占的加锁 SQL 仅锁预占行（`... FOR UPDATE OF r`），不锁 `returned` 等不参与取消的预占所关联的 `spare_part`，且不得用预占快照覆盖备件锁标记。
@@ -316,11 +337,12 @@
   - 退库：同锁顺序并复核快照，按上节条件更新预占与备件 `returned_quantity = returned_quantity + :qty where id = :id and returned_quantity + :qty <= issued_quantity`。
   - 释放/取消释放：按条件前缀顺序（`/cancel` 先锁 `equipment`，其后 `work_order → spare_part → spare_part_reservation`），条件 `status in ('active','partially_issued')` 且剩余值一致；发料/退库/释放锁后快照变化直接 409；并发发料/释放只有一个成功，另一个 409。
   - 关单：锁工单行后仅查询是否存在 `active`/`partially_issued` 预占（仍有未发剩余预占）→ 409 `ACTIVE_RESERVATION_ON_CLOSE`；`issued`/`released` 状态中已发未退部分**视为已消耗**，关单不强制退库、也不自动退库（仍允许自愿发起退库）；预占创建/发料/释放/退库都先锁工单行，因此与关单串行。报表/界面注明“关单不自动退库，已发料视为已消耗”。
-- 恢复暂停工单：状态 `paused`、原因 `waiting_parts`、最新安全许可 `RELEASE`（并带 `expected_permit_version` 校验）、且该工单当前最大 `issue` 流水 ID 严格大于暂停记录 `issue_baseline_movement_id`；否则 409 `CONTINUE_CONDITION_NOT_MET`。
-- **取消工单的库存闭包（同一事务，覆盖全部预占状态）**：按条件前缀锁顺序加锁后，对该工单**所有**预占行（状态 ∈ `active`/`partially_issued`/`issued`/`released`，只要有剩余预占或未退发料）执行：
-  ① 若仍有剩余预占（`quantity - issued_quantity - released_quantity > 0`）：释放剩余（`part.reserved -= 剩余`、`released_quantity += 剩余`）；
-  ② 若已发料未退数量 `issued_quantity - returned_quantity > 0`（覆盖 `issued`、`released` 有已发料未退、以及释放后的 `partially_issued`/`active`）：自动生成一条 `stock_movement(type=return, quantity=未退数量)`，更新备件（`on_hand += 该数量`、`returned_quantity += 该数量`）与预占 `returned_quantity += 该数量`；
-  ③ 最终状态：若 `issued_quantity > 0` 且已全部退回 → `returned`；若 `issued_quantity = 0` → `released`。写审计。事务结束后该工单不存在 `active`/`partially_issued` 预占，也不存在未退发料。
+  - 告警受理/恢复：先锁 `equipment`，再锁活跃告警周期（`alarm_episode ... for update`，存在时），告警受理随后锁同设备同故障开放工单；恢复只更新周期与写 recovery 事件，不锁/不改工单或设备状态。
+- 恢复暂停工单：状态 `paused`、原因 `waiting_parts`、最新安全许可 `RELEASE`（并带 `expected_permit_version` 校验）、且满足本工单打开的 `work_order_pause_part` 全部数量（按该工单该备件 `issue` 流水 `id > issue_baseline_movement_id` 累加）；无明细历史暂停回退为“当前最大 `issue` 流水 ID 严格大于 `issue_baseline_movement_id`”；否则 409 `CONTINUE_CONDITION_NOT_MET`。
+- **取消工单的库存闭包（同一事务，覆盖全部预占状态）**：按条件前缀锁顺序加锁后，对该工单**所有**预占行（状态 ∈ `active`/`partially_issued`/`issued`/`released`）执行：
+  ① 若仍有剩余预占（`quantity - issued_quantity - released_quantity > 0`）：释放剩余（`part.reserved -= 剩余`、`released_quantity += 剩余`、状态 `released`），取消响应 `released_reservation_ids` 列出这些预占 id；
+  ② 已发料未退数量 `issued_quantity - returned_quantity > 0`：**不再自动生成 `return` 流水、不更新库存/预占已退数量**，而是作为 `pending_returns` 反映在取消响应与审计 after 中，并由 `GET /api/spare-parts/return-tasks` 实时列出等待备件员按实物退库；
+  ③ 最终状态：`issued_quantity = 0` 的预占为 `released`；有已发料的保持原状态（`issued`/`released`/释放后的 `partially_issued`）直到备件员退库核销，退完后为 `returned`。取消后该工单不存在 `active`/`partially_issued` 预占，但可存在已发未退待退库记录；不写 `spare_part.returned` 流水与审计。
 
 ### 2.5 停机
 
@@ -407,7 +429,7 @@
 - MySQL 开放工单唯一：`active_dedup_key` 生成列 + 唯一索引；创建工单事务中插入，重复键则查询已有开放工单并返回；并发创建按 [测试设计](testing.md) C-04/C-06。
 - 已完成/已取消不可物理删除；已完成修正用 `work_order_correction`。
 - 库存更新必须原子条件更新；所有状态变化写 `work_order_status_history`（当前行 `left_at=null`，迁移时同事务写旧行 `left_at`）与 `audit_log`（脱敏规则见 2.6）。
-- **全局加锁顺序（条件前缀，所有路径唯一）**：凡会写 `equipment.status` 或停机关联的路径（建单/告警处理、`/start`、`/continue-repair`、`/pause`、`/submit-acceptance`、`/acceptance` 的 passed 分支、`/cancel`）`equipment → work_order（多张 id 升序）→ spare_part（id 升序）→ spare_part_reservation（id 升序）`，其中 `/cancel` 无条件先锁设备（先无锁读工单取 `equipment_id`，锁设备后再锁工单并复核状态与停机关联），选择开放预占的 SQL 仅锁预占行 `FOR UPDATE OF r`；不涉及设备的库存路径 `work_order → spare_part（id 升序）→ spare_part_reservation（id 升序）`；`receive` 只锁 `spare_part`；安全许可提交/审批及不写 `equipment`/`downtime` 的纯工单迁移只锁 `work_order`。同一事务按此顺序，防止竞态和死锁；所有 `now` 在取得相关行锁后读取。
-- MySQL 唯一约束汇总：`work_order.active_dedup_key`（开放工单唯一）、`work_order_source_event(source_type, source_event_id)`、`equipment_event(source_type, source_event_id)`、`safety_permit(work_order_id, version)`、`repair_record(repair_cycle_id)`、`acceptance_record(repair_cycle_id)`、`work_order_transfer.active_pending_work_order_id`（每工单最多一条 pending 转单）、`qr_token.active_equipment_id`（每设备最多一个 active token）、`downtime.active_equipment_id`（每设备最多一条活跃停机）、`downtime_work_order(downtime_id, work_order_id)`、`downtime_work_order.active_primary_downtime_id`（每停机最多一条 primary）、`idempotency_record(actor_id, endpoint, idempotency_key)`、`notification.dedup_key`、`spare_part.part_code`、`user.username`、`workshop.code`、`equipment_type.code`（固定规范值 `air_compressor`）、`fault_type.code`（`work_order.fault_type_code` FK 引用）、`work_order_no_seq.biz_date`、`work_order.order_no`。
-- **幂等**：除 `POST /api/auth/login`、`POST /api/integrations/alarms`（以 `(source_type, source_event_id)` 天然幂等）、通知标记已读（天然幂等）外，**所有业务写接口**（POST/PUT/PATCH/DELETE）一律要求 `Idempotency-Key` 请求头，缺头返回 400 `IDEMPOTENCY_KEY_REQUIRED`。清单见 [API 契约](api.md) 第 3 节。
+- **全局加锁顺序（条件前缀，所有路径唯一）**：凡会写 `equipment.status` 或停机关联的路径（建单/告警处理、告警恢复、`/start`、`/continue-repair`、`/pause`、`/submit-acceptance`、`/acceptance` 的 passed 分支、`/cancel`）`equipment → 活跃告警周期（告警路径存在时）→ work_order（多张 id 升序）→ spare_part（id 升序）→ spare_part_reservation（id 升序）`，其中 `/cancel` 无条件先锁设备（先无锁读工单取 `equipment_id`，锁设备后再锁工单并复核状态与停机关联），选择开放预占的 SQL 仅锁预占行 `FOR UPDATE OF r`；不涉及设备的库存路径 `work_order → spare_part（id 升序）→ spare_part_reservation（id 升序）`；`receive` 只锁 `spare_part`；安全许可提交/审批及不写 `equipment`/`downtime` 的纯工单迁移只锁 `work_order`。同一事务按此顺序，防止竞态和死锁；所有 `now` 在取得相关行锁后读取。
+- MySQL 唯一约束汇总：`work_order.active_dedup_key`（开放工单唯一）、`work_order_source_event(source_type, source_event_id)`、`equipment_event(source_type, source_event_id)`、`alarm_episode.active_key`（同设备同故障最多一个 active 周期）、`work_order_pause_part(pause_id, part_id)`、`safety_permit(work_order_id, version)`、`repair_record(repair_cycle_id)`、`acceptance_record(repair_cycle_id)`、`work_order_transfer.active_pending_work_order_id`（每工单最多一条 pending 转单）、`qr_token.active_equipment_id`（每设备最多一个 active token）、`downtime.active_equipment_id`（每设备最多一条活跃停机）、`downtime_work_order(downtime_id, work_order_id)`、`downtime_work_order.active_primary_downtime_id`（每停机最多一条 primary）、`idempotency_record(actor_id, endpoint, idempotency_key)`、`notification.dedup_key`、`spare_part.part_code`、`user.username`、`workshop.code`、`equipment_type.code`（固定规范值 `air_compressor`）、`fault_type.code`（`work_order.fault_type_code` FK 引用）、`work_order_no_seq.biz_date`、`work_order.order_no`。
+- **幂等**：除 `POST /api/auth/login`、`POST /api/integrations/alarms` 与 `POST /api/integrations/alarms/recovery`（以 `(source_type, source_event_id)` 天然幂等）、通知标记已读（天然幂等）外，**所有业务写接口**（POST/PUT/PATCH/DELETE）一律要求 `Idempotency-Key` 请求头，缺头返回 400 `IDEMPOTENCY_KEY_REQUIRED`。清单见 [API 契约](api.md) 第 3 节。
 - 安全许可的提交/审批除幂等外还必须带 `expected_version` 做版本校验，不一致返回 409 `PERMIT_VERSION_CONFLICT`；`/start`、`/continue-repair` 必须带 `expected_permit_version`。

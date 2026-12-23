@@ -40,7 +40,7 @@ import StatusPill from '@/components/StatusPill.vue'
 import WorkOrderTimeline from '@/components/WorkOrderTimeline.vue'
 import { useIdempotentAction } from '@/composables/useIdempotentAction'
 import { useAuthStore } from '@/stores/auth'
-import { formatDateTime, formatQuantity, isDecimalString } from '@/utils/format'
+import { decimalToCents, formatDateTime, formatQuantity, isDecimalString } from '@/utils/format'
 import {
   BLOCKING_CHECK_CODES,
   PERMIT_CHECK_LABELS,
@@ -288,6 +288,7 @@ async function loadParts(): Promise<void> {
 
 const pauseDialogOpen = ref(false)
 const pauseNote = ref('')
+const pauseParts = ref<Array<{ part_id?: number; quantity: string }>>([])
 const pauseDialogError = ref('')
 
 const acceptanceDialogOpen = ref(false)
@@ -296,7 +297,7 @@ const acceptanceComment = ref('')
 const acceptanceReworkReason = ref('')
 const acceptanceError = ref('')
 
-watch(pauseNote, () => pauseAction.resetKey())
+watch([pauseNote, pauseParts], () => pauseAction.resetKey(), { deep: true })
 watch([acceptanceComment, acceptanceReworkReason, acceptanceResult], () => acceptanceAction.resetKey())
 
 const canOperatorAcceptance = computed(() => isOperator.value && status.value === 'pending_acceptance')
@@ -320,14 +321,28 @@ const hasDock = computed(() => {
 function setError(error: unknown): void {
   const apiError = normalizeApiError(error)
   let message = apiError.message
-  if (apiError.traceId) message += `（追踪号 ${apiError.traceId}）`
+  if (apiError.code === 'CONTINUE_CONDITION_NOT_MET') {
+    const details = apiError.details as
+      | { missing_parts?: Array<{ part_code?: string; required_quantity?: string; issued_quantity?: string; shortage?: string }> }
+      | undefined
+    const missing = details?.missing_parts ?? []
+    if (missing.length > 0) {
+      message = `仍缺备件：${missing
+        .map((item) =>
+          `${item.part_code ?? '未知备件'} 需 ${formatQuantity(item.required_quantity ?? '0')}、已发 ${formatQuantity(item.issued_quantity ?? '0')}（缺 ${formatQuantity(item.shortage ?? '0')}）`,
+        )
+        .join('；')}`
+    }
+  } else if (apiError.traceId) {
+    message += `（追踪号 ${apiError.traceId}）`
+  }
   const staleCodes = [
     'INVALID_TRANSITION',
     'PERMIT_VERSION_CONFLICT',
     'CONTINUE_CONDITION_NOT_MET',
     'SAFETY_PERMIT_NOT_RELEASED',
   ]
-  if (apiError.code && staleCodes.includes(apiError.code)) {
+  if (apiError.code && staleCodes.includes(apiError.code) && !message.startsWith('仍缺备件：')) {
     message += '；请刷新工单获取最新状态后重试'
   }
   actionError.value = message
@@ -435,9 +450,21 @@ async function start(): Promise<void> {
 
 function openPauseDialog(): void {
   pauseNote.value = ''
+  pauseParts.value = [{ part_id: undefined, quantity: '' }]
   pauseDialogError.value = ''
   pauseAction.resetKey()
   pauseDialogOpen.value = true
+  if (partOptions.value.length === 0 && !partsLoading.value) void loadParts()
+}
+
+function addPausePartRow(): void {
+  if (pauseParts.value.length >= 20) return
+  pauseParts.value.push({ part_id: undefined, quantity: '' })
+}
+
+function removePausePartRow(index: number): void {
+  if (pauseParts.value.length <= 1) return
+  pauseParts.value.splice(index, 1)
 }
 
 async function submitPause(): Promise<void> {
@@ -448,11 +475,39 @@ async function submitPause(): Promise<void> {
     pauseDialogError.value = '备注不能超过 200 字'
     return
   }
+  const rows = pauseParts.value
+  if (rows.length < 1 || rows.length > 20) {
+    pauseDialogError.value = '缺料备件需填写 1–20 项'
+    return
+  }
+  const seen = new Set<number>()
+  const parts: Array<{ part_id: number; quantity: string }> = []
+  for (const row of rows) {
+    if (!row.part_id) {
+      pauseDialogError.value = '请选择每一项缺料备件'
+      return
+    }
+    if (seen.has(row.part_id)) {
+      pauseDialogError.value = '同一备件不能重复填写'
+      return
+    }
+    seen.add(row.part_id)
+    const quantity = row.quantity.trim()
+    if (!isDecimalString(quantity)) {
+      pauseDialogError.value = '缺料数量必须为大于 0 的数字（最多两位小数）'
+      return
+    }
+    if (decimalToCents(quantity) > 999999999999n) {
+      pauseDialogError.value = '单项缺料数量不能超过 9999999999.99'
+      return
+    }
+    parts.push({ part_id: row.part_id, quantity })
+  }
   try {
     await pauseAction.run((key) =>
       pauseWorkOrder(
         workOrderId.value,
-        { reason: 'waiting_parts', note: note || null },
+        { reason: 'waiting_parts', note: note || null, parts },
         { idempotencyKey: key },
       ),
     )
@@ -825,9 +880,19 @@ watch(workOrderId, async () => {
           <div v-else-if="detail.status === 'paused'" class="guide-inline wait">
             <strong>暂停等备件中</strong>
             <span>
-              恢复维修需要同时满足：安全许可最新版本为已放行，且本次暂停后已有备件发料记录。
-              请等待备件员发料后再点击底部「继续维修」。
+              恢复维修需要同时满足：安全许可最新版本为已放行，且本次暂停缺少的备件均已足量发料。
+              请等待备件员按缺料明细发料后再点击底部「继续维修」。
             </span>
+            <div v-if="detail.pause?.parts?.length" class="pause-parts">
+              <div v-for="part in detail.pause.parts" :key="part.part_id" class="pause-part-row">
+                <span>{{ part.part_code }} · {{ part.part_name }}</span>
+                <span class="mono-num">
+                  需 {{ formatQuantity(part.required_quantity) }} {{ part.unit }}，已发
+                  {{ formatQuantity(part.issued_quantity) }} {{ part.unit }}
+                </span>
+                <StatusPill :label="part.satisfied ? '已满足' : '缺料'" :tone="part.satisfied ? 'success' : 'warning'" />
+              </div>
+            </div>
           </div>
 
           <div :class="{ 'record-history-gap': detail.status === 'in_progress' || detail.status === 'paused' }">
@@ -1001,8 +1066,58 @@ watch(workOrderId, async () => {
 
     <el-dialog v-model="pauseDialogOpen" title="暂停等备件" width="92%">
       <p class="mobile-hint" style="margin-bottom: 10px">
-        暂停原因固定为「等待备件」。恢复维修前需有备件员的新发料记录。
+        暂停原因固定为「等待备件」。请选择本次缺少的备件并填写数量（至少 1 项、最多 20 项，同一备件不可重复）；
+        备件员逐项足量发料后才能恢复维修。
       </p>
+      <div class="mobile-field">
+        <label>缺料备件与数量</label>
+        <div v-if="partsError" class="mobile-error" style="margin-bottom: 8px">
+          {{ partsError }}
+          <el-button text type="primary" @click="loadParts">重试</el-button>
+        </div>
+        <div v-for="(row, index) in pauseParts" :key="index" class="pause-part-edit">
+          <el-select
+            v-model="row.part_id"
+            size="large"
+            filterable
+            :loading="partsLoading"
+            placeholder="选择缺料备件"
+            :disabled="pauseAction.pending.value"
+          >
+            <el-option
+              v-for="part in partOptions"
+              :key="part.id"
+              :label="`${part.part_code} · ${part.name}（${part.unit}）`"
+              :value="part.id"
+            />
+          </el-select>
+          <el-input
+            v-model="row.quantity"
+            size="large"
+            inputmode="decimal"
+            placeholder="数量"
+            :disabled="pauseAction.pending.value"
+          />
+          <el-button
+            v-if="pauseParts.length > 1"
+            text
+            type="danger"
+            :disabled="pauseAction.pending.value"
+            @click="removePausePartRow(index)"
+          >
+            移除
+          </el-button>
+        </div>
+        <el-button
+          v-if="pauseParts.length < 20"
+          text
+          type="primary"
+          :disabled="pauseAction.pending.value"
+          @click="addPausePartRow"
+        >
+          + 添加缺料备件
+        </el-button>
+      </div>
       <el-input
         v-model="pauseNote"
         type="textarea"
@@ -1245,5 +1360,36 @@ watch(workOrderId, async () => {
   width: 100%;
   margin-left: 0;
   margin-top: 2px;
+}
+
+.pause-parts {
+  display: grid;
+  gap: 6px;
+  margin-top: 8px;
+  padding-top: 8px;
+  border-top: 1px dashed rgba(183, 121, 31, 0.35);
+}
+
+.pause-part-row {
+  display: grid;
+  gap: 2px;
+  font-size: 12px;
+}
+
+.pause-part-edit {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 8px;
+}
+
+.pause-part-edit .el-select {
+  flex: 1.4;
+  min-width: 0;
+}
+
+.pause-part-edit .el-input {
+  flex: 1;
+  min-width: 0;
 }
 </style>

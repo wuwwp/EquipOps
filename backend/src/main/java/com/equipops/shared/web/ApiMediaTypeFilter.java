@@ -73,6 +73,7 @@ public class ApiMediaTypeFilter extends OncePerRequestFilter {
             route("POST", "/api/work-orders/{id}/cancel"),
             route("POST", "/api/work-orders/{id}/reservations"),
             route("POST", "/api/integrations/alarms"),
+            route("POST", "/api/integrations/alarms/recovery"),
             route("POST", "/api/equipment/{id}/simulated-alarms"),
             route("POST", "/api/source-events/{event_row_id}/dedup-review"),
             route("POST", "/api/spare-parts/{id}/receive"),

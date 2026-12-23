@@ -5,6 +5,7 @@ import type {
   AuditLogListResponse,
   AuditLogQuery,
   CancelRequest,
+  CancelWorkOrderResponse,
   ContinueRepairRequest,
   CreateWorkOrderRequest,
   DedupReviewRequest,
@@ -18,12 +19,14 @@ import type {
   LoginResponse,
   PageQuery,
   PauseRequest,
+  PauseWorkOrderResponse,
   ReceiveRequest,
   RepairRecordRequest,
   ReservationCreateRequest,
   ReservationListResponse,
   ReservationMutationResponse,
   ReservationTechnician,
+  ReturnTaskListResponse,
   ReturnRequest,
   SafetyConfirmationRequest,
   SafetyPermitResponse,
@@ -187,8 +190,8 @@ export async function pauseWorkOrder(
   id: number,
   payload: PauseRequest,
   options?: IdempotencyOptions,
-): Promise<WorkOrderActionResult> {
-  const { data } = await http.post<WorkOrderActionResult>(`/api/work-orders/${id}/pause`, payload, {
+): Promise<PauseWorkOrderResponse> {
+  const { data } = await http.post<PauseWorkOrderResponse>(`/api/work-orders/${id}/pause`, payload, {
     headers: idemHeaders(options),
   })
   return data
@@ -261,8 +264,8 @@ export async function cancelWorkOrder(
   id: number,
   payload: CancelRequest,
   options?: IdempotencyOptions,
-): Promise<WorkOrderActionResult> {
-  const { data } = await http.post<WorkOrderActionResult>(`/api/work-orders/${id}/cancel`, payload, {
+): Promise<CancelWorkOrderResponse> {
+  const { data } = await http.post<CancelWorkOrderResponse>(`/api/work-orders/${id}/cancel`, payload, {
     headers: idemHeaders(options),
   })
   return data
@@ -305,6 +308,13 @@ export async function reviewDedupSourceEvent(
 
 export async function listSpareParts(params: PageQuery = {}): Promise<SparePartListResponse> {
   const { data } = await http.get<SparePartListResponse>('/api/spare-parts', {
+    params: compactParams(params),
+  })
+  return data
+}
+
+export async function listReturnTasks(params: PageQuery = {}): Promise<ReturnTaskListResponse> {
+  const { data } = await http.get<ReturnTaskListResponse>('/api/spare-parts/return-tasks', {
     params: compactParams(params),
   })
   return data

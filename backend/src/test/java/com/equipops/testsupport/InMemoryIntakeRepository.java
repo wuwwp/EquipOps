@@ -9,6 +9,7 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.concurrent.atomic.AtomicLong;
 
+import com.equipops.intake.DuplicateAlarmEpisodeException;
 import com.equipops.intake.DuplicateSourceEventException;
 import com.equipops.intake.IntakeRepository;
 
@@ -22,18 +23,22 @@ public class InMemoryIntakeRepository implements IntakeRepository, TestTransacti
 
     private final AtomicLong eventIds = new AtomicLong(1);
     private final AtomicLong sourceIds = new AtomicLong(1);
+    private final AtomicLong episodeIds = new AtomicLong(1);
     private final Map<String, StoredEquipmentEvent> eventsBySource = new LinkedHashMap<>();
     private final Map<Long, StoredEquipmentEvent> eventsById = new LinkedHashMap<>();
     private final Map<String, StoredSourceEvent> sourceEventsBySource = new LinkedHashMap<>();
     private final Map<Long, StoredSourceEvent> sourceEventsById = new LinkedHashMap<>();
+    private final Map<Long, AlarmEpisodeRecord> episodes = new LinkedHashMap<>();
 
     public synchronized void clear() {
         eventIds.set(1);
         sourceIds.set(1);
+        episodeIds.set(1);
         eventsBySource.clear();
         eventsById.clear();
         sourceEventsBySource.clear();
         sourceEventsById.clear();
+        episodes.clear();
     }
 
     @Override
@@ -60,7 +65,8 @@ public class InMemoryIntakeRepository implements IntakeRepository, TestTransacti
         NewEquipmentEvent updated = new NewEquipmentEvent(
                 current.equipmentId(), current.sourceType(), current.sourceEventId(),
                 current.eventType(), occurredAt, current.payloadJson(), current.payloadHash(),
-                receivedAt, createdAt);
+                receivedAt, createdAt, current.alarmEpisodeId(), current.resultWorkOrderId(),
+                current.aggregated());
         StoredEquipmentEvent updatedStored = new StoredEquipmentEvent(stored.id(), updated);
         eventsById.put(equipmentEventId, updatedStored);
         eventsBySource.put(updated.sourceType() + ":" + updated.sourceEventId(), updatedStored);
@@ -72,7 +78,123 @@ public class InMemoryIntakeRepository implements IntakeRepository, TestTransacti
         if (stored == null) {
             return Optional.empty();
         }
-        return Optional.of(new ExistingEquipmentEvent(stored.id(), stored.event().payloadHash()));
+        NewEquipmentEvent event = stored.event();
+        return Optional.of(new ExistingEquipmentEvent(
+                stored.id(), event.payloadHash(), event.alarmEpisodeId(),
+                event.resultWorkOrderId(), event.aggregated()));
+    }
+
+    @Override
+    public synchronized void updateEquipmentEventEpisode(long equipmentEventId, Long alarmEpisodeId,
+                                                         Long resultWorkOrderId, boolean aggregated) {
+        StoredEquipmentEvent stored = eventsById.get(equipmentEventId);
+        if (stored == null) {
+            throw new IllegalStateException("Equipment event not found: id=" + equipmentEventId);
+        }
+        NewEquipmentEvent current = stored.event();
+        NewEquipmentEvent updated = new NewEquipmentEvent(
+                current.equipmentId(), current.sourceType(), current.sourceEventId(),
+                current.eventType(), current.occurredAt(), current.payloadJson(), current.payloadHash(),
+                current.receivedAt(), current.createdAt(), alarmEpisodeId,
+                resultWorkOrderId, aggregated);
+        StoredEquipmentEvent updatedStored = new StoredEquipmentEvent(stored.id(), updated);
+        eventsById.put(equipmentEventId, updatedStored);
+        eventsBySource.put(updated.sourceType() + ":" + updated.sourceEventId(), updatedStored);
+    }
+
+    @Override
+    public synchronized long insertAlarmEpisode(long equipmentId, String faultTypeCode, long workOrderId,
+                                                Instant startedAt, Instant lastSeenAt,
+                                                Instant windowStartedAt, int windowCount,
+                                                int occurrenceCount, Instant createdAt, Instant updatedAt) {
+        for (AlarmEpisodeRecord episode : episodes.values()) {
+            if ("active".equals(episode.status())
+                    && episode.equipmentId() == equipmentId
+                    && episode.faultTypeCode().equals(faultTypeCode)) {
+                throw new DuplicateAlarmEpisodeException(
+                        new IllegalStateException("Active alarm episode already exists"));
+            }
+        }
+        long id = episodeIds.getAndIncrement();
+        episodes.put(id, new AlarmEpisodeRecord(
+                id, equipmentId, faultTypeCode, workOrderId, "active", startedAt, lastSeenAt,
+                null, windowStartedAt, windowCount, occurrenceCount, null, createdAt, updatedAt));
+        return id;
+    }
+
+    @Override
+    public synchronized Optional<AlarmEpisodeRecord> lockActiveAlarmEpisode(long equipmentId,
+                                                                            String faultTypeCode) {
+        return episodes.values().stream()
+                .filter(episode -> "active".equals(episode.status())
+                        && episode.equipmentId() == equipmentId
+                        && episode.faultTypeCode().equals(faultTypeCode))
+                .findFirst();
+    }
+
+    @Override
+    public synchronized Optional<AlarmEpisodeRecord> findAlarmEpisodeById(long episodeId) {
+        return Optional.ofNullable(episodes.get(episodeId));
+    }
+
+    @Override
+    public synchronized int updateAlarmEpisodeProgress(long episodeId, long workOrderId,
+                                                       Instant lastSeenAt, Instant windowStartedAt,
+                                                       int windowCount, int occurrenceCount,
+                                                       Instant updatedAt) {
+        AlarmEpisodeRecord current = episodes.get(episodeId);
+        if (current == null || !"active".equals(current.status())) {
+            return 0;
+        }
+        episodes.put(episodeId, new AlarmEpisodeRecord(
+                current.id(), current.equipmentId(), current.faultTypeCode(), workOrderId,
+                current.status(), current.startedAt(), lastSeenAt, current.recoveredAt(),
+                windowStartedAt, windowCount, occurrenceCount, current.recoveryEventId(),
+                current.createdAt(), updatedAt));
+        return 1;
+    }
+
+    @Override
+    public synchronized int recoverAlarmEpisode(long episodeId, Instant recoveredAt,
+                                                String recoveryEventId, Instant updatedAt) {
+        AlarmEpisodeRecord current = episodes.get(episodeId);
+        if (current == null || !"active".equals(current.status())) {
+            return 0;
+        }
+        episodes.put(episodeId, new AlarmEpisodeRecord(
+                current.id(), current.equipmentId(), current.faultTypeCode(), current.workOrderId(),
+                "recovered", current.startedAt(), current.lastSeenAt(), recoveredAt,
+                current.windowStartedAt(), current.windowCount(), current.occurrenceCount(),
+                recoveryEventId, current.createdAt(), updatedAt));
+        return 1;
+    }
+
+    @Override
+    public synchronized long countAlarmEpisodes(String status, Long equipmentId) {
+        return filteredEpisodes(status, equipmentId).size();
+    }
+
+    @Override
+    public synchronized List<AlarmEpisodeRecord> findAlarmEpisodes(String status, Long equipmentId,
+                                                                   int page, int size) {
+        List<AlarmEpisodeRecord> sorted = filteredEpisodes(status, equipmentId);
+        int from = Math.min(sorted.size(), (page - 1) * size);
+        int to = Math.min(sorted.size(), from + size);
+        return List.copyOf(sorted.subList(from, to));
+    }
+
+    private List<AlarmEpisodeRecord> filteredEpisodes(String status, Long equipmentId) {
+        return episodes.values().stream()
+                .filter(episode -> status == null || status.equals(episode.status()))
+                .filter(episode -> equipmentId == null || episode.equipmentId() == equipmentId)
+                .sorted(Comparator.comparing(AlarmEpisodeRecord::startedAt,
+                                Comparator.nullsLast(Comparator.reverseOrder()))
+                        .thenComparing(Comparator.comparingLong(AlarmEpisodeRecord::id).reversed()))
+                .toList();
+    }
+
+    public synchronized List<AlarmEpisodeRecord> allAlarmEpisodes() {
+        return List.copyOf(episodes.values());
     }
 
     @Override
@@ -169,9 +291,10 @@ public class InMemoryIntakeRepository implements IntakeRepository, TestTransacti
     @Override
     public synchronized Object snapshot() {
         return new Snapshot(
-                eventIds.get(), sourceIds.get(),
+                eventIds.get(), sourceIds.get(), episodeIds.get(),
                 new LinkedHashMap<>(eventsBySource), new LinkedHashMap<>(eventsById),
-                new LinkedHashMap<>(sourceEventsBySource), new LinkedHashMap<>(sourceEventsById));
+                new LinkedHashMap<>(sourceEventsBySource), new LinkedHashMap<>(sourceEventsById),
+                new LinkedHashMap<>(episodes));
     }
 
     @Override
@@ -180,6 +303,7 @@ public class InMemoryIntakeRepository implements IntakeRepository, TestTransacti
         Snapshot snapshot = (Snapshot) snapshotState;
         eventIds.set(snapshot.eventIds());
         sourceIds.set(snapshot.sourceIds());
+        episodeIds.set(snapshot.episodeIds());
         eventsBySource.clear();
         eventsBySource.putAll(snapshot.eventsBySource());
         eventsById.clear();
@@ -188,15 +312,19 @@ public class InMemoryIntakeRepository implements IntakeRepository, TestTransacti
         sourceEventsBySource.putAll(snapshot.sourceEventsBySource());
         sourceEventsById.clear();
         sourceEventsById.putAll(snapshot.sourceEventsById());
+        episodes.clear();
+        episodes.putAll(snapshot.episodes());
     }
 
     private record Snapshot(
             long eventIds,
             long sourceIds,
+            long episodeIds,
             Map<String, StoredEquipmentEvent> eventsBySource,
             Map<Long, StoredEquipmentEvent> eventsById,
             Map<String, StoredSourceEvent> sourceEventsBySource,
-            Map<Long, StoredSourceEvent> sourceEventsById) {
+            Map<Long, StoredSourceEvent> sourceEventsById,
+            Map<Long, AlarmEpisodeRecord> episodes) {
     }
 
     private SourceEventView toView(StoredSourceEvent event) {

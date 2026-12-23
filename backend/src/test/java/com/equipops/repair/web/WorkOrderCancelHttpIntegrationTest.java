@@ -148,13 +148,15 @@ class WorkOrderCancelHttpIntegrationTest extends InMemoryHttpTestSupport {
                 Map.of("X-Trace-Id", "trace-cancel-0001"));
         assertThat(first.statusCode()).isEqualTo(200);
         assertThat(first.headers().firstValue("Idempotent-Replay")).isEmpty();
-        OpenApiSchemaValidator.validate("WorkOrderActionResult", first.body());
+        OpenApiSchemaValidator.validate("CancelWorkOrderResponse", first.body());
         Map<String, Object> firstBody = json(first);
-        assertKeys(firstBody, "work_order_id", "order_no", "status", "updated_at", "cancel_reason");
+        assertKeys(firstBody, "work_order_id", "order_no", "status", "updated_at", "cancel_reason",
+                "released_reservation_ids", "pending_returns");
         String orderNo = workOrderRepository.findById(workOrderId).orElseThrow().orderNo();
         JsonAssertions.assertFields(firstBody, "work_order_id", workOrderId, "order_no", orderNo,
                 "status", "cancelled", "updated_at", "2026-12-17T01:00:00Z",
-                "cancel_reason", "重复报修，取消");
+                "cancel_reason", "重复报修，取消",
+                "released_reservation_ids", List.of(), "pending_returns", List.of());
         assertWorkOrderStatus(workOrderId, "cancelled");
         assertThat(workOrderRepository.cancelReason(workOrderId)).isEqualTo("重复报修，取消");
         List<StatusHistoryEntry> history = historyFor(workOrderId);
@@ -170,9 +172,9 @@ class WorkOrderCancelHttpIntegrationTest extends InMemoryHttpTestSupport {
         assertThat(cancelAudit.before()).containsExactlyInAnyOrderEntriesOf(
                 Map.of("status", "pending_dispatch"));
         assertKeys(cancelAudit.after(), "status", "cancel_reason", "pause_closed",
-                "released_reservation_ids", "auto_returned", "downtime_result", "equipment_status");
+                "released_reservation_ids", "pending_returns", "downtime_result", "equipment_status");
         DomainAssertions.assertFields(cancelAudit.after(), "status", "cancelled", "cancel_reason", "重复报修，取消",
-                "pause_closed", false, "released_reservation_ids", List.of(), "auto_returned", List.of(),
+                "pause_closed", false, "released_reservation_ids", List.of(), "pending_returns", List.of(),
                 "downtime_result", "none", "equipment_status", "running");
 
         IdempotencyRecord record = idempotencyRecord(CANCEL_ENDPOINT, key);
@@ -279,10 +281,12 @@ class WorkOrderCancelHttpIntegrationTest extends InMemoryHttpTestSupport {
                 nextKey("pause-confirm"), Map.of()).statusCode()).isEqualTo(200);
         assertThat(repairRepository.findLatestCycle(workOrderId)).isEmpty();
 
+        long pausePartId = seedPart("SP-PAUSE-001", "暂停缺料件", "个", "1.00", "1.00");
         clock.setInstant(T2);
         HttpResponse<String> pausedResponse = postJson(
                 "/api/work-orders/" + workOrderId + "/pause",
-                "{\"reason\":\"waiting_parts\",\"note\":\"等空气滤芯\"}",
+                "{\"reason\":\"waiting_parts\",\"note\":\"等空气滤芯\",\"parts\":[{\"part_id\":"
+                        + pausePartId + ",\"quantity\":\"1.00\"}]}",
                 technicianToken, nextKey("pause-action"), Map.of());
         assertThat(pausedResponse.statusCode()).isEqualTo(200);
         PauseRecord openPause = repairRepository.findOpenPauseForUpdate(workOrderId).orElseThrow();
@@ -327,9 +331,9 @@ class WorkOrderCancelHttpIntegrationTest extends InMemoryHttpTestSupport {
         AuditEntry cancelAudit = auditsWithAction("work_order.cancelled").getFirst();
         assertThat(cancelAudit.before()).containsEntry("status", "paused");
         assertKeys(cancelAudit.after(), "status", "cancel_reason", "pause_closed",
-                "released_reservation_ids", "auto_returned", "downtime_result", "equipment_status");
+                "released_reservation_ids", "pending_returns", "downtime_result", "equipment_status");
         DomainAssertions.assertFields(cancelAudit.after(), "status", "cancelled", "cancel_reason", "工单撤销",
-                "pause_closed", true, "released_reservation_ids", List.of(), "auto_returned", List.of(),
+                "pause_closed", true, "released_reservation_ids", List.of(), "pending_returns", List.of(),
                 "downtime_result", "ended", "equipment_status", "running");
 
         clock.setInstant(T6);
@@ -350,7 +354,7 @@ class WorkOrderCancelHttpIntegrationTest extends InMemoryHttpTestSupport {
     }
 
     @Test
-    void cancelClosureCaseAGoldenReleasesRemainingAndAutoReturns() throws Exception {
+    void cancelClosureCaseAGoldenReleasesRemainingCreatesPendingReturnAndStorekeeperReturns() throws Exception {
         long partId = seedPart("SP-OIL-001", "空压机油", "桶", "3.00", "3.00");
         long workOrderId = createManualOrder(EQUIPMENT_C, "noise", "已接单部分发料后取消",
                 true, operatorToken);
@@ -375,18 +379,20 @@ class WorkOrderCancelHttpIntegrationTest extends InMemoryHttpTestSupport {
                 "caseA-cancel-0001", Map.of("X-Trace-Id", "trace-caseA-cancel"));
         assertThat(cancelled.statusCode()).isEqualTo(200);
         JsonAssertions.assertFields(json(cancelled), "status", "cancelled", "cancel_reason", "重复报修，取消");
+        assertThat(((List<?>) json(cancelled).get("released_reservation_ids")).stream()
+                .map(value -> ((Number) value).longValue()).toList()).containsExactly(reservationId);
+        List<Map<String, Object>> pendingReturns = pendingReturns(json(cancelled));
+        assertThat(pendingReturns).hasSize(1);
+        JsonAssertions.assertFields(pendingReturns.getFirst(), "reservation_id", reservationId,
+                "part_id", partId, "part_code", "SP-OIL-001", "part_name", "空压机油",
+                "unit", "桶", "quantity", "1.00");
 
-        assertPartQuantities(partId, "3.00", "0.00", "1.00", "1.00");
-        assertReservation(reservationId, "returned", "2.00", "1.00", "1.00", "1.00");
+        assertPartQuantities(partId, "2.00", "0.00", "1.00", "0.00");
+        assertReservation(reservationId, "released", "2.00", "1.00", "1.00", "0.00");
         assertThat(inventoryRepository.hasActiveReservationForWorkOrder(workOrderId)).isFalse();
 
         List<StockMovementRecord> movements = inventoryRepository.findAllMovementsByPartId(partId);
-        assertThat(movements).extracting(StockMovementRecord::type).containsExactly("receive", "issue", "return");
-        StockMovementRecord returnMovement = movements.get(2);
-        DomainAssertions.assertValues(returnMovement.partId(), partId, returnMovement.workOrderId(), workOrderId,
-                returnMovement.reservationId(), reservationId, returnMovement.quantity(), "1.00",
-                returnMovement.operatorId(), supervisorId, returnMovement.note(), null,
-                returnMovement.createdAt(), T5);
+        assertThat(movements).extracting(StockMovementRecord::type).containsExactly("receive", "issue");
 
         List<AuditEntry> releasedAudits = auditsWithAction("spare_part.released");
         assertThat(releasedAudits).hasSize(1);
@@ -399,11 +405,27 @@ class WorkOrderCancelHttpIntegrationTest extends InMemoryHttpTestSupport {
                 "reservation_returned_quantity", new BigDecimal("0.00"),
                 "reservation_status", "released");
 
-        List<AuditEntry> returnedAudits = auditsWithAction("spare_part.returned");
-        assertThat(returnedAudits).hasSize(1);
-        AuditEntry returnedAudit = returnedAudits.getFirst();
-        assertAuditActor(returnedAudit, supervisorId, "supervisor", workOrderId);
-        assertThat(returnedAudit.createdAt()).isEqualTo(T5);
+        assertThat(auditsWithAction("spare_part.returned")).isEmpty();
+
+        AuditEntry cancelAudit = auditsWithAction("work_order.cancelled").getFirst();
+        DomainAssertions.assertFields(cancelAudit.after(), "status", "cancelled", "cancel_reason", "重复报修，取消",
+                "pause_closed", false, "released_reservation_ids", List.of(reservationId),
+                "downtime_result", "ended", "equipment_status", "running");
+        List<Map<String, Object>> auditPendingReturns = pendingReturns(cancelAudit);
+        assertThat(auditPendingReturns).hasSize(1);
+        DomainAssertions.assertFields(auditPendingReturns.getFirst(), "reservation_id", reservationId,
+                "part_id", partId, "part_code", "SP-OIL-001", "part_name", "空压机油",
+                "unit", "桶", "quantity", new BigDecimal("1.00"));
+
+        assertThat(returnReservation(reservationId, "1.00", storekeeperToken, "caseA-return-0001")
+                .statusCode()).isEqualTo(200);
+        assertPartQuantities(partId, "3.00", "0.00", "1.00", "1.00");
+        assertReservation(reservationId, "returned", "2.00", "1.00", "1.00", "1.00");
+        List<StockMovementRecord> movementsAfterReturn = inventoryRepository.findAllMovementsByPartId(partId);
+        assertThat(movementsAfterReturn).extracting(StockMovementRecord::type)
+                .containsExactly("receive", "issue", "return");
+        AuditEntry returnedAudit = auditsWithAction("spare_part.returned").getFirst();
+        assertAuditActor(returnedAudit, storekeeperId, "storekeeper", workOrderId);
         DomainAssertions.assertFields(returnedAudit.after(), "part_id", partId, "reservation_id", reservationId,
                 "quantity", new BigDecimal("1.00"), "reservation_status", "returned",
                 "reservation_issued_quantity", new BigDecimal("1.00"),
@@ -411,15 +433,6 @@ class WorkOrderCancelHttpIntegrationTest extends InMemoryHttpTestSupport {
                 "reservation_released_quantity", new BigDecimal("1.00"),
                 "returned_quantity", new BigDecimal("1.00"),
                 "on_hand_quantity", new BigDecimal("3.00"), "reserved_quantity", new BigDecimal("0.00"));
-
-        AuditEntry cancelAudit = auditsWithAction("work_order.cancelled").getFirst();
-        DomainAssertions.assertFields(cancelAudit.after(), "status", "cancelled", "cancel_reason", "重复报修，取消",
-                "pause_closed", false, "released_reservation_ids", List.of(reservationId),
-                "downtime_result", "ended", "equipment_status", "running");
-        List<Map<String, Object>> autoReturned = autoReturned(cancelAudit);
-        assertThat(autoReturned).hasSize(1);
-        DomainAssertions.assertFields(autoReturned.getFirst(), "reservation_id", reservationId,
-                "quantity", new BigDecimal("1.00"));
 
         assertHistoryStatuses(workOrderId, "pending_dispatch", "assigned", "accepted", "cancelled");
         DowntimeRecord downtime = downtimeRepository.downtimes().getFirst();
@@ -461,42 +474,39 @@ class WorkOrderCancelHttpIntegrationTest extends InMemoryHttpTestSupport {
         assertThat(json(cancelled).get("status")).isEqualTo("cancelled");
 
         assertReservationState(rActive, "released", "0.00", "1.00", "0.00");
-        assertReservationState(rPartial, "returned", "1.00", "1.00", "1.00");
+        assertReservationState(rPartial, "released", "1.00", "1.00", "0.00");
         assertThat(inventoryRepository.findReservationById(rPartial).orElseThrow().quantity())
                 .isEqualByComparingTo("2.00");
-        assertReservationState(rIssued, "returned", "1.00", "0.00", "1.00");
-        assertReservationState(rReleased, "returned", "1.00", "1.00", "1.00");
+        assertReservationState(rIssued, "issued", "1.00", "0.00", "0.00");
+        assertReservationState(rReleased, "released", "1.00", "1.00", "0.00");
         assertReservationState(rReleasedNoIssue, "released", "0.00", "1.00", "0.00");
         assertThat(inventoryRepository.hasActiveReservationForWorkOrder(workOrderId)).isFalse();
         assertThat(inventoryRepository.findReservationsByWorkOrderId(workOrderId))
                 .allMatch(item -> !"active".equals(item.status())
                         && !"partially_issued".equals(item.status()));
 
-        assertPartQuantities(oilId, "5.00", "0.00", "1.00", "1.00");
-        assertPartQuantities(filterId, "5.00", "0.00", "2.00", "2.00");
+        assertPartQuantities(oilId, "4.00", "0.00", "1.00", "0.00");
+        assertPartQuantities(filterId, "3.00", "0.00", "2.00", "0.00");
 
         List<StockMovementRecord> oilMovements = inventoryRepository.findAllMovementsByPartId(oilId);
         assertThat(oilMovements).extracting(StockMovementRecord::type)
-                .containsExactly("receive", "issue", "return");
+                .containsExactly("receive", "issue");
         List<StockMovementRecord> filterMovements = inventoryRepository.findAllMovementsByPartId(filterId);
         assertThat(filterMovements).extracting(StockMovementRecord::type)
-                .containsExactly("receive", "issue", "issue", "return", "return");
-        List<StockMovementRecord> autoReturns = filterMovements.stream()
-                .filter(movement -> "return".equals(movement.type()))
-                .toList();
-        assertThat(autoReturns).allMatch(movement -> movement.operatorId() == supervisorId
-                && Long.valueOf(workOrderId).equals(movement.workOrderId())
-                && movement.createdAt().equals(T5));
+                .containsExactly("receive", "issue", "issue");
 
         AuditEntry cancelAudit = auditsWithAction("work_order.cancelled").getFirst();
         DomainAssertions.assertFields(cancelAudit.after(), "released_reservation_ids", List.of(rActive, rPartial),
                 "downtime_result", "none", "equipment_status", "running");
-        List<Map<String, Object>> autoReturned = autoReturned(cancelAudit);
-        assertThat(autoReturned).hasSize(3);
-        DomainAssertions.assertFields(autoReturned.get(0), "reservation_id", rPartial, "quantity", new BigDecimal("1.00"));
-        DomainAssertions.assertFields(autoReturned.get(1), "reservation_id", rIssued, "quantity", new BigDecimal("1.00"));
-        DomainAssertions.assertFields(autoReturned.get(2), "reservation_id", rReleased, "quantity", new BigDecimal("1.00"));
-        assertThat(auditsWithAction("spare_part.returned")).hasSize(3);
+        List<Map<String, Object>> pendingReturns = pendingReturns(cancelAudit);
+        assertThat(pendingReturns).hasSize(3);
+        DomainAssertions.assertFields(pendingReturns.get(0), "reservation_id", rPartial, "quantity", new BigDecimal("1.00"),
+                "part_id", oilId);
+        DomainAssertions.assertFields(pendingReturns.get(1), "reservation_id", rIssued, "quantity", new BigDecimal("1.00"),
+                "part_id", filterId);
+        DomainAssertions.assertFields(pendingReturns.get(2), "reservation_id", rReleased, "quantity", new BigDecimal("1.00"),
+                "part_id", filterId);
+        assertThat(auditsWithAction("spare_part.returned")).isEmpty();
         assertThat(auditsWithAction("spare_part.released")).hasSize(4);
         assertInventoryInvariants(oilId);
         assertInventoryInvariants(filterId);
@@ -681,34 +691,34 @@ class WorkOrderCancelHttpIntegrationTest extends InMemoryHttpTestSupport {
         assertThat(state.status()).isEqualTo("cancelled");
         assertThat(workOrderRepository.cancelReason(workOrderId)).isEqualTo("并发取消");
         ReservationRecord reservation = inventoryRepository.findReservationById(reservationId).orElseThrow();
-        assertThat(reservation.status()).isEqualTo("returned");
         String expectedIssued = issueSucceeded ? "2.00" : "1.00";
         String expectedReleased = issueSucceeded ? "0.00" : "1.00";
+        assertThat(reservation.status()).isEqualTo(issueSucceeded ? "issued" : "released");
         assertThat(reservation.issuedQuantity()).isEqualByComparingTo(expectedIssued);
-        assertThat(reservation.returnedQuantity()).isEqualByComparingTo(expectedIssued);
+        assertThat(reservation.returnedQuantity()).isEqualByComparingTo("0.00");
         assertThat(reservation.releasedQuantity()).isEqualByComparingTo(expectedReleased);
         assertThat(inventoryRepository.hasActiveReservationForWorkOrder(workOrderId)).isFalse();
         assertThat(inventoryRepository.findReservationsByWorkOrderId(workOrderId))
-                .allMatch(item -> "returned".equals(item.status()));
+                .allMatch(item -> !"active".equals(item.status())
+                        && !"partially_issued".equals(item.status()));
 
         SparePartRecord part = inventoryRepository.findSparePartById(partId).orElseThrow();
-        assertThat(part.onHandQuantity()).isEqualByComparingTo("3.00");
+        assertThat(part.onHandQuantity()).isEqualByComparingTo(issueSucceeded ? "1.00" : "2.00");
         assertThat(part.reservedQuantity()).isEqualByComparingTo("0.00");
-        assertThat(part.availableQuantity()).isEqualByComparingTo("3.00");
+        assertThat(part.availableQuantity()).isEqualByComparingTo(issueSucceeded ? "1.00" : "2.00");
         assertThat(part.issuedQuantity()).isEqualByComparingTo(expectedIssued);
-        assertThat(part.returnedQuantity()).isEqualByComparingTo(expectedIssued);
+        assertThat(part.returnedQuantity()).isEqualByComparingTo("0.00");
         List<StockMovementRecord> movements = inventoryRepository.findAllMovementsByPartId(partId);
         assertThat(movements.stream().filter(m -> "receive".equals(m.type())).count()).isEqualTo(1);
         assertThat(movements.stream().filter(m -> "issue".equals(m.type())).count())
                 .isEqualTo(issueSucceeded ? 2 : 1);
-        List<StockMovementRecord> returns = movements.stream()
-                .filter(m -> "return".equals(m.type())).toList();
-        assertThat(returns).hasSize(1);
-        assertThat(returns.getFirst().quantity()).isEqualByComparingTo(expectedIssued);
-        assertThat(returns.getFirst().operatorId()).isEqualTo(supervisorId);
-        assertThat(returns.getFirst().createdAt()).isEqualTo(T1);
+        assertThat(movements.stream().filter(m -> "return".equals(m.type())).count()).isZero();
+        assertThat(pendingReturns(json(cancelResponse))).hasSize(1);
+        JsonAssertions.assertFields(pendingReturns(json(cancelResponse)).getFirst(),
+                "reservation_id", reservationId, "part_id", partId,
+                "quantity", expectedIssued);
         assertThat(auditsWithAction("work_order.cancelled")).hasSize(1);
-        assertThat(auditsWithAction("spare_part.returned")).hasSize(1);
+        assertThat(auditsWithAction("spare_part.returned")).isEmpty();
         assertThat(auditsWithAction("spare_part.issued").size()).isEqualTo(issueSucceeded ? 2 : 1);
         if (!issueSucceeded) {
             assertThat(idempotencyStore.allRecords().stream()
@@ -806,6 +816,133 @@ class WorkOrderCancelHttpIntegrationTest extends InMemoryHttpTestSupport {
         assertThat(auditsWithAction("spare_part.released")).hasSize(2);
         assertThat(auditsWithAction("spare_part.returned")).hasSize(2);
         assertThat(auditsWithAction("work_order.cancelled")).hasSize(2);
+    }
+
+    @Test
+    void returnTasksListRolesPagingOrderingPartialAndFullReturnPersistInMemoryFlow() throws Exception {
+        long partId = seedPart("SP-RET-001", "待退件", "个", "5.00", "5.00");
+
+        long order1 = createManualOrder(EQUIPMENT_A, "noise", "待退库一", false, operatorToken);
+        dispatchOrder(order1);
+        acceptOrder(order1);
+        long reservation1 = reserve(order1, partId, "2.00");
+        clock.setInstant(T1);
+        assertThat(issueReservation(reservation1, "1.00", storekeeperToken, nextKey("ret-issue-0001")).statusCode())
+                .isEqualTo(200);
+        clock.setInstant(T2);
+        HttpResponse<String> cancel1 = postJson("/api/work-orders/" + order1 + "/cancel",
+                "{\"reason\":\"取消一\"}", supervisorToken, nextKey("ret-cancel-0001"), Map.of());
+        assertThat(cancel1.statusCode()).isEqualTo(200);
+        String orderNo1 = workOrderRepository.findById(order1).orElseThrow().orderNo();
+        inventoryRepository.registerCancelledWorkOrder(order1, orderNo1, T2);
+
+        clock.setInstant(T3);
+        long order2 = createManualOrder(EQUIPMENT_B, "vibration", "待退库二", false, operatorToken);
+        dispatchOrder(order2);
+        acceptOrder(order2);
+        long reservation2 = reserve(order2, partId, "3.00");
+        assertThat(issueReservation(reservation2, "2.00", storekeeperToken, nextKey("ret-issue-0002")).statusCode())
+                .isEqualTo(200);
+        clock.setInstant(T5);
+        HttpResponse<String> cancel2 = postJson("/api/work-orders/" + order2 + "/cancel",
+                "{\"reason\":\"取消二\"}", supervisorToken, nextKey("ret-cancel-0002"), Map.of());
+        assertThat(cancel2.statusCode()).isEqualTo(200);
+        String orderNo2 = workOrderRepository.findById(order2).orElseThrow().orderNo();
+        inventoryRepository.registerCancelledWorkOrder(order2, orderNo2, T5);
+
+        String tasksPath = "/api/spare-parts/return-tasks";
+        assertThat(get(tasksPath, null).statusCode()).isEqualTo(401);
+        for (String forbidden : List.of(operatorToken, technicianToken)) {
+            assertError(get(tasksPath, forbidden), 403, "FORBIDDEN");
+        }
+        for (String invalidQuery : List.of("?page=0", "?page=-1", "?size=0", "?size=101")) {
+            assertError(get(tasksPath + invalidQuery, storekeeperToken), 400, "VALIDATION_ERROR");
+        }
+
+        HttpResponse<String> firstPage = get(tasksPath + "?page=1&size=1", storekeeperToken);
+        assertThat(firstPage.statusCode()).isEqualTo(200);
+        OpenApiSchemaValidator.validate("ReturnTaskListResponse", firstPage.body());
+        Map<String, Object> firstPageBody = json(firstPage);
+        JsonAssertions.assertFields(firstPageBody, "page", 1, "size", 1, "total", 2);
+        assertThat((List<?>) firstPageBody.get("items")).hasSize(1);
+        @SuppressWarnings("unchecked")
+        Map<String, Object> newest = (Map<String, Object>) ((List<?>) firstPageBody.get("items")).getFirst();
+        JsonAssertions.assertFields(newest,
+                "reservation_id", reservation2, "work_order_id", order2, "order_no", orderNo2,
+                "cancelled_at", "2026-12-17T01:25:00Z", "part_id", partId,
+                "part_code", "SP-RET-001", "part_name", "待退件", "unit", "个",
+                "issued_quantity", "2.00", "returned_quantity", "0.00",
+                "pending_return_quantity", "2.00");
+
+        HttpResponse<String> secondPage = get(tasksPath + "?page=2&size=1", supervisorToken);
+        assertThat(secondPage.statusCode()).isEqualTo(200);
+        OpenApiSchemaValidator.validate("ReturnTaskListResponse", secondPage.body());
+        Map<String, Object> secondPageBody = json(secondPage);
+        JsonAssertions.assertFields(secondPageBody, "page", 2, "size", 1, "total", 2);
+        assertThat((List<?>) secondPageBody.get("items")).hasSize(1);
+        @SuppressWarnings("unchecked")
+        Map<String, Object> older = (Map<String, Object>) ((List<?>) secondPageBody.get("items")).getFirst();
+        JsonAssertions.assertFields(older,
+                "reservation_id", reservation1, "work_order_id", order1, "order_no", orderNo1,
+                "cancelled_at", "2026-12-17T01:10:00Z", "part_id", partId,
+                "issued_quantity", "1.00", "returned_quantity", "0.00",
+                "pending_return_quantity", "1.00");
+
+        assertThat(get(tasksPath + "?page=3&size=1", storekeeperToken).body()).contains("\"items\":[]");
+
+        assertThat(returnReservation(reservation2, "1.00", storekeeperToken, nextKey("ret-return-0001")).statusCode())
+                .isEqualTo(200);
+        Map<String, Object> afterPartial = taskByReservation(
+                json(get(tasksPath, storekeeperToken)), reservation2);
+        JsonAssertions.assertFields(afterPartial,
+                "issued_quantity", "2.00", "returned_quantity", "1.00",
+                "pending_return_quantity", "1.00");
+        assertThat(intValue(json(get(tasksPath, storekeeperToken)), "total")).isEqualTo(2);
+
+        assertThat(returnReservation(reservation2, "1.00", storekeeperToken, nextKey("ret-return-0002")).statusCode())
+                .isEqualTo(200);
+        Map<String, Object> afterFull = json(get(tasksPath, storekeeperToken));
+        JsonAssertions.assertFields(afterFull, "total", 1);
+        assertThat((List<?>) afterFull.get("items")).hasSize(1);
+        assertThat(intValue(afterFull, "total")).isEqualTo(1);
+        assertThat(returnReservation(reservation1, "1.00", storekeeperToken, nextKey("ret-return-0003")).statusCode())
+                .isEqualTo(200);
+        Map<String, Object> empty = json(get(tasksPath, storekeeperToken));
+        JsonAssertions.assertFields(empty, "page", 1, "size", 20, "total", 0);
+        assertThat((List<?>) empty.get("items")).isEmpty();
+        assertPartQuantities(partId, "5.00", "0.00", "3.00", "3.00");
+        assertInventoryInvariants(partId);
+    }
+
+    @Test
+    void cancelledOrderWithoutIssuedQuantityIsNotReturnTask() throws Exception {
+        long partId = seedPart("SP-RET-002", "未发待退件", "个", "3.00", "3.00");
+        long orderId = createManualOrder(EQUIPMENT_C, "overheat", "未发料取消", false, operatorToken);
+        dispatchOrder(orderId);
+        acceptOrder(orderId);
+        long reservationId = reserve(orderId, partId, "2.00");
+        clock.setInstant(T5);
+        HttpResponse<String> cancelled = postJson("/api/work-orders/" + orderId + "/cancel",
+                "{\"reason\":\"不发料取消\"}", supervisorToken, nextKey("ret2-cancel-0001"), Map.of());
+        assertThat(cancelled.statusCode()).isEqualTo(200);
+        assertThat(pendingReturns(json(cancelled))).isEmpty();
+        inventoryRepository.registerCancelledWorkOrder(orderId,
+                workOrderRepository.findById(orderId).orElseThrow().orderNo(), T5);
+
+        HttpResponse<String> tasks = get("/api/spare-parts/return-tasks", storekeeperToken);
+        assertThat(tasks.statusCode()).isEqualTo(200);
+        OpenApiSchemaValidator.validate("ReturnTaskListResponse", tasks.body());
+        JsonAssertions.assertFields(json(tasks), "page", 1, "size", 20, "total", 0);
+        assertThat((List<?>) json(tasks).get("items")).isEmpty();
+        assertPartQuantities(partId, "3.00", "0.00", "0.00", "0.00");
+        assertReservation(reservationId, "released", "2.00", "0.00", "2.00", "0.00");
+    }
+
+    private Map<String, Object> taskByReservation(Map<String, Object> body, long reservationId) {
+        List<?> items = (List<?>) body.get("items");
+        return items.stream().map(item -> map(item))
+                .filter(item -> longValue(item, "reservation_id") == reservationId)
+                .findFirst().orElseThrow();
     }
 
     private void assertReservation(long reservationId, String status, String quantity,
@@ -919,8 +1056,13 @@ class WorkOrderCancelHttpIntegrationTest extends InMemoryHttpTestSupport {
     }
 
     @SuppressWarnings("unchecked")
-    private List<Map<String, Object>> autoReturned(AuditEntry audit) {
-        return (List<Map<String, Object>>) audit.after().get("auto_returned");
+    private List<Map<String, Object>> pendingReturns(AuditEntry audit) {
+        return (List<Map<String, Object>>) audit.after().get("pending_returns");
+    }
+
+    @SuppressWarnings("unchecked")
+    private List<Map<String, Object>> pendingReturns(Map<String, Object> body) {
+        return (List<Map<String, Object>>) body.get("pending_returns");
     }
 
     private long seedPart(String partCode, String name, String unit, String onHand, String received) {

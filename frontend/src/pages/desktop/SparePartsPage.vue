@@ -2,9 +2,9 @@
 import { computed, onMounted, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import { ElMessage } from 'element-plus'
-import { listSpareParts, listStockMovements, receiveSparePart } from '@/api/endpoints'
+import { listReturnTasks, listSpareParts, listStockMovements, receiveSparePart } from '@/api/endpoints'
 import { normalizeApiError } from '@/api/client'
-import type { SparePartFull, StockMovement, StockMovementType } from '@/api/types'
+import type { ReturnTask, SparePartFull, StockMovement, StockMovementType } from '@/api/types'
 import StatusPill from '@/components/StatusPill.vue'
 import { useIdempotentAction } from '@/composables/useIdempotentAction'
 import { useAuthStore } from '@/stores/auth'
@@ -201,7 +201,51 @@ function movementTone(type: string): StatusTone {
   return MOVEMENT_TYPE_TONES[type as StockMovementType] ?? 'neutral'
 }
 
-onMounted(loadParts)
+/* ---------- 待退库任务 ---------- */
+
+const returnTasks = ref<ReturnTask[]>([])
+const returnTasksTotal = ref(0)
+const returnTasksPage = ref(1)
+const returnTasksPageSize = 10
+const returnTasksLoading = ref(false)
+const returnTasksError = ref('')
+
+async function loadReturnTasks(): Promise<void> {
+  returnTasksLoading.value = true
+  returnTasksError.value = ''
+  try {
+    const response = await listReturnTasks({
+      page: returnTasksPage.value,
+      size: returnTasksPageSize,
+    })
+    returnTasks.value = response.items
+    returnTasksTotal.value = response.total
+  } catch (error) {
+    returnTasks.value = []
+    returnTasksTotal.value = 0
+    returnTasksError.value = normalizeApiError(error).message
+  } finally {
+    returnTasksLoading.value = false
+  }
+}
+
+function changeReturnTasksPage(next: number): void {
+  returnTasksPage.value = next
+  loadReturnTasks()
+}
+
+function openReturnTaskWorkOrder(task: ReturnTask): void {
+  router.push(`/work-orders/${task.work_order_id}`)
+}
+
+function refreshAll(): void {
+  loadParts()
+  loadReturnTasks()
+}
+
+onMounted(() => {
+  refreshAll()
+})
 </script>
 
 <template>
@@ -210,11 +254,11 @@ onMounted(loadParts)
       <div>
         <h1 class="page-title">备件管理</h1>
         <p class="page-subtitle">
-          库存台账、补货入库与库存流水。补货与发料/退库由备件员操作，释放预占由主管在工单详情操作。
+          库存台账、待退库任务、补货入库与库存流水。补货与发料/退库由备件员操作，释放预占由主管在工单详情操作。
         </p>
       </div>
       <div class="page-actions">
-        <el-button :loading="loading" @click="loadParts">刷新</el-button>
+        <el-button :loading="loading" @click="refreshAll">刷新</el-button>
       </div>
     </div>
 
@@ -327,6 +371,77 @@ onMounted(loadParts)
               :page-size="pageSize"
               :total="filteredParts.length"
               layout="total, prev, pager, next"
+            />
+          </div>
+        </template>
+      </div>
+    </section>
+
+    <section class="panel">
+      <div class="panel-head">
+        <h2 class="panel-title">待退库任务</h2>
+        <span class="panel-meta">共 {{ returnTasksTotal }} 项 · 仅已取消工单的已发未退备件</span>
+      </div>
+      <div class="panel-body">
+        <div v-if="returnTasksError" class="error-banner" role="alert">
+          {{ returnTasksError }}
+          <el-button text type="primary" @click="loadReturnTasks">重试</el-button>
+        </div>
+        <template v-else>
+          <el-table
+            v-loading="returnTasksLoading"
+            :data="returnTasks"
+            row-key="reservation_id"
+            empty-text="暂无待退库任务"
+          >
+            <el-table-column label="工单" min-width="190">
+              <template #default="{ row }">
+                <div class="part-name">{{ row.order_no }}</div>
+                <div class="part-sub">
+                  <span>#{{ row.work_order_id }} · 取消于 {{ formatDateTime(row.cancelled_at) }}</span>
+                </div>
+              </template>
+            </el-table-column>
+            <el-table-column label="备件" min-width="200">
+              <template #default="{ row }">
+                <div class="part-name">{{ row.part_name }}</div>
+                <div class="part-sub">
+                  <span class="mono-num">{{ row.part_code }}</span>
+                </div>
+              </template>
+            </el-table-column>
+            <el-table-column label="单位" prop="unit" width="66" />
+            <el-table-column label="已发" width="92" align="right">
+              <template #default="{ row }">
+                <span class="mono-num">{{ formatQuantity(row.issued_quantity) }}</span>
+              </template>
+            </el-table-column>
+            <el-table-column label="已退" width="92" align="right">
+              <template #default="{ row }">
+                <span class="mono-num">{{ formatQuantity(row.returned_quantity) }}</span>
+              </template>
+            </el-table-column>
+            <el-table-column label="待退" width="96" align="right">
+              <template #default="{ row }">
+                <span class="mono-num low-stock">{{ formatQuantity(row.pending_return_quantity) }}</span>
+              </template>
+            </el-table-column>
+            <el-table-column label="操作" width="130" fixed="right">
+              <template #default="{ row }">
+                <el-button size="small" type="primary" plain @click="openReturnTaskWorkOrder(row)">
+                  去工单处理
+                </el-button>
+              </template>
+            </el-table-column>
+          </el-table>
+
+          <div v-if="returnTasksTotal > returnTasksPageSize" class="pager">
+            <el-pagination
+              :current-page="returnTasksPage"
+              :page-size="returnTasksPageSize"
+              :total="returnTasksTotal"
+              layout="total, prev, pager, next"
+              @current-change="changeReturnTasksPage"
             />
           </div>
         </template>

@@ -10,7 +10,9 @@ public record IntakeResultResponse(
         boolean merged,
         boolean duplicate,
         String dedup_review_status,
-        String dedup_review_reason) {
+        String dedup_review_reason,
+        Long alarm_episode_id,
+        boolean aggregated) {
 
     public static IntakeResultResponse from(IntakeResult result) {
         return new IntakeResultResponse(
@@ -21,6 +23,8 @@ public record IntakeResultResponse(
                 result.merged(),
                 result.duplicate(),
                 result.dedupReviewStatus(),
-                result.dedupReviewReason());
+                result.dedupReviewReason(),
+                result.alarmEpisodeId(),
+                result.aggregated());
     }
 }

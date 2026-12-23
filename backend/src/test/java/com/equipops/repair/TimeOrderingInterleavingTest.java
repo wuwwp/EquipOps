@@ -68,6 +68,8 @@ class TimeOrderingInterleavingTest {
         fixture.catalog.addActiveDowntime(EQUIPMENT_ID,
                 new ActiveDowntimeRecord(1L, T0, "停机", "active"));
         fixture.catalog.linkActiveDowntimeWorkOrder(EQUIPMENT_ID, WORK_ORDER_ID);
+        long partId = fixture.inventory.addSparePart("SP-TIME-000", "时序件", "个",
+                new BigDecimal("0.00"), new BigDecimal("0.00"), "CNY", new BigDecimal("1.00"), T0, T0);
         Instant t1 = T0.plusSeconds(5);
         Instant t2 = T0.plusSeconds(15);
         fixture.mutableClock.setInstant(t1);
@@ -79,7 +81,8 @@ class TimeOrderingInterleavingTest {
             gatedClock.gateCurrentThread();
             try {
                 return progressService.pause(WORK_ORDER_ID,
-                        "{\"reason\":\"waiting_parts\",\"note\":\"等件\"}",
+                        "{\"reason\":\"waiting_parts\",\"note\":\"等件\",\"parts\":[{\"part_id\":"
+                                + partId + ",\"quantity\":\"1.00\"}]}",
                         new WorkOrderActor(TECHNICIAN_ID, "technician"), "127.0.0.1");
             } finally {
                 fixture.workOrders.releaseRowLock();
@@ -135,12 +138,13 @@ class TimeOrderingInterleavingTest {
         progressService.saveRepairRecord(WORK_ORDER_ID,
                 "{\"cause\":\"原因\",\"measures\":\"措施\",\"test_result\":\"结果\",\"labor_hours\":\"1.00\"}",
                 technician, "127.0.0.1");
-        assertThat(progressService.pause(WORK_ORDER_ID,
-                "{\"reason\":\"waiting_parts\",\"note\":\"等件\"}", technician, "127.0.0.1")
-                .status()).isEqualTo("paused");
-        fixture.workOrders.releaseAllRowLocks();
         long partId = fixture.inventory.addSparePart("SP-TIME-001", "时序件", "个",
                 new BigDecimal("0.00"), new BigDecimal("0.00"), "CNY", new BigDecimal("1.00"), T0, T0);
+        assertThat(progressService.pause(WORK_ORDER_ID,
+                "{\"reason\":\"waiting_parts\",\"note\":\"等件\",\"parts\":[{\"part_id\":"
+                        + partId + ",\"quantity\":\"1.00\"}]}",
+                technician, "127.0.0.1").status()).isEqualTo("paused");
+        fixture.workOrders.releaseAllRowLocks();
         fixture.inventory.insertStockMovement(partId, WORK_ORDER_ID, null, "issue",
                 new BigDecimal("1.00"), STOREKEEPER_ID, null, T0);
 

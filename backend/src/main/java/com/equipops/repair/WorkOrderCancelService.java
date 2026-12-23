@@ -19,8 +19,8 @@ import com.equipops.downtime.DowntimeRepository;
 import com.equipops.downtime.DowntimeRepository.DowntimeRecord;
 import com.equipops.downtime.EquipmentStatusRules;
 import com.equipops.inventory.InventoryService;
-import com.equipops.inventory.InventoryService.AutoReturned;
 import com.equipops.inventory.InventoryService.CancelClosureResult;
+import com.equipops.inventory.InventoryService.CancelPendingReturn;
 import com.equipops.repair.RepairRepository.PauseRecord;
 import com.equipops.shared.audit.AuditEntry;
 import com.equipops.shared.audit.AuditRecorder;
@@ -158,21 +158,26 @@ public class WorkOrderCancelService {
         after.put("cancel_reason", reason);
         after.put("pause_closed", paused);
         after.put("released_reservation_ids", closure.releasedReservationIds());
-        List<Map<String, Object>> autoReturned = new ArrayList<>();
-        for (AutoReturned item : closure.autoReturned()) {
+        List<Map<String, Object>> pendingReturns = new ArrayList<>();
+        for (CancelPendingReturn item : closure.pendingReturns()) {
             Map<String, Object> entry = new LinkedHashMap<>();
             entry.put("reservation_id", item.reservationId());
+            entry.put("part_id", item.partId());
+            entry.put("part_code", item.partCode());
+            entry.put("part_name", item.partName());
+            entry.put("unit", item.unit());
             entry.put("quantity", item.quantity());
-            autoReturned.add(entry);
+            pendingReturns.add(entry);
         }
-        after.put("auto_returned", autoReturned);
+        after.put("pending_returns", pendingReturns);
         after.put("downtime_result", downtimeOutcome.result());
         after.put("equipment_status", downtimeOutcome.equipmentStatus());
         auditRecorder.record(new AuditEntry(
                 actor.userId(), actor.role(), "work_order.cancelled",
                 "work_order", workOrderId, before, after,
                 TraceIdFilter.currentTraceId(), ip, now));
-        return new CancelResult(workOrderId, state.orderNo(), STATUS_CANCELLED, reason, now);
+        return new CancelResult(workOrderId, state.orderNo(), STATUS_CANCELLED, reason, now,
+                closure.releasedReservationIds(), closure.pendingReturns());
     }
 
     private DowntimeOutcome handleDowntime(long workOrderId, long equipmentId,
@@ -250,6 +255,8 @@ public class WorkOrderCancelService {
             String orderNo,
             String status,
             String cancelReason,
-            Instant updatedAt) {
+            Instant updatedAt,
+            List<Long> releasedReservationIds,
+            List<CancelPendingReturn> pendingReturns) {
     }
 }

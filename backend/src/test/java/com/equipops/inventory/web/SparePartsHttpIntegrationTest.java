@@ -1134,11 +1134,16 @@ class SparePartsHttpIntegrationTest extends InMemoryHttpTestSupport {
                 "{\"reason\":\"取消自动退库\"}", supervisorToken, "big-cancel-0001", Map.of());
         assertStatus(cancelled, 200);
         SparePartRecord afterCancel = part(partId);
-        assertThat(afterCancel.onHandQuantity()).isEqualByComparingTo("10000000000.99");
+        assertThat(afterCancel.onHandQuantity()).isEqualByComparingTo("9999999999.99");
         assertThat(afterCancel.reservedQuantity()).isEqualByComparingTo("0.00");
-        assertThat(afterCancel.availableQuantity()).isEqualByComparingTo("10000000000.99");
+        assertThat(afterCancel.availableQuantity()).isEqualByComparingTo("9999999999.99");
         assertThat(afterCancel.issuedQuantity()).isEqualByComparingTo("1.00");
-        assertThat(afterCancel.returnedQuantity()).isEqualByComparingTo("1.00");
+        assertThat(afterCancel.returnedQuantity()).isEqualByComparingTo("0.00");
+        assertThat(reservation(reservationId).status()).isEqualTo("issued");
+        assertStatus(postJson(reservationPath(reservationId, "return"),
+                "{\"quantity\":\"1.00\"}", storekeeperToken, "big-return-0001", Map.of()), 200);
+        assertThat(part(partId).onHandQuantity()).isEqualByComparingTo("10000000000.99");
+        assertThat(part(partId).returnedQuantity()).isEqualByComparingTo("1.00");
         assertThat(reservation(reservationId).status()).isEqualTo("returned");
         HttpResponse<String> secondBig = postJson(receivePath(partId),
                 "{\"quantity\":\"9999999999.99\"}", storekeeperToken, "big-receive-0003", Map.of());
@@ -1220,8 +1225,13 @@ class SparePartsHttpIntegrationTest extends InMemoryHttpTestSupport {
                 "returned_quantity", amount("0.50"), "reservation_issued_quantity", amount("0.50"),
                 "reservation_returned_quantity", amount("0.00"),
                 "reservation_released_quantity", amount("0.50"), "reservation_status", "released");
-        AuditEntry autoReturnAudit = auditsWithAction("spare_part.returned").getLast();
-        DomainAssertions.assertFields(autoReturnAudit.after(), "on_hand_quantity", amount("1.50"),
+        assertThat(auditsWithAction("spare_part.returned")).hasSize(1);
+        assertThat(reservation(cancelReservation).status()).isEqualTo("released");
+        assertThat(part(partId).onHandQuantity()).isEqualByComparingTo("1.00");
+        assertStatus(postJson(reservationPath(cancelReservation, "return"),
+                "{\"quantity\":\"0.50\"}", storekeeperToken, "audit-cancel-return", Map.of()), 200);
+        AuditEntry manualReturnAudit = auditsWithAction("spare_part.returned").getLast();
+        DomainAssertions.assertFields(manualReturnAudit.after(), "on_hand_quantity", amount("1.50"),
                 "reserved_quantity", amount("0.00"), "issued_quantity", amount("2.50"),
                 "returned_quantity", amount("1.00"), "reservation_issued_quantity", amount("0.50"),
                 "reservation_returned_quantity", amount("0.50"),

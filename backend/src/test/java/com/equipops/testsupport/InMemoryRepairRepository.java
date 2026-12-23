@@ -18,9 +18,11 @@ public class InMemoryRepairRepository implements RepairRepository, TestTransacti
     private final AtomicLong recordIds = new AtomicLong(1);
     private final AtomicLong pauseIds = new AtomicLong(1);
     private final AtomicLong acceptanceIds = new AtomicLong(1);
+    private final AtomicLong pausePartIds = new AtomicLong(1);
     private final Map<Long, RepairCycleRecord> cycles = new LinkedHashMap<>();
     private final Map<Long, RepairRecordRecord> records = new LinkedHashMap<>();
     private final Map<Long, PauseRecord> pauses = new LinkedHashMap<>();
+    private final Map<Long, PausePartRecord> pauseParts = new LinkedHashMap<>();
     private final Map<Long, AcceptanceRecordRecord> acceptanceRecords = new LinkedHashMap<>();
 
     public synchronized void clear() {
@@ -28,9 +30,11 @@ public class InMemoryRepairRepository implements RepairRepository, TestTransacti
         recordIds.set(1);
         pauseIds.set(1);
         acceptanceIds.set(1);
+        pausePartIds.set(1);
         cycles.clear();
         records.clear();
         pauses.clear();
+        pauseParts.clear();
         acceptanceRecords.clear();
     }
 
@@ -121,10 +125,33 @@ public class InMemoryRepairRepository implements RepairRepository, TestTransacti
     }
 
     @Override
-    public synchronized Optional<PauseRecord> findOpenPauseForUpdate(long workOrderId) {
+    public synchronized long insertPausePart(long pauseId, long partId, BigDecimal requiredQuantity,
+                                             Instant createdAt) {
+        long id = pausePartIds.getAndIncrement();
+        pauseParts.put(id, new PausePartRecord(id, pauseId, partId,
+                requiredQuantity == null ? null : requiredQuantity.setScale(2),
+                createdAt));
+        return id;
+    }
+
+    @Override
+    public synchronized List<PausePartRecord> findPauseParts(long pauseId) {
+        return pauseParts.values().stream()
+                .filter(part -> part.pauseId() == pauseId)
+                .sorted(Comparator.comparingLong(PausePartRecord::id))
+                .toList();
+    }
+
+    @Override
+    public synchronized Optional<PauseRecord> findOpenPause(long workOrderId) {
         return pauses.values().stream()
                 .filter(pause -> pause.workOrderId() == workOrderId && pause.endedAt() == null)
                 .max(Comparator.comparingLong(PauseRecord::id));
+    }
+
+    @Override
+    public synchronized Optional<PauseRecord> findOpenPauseForUpdate(long workOrderId) {
+        return findOpenPause(workOrderId);
     }
 
     @Override
@@ -200,9 +227,10 @@ public class InMemoryRepairRepository implements RepairRepository, TestTransacti
     @Override
     public synchronized Object snapshot() {
         return new Snapshot(
-                cycleIds.get(), recordIds.get(), pauseIds.get(), acceptanceIds.get(),
+                cycleIds.get(), recordIds.get(), pauseIds.get(), acceptanceIds.get(), pausePartIds.get(),
                 new LinkedHashMap<>(cycles), new LinkedHashMap<>(records),
-                new LinkedHashMap<>(pauses), new LinkedHashMap<>(acceptanceRecords));
+                new LinkedHashMap<>(pauses), new LinkedHashMap<>(pauseParts),
+                new LinkedHashMap<>(acceptanceRecords));
     }
 
     @Override
@@ -213,12 +241,15 @@ public class InMemoryRepairRepository implements RepairRepository, TestTransacti
         recordIds.set(snapshot.recordIds());
         pauseIds.set(snapshot.pauseIds());
         acceptanceIds.set(snapshot.acceptanceIds());
+        pausePartIds.set(snapshot.pausePartIds());
         cycles.clear();
         cycles.putAll(snapshot.cycles());
         records.clear();
         records.putAll(snapshot.records());
         pauses.clear();
         pauses.putAll(snapshot.pauses());
+        pauseParts.clear();
+        pauseParts.putAll(snapshot.pauseParts());
         acceptanceRecords.clear();
         acceptanceRecords.putAll(snapshot.acceptanceRecords());
     }
@@ -228,9 +259,11 @@ public class InMemoryRepairRepository implements RepairRepository, TestTransacti
             long recordIds,
             long pauseIds,
             long acceptanceIds,
+            long pausePartIds,
             Map<Long, RepairCycleRecord> cycles,
             Map<Long, RepairRecordRecord> records,
             Map<Long, PauseRecord> pauses,
+            Map<Long, PausePartRecord> pauseParts,
             Map<Long, AcceptanceRecordRecord> acceptanceRecords) {
     }
 }

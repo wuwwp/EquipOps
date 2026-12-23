@@ -110,9 +110,12 @@ class AlarmTransactionLockRetryHttpIntegrationTest extends HttpTestSupport {
         assertThat(workOrderRepository.allOrders().getFirst().status()).isEqualTo("pending_dispatch");
         assertThat(downtimeRepository.downtimes()).hasSize(1);
         assertThat(downtimeRepository.downtimes().getFirst().status()).isEqualTo("active");
-        assertThat(auditRecorder.entries()).hasSize(1);
+        assertThat(auditRecorder.entries()).hasSize(2);
         AuditEntry audit = auditRecorder.entries().getFirst();
         assertThat(audit.action()).isEqualTo("work_order.created");
+        AuditEntry episodeAudit = auditRecorder.entries().get(1);
+        assertThat(episodeAudit.action()).isEqualTo("alarm.episode_started");
+        assertThat(episodeAudit.objectType()).isEqualTo("alarm_episode");
         assertThat(catalogRepository.findEquipmentById(100L).orElseThrow().status())
                 .isEqualTo("down");
     }

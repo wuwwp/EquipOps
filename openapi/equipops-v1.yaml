@@ -603,7 +603,7 @@ paths:
           content:
             application/json:
               schema:
-                $ref: "#/components/schemas/WorkOrderActionResult"
+                $ref: "#/components/schemas/PauseWorkOrderResponse"
         "400":
           $ref: "#/components/responses/BadRequest"
         "401":
@@ -831,7 +831,7 @@ paths:
           content:
             application/json:
               schema:
-                $ref: "#/components/schemas/WorkOrderActionResult"
+                $ref: "#/components/schemas/CancelWorkOrderResponse"
         "400":
           $ref: "#/components/responses/BadRequest"
         "401":
@@ -887,6 +887,90 @@ paths:
           $ref: "#/components/responses/Conflict"
         "429":
           $ref: "#/components/responses/TooManyRequests"
+  /api/integrations/alarms/recovery:
+    post:
+      tags:
+        - Intake
+      summary: 接收告警恢复事件
+      operationId: receiveAlarmRecovery
+      security:
+        - alarmKey: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/AlarmRecoveryRequest"
+      responses:
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "405":
+          $ref: "#/components/responses/MethodNotAllowed"
+        "406":
+          $ref: "#/components/responses/NotAcceptable"
+        "415":
+          $ref: "#/components/responses/UnsupportedMediaType"
+        "500":
+          $ref: "#/components/responses/InternalError"
+        "200":
+          description: 告警恢复事件已处理
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AlarmRecoveryResponse"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+  /api/alarm-episodes:
+    get:
+      tags:
+        - Intake
+      summary: 告警周期列表
+      operationId: listAlarmEpisodes
+      parameters:
+        - name: status
+          in: query
+          required: false
+          schema:
+            type: string
+            enum:
+              - active
+              - recovered
+        - name: equipment_id
+          in: query
+          required: false
+          schema:
+            type: integer
+            format: int64
+            minimum: 1
+        - $ref: "#/components/parameters/Page"
+        - $ref: "#/components/parameters/Size"
+      responses:
+        "405":
+          $ref: "#/components/responses/MethodNotAllowed"
+        "406":
+          $ref: "#/components/responses/NotAcceptable"
+        "415":
+          $ref: "#/components/responses/UnsupportedMediaType"
+        "500":
+          $ref: "#/components/responses/InternalError"
+        "200":
+          description: 告警周期列表
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AlarmEpisodeListResponse"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
   /api/equipment/{id}/simulated-alarms:
     post:
       tags:
@@ -1032,6 +1116,36 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/SparePartListResponse"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+  /api/spare-parts/return-tasks:
+    get:
+      tags:
+        - SpareParts
+      summary: 待退库任务列表
+      operationId: listReturnTasks
+      parameters:
+        - $ref: "#/components/parameters/Page"
+        - $ref: "#/components/parameters/Size"
+      responses:
+        "405":
+          $ref: "#/components/responses/MethodNotAllowed"
+        "406":
+          $ref: "#/components/responses/NotAcceptable"
+        "415":
+          $ref: "#/components/responses/UnsupportedMediaType"
+        "500":
+          $ref: "#/components/responses/InternalError"
+        "200":
+          description: 已取消工单的待退库任务
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ReturnTaskListResponse"
         "400":
           $ref: "#/components/responses/BadRequest"
         "401":
@@ -2005,6 +2119,139 @@ components:
           oneOf:
             - $ref: "#/components/schemas/DedupReviewReason"
             - type: "null"
+        alarm_episode_id:
+          type:
+            - integer
+            - "null"
+          format: int64
+        aggregated:
+          type: boolean
+          default: false
+    AlarmRecoveryRequest:
+      type: object
+      additionalProperties: false
+      required:
+        - equipment_code
+        - fault_type_code
+        - source_event_id
+        - occurred_at
+      properties:
+        equipment_code:
+          type: string
+          minLength: 1
+        fault_type_code:
+          type: string
+          minLength: 1
+        source_event_id:
+          type: string
+          format: uuid
+        occurred_at:
+          $ref: "#/components/schemas/DateTime"
+    AlarmRecoveryResponse:
+      type: object
+      additionalProperties: false
+      required:
+        - equipment_code
+        - fault_type_code
+        - episode_id
+        - status
+        - recovered_at
+        - recovered
+        - duplicate
+      properties:
+        equipment_code:
+          type: string
+        fault_type_code:
+          type: string
+        episode_id:
+          type:
+            - integer
+            - "null"
+          format: int64
+        status:
+          type:
+            - string
+            - "null"
+          enum:
+            - active
+            - recovered
+            - null
+        recovered_at:
+          oneOf:
+            - $ref: "#/components/schemas/DateTime"
+            - type: "null"
+        recovered:
+          type: boolean
+        duplicate:
+          type: boolean
+    AlarmEpisode:
+      type: object
+      additionalProperties: false
+      required:
+        - id
+        - equipment_id
+        - asset_code
+        - fault_type_code
+        - fault_type_name
+        - work_order_id
+        - order_no
+        - status
+        - started_at
+        - last_seen_at
+        - recovered_at
+        - occurrence_count
+        - window_started_at
+        - window_count
+      properties:
+        id:
+          type: integer
+          format: int64
+        equipment_id:
+          type: integer
+          format: int64
+        asset_code:
+          type: string
+        fault_type_code:
+          type: string
+        fault_type_name:
+          type: string
+        work_order_id:
+          type: integer
+          format: int64
+        order_no:
+          type: string
+        status:
+          type: string
+          enum:
+            - active
+            - recovered
+        started_at:
+          $ref: "#/components/schemas/DateTime"
+        last_seen_at:
+          $ref: "#/components/schemas/DateTime"
+        recovered_at:
+          oneOf:
+            - $ref: "#/components/schemas/DateTime"
+            - type: "null"
+        occurrence_count:
+          type: integer
+          minimum: 1
+        window_started_at:
+          $ref: "#/components/schemas/DateTime"
+        window_count:
+          type: integer
+          minimum: 1
+    AlarmEpisodeListResponse:
+      allOf:
+        - $ref: "#/components/schemas/PageMeta"
+        - type: object
+          required:
+            - items
+          properties:
+            items:
+              type: array
+              items:
+                $ref: "#/components/schemas/AlarmEpisode"
     SourceEventFull:
       type: object
       additionalProperties: false
@@ -2829,6 +3076,10 @@ components:
               type: array
               items:
                 $ref: "#/components/schemas/ReservationFull"
+            pause:
+              oneOf:
+                - $ref: "#/components/schemas/WorkOrderPause"
+                - type: "null"
     WorkOrderDetailOperator:
       allOf:
         - $ref: "#/components/schemas/WorkOrderBasicFull"
@@ -2876,6 +3127,62 @@ components:
               type: array
               items:
                 $ref: "#/components/schemas/ReservationTechnician"
+            pause:
+              oneOf:
+                - $ref: "#/components/schemas/WorkOrderPause"
+                - type: "null"
+    WorkOrderPause:
+      type: object
+      additionalProperties: false
+      required:
+        - pause_id
+        - reason
+        - note
+        - started_at
+        - parts
+      properties:
+        pause_id:
+          type: integer
+          format: int64
+        reason:
+          $ref: "#/components/schemas/PauseReason"
+        note:
+          type:
+            - string
+            - "null"
+        started_at:
+          $ref: "#/components/schemas/DateTime"
+        parts:
+          type: array
+          items:
+            $ref: "#/components/schemas/WorkOrderPausePart"
+    WorkOrderPausePart:
+      type: object
+      additionalProperties: false
+      required:
+        - part_id
+        - part_code
+        - part_name
+        - unit
+        - required_quantity
+        - issued_quantity
+        - satisfied
+      properties:
+        part_id:
+          type: integer
+          format: int64
+        part_code:
+          type: string
+        part_name:
+          type: string
+        unit:
+          type: string
+        required_quantity:
+          $ref: "#/components/schemas/DecimalString"
+        issued_quantity:
+          $ref: "#/components/schemas/DecimalString"
+        satisfied:
+          type: boolean
     WorkOrderDetailStorekeeper:
       allOf:
         - $ref: "#/components/schemas/WorkOrderBasicStorekeeper"
@@ -3024,6 +3331,7 @@ components:
       additionalProperties: false
       required:
         - reason
+        - parts
       properties:
         reason:
           $ref: "#/components/schemas/PauseReason"
@@ -3032,6 +3340,25 @@ components:
             - string
             - "null"
           maxLength: 200
+        parts:
+          type: array
+          minItems: 1
+          maxItems: 20
+          items:
+            $ref: "#/components/schemas/PausePartInput"
+    PausePartInput:
+      type: object
+      additionalProperties: false
+      required:
+        - part_id
+        - quantity
+      properties:
+        part_id:
+          type: integer
+          format: int64
+          minimum: 1
+        quantity:
+          $ref: "#/components/schemas/DecimalString"
     RepairRecordRequest:
       type: object
       additionalProperties: false
@@ -3089,6 +3416,111 @@ components:
           type: string
           minLength: 1
           maxLength: 500
+    PauseWorkOrderResponse:
+      type: object
+      additionalProperties: false
+      required:
+        - work_order_id
+        - order_no
+        - status
+        - updated_at
+        - pause_id
+        - parts
+      properties:
+        work_order_id:
+          type: integer
+          format: int64
+        order_no:
+          type: string
+        status:
+          $ref: "#/components/schemas/WorkOrderStatus"
+        updated_at:
+          $ref: "#/components/schemas/DateTime"
+        pause_id:
+          type: integer
+          format: int64
+        parts:
+          type: array
+          items:
+            $ref: "#/components/schemas/PausePart"
+    PausePart:
+      type: object
+      additionalProperties: false
+      required:
+        - part_id
+        - part_code
+        - part_name
+        - unit
+        - required_quantity
+      properties:
+        part_id:
+          type: integer
+          format: int64
+        part_code:
+          type: string
+        part_name:
+          type: string
+        unit:
+          type: string
+        required_quantity:
+          $ref: "#/components/schemas/DecimalString"
+    CancelWorkOrderResponse:
+      type: object
+      additionalProperties: false
+      required:
+        - work_order_id
+        - order_no
+        - status
+        - updated_at
+        - cancel_reason
+        - released_reservation_ids
+        - pending_returns
+      properties:
+        work_order_id:
+          type: integer
+          format: int64
+        order_no:
+          type: string
+        status:
+          $ref: "#/components/schemas/WorkOrderStatus"
+        updated_at:
+          $ref: "#/components/schemas/DateTime"
+        cancel_reason:
+          type: string
+        released_reservation_ids:
+          type: array
+          items:
+            type: integer
+            format: int64
+        pending_returns:
+          type: array
+          items:
+            $ref: "#/components/schemas/CancelPendingReturn"
+    CancelPendingReturn:
+      type: object
+      additionalProperties: false
+      required:
+        - reservation_id
+        - part_id
+        - part_code
+        - part_name
+        - unit
+        - quantity
+      properties:
+        reservation_id:
+          type: integer
+          format: int64
+        part_id:
+          type: integer
+          format: int64
+        part_code:
+          type: string
+        part_name:
+          type: string
+        unit:
+          type: string
+        quantity:
+          $ref: "#/components/schemas/DecimalString"
     WorkOrderActionResult:
       type: object
       additionalProperties: false
@@ -3257,6 +3689,58 @@ components:
       anyOf:
         - $ref: "#/components/schemas/SparePartListFullResponse"
         - $ref: "#/components/schemas/SparePartListCatalogResponse"
+    ReturnTask:
+      type: object
+      additionalProperties: false
+      required:
+        - reservation_id
+        - work_order_id
+        - order_no
+        - cancelled_at
+        - part_id
+        - part_code
+        - part_name
+        - unit
+        - issued_quantity
+        - returned_quantity
+        - pending_return_quantity
+      properties:
+        reservation_id:
+          type: integer
+          format: int64
+        work_order_id:
+          type: integer
+          format: int64
+        order_no:
+          type: string
+        cancelled_at:
+          $ref: "#/components/schemas/DateTime"
+        part_id:
+          type: integer
+          format: int64
+        part_code:
+          type: string
+        part_name:
+          type: string
+        unit:
+          type: string
+        issued_quantity:
+          $ref: "#/components/schemas/DecimalString"
+        returned_quantity:
+          $ref: "#/components/schemas/DecimalString"
+        pending_return_quantity:
+          $ref: "#/components/schemas/DecimalString"
+    ReturnTaskListResponse:
+      allOf:
+        - $ref: "#/components/schemas/PageMeta"
+        - type: object
+          required:
+            - items
+          properties:
+            items:
+              type: array
+              items:
+                $ref: "#/components/schemas/ReturnTask"
     StockMovementListResponse:
       allOf:
         - $ref: "#/components/schemas/PageMeta"

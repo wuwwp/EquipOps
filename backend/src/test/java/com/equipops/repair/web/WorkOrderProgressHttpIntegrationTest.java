@@ -33,6 +33,9 @@ import com.equipops.shared.canonical.HashService;
 import com.equipops.shared.idempotency.IdempotencyRecord;
 import com.equipops.shared.security.Role;
 import com.equipops.testsupport.InMemoryHttpTestSupport;
+import com.equipops.testsupport.DomainAssertions;
+import com.equipops.testsupport.JsonAssertions;
+import com.equipops.testsupport.OpenApiSchemaValidator;
 import com.equipops.testsupport.InMemoryWorkOrderRepository.StatusHistoryEntry;
 import com.equipops.testsupport.TransactionalHttpTestConfig;
 import com.equipops.workorder.WorkOrderRepository.WorkOrderActionState;
@@ -70,6 +73,7 @@ class WorkOrderProgressHttpIntegrationTest extends InMemoryHttpTestSupport {
     private String otherTechnicianToken;
     private String supervisorToken;
     private String storekeeperToken;
+    private long pausePartId;
 
     @BeforeEach
     void setUpFixtures() {
@@ -93,6 +97,8 @@ class WorkOrderProgressHttpIntegrationTest extends InMemoryHttpTestSupport {
                 faultType("noise", "异常噪声", "medium", "E034", "异响", "噪声"), true);
         catalogRepository.addFaultType(
                 faultType("vibration", "振动异常", "medium", "E058", "振动大", "振动异常"), true);
+        pausePartId = inventoryRepository.addSparePart("SP-PAUSE-FIX", "暂停缺料件", "个",
+                new BigDecimal("0.00"), new BigDecimal("0.00"), "CNY", new BigDecimal("1.00"), T0, T0);
     }
 
     @Test
@@ -611,21 +617,41 @@ class WorkOrderProgressHttpIntegrationTest extends InMemoryHttpTestSupport {
     void pauseValidatesRequestRolePermitAndWritesPauseRowSnapshotHistoryAudit() throws Exception {
         long workOrderId = prepareAcceptedOrder(EQUIPMENT_A, "overheat", "设备高温", false, true, 0);
         String pausePath = "/api/work-orders/" + workOrderId + "/pause";
-        String pauseBody = "{\"reason\":\"waiting_parts\",\"note\":\"等待滤芯\"}";
+        String pauseBody = pauseBody(pausePartId, "等待滤芯");
+        String reorderedBody = reorderedPauseBody(pausePartId, "等待滤芯");
 
         assertOrderEndpointAccessRules(false, pausePath, "pause", pauseBody, "pause",
                 List.of(operatorToken, storekeeperToken), true, true);
 
+        String tooManyPartsBody = "{\"reason\":\"waiting_parts\",\"parts\":["
+                + java.util.stream.IntStream.rangeClosed(1, 21)
+                        .mapToObj(index -> "{\"part_id\":" + index + ",\"quantity\":\"1.00\"}")
+                        .collect(java.util.stream.Collectors.joining(","))
+                + "]}";
         List<String> invalidBodies = List.of(
                 "{}",
                 "{\"reason\":\"other\"}",
                 "{\"reason\":123}",
                 "{\"reason\":null}",
                 "{\"note\":\"x\"}",
+                "{\"reason\":\"waiting_parts\",\"note\":\"等待滤芯\"}",
                 "{\"reason\":\"waiting_parts\",\"note\":123}",
                 "{\"reason\":\"waiting_parts\",\"note\":true}",
                 "{\"reason\":\"waiting_parts\",\"note\":\"" + "中".repeat(201) + "\"}",
                 "{\"reason\":\"waiting_parts\",\"note\":\"" + "😀".repeat(201) + "\"}",
+                "{\"reason\":\"waiting_parts\",\"note\":\"等待滤芯\",\"parts\":[]}",
+                "{\"reason\":\"waiting_parts\",\"note\":\"等待滤芯\",\"parts\":null}",
+                "{\"reason\":\"waiting_parts\",\"note\":\"等待滤芯\",\"parts\":[{\"part_id\":" + pausePartId + ",\"quantity\":\"1.00\"},"
+                        + "{\"part_id\":" + pausePartId + ",\"quantity\":\"1.00\"}]}",
+                "{\"reason\":\"waiting_parts\",\"note\":\"等待滤芯\",\"parts\":[{\"part_id\":" + pausePartId + ",\"quantity\":\"0\"}]}",
+                "{\"reason\":\"waiting_parts\",\"note\":\"等待滤芯\",\"parts\":[{\"part_id\":" + pausePartId + ",\"quantity\":\"-1.00\"}]}",
+                "{\"reason\":\"waiting_parts\",\"note\":\"等待滤芯\",\"parts\":[{\"part_id\":" + pausePartId + ",\"quantity\":\"10000000000.00\"}]}",
+                "{\"reason\":\"waiting_parts\",\"note\":\"等待滤芯\",\"parts\":[{\"part_id\":" + pausePartId + ",\"quantity\":\"1.001\"}]}",
+                "{\"reason\":\"waiting_parts\",\"note\":\"等待滤芯\",\"parts\":[{\"part_id\":" + pausePartId + ",\"quantity\":\"abc\"}]}",
+                "{\"reason\":\"waiting_parts\",\"note\":\"等待滤芯\",\"parts\":[{\"part_id\":null,\"quantity\":\"1.00\"}]}",
+                "{\"reason\":\"waiting_parts\",\"note\":\"等待滤芯\",\"parts\":[{\"part_id\":" + pausePartId + ",\"quantity\":\"1.00\",\"extra\":1}]}",
+                "{\"reason\":\"waiting_parts\",\"note\":\"等待滤芯\",\"parts\":[{\"part_id\":999999,\"quantity\":\"1.00\"}]}",
+                tooManyPartsBody,
                 "{\"reason\":\"waiting_parts\",\"extra\":true}",
                 "{\"reason\":\"waiting_parts\",\"note\":null,\"extra\":1}",
                 "[",
@@ -683,8 +709,16 @@ class WorkOrderProgressHttpIntegrationTest extends InMemoryHttpTestSupport {
         assertThat(paused.headers().firstValue("Idempotent-Replay")).isEmpty();
         Map<String, Object> pausedBody = json(paused);
         assertWorkOrderEnvelope(pausedBody, workOrderId, "paused",
-                "2026-12-17T01:00:00Z", "pause_id");
+                "2026-12-17T01:00:00Z", "pause_id", "parts");
         long pauseId = longValue(pausedBody, "pause_id");
+        @SuppressWarnings("unchecked")
+        Map<String, Object> pausedParts = (Map<String, Object>) ((List<?>) pausedBody.get("parts")).getFirst();
+        JsonAssertions.assertFields(pausedParts,
+                "part_id", pausePartId,
+                "part_code", "SP-PAUSE-FIX",
+                "part_name", "暂停缺料件",
+                "unit", "个",
+                "required_quantity", "1.00");
         PauseRecord pauseRow = pausesFor(workOrderId).getFirst();
         assertThat(pauseRow.id()).isEqualTo(pauseId);
         assertThat(pauseRow.workOrderId()).isEqualTo(workOrderId);
@@ -721,7 +755,7 @@ class WorkOrderProgressHttpIntegrationTest extends InMemoryHttpTestSupport {
         assertThat(pauseAudit.before()).containsExactlyInAnyOrderEntriesOf(Map.of("status", "accepted"));
         assertThat(pauseAudit.after().keySet()).containsExactlyInAnyOrder(
                 "status", "paused_from_status", "pause_reason", "pause_note",
-                "pause_started_at", "pause_id");
+                "pause_started_at", "pause_id", "parts");
         assertThat(pauseAudit.after())
                 .containsEntry("status", "paused")
                 .containsEntry("paused_from_status", "accepted")
@@ -734,7 +768,6 @@ class WorkOrderProgressHttpIntegrationTest extends InMemoryHttpTestSupport {
         assertIdempotencyRecord("POST /api/work-orders/{id}/pause", "pause-key-0001",
                 technicianId, "POST", pausePath, pauseBody);
 
-        String reorderedBody = "{\"note\":\"等待滤芯\",\"reason\":\"waiting_parts\"}";
         HttpResponse<String> replay = postJson(pausePath, reorderedBody, technicianToken,
                 "pause-key-0001", Map.of());
         assertThat(replay.statusCode()).isEqualTo(200);
@@ -744,7 +777,7 @@ class WorkOrderProgressHttpIntegrationTest extends InMemoryHttpTestSupport {
         assertThat(auditsWithAction("work_order.paused")).hasSize(1);
 
         HttpResponse<String> conflict = postJson(pausePath,
-                "{\"reason\":\"waiting_parts\",\"note\":\"不同\"}", technicianToken,
+                pauseBody(pausePartId, "不同"), technicianToken,
                 "pause-key-0001", Map.of());
         assertError(conflict, 409, "IDEMPOTENCY_KEY_CONFLICT");
 
@@ -765,7 +798,7 @@ class WorkOrderProgressHttpIntegrationTest extends InMemoryHttpTestSupport {
         long supervisorOrderId = prepareAcceptedOrder(EQUIPMENT_C, "vibration", "主管暂停", false, true, 0);
         HttpResponse<String> supervisorPaused = postJson(
                 "/api/work-orders/" + supervisorOrderId + "/pause",
-                "{\"reason\":\"waiting_parts\"}", supervisorToken,
+                pauseBody(pausePartId, null), supervisorToken,
                 "pause-supervisor-0001", Map.of());
         assertThat(supervisorPaused.statusCode()).isEqualTo(200);
         assertThat(json(supervisorPaused).get("status")).isEqualTo("paused");
@@ -782,6 +815,7 @@ class WorkOrderProgressHttpIntegrationTest extends InMemoryHttpTestSupport {
         Map<String, Object> longNoteBody = new LinkedHashMap<>();
         longNoteBody.put("reason", "waiting_parts");
         longNoteBody.put("note", "😀".repeat(200));
+        longNoteBody.put("parts", List.of(Map.of("part_id", pausePartId, "quantity", "1.00")));
         HttpResponse<String> longNotePause = postJson(
                 "/api/work-orders/" + longNoteOrderId + "/pause",
                 jsonMapper.writeValueAsString(longNoteBody), technicianToken,
@@ -801,7 +835,7 @@ class WorkOrderProgressHttpIntegrationTest extends InMemoryHttpTestSupport {
         inventoryRepository.insertStockMovement(partId, workOrderId, null, "issue",
                 new BigDecimal("1.00"), storekeeperId, null, T0.minusSeconds(60));
         assertThat(postJson("/api/work-orders/" + workOrderId + "/pause",
-                "{\"reason\":\"waiting_parts\",\"note\":\"等滤芯\"}", technicianToken,
+                pauseBody(partId, "等滤芯"), technicianToken,
                 "continue-setup-pause-0001", Map.of()).statusCode()).isEqualTo(200);
         String continuePath = "/api/work-orders/" + workOrderId + "/continue-repair";
         String continueBody = startBody(2);
@@ -918,7 +952,8 @@ class WorkOrderProgressHttpIntegrationTest extends InMemoryHttpTestSupport {
         assertAuditHeader(resumedAudit, technicianId, "technician", workOrderId, "trace-continue-0001");
         assertThat(resumedAudit.before()).containsExactlyInAnyOrderEntriesOf(Map.of("status", "paused"));
         assertThat(resumedAudit.after().keySet()).containsExactlyInAnyOrder(
-                "status", "pause_ended_at", "cycle_no", "pause_seconds", "start_repair_at");
+                "status", "pause_ended_at", "cycle_no", "pause_seconds", "start_repair_at",
+                "parts_fulfilled");
         assertThat(resumedAudit.after())
                 .containsEntry("status", "in_progress")
                 .containsEntry("pause_ended_at", continueAt)
@@ -965,7 +1000,7 @@ class WorkOrderProgressHttpIntegrationTest extends InMemoryHttpTestSupport {
 
         long supervisorOrderId = prepareAcceptedOrder(EQUIPMENT_C, "overheat", "主管恢复", false, true, 0);
         assertThat(postJson("/api/work-orders/" + supervisorOrderId + "/pause",
-                "{\"reason\":\"waiting_parts\"}", technicianToken,
+                pauseBody(partId, null), technicianToken,
                 "continue-sup-pause-0001", Map.of()).statusCode()).isEqualTo(200);
         inventoryRepository.insertStockMovement(partId, supervisorOrderId, null, "issue",
                 new BigDecimal("1.00"), storekeeperId, null, continueAt);
@@ -978,6 +1013,109 @@ class WorkOrderProgressHttpIntegrationTest extends InMemoryHttpTestSupport {
         assertThat(supervisorAudit.actorId()).isEqualTo(supervisorId);
         assertThat(supervisorAudit.actorRole()).isEqualTo("supervisor");
         assertThat(supervisorAudit.objectId()).isEqualTo(supervisorOrderId);
+    }
+
+    @Test
+    void pausePartsDetailAndInsufficientContinueExposeMissingPartsThenSatisfy() throws Exception {
+        long workOrderId = prepareAcceptedOrder(EQUIPMENT_B, "noise", "缺料明细", false, true, 0);
+        long partA = inventoryRepository.addSparePart("SP-PD-A", "缺料件A", "个",
+                new BigDecimal("0.00"), new BigDecimal("0.00"), "CNY", new BigDecimal("1.00"), T0, T0);
+        long partB = inventoryRepository.addSparePart("SP-PD-B", "缺料件B", "米",
+                new BigDecimal("0.00"), new BigDecimal("0.00"), "CNY", new BigDecimal("2.00"), T0, T0);
+        String pauseJson = "{\"reason\":\"waiting_parts\",\"note\":\"等两件\",\"parts\":["
+                + "{\"part_id\":" + partA + ",\"quantity\":\"1.00\"},"
+                + "{\"part_id\":" + partB + ",\"quantity\":\"2.00\"}]}";
+        HttpResponse<String> paused = postJson("/api/work-orders/" + workOrderId + "/pause",
+                pauseJson, technicianToken, "parts-detail-pause-0001", Map.of());
+        assertThat(paused.statusCode()).isEqualTo(200);
+        OpenApiSchemaValidator.validate("PauseWorkOrderResponse", paused.body());
+        Map<String, Object> pausedBody = json(paused);
+        long pauseId = longValue(pausedBody, "pause_id");
+        List<?> responseParts = (List<?>) pausedBody.get("parts");
+        assertThat(responseParts).hasSize(2);
+        JsonAssertions.assertFields(map(responseParts.get(0)),
+                "part_id", partA, "part_code", "SP-PD-A", "part_name", "缺料件A",
+                "unit", "个", "required_quantity", "1.00");
+        JsonAssertions.assertFields(map(responseParts.get(1)),
+                "part_id", partB, "part_code", "SP-PD-B", "part_name", "缺料件B",
+                "unit", "米", "required_quantity", "2.00");
+
+        Map<String, Object> technicianDetail = json(get("/api/work-orders/" + workOrderId, technicianToken));
+        Map<String, Object> technicianPause = map(technicianDetail.get("pause"));
+        JsonAssertions.assertFields(technicianPause,
+                "pause_id", pauseId, "reason", "waiting_parts", "note", "等两件",
+                "started_at", "2026-12-17T01:00:00Z");
+        List<?> technicianParts = (List<?>) technicianPause.get("parts");
+        assertThat(technicianParts).hasSize(2);
+        JsonAssertions.assertFields(map(technicianParts.get(0)),
+                "part_id", partA, "part_code", "SP-PD-A", "part_name", "缺料件A",
+                "unit", "个", "required_quantity", "1.00", "issued_quantity", "0.00",
+                "satisfied", false);
+        JsonAssertions.assertFields(map(technicianParts.get(1)),
+                "part_id", partB, "part_code", "SP-PD-B", "part_name", "缺料件B",
+                "unit", "米", "required_quantity", "2.00", "issued_quantity", "0.00",
+                "satisfied", false);
+        Map<String, Object> supervisorPause = map(json(get("/api/work-orders/" + workOrderId,
+                supervisorToken)).get("pause"));
+        assertThat(longValue(supervisorPause, "pause_id")).isEqualTo(pauseId);
+
+        inventoryRepository.insertStockMovement(partA, workOrderId, null, "issue",
+                new BigDecimal("1.00"), storekeeperId, null, T0);
+        String continuePath = "/api/work-orders/" + workOrderId + "/continue-repair";
+        Map<String, Object> firstBlocked = assertError(postJson(continuePath, startBody(2),
+                technicianToken, "parts-detail-continue-0001", Map.of()),
+                409, "CONTINUE_CONDITION_NOT_MET");
+        Map<String, Object> firstDetails = map(firstBlocked.get("details"));
+        assertThat(longValue(firstDetails, "pause_id")).isEqualTo(pauseId);
+        List<?> firstMissing = (List<?>) firstDetails.get("missing_parts");
+        assertThat(firstMissing).hasSize(1);
+        JsonAssertions.assertFields(map(firstMissing.getFirst()),
+                "part_id", partB, "part_code", "SP-PD-B", "required_quantity", "2.00",
+                "issued_quantity", "0.00", "shortage", "2.00");
+        assertWorkOrderStatus(workOrderId, "paused");
+        assertThat(cyclesFor(workOrderId)).isEmpty();
+
+        List<?> detailPartsAfterFirstIssue = (List<?>) map(json(get(
+                "/api/work-orders/" + workOrderId, technicianToken)).get("pause")).get("parts");
+        JsonAssertions.assertFields(map(detailPartsAfterFirstIssue.get(0)),
+                "part_id", partA, "required_quantity", "1.00", "issued_quantity", "1.00",
+                "satisfied", true);
+        JsonAssertions.assertFields(map(detailPartsAfterFirstIssue.get(1)),
+                "part_id", partB, "required_quantity", "2.00", "issued_quantity", "0.00",
+                "satisfied", false);
+
+        inventoryRepository.insertStockMovement(partB, workOrderId, null, "issue",
+                new BigDecimal("1.00"), storekeeperId, null, T0);
+        Map<String, Object> secondBlocked = assertError(postJson(continuePath, startBody(2),
+                technicianToken, "parts-detail-continue-0002", Map.of()),
+                409, "CONTINUE_CONDITION_NOT_MET");
+        Map<String, Object> secondDetails = map(secondBlocked.get("details"));
+        JsonAssertions.assertFields(map(((List<?>) secondDetails.get("missing_parts")).getFirst()),
+                "part_id", partB, "required_quantity", "2.00", "issued_quantity", "1.00",
+                "shortage", "1.00");
+        assertWorkOrderStatus(workOrderId, "paused");
+
+        inventoryRepository.insertStockMovement(partB, workOrderId, null, "issue",
+                new BigDecimal("1.00"), storekeeperId, null, T0);
+        List<?> satisfiedParts = (List<?>) map(json(get(
+                "/api/work-orders/" + workOrderId, technicianToken)).get("pause")).get("parts");
+        assertThat(satisfiedParts).allSatisfy(item -> assertThat(map(item).get("satisfied")).isEqualTo(true));
+        HttpResponse<String> resumed = postJson(continuePath, startBody(2),
+                technicianToken, "parts-detail-continue-0003", Map.of());
+        assertThat(resumed.statusCode()).isEqualTo(200);
+        assertWorkOrderStatus(workOrderId, "in_progress");
+        AuditEntry resumeAudit = auditsWithAction("work_order.resumed").getFirst();
+        List<?> fulfilled = (List<?>) resumeAudit.after().get("parts_fulfilled");
+        assertThat(fulfilled).hasSize(2);
+        DomainAssertions.assertFields(map(fulfilled.get(0)),
+                "part_id", partA, "part_code", "SP-PD-A",
+                "required_quantity", new BigDecimal("1.00"),
+                "issued_quantity", new BigDecimal("1.00"));
+        DomainAssertions.assertFields(map(fulfilled.get(1)),
+                "part_id", partB, "part_code", "SP-PD-B",
+                "required_quantity", new BigDecimal("2.00"),
+                "issued_quantity", new BigDecimal("2.00"));
+        assertThat(json(get("/api/work-orders/" + workOrderId, technicianToken)).get("pause")).isNull();
     }
 
     @Test
@@ -1000,7 +1138,7 @@ class WorkOrderProgressHttpIntegrationTest extends InMemoryHttpTestSupport {
         clock.setInstant(firstPauseAt);
         permitRepository.insertPermit(workOrderId, 3, "full", "HOLD", firstPauseAt, supervisorId, firstPauseAt);
         HttpResponse<String> firstPause = postJson("/api/work-orders/" + workOrderId + "/pause",
-                "{\"reason\":\"waiting_parts\",\"note\":\"等零件\"}", technicianToken,
+                pauseBody(partId, "等零件"), technicianToken,
                 "inprog-pause-0001", Map.of("X-Trace-Id", "trace-inprog-pause-0001"));
         assertThat(firstPause.statusCode()).isEqualTo(200);
         assertThat(json(firstPause).get("status")).isEqualTo("paused");
@@ -1080,7 +1218,8 @@ class WorkOrderProgressHttpIntegrationTest extends InMemoryHttpTestSupport {
         AuditEntry firstResumeAudit = auditsWithAction("work_order.resumed").getFirst();
         assertThat(firstResumeAudit.before()).containsExactlyInAnyOrderEntriesOf(Map.of("status", "paused"));
         assertThat(firstResumeAudit.after().keySet()).containsExactlyInAnyOrder(
-                "status", "pause_ended_at", "cycle_no", "pause_seconds", "start_repair_at");
+                "status", "pause_ended_at", "cycle_no", "pause_seconds", "start_repair_at",
+                "parts_fulfilled");
         assertThat(firstResumeAudit.after())
                 .containsEntry("status", "in_progress")
                 .containsEntry("pause_ended_at", firstContinueAt)
@@ -1100,7 +1239,7 @@ class WorkOrderProgressHttpIntegrationTest extends InMemoryHttpTestSupport {
         Instant secondPauseAt = T0.plusSeconds(600);
         clock.setInstant(secondPauseAt);
         HttpResponse<String> secondPause = postJson("/api/work-orders/" + workOrderId + "/pause",
-                "{\"reason\":\"waiting_parts\",\"note\":\"第二次等件\"}", technicianToken,
+                pauseBody(partId, "第二次等件"), technicianToken,
                 "inprog-pause-0002", Map.of());
         assertThat(secondPause.statusCode()).isEqualTo(200);
         assertThat(pausesFor(workOrderId)).hasSize(2);
@@ -1178,7 +1317,7 @@ class WorkOrderProgressHttpIntegrationTest extends InMemoryHttpTestSupport {
         assertThat(inventoryRepository.allReservations()).isEmpty();
 
         HttpResponse<String> paused = postJson("/api/work-orders/" + workOrderId + "/pause",
-                "{\"reason\":\"waiting_parts\",\"note\":\"缺滤芯\"}", technicianToken,
+                pauseBody(partId, "缺滤芯"), technicianToken,
                 "e2e-pause-0001", Map.of());
         assertThat(paused.statusCode()).isEqualTo(200);
         assertWorkOrderStatus(workOrderId, "paused");
@@ -1462,6 +1601,30 @@ class WorkOrderProgressHttpIntegrationTest extends InMemoryHttpTestSupport {
         assertThat(permitRepository.findAllPermits(rejectedOrderId)).hasSize(4);
     }
 
+    private String pauseBody(long partId, String note) {
+        Map<String, Object> body = new LinkedHashMap<>();
+        body.put("reason", "waiting_parts");
+        body.put("note", note);
+        body.put("parts", List.of(Map.of("part_id", partId, "quantity", "1.00")));
+        try {
+            return jsonMapper.writeValueAsString(body);
+        } catch (Exception exception) {
+            throw new IllegalStateException(exception);
+        }
+    }
+
+    private String reorderedPauseBody(long partId, String note) {
+        Map<String, Object> body = new LinkedHashMap<>();
+        body.put("parts", List.of(Map.of("quantity", "1.00", "part_id", partId)));
+        body.put("note", note);
+        body.put("reason", "waiting_parts");
+        try {
+            return jsonMapper.writeValueAsString(body);
+        } catch (Exception exception) {
+            throw new IllegalStateException(exception);
+        }
+    }
+
     private String reserveBody(long partId, String quantity) {
         return "{\"part_id\":" + partId + ",\"quantity\":\"" + quantity + "\"}";
     }
@@ -1473,7 +1636,7 @@ class WorkOrderProgressHttpIntegrationTest extends InMemoryHttpTestSupport {
                 false, true, 0);
         long partId = inventoryRepository.addSparePart("SP-PAUSE-001", "暂停测试件", "个",
                 new BigDecimal("0.00"), new BigDecimal("0.00"), "CNY", new BigDecimal("1.00"), T0, T0);
-        String pauseBody = "{\"reason\":\"waiting_parts\",\"note\":\"等件\"}";
+        String pauseBody = pauseBody(partId, "等件");
 
         HttpResponse<String> firstPause = postJson("/api/work-orders/" + workOrderId + "/pause",
                 pauseBody, technicianToken, "same-ms-pause-0001", Map.of());
@@ -1529,7 +1692,7 @@ class WorkOrderProgressHttpIntegrationTest extends InMemoryHttpTestSupport {
                 storekeeperId, null, T0);
 
         HttpResponse<String> pause = postJson("/api/work-orders/" + workOrderId + "/pause",
-                "{\"reason\":\"waiting_parts\",\"note\":\"等件\"}", technicianToken,
+                pauseBody(partId, "等件"), technicianToken,
                 "pre-issue-pause-0001", Map.of());
         assertThat(pause.statusCode()).isEqualTo(200);
         assertThat(pausesFor(workOrderId).getFirst().issueBaselineMovementId())
@@ -1577,14 +1740,14 @@ class WorkOrderProgressHttpIntegrationTest extends InMemoryHttpTestSupport {
                 downtime.equipmentId() == EQUIPMENT_C && "active".equals(downtime.status()));
         assertEquipmentStatus(EQUIPMENT_C, "maintenance");
 
+        long partId = inventoryRepository.addSparePart("SP-MAINT-001", "维修件", "个",
+                new BigDecimal("0.00"), new BigDecimal("0.00"), "CNY", new BigDecimal("1.00"), T0, T0);
         HttpResponse<String> paused = postJson("/api/work-orders/" + workOrderId + "/pause",
-                "{\"reason\":\"waiting_parts\",\"note\":\"等件\"}", technicianToken,
+                pauseBody(partId, "等件"), technicianToken,
                 "maint-pause-0001", Map.of());
         assertThat(paused.statusCode()).isEqualTo(200);
         assertEquipmentStatus(EQUIPMENT_C, "down");
 
-        long partId = inventoryRepository.addSparePart("SP-MAINT-001", "维修件", "个",
-                new BigDecimal("0.00"), new BigDecimal("0.00"), "CNY", new BigDecimal("1.00"), T0, T0);
         inventoryRepository.insertStockMovement(partId, workOrderId, null, "issue",
                 new BigDecimal("1.00"), storekeeperId, null, T0);
         HttpResponse<String> resumed = postJson(
@@ -1704,7 +1867,7 @@ class WorkOrderProgressHttpIntegrationTest extends InMemoryHttpTestSupport {
         assertEquipmentStatus(EQUIPMENT_B, "running");
 
         HttpResponse<String> paused = postJson("/api/work-orders/" + unlinkedOrderId + "/pause",
-                "{\"reason\":\"waiting_parts\",\"note\":\"等件\"}", technicianToken,
+                pauseBody(pausePartId, "等件"), technicianToken,
                 "unlinked-pause-0001", Map.of());
         assertThat(paused.statusCode()).isEqualTo(200);
         assertWorkOrderStatus(unlinkedOrderId, "paused");
@@ -1726,7 +1889,7 @@ class WorkOrderProgressHttpIntegrationTest extends InMemoryHttpTestSupport {
         dispatchAndAccept(workOrderId);
         confirmAndRelease(workOrderId, true);
         HttpResponse<String> paused = postJson("/api/work-orders/" + workOrderId + "/pause",
-                "{\"reason\":\"waiting_parts\",\"note\":\"等件\"}", technicianToken,
+                pauseBody(pausePartId, "等件"), technicianToken,
                 "future-manual-pause-0001", Map.of());
         assertThat(paused.statusCode()).isEqualTo(200);
         HttpResponse<String> cancelled = postJson("/api/work-orders/" + workOrderId + "/cancel",
@@ -1894,9 +2057,11 @@ class WorkOrderProgressHttpIntegrationTest extends InMemoryHttpTestSupport {
     }
 
     private void assertWorkOrderEnvelope(Map<String, Object> body, long workOrderId,
-                                         String status, String updatedAt, String childKey) {
-        assertThat(body.keySet()).containsExactlyInAnyOrder(
-                "work_order_id", "order_no", "status", "updated_at", childKey);
+                                         String status, String updatedAt, String... childKeys) {
+        List<String> expectedKeys = new ArrayList<>(List.of(
+                "work_order_id", "order_no", "status", "updated_at"));
+        expectedKeys.addAll(List.of(childKeys));
+        assertThat(body.keySet()).containsExactlyInAnyOrderElementsOf(expectedKeys);
         assertThat(longValue(body, "work_order_id")).isEqualTo(workOrderId);
         assertThat(body.get("order_no")).isEqualTo("WO-20261217-0001");
         assertThat(body.get("status")).isEqualTo(status);

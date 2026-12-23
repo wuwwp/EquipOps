@@ -25,6 +25,7 @@
 | 查看标准故障类型列表 | ✓ | ✓ | ✓ | ✓ |
 | 查看可选维修工列表（派单/转单选人） | — | — | ✓ | — |
 | 查看疑似重复裁决队列（来源事件） | — | — | ✓ | — |
+| 查看告警周期列表（`GET /api/alarm-episodes`） | — | — | ✓ | — |
 | 查看转单待审批队列（`GET /api/transfers`） | — | — | ✓（主管） | — |
 | 查看本工单转单记录（`GET /api/work-orders/{id}/transfers`） | — | 自己发起的与涉及自己的 | ✓（全部） | — |
 | 查看审计日志 | — | — | ✓ | — |
@@ -41,8 +42,8 @@
 | 提交安全确认 | — | own | — | — |
 | 安全许可审批（逐项批准/拒绝） | — | — | ✓ | — |
 | 开始维修 / 返工重新开工（带 `expected_permit_version`） | — | own | — | — |
-| 暂停（等备件；从已接单暂停前须已放行） | — | own | ✓ | — |
-| 恢复维修（带 `expected_permit_version`，满足条件） | — | own | ✓ | — |
+| 暂停（等备件；请求必填缺料备件与数量；从已接单暂停前须已放行） | — | own | ✓ | — |
+| 恢复维修（带 `expected_permit_version`，按缺料明细逐项满足发料数量） | — | own | ✓ | — |
 | 填写/修改维修记录 | — | own（`in_progress` 时） | — | — |
 | 上传维修照片/完成证据（`repair_record`） | — | own（`in_progress` 当前周期） | — | — |
 | 上传验收附件（`acceptance_record`） | 本车间设备 + 自己报的（仅在验收记录生成后：passed→`pending_close` 后或 rejected→`returned` 后；验收接口本身不接收附件） | — | — | — |
@@ -53,6 +54,7 @@
 | 查看工单预占（`GET /api/work-orders/{id}/reservations`） | 本车间/自己报的（只读） | own 或自己报的（只读） | ✓ | ✓ |
 | 确认发料 | — | — | — | ✓ |
 | 确认退库 | — | — | — | ✓ |
+| 查看待退库任务（`GET /api/spare-parts/return-tasks`） | — | — | ✓（只读） | ✓ |
 | 补货入库（receive） | — | — | — | ✓ |
 | 释放剩余预占 | — | — | ✓ | — |
 | 查看备件流水/库存 | — | — | ✓ | ✓ |
@@ -63,7 +65,7 @@
 | AI 复核重开（仅 `needs_more_evidence`，维修工补证据后重开；带 `expected_version` 与必填 `new_agent_run_id`） | — | own 工单（发起该 AI 建议的维修工本人） | — | — |
 | 验收（通过/不通过，不接收附件） | 本车间设备 + 自己报的 | — | — | — |
 | 关单 | — | — | ✓（仅不允许存在 `active`/`partially_issued` 未发剩余预占；`issued`/`released` 已发未退部分视为已消耗，不强制退库、不自动退库） | — |
-| 取消工单（待派单/已派单/已接单，或暂停且无维修周期） | — | — | ✓ | — |
+| 取消工单（待派单/已派单/已接单，或暂停且无维修周期；只释放剩余预占，不自动退库，已发未退转待退库任务） | — | — | ✓ | — |
 | 更正已完成工单（追加更正记录） | — | — | ✓ | — |
 | 查看报表 | — | — | ✓（全部） | 库存/消耗 |
 | 查看/标记自己的通知 | ✓ | ✓ | ✓ | ✓ |
@@ -79,7 +81,7 @@
   - **CSRF 结论（v14）**：一期所有已认证接口使用 `Authorization: Bearer` JWT，**不使用 Cookie/Session**，浏览器不会自动携带凭据，因此无经典 CSRF 攻击面，不设 CSRF token；**约束**：若未来引入 Cookie/Session 会话，必须启用 CSRF token（同步器令牌或双提交 Cookie）后才可上线。
   - **反向代理信任策略（v14）**：Java 端口不直接对外暴露，只经同机/Compose 内 Nginx 访问；Nginx 必须**覆盖**而非追加客户端传入的 `X-Forwarded-For`/`X-Forwarded-Host`/`X-Forwarded-Proto`（以 `$remote_addr` 等自身观测值重写）；Spring 仅信任来自内网 Nginx 的转发头（native/内部代理配置，如 `server.forward-headers-strategy` 限定内网代理），拒绝外部直连伪造头；客户端 IP 仅用于审计/限流辅助，令牌签发与登录限流不依赖可伪造的头（令牌校验仅依赖 JWT 签名/claims，登录限流以服务端源地址 + 用户名计数）。
   - 暴露面：`/actuator/**` 不对外暴露（仅内网/本地及 health）。
-  - 告警接收：`X-Alarm-Key` 用环境变量 `ALARM_API_KEY` + 可选 `ALARM_API_KEY_PREVIOUS` 轮换、常数时间比较、限流与审计。
+  - 告警接收：`X-Alarm-Key` 用环境变量 `ALARM_API_KEY` + 可选 `ALARM_API_KEY_PREVIOUS` 轮换、常数时间比较、限流与审计；告警恢复 `POST /api/integrations/alarms/recovery` 复用同一密钥、限流与审计。
   - Agent 内部接口：`/advise` 要求 `X-Internal-Token`（= `AGENT_INTERNAL_TOKEN`，≥32 字节、不入库，常数时间比较，缺失/错误 401）；`/health` 保持内网无鉴权。
   - 日志与审计脱敏：不记录 `password_hash`、JWT/幂等令牌/密钥、完整附件内容。
 - JWT claim 使用**单数 `role`**（单值小写角色枚举 `operator`/`technician`/`supervisor`/`storekeeper`，不使用 `roles` 复数）；Resource Server 映射为 `ROLE_<大写>`。
@@ -132,10 +134,11 @@
 ## 6. 权限与幂等测试
 
 - 角色 × 操作矩阵：允许 2xx，不允许 403；未登录 401；越界资源 404；登录失败/锁定 401/429；错误 `iss`/`aud` 或过期 token 401；密钥轮换期间旧 token 可用、移除旧密钥后 401。
-- 基础接口权限：`/api/fault-types` 所有已登录角色可读；`/api/users`、`/api/transfers`、`/api/source-events`、`/api/audit-logs` 仅维修主管（其他角色 403）；工单子资源（safety-permits/reservations/transfers）按 §2 投影与数据范围裁剪；维修工可读自己报的工单及其附件（即使已转派他人）。
+- 基础接口权限：`/api/fault-types` 所有已登录角色可读；`/api/users`、`/api/transfers`、`/api/source-events`、`/api/audit-logs`、`/api/alarm-episodes` 仅维修主管（其他角色 403）；`/api/spare-parts/return-tasks` 仅维修主管与备件员（其他角色 403）；工单子资源（safety-permits/reservations/transfers）按 §2 投影与数据范围裁剪；维修工可读自己报的工单及其附件（即使已转派他人）。
 - 越权：操作工调派工 → 403；维修工调审批 → 403；备件员调关单 → 403；维修工看别人的工单 → 404；备件员看维修记录 → 404/403；维修工/备件员调用 `GET /api/transfers` 或 `/cancel` → 403；操作工查本车间/自己报的工单预占 → 200，查其他车间/他人 → 404。
 - 查询接口参数校验：`GET /api/users` 仅支持 `?role=technician`，缺省或非法值 → 400 `VALIDATION_ERROR`；`GET /api/source-events`（`dedup_review_status`）与 `GET /api/transfers`（`status`）缺省默认 `pending`，仅不支持的取值 → 400 `VALIDATION_ERROR`。
 - 附件权限矩阵：`report` 上传=操作工（自己报的）/维修工（被指派给自己的或自己报的）/主管；`repair_record` 上传=当前负责维修工（in_progress 当前周期）；`acceptance_record` 上传=操作工（scope；仅在验收记录生成后）；`POST /acceptance` 不接收附件；备件员上传/下载 → 403/404；附件下载按工单数据范围，越界 404；上传/下载写审计。维修工对自己报的他人工单只读查看 + 可上传/下载 `report` 报修附件，不可接单/执行其他操作。附件上传事务锁 `work_order` 行，每归属对象 ≤5 张（含 `pending`+`stored`，不含 `missing`）。
 - 工单详情投影：备件员响应中不含维修记录全文、安全许可检查细节、AI 运行/复核、通知、附件；操作工不含 AI 运行/复核、维修记录全文、审计原文；越权字段不下发。
-- 状态冲突：已接单再次接单（不同 key）→ 409；已完成再改 → 409；库存不足发料 → 409；超额退库 → 409；关单时存在 active/partially_issued 预占 → 409；恢复条件不满足 → 409；非 accepted/returned 提交安全许可 → 409；安全许可 `expected_version`/`expected_permit_version` 过期 → 409；未放行开工/恢复/从已接单暂停 → 409 `SAFETY_PERMIT_NOT_RELEASED`。
+- 状态冲突：已接单再次接单（不同 key）→ 409；已完成再改 → 409；库存不足发料 → 409；超额退库 → 409；关单时存在 active/partially_issued 预占 → 409；恢复条件不满足（含缺料明细任一备件未满足）→ 409；非 accepted/returned 提交安全许可 → 409；安全许可 `expected_version`/`expected_permit_version` 过期 → 409；未放行开工/恢复/从已接单暂停 → 409 `SAFETY_PERMIT_NOT_RELEASED`。
+- 第二阶段三项修正权限/行为回归：取消工单不再自动退库，`return-tasks` 仅主管/备件员可读且退库核销后消失；暂停必须带合法 `parts`（缺/空/重复/非法数量/不存在备件 → 400）；`/api/alarm-episodes` 仅主管且支持 status/equipment_id/分页过滤；`/api/integrations/alarms/recovery` 仅接受有效 `X-Alarm-Key`，无活跃周期返回 `recovered=false`。
 - 幂等：每一类业务写接口至少一条同 key 同 body 回放（不重复生效，补货不重复加库存、发料不重复扣库存、审批不重复产生版本）与同 key 不同 body 409 的测试；另测租约接管后旧请求回滚（`IDEMPOTENCY_OWNER_LOST`）。

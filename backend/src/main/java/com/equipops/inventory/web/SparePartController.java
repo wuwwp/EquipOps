@@ -19,6 +19,7 @@ import com.equipops.identity.AuthService;
 import com.equipops.identity.CurrentUserProfile;
 import com.equipops.inventory.InventoryActor;
 import com.equipops.inventory.InventoryService;
+import com.equipops.inventory.InventoryService.PendingReturnPage;
 import com.equipops.inventory.InventoryService.ReceiveResult;
 import com.equipops.inventory.InventoryService.SparePartPage;
 import com.equipops.inventory.InventoryService.StockMovementPage;
@@ -62,6 +63,18 @@ public class SparePartController {
             return SparePartCatalogListResponse.from(result);
         }
         return SparePartFullListResponse.from(result);
+    }
+
+    @GetMapping("/return-tasks")
+    @PreAuthorize("hasAnyRole('SUPERVISOR', 'STOREKEEPER')")
+    public ReturnTaskListResponse listReturnTasks(
+            @RequestParam(name = "page", defaultValue = "1") int page,
+            @RequestParam(name = "size", defaultValue = "20") int size,
+            @AuthenticationPrincipal Jwt jwt) {
+        CurrentUserProfile user = authService.currentUser(jwt);
+        InventoryActor actor = new InventoryActor(user.id(), user.role(), user.workshop());
+        PendingReturnPage result = inventoryService.listPendingReturns(actor, page, size);
+        return ReturnTaskListResponse.from(result);
     }
 
     @GetMapping("/{id}/movements")

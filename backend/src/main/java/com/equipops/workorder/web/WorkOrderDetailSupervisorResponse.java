@@ -51,7 +51,8 @@ public record WorkOrderDetailSupervisorResponse(
         List<SafetyPermitVersionFullResponse> safety_permits,
         List<RepairCycleResponse> repair_cycles,
         List<AcceptanceRecordResponse> acceptance_records,
-        List<ReservationFullResponse> reservations) {
+        List<ReservationFullResponse> reservations,
+        WorkOrderPauseResponse pause) {
 
     public static WorkOrderDetailSupervisorResponse from(WorkOrderDetailData data) {
         WorkOrderRow row = data.row();
@@ -89,7 +90,8 @@ public record WorkOrderDetailSupervisorResponse(
                 data.permits().stream().map(SafetyPermitVersionFullResponse::from).toList(),
                 data.repairCycles().stream().map(WorkOrderDetailSupervisorResponse::cycleResponse).toList(),
                 data.acceptanceRecords().stream().map(AcceptanceRecordResponse::from).toList(),
-                data.reservations().stream().map(ReservationFullResponse::from).toList());
+                data.reservations().stream().map(ReservationFullResponse::from).toList(),
+                WorkOrderPauseResponse.from(data.pause()));
     }
 
     static RepairCycleResponse cycleResponse(RepairCycleDetail detail) {

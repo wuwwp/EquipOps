@@ -61,6 +61,14 @@ public interface RepairRepository {
             Instant createdAt) {
     }
 
+    record PausePartRecord(
+            long id,
+            long pauseId,
+            long partId,
+            BigDecimal requiredQuantity,
+            Instant createdAt) {
+    }
+
     Optional<RepairCycleRecord> findLatestCycle(long workOrderId);
 
     List<RepairCycleRecord> findCyclesByWorkOrderId(long workOrderId);
@@ -81,6 +89,12 @@ public interface RepairRepository {
 
     long insertPause(long workOrderId, String pausedFromStatus, String reason, String note,
                      Instant startedAt, Instant createdAt, long issueBaselineMovementId);
+
+    long insertPausePart(long pauseId, long partId, BigDecimal requiredQuantity, Instant createdAt);
+
+    List<PausePartRecord> findPauseParts(long pauseId);
+
+    Optional<PauseRecord> findOpenPause(long workOrderId);
 
     Optional<PauseRecord> findOpenPauseForUpdate(long workOrderId);
 

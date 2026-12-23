@@ -105,14 +105,16 @@ class ManualReportMySqlIntegrationTest extends MySqlTestSupport {
         Map<String, Object> responseBody = assertJsonStatus(response, 201);
         assertThat(responseBody.keySet()).containsExactlyInAnyOrder(
                 "work_order_id", "order_no", "status", "source_event_id",
-                "merged", "duplicate", "dedup_review_status", "dedup_review_reason");
+                "merged", "duplicate", "dedup_review_status", "dedup_review_reason",
+                "alarm_episode_id", "aggregated");
         long workOrderId = longValue(responseBody, "work_order_id");
         String sourceEventId = stringValue(responseBody, "source_event_id");
         assertThat(UUID.fromString(sourceEventId).toString()).isEqualTo(sourceEventId);
         JsonAssertions.assertFields(responseBody,
                 "order_no", "WO-20261217-0001", "status", "pending_dispatch",
                 "merged", false, "duplicate", false,
-                "dedup_review_status", "none", "dedup_review_reason", null);
+                "dedup_review_status", "none", "dedup_review_reason", null,
+                "alarm_episode_id", null, "aggregated", false);
 
         Map<String, Object> workOrder = jdbcTemplate.queryForMap(
                 "select * from work_order where id = ?", workOrderId);

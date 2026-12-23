@@ -82,9 +82,11 @@ class StrictJsonTest {
                 SimulatedAlarmRequest.class);
         assertThat(nonNullableNull.getMessage()).contains("不能为 null").contains("title");
 
-        PauseRequest pause = StrictJson.bind("{\"reason\":\"waiting_parts\",\"note\":null}",
+        PauseRequest pause = StrictJson.bind(
+                "{\"reason\":\"waiting_parts\",\"note\":null,\"parts\":[{\"part_id\":1,\"quantity\":\"1.00\"}]}",
                 PauseRequest.class);
         assertThat(pause.note()).isNull();
+        assertThat(pause.parts()).hasSize(1);
         SafetyConfirmationRequest confirmation = StrictJson.bind(
                 "{\"expected_version\":0,\"checks\":[{\"check_code\":\"loto\",\"satisfied\":true,"
                         + "\"evidence\":null}]}",
@@ -94,6 +96,13 @@ class StrictJsonTest {
 
     @Test
     void rejectsUnknownFieldsIncludingNestedObjects() {
+        assertBadRequest("{\"reason\":\"waiting_parts\",\"parts\":[{\"part_id\":1,\"quantity\":\"1.00\"}],"
+                + "\"extra\":1}", PauseRequest.class);
+        assertBadRequest("{\"reason\":\"waiting_parts\",\"parts\":null}", PauseRequest.class);
+        assertBadRequest("{\"reason\":\"waiting_parts\",\"parts\":[{\"part_id\":1,\"quantity\":1.0}]}",
+                PauseRequest.class);
+        assertBadRequest("{\"reason\":\"waiting_parts\",\"parts\":[{\"part_id\":1,\"quantity\":\"1.00\","
+                + "\"extra\":1}]}", PauseRequest.class);
         assertBadRequest("{\"equipment_id\":100,\"fault_type_code\":\"overheat\",\"description\":\"x\","
                 + "\"extra\":1}", CreateWorkOrderRequest.class);
         assertBadRequest("{\"expected_version\":0,\"checks\":[{\"check_code\":\"loto\",\"satisfied\":true,"

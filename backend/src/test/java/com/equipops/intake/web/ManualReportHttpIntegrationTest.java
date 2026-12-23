@@ -103,7 +103,8 @@ class ManualReportHttpIntegrationTest extends InMemoryHttpTestSupport {
         Map<String, Object> responseBody = assertJsonStatus(response, 201);
         assertThat(responseBody.keySet()).containsExactlyInAnyOrder(
                 "work_order_id", "order_no", "status", "source_event_id",
-                "merged", "duplicate", "dedup_review_status", "dedup_review_reason");
+                "merged", "duplicate", "dedup_review_status", "dedup_review_reason",
+                "alarm_episode_id", "aggregated");
         long workOrderId = longValue(responseBody, "work_order_id");
         String sourceEventId = stringValue(responseBody, "source_event_id");
         assertThat(UUID.fromString(sourceEventId).toString()).isEqualTo(sourceEventId);

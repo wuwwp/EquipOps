@@ -16,6 +16,7 @@ import java.util.regex.Pattern;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 
+import com.equipops.inventory.InventoryRepository.PendingReturnRecord;
 import com.equipops.inventory.InventoryRepository.ReservationRecord;
 import com.equipops.inventory.InventoryRepository.SparePartRecord;
 import com.equipops.inventory.InventoryRepository.StockMovementRecord;
@@ -82,6 +83,14 @@ public class InventoryService {
         List<SparePartRecord> items = inventoryRepository.findSpareParts(page, size);
         long total = inventoryRepository.countSpareParts();
         return new SparePartPage(items, page, size, total);
+    }
+
+    public PendingReturnPage listPendingReturns(InventoryActor actor, int page, int size) {
+        requireRole(actor, Set.of("storekeeper", "supervisor"));
+        validatePage(page, size);
+        List<PendingReturnRecord> items = inventoryRepository.findPendingReturns(page, size);
+        long total = inventoryRepository.countPendingReturns();
+        return new PendingReturnPage(items, page, size, total);
     }
 
     public StockMovementPage listMovements(long partId, InventoryActor actor, int page, int size) {
@@ -312,10 +321,9 @@ public class InventoryService {
     }
 
     /**
-     * Execution phase for cancellation: releases remaining quantities first and
-     * auto-returns every issued-but-unreturned quantity using the rows already
-     * locked by {@link #prepareCancelClosure(long)} and the unified lock-phase
-     * operation time.
+     * Execution phase for cancellation: releases remaining unissued quantities
+     * only. Already-issued quantities stay on the reservation and are reported
+     * as pending return tasks for the storekeeper; stock is not returned here.
      */
     public CancelClosureResult executeCancelClosure(
             CancelClosurePlan plan, long operatorId, String operatorRole,
@@ -323,7 +331,7 @@ public class InventoryService {
         Map<Long, SparePartRecord> lockedParts = new LinkedHashMap<>(plan.lockedParts());
         List<ReservationRecord> locked = plan.lockedReservations();
         List<Long> releasedIds = new ArrayList<>();
-        List<AutoReturned> autoReturned = new ArrayList<>();
+        List<CancelPendingReturn> pendingReturns = new ArrayList<>();
         for (ReservationRecord reservation : locked) {
             if (!isOpenReservationStatus(reservation.status())) {
                 continue;
@@ -343,14 +351,6 @@ public class InventoryService {
                 reservation = outcome.reservation();
                 part = outcome.sparePart();
             }
-            BigDecimal unreturned = reservation.issuedQuantity().subtract(reservation.returnedQuantity());
-            if (unreturned.signum() > 0) {
-                ReservationStockOperation.MutationOutcome outcome = reservationStockOperation.returnStockLocked(
-                        reservation, part, unreturned, operatorId, operatorRole, traceId, ip, now);
-                autoReturned.add(new AutoReturned(reservation.id(), unreturned));
-                reservation = outcome.reservation();
-                part = outcome.sparePart();
-            }
             lockedParts.put(part.id(), part);
             if ("active".equals(reservation.status()) || "partially_issued".equals(reservation.status())) {
                 throw new IllegalStateException("取消工单后仍存在活跃预占: " + reservation.id());
@@ -359,11 +359,14 @@ public class InventoryService {
                     reservation.issuedQuantity().add(reservation.releasedQuantity())) != 0) {
                 throw new IllegalStateException("取消工单后预占仍有剩余: " + reservation.id());
             }
-            if (reservation.issuedQuantity().compareTo(reservation.returnedQuantity()) != 0) {
-                throw new IllegalStateException("取消工单后仍有未退发料: " + reservation.id());
+            BigDecimal unreturned = reservation.issuedQuantity().subtract(reservation.returnedQuantity());
+            if (unreturned.signum() > 0) {
+                pendingReturns.add(new CancelPendingReturn(
+                        reservation.id(), reservation.partId(), reservation.partCode(),
+                        reservation.name(), reservation.unit(), unreturned));
             }
         }
-        return new CancelClosureResult(List.copyOf(releasedIds), List.copyOf(autoReturned));
+        return new CancelClosureResult(List.copyOf(releasedIds), List.copyOf(pendingReturns));
     }
 
     public ReservationView reservationView(long workOrderId, InventoryActor actor) {
@@ -470,6 +473,9 @@ public class InventoryService {
     public record StockMovementPage(List<StockMovementRecord> items, int page, int size, long total) {
     }
 
+    public record PendingReturnPage(List<PendingReturnRecord> items, int page, int size, long total) {
+    }
+
     public record ReceiveResult(SparePartRecord sparePart, StockMovementRecord movement) {
     }
 
@@ -485,10 +491,11 @@ public class InventoryService {
     }
 
     public record CancelClosureResult(List<Long> releasedReservationIds,
-                                      List<AutoReturned> autoReturned) {
+                                      List<CancelPendingReturn> pendingReturns) {
     }
 
-    public record AutoReturned(long reservationId, BigDecimal quantity) {
+    public record CancelPendingReturn(long reservationId, long partId, String partCode,
+                                      String partName, String unit, BigDecimal quantity) {
     }
 
     public record ReservationMutationResult(ReservationRecord reservation, SparePartRecord sparePart,

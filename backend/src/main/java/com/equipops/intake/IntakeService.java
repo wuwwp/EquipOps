@@ -18,6 +18,8 @@ import java.util.Set;
 import java.util.UUID;
 import java.util.regex.Pattern;
 
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 
@@ -26,6 +28,7 @@ import com.equipops.catalog.CatalogRepository.EquipmentRecord;
 import com.equipops.catalog.CatalogRepository.FaultTypeDetailRecord;
 import com.equipops.downtime.DowntimeService;
 import com.equipops.downtime.DowntimeService.IntakeDowntimeAttachment;
+import com.equipops.intake.IntakeRepository.AlarmEpisodeRecord;
 import com.equipops.intake.IntakeRepository.ExistingEquipmentEvent;
 import com.equipops.intake.IntakeRepository.NewEquipmentEvent;
 import com.equipops.intake.IntakeRepository.NewSourceEvent;
@@ -58,6 +61,7 @@ public class IntakeService {
     public static final String SOURCE_TYPE_ALARM = "alarm";
     public static final String EVENT_TYPE_REPORT = "report";
     public static final String EVENT_TYPE_ALARM = "alarm";
+    public static final String EVENT_TYPE_RECOVERY = "recovery";
     public static final String STATUS_PENDING_DISPATCH = "pending_dispatch";
     public static final String DEDUP_NONE = "none";
     public static final String DEDUP_PENDING = "pending";
@@ -85,6 +89,7 @@ public class IntakeService {
     private final AuditRecorder auditRecorder;
     private final JsonMapper jsonMapper;
     private final java.time.Clock clock;
+    private final Duration aggregationWindow;
 
     public IntakeService(CatalogRepository catalogRepository,
                          IntakeRepository intakeRepository,
@@ -94,6 +99,20 @@ public class IntakeService {
                          AuditRecorder auditRecorder,
                          JsonMapper jsonMapper,
                          java.time.Clock clock) {
+        this(catalogRepository, intakeRepository, workOrderRepository, orderNoAllocator,
+                downtimeService, auditRecorder, jsonMapper, clock, Duration.ofMinutes(5));
+    }
+
+    @Autowired
+    public IntakeService(CatalogRepository catalogRepository,
+                         IntakeRepository intakeRepository,
+                         WorkOrderRepository workOrderRepository,
+                         OrderNoAllocator orderNoAllocator,
+                         DowntimeService downtimeService,
+                         AuditRecorder auditRecorder,
+                         JsonMapper jsonMapper,
+                         java.time.Clock clock,
+                         @Value("${equipops.alarm.aggregation-window:PT5M}") Duration aggregationWindow) {
         this.catalogRepository = catalogRepository;
         this.intakeRepository = intakeRepository;
         this.workOrderRepository = workOrderRepository;
@@ -102,6 +121,8 @@ public class IntakeService {
         this.auditRecorder = auditRecorder;
         this.jsonMapper = jsonMapper;
         this.clock = clock;
+        this.aggregationWindow = aggregationWindow == null || aggregationWindow.isNegative()
+                || aggregationWindow.isZero() ? Duration.ofMinutes(5) : aggregationWindow;
     }
 
     public IntakeResult handleManualReport(IntakeActor actor, String rawBody, String ip) {
@@ -320,6 +341,9 @@ public class IntakeService {
     }
 
     private IntakeResult processEvent(EventContext context) {
+        if (EVENT_TYPE_ALARM.equals(context.eventType())) {
+            return processAlarmEvent(context);
+        }
         Optional<ExistingEquipmentEvent> existing = intakeRepository.findEquipmentEvent(
                 context.sourceType(), context.sourceEventId());
         if (existing.isPresent()) {
@@ -358,6 +382,257 @@ public class IntakeService {
             return mergeInto(finalized, open.get(), equipmentEventId);
         }
         return createNew(finalized, equipmentEventId);
+    }
+
+    private IntakeResult processAlarmEvent(EventContext context) {
+        Optional<ExistingEquipmentEvent> existing = intakeRepository.findEquipmentEvent(
+                EVENT_TYPE_ALARM, context.sourceEventId());
+        if (existing.isPresent()) {
+            return resolveDuplicateSourceEvent(
+                    EVENT_TYPE_ALARM, existing.get(), context.payloadHash(), context.sourceEventId());
+        }
+        Optional<AlarmEpisodeRecord> activeEpisode = intakeRepository.lockActiveAlarmEpisode(
+                context.equipment().id(), context.faultType().code());
+        Optional<WorkOrderRecord> open = workOrderRepository.findOpenByDedupKeyForUpdate(
+                context.equipment().id(), context.faultType().code());
+        EventContext finalized = finalizeAfterLocks(context);
+        if (activeEpisode.isPresent()) {
+            return processActiveEpisode(finalized, activeEpisode.get(), open);
+        }
+        return processEpisodeStart(finalized, open);
+    }
+
+    private IntakeResult processEpisodeStart(EventContext context, Optional<WorkOrderRecord> open) {
+        EventInsertOutcome inserted = insertAlarmEquipmentEvent(context, null, null, false);
+        if (inserted.duplicateResult() != null) {
+            return inserted.duplicateResult();
+        }
+        long equipmentEventId = inserted.eventId();
+        IntakeResult base = open.isPresent()
+                ? mergeInto(context, open.get(), equipmentEventId)
+                : createNew(context, equipmentEventId);
+        long episodeId;
+        try {
+            episodeId = intakeRepository.insertAlarmEpisode(
+                    context.equipment().id(), context.faultType().code(), base.workOrderId(),
+                    context.now(), context.now(), context.now(), 1, 1, context.now(), context.now());
+        } catch (DuplicateAlarmEpisodeException exception) {
+            AlarmEpisodeRecord raced = intakeRepository
+                    .lockActiveAlarmEpisode(context.equipment().id(), context.faultType().code())
+                    .orElseThrow(() -> new IllegalStateException(
+                            "Active alarm episode not found after active_key conflict", exception));
+            intakeRepository.updateEquipmentEventEpisode(equipmentEventId, raced.id(), base.workOrderId(), false);
+            return withEpisode(base, raced.id(), false);
+        }
+        intakeRepository.updateEquipmentEventEpisode(equipmentEventId, episodeId, base.workOrderId(), false);
+
+        Map<String, Object> after = new LinkedHashMap<>();
+        after.put("episode_id", episodeId);
+        after.put("equipment_id", context.equipment().id());
+        after.put("fault_type_code", context.faultType().code());
+        after.put("work_order_id", base.workOrderId());
+        after.put("order_no", base.orderNo());
+        after.put("started_at", context.now());
+        after.put("source_event_id", context.sourceEventId());
+        auditRecorder.record(new AuditEntry(
+                actorId(context.actor()), actorRole(context.actor()),
+                "alarm.episode_started", "alarm_episode", episodeId,
+                null, after, TraceIdFilter.currentTraceId(), context.ip(), context.now()));
+        return withEpisode(base, episodeId, false);
+    }
+
+    private IntakeResult processActiveEpisode(EventContext context, AlarmEpisodeRecord episode,
+                                              Optional<WorkOrderRecord> open) {
+        if (open.isEmpty()) {
+            return createNewOrderInActiveEpisode(context, episode);
+        }
+        WorkOrderRecord target = open.get();
+        if (target.id() != episode.workOrderId()) {
+            return relinkActiveEpisodeToOpenOrder(context, episode, target);
+        }
+        return repeatInActiveEpisode(context, episode, target);
+    }
+
+    private IntakeResult repeatInActiveEpisode(EventContext context, AlarmEpisodeRecord episode,
+                                               WorkOrderRecord target) {
+        boolean conflict = hasContentConflict(context);
+        boolean windowElapsed = !context.now().isBefore(
+                episode.windowStartedAt().plus(aggregationWindow));
+        int newOccurrence = episode.occurrenceCount() + 1;
+        Instant newWindowStart = windowElapsed ? context.now() : episode.windowStartedAt();
+        int newWindowCount = windowElapsed ? 1 : episode.windowCount() + 1;
+
+        EventInsertOutcome inserted = insertAlarmEquipmentEvent(
+                context, episode.id(), target.id(), !conflict);
+        if (inserted.duplicateResult() != null) {
+            return inserted.duplicateResult();
+        }
+        long equipmentEventId = inserted.eventId();
+        String dedupStatus = DEDUP_NONE;
+        String dedupReason = null;
+        if (conflict) {
+            dedupStatus = DEDUP_PENDING;
+            dedupReason = REASON_CONTENT_CONFLICT;
+            intakeRepository.insertSourceEvent(new NewSourceEvent(
+                    target.id(), equipmentEventId, context.sourceType(), context.sourceEventId(),
+                    context.eventType(), context.occurredAt(), context.payloadHash(),
+                    dedupStatus, dedupReason, context.now()));
+            recordMergedAudit(context, target, dedupStatus, dedupReason);
+        } else if (windowElapsed) {
+            intakeRepository.insertSourceEvent(new NewSourceEvent(
+                    target.id(), equipmentEventId, context.sourceType(), context.sourceEventId(),
+                    context.eventType(), context.occurredAt(), context.payloadHash(),
+                    DEDUP_NONE, null, context.now()));
+            recordWindowAggregatedAudit(context, episode, target, newOccurrence, newWindowStart, newWindowCount);
+        }
+        downtimeService.attachOnIntake(
+                context.equipment().id(), target.id(), context.sourceType(),
+                context.faultType().name(), context.occurredAt(), context.isDowntime(), context.now());
+        int updated = intakeRepository.updateAlarmEpisodeProgress(
+                episode.id(), target.id(), context.now(), newWindowStart, newWindowCount,
+                newOccurrence, context.now());
+        if (updated != 1) {
+            throw new IllegalStateException("Active alarm episode was not updated: id=" + episode.id());
+        }
+        return new IntakeResult(
+                200, target.id(), target.orderNo(), target.status(), context.sourceEventId(),
+                true, false, dedupStatus, dedupReason, episode.id(), !conflict);
+    }
+
+    private IntakeResult relinkActiveEpisodeToOpenOrder(EventContext context, AlarmEpisodeRecord episode,
+                                                        WorkOrderRecord target) {
+        EventInsertOutcome inserted = insertAlarmEquipmentEvent(context, episode.id(), target.id(), false);
+        if (inserted.duplicateResult() != null) {
+            return inserted.duplicateResult();
+        }
+        long equipmentEventId = inserted.eventId();
+        intakeRepository.insertSourceEvent(new NewSourceEvent(
+                target.id(), equipmentEventId, context.sourceType(), context.sourceEventId(),
+                context.eventType(), context.occurredAt(), context.payloadHash(),
+                DEDUP_NONE, null, context.now()));
+        recordMergedAudit(context, target, DEDUP_NONE, null);
+        downtimeService.attachOnIntake(
+                context.equipment().id(), target.id(), context.sourceType(),
+                context.faultType().name(), context.occurredAt(), context.isDowntime(), context.now());
+        boolean windowElapsed = !context.now().isBefore(
+                episode.windowStartedAt().plus(aggregationWindow));
+        int newOccurrence = episode.occurrenceCount() + 1;
+        Instant newWindowStart = windowElapsed ? context.now() : episode.windowStartedAt();
+        int newWindowCount = windowElapsed ? 1 : episode.windowCount() + 1;
+        if (windowElapsed) {
+            recordWindowAggregatedAudit(context, episode, target, newOccurrence, newWindowStart, newWindowCount);
+        }
+        int updated = intakeRepository.updateAlarmEpisodeProgress(
+                episode.id(), target.id(), context.now(), newWindowStart, newWindowCount,
+                newOccurrence, context.now());
+        if (updated != 1) {
+            throw new IllegalStateException("Active alarm episode was not updated: id=" + episode.id());
+        }
+        return new IntakeResult(
+                200, target.id(), target.orderNo(), target.status(), context.sourceEventId(),
+                true, false, DEDUP_NONE, null, episode.id(), false);
+    }
+
+    private IntakeResult createNewOrderInActiveEpisode(EventContext context, AlarmEpisodeRecord episode) {
+        EventInsertOutcome inserted = insertAlarmEquipmentEvent(context, episode.id(), null, false);
+        if (inserted.duplicateResult() != null) {
+            return inserted.duplicateResult();
+        }
+        long equipmentEventId = inserted.eventId();
+        IntakeResult base = createNew(context, equipmentEventId);
+        intakeRepository.updateEquipmentEventEpisode(equipmentEventId, episode.id(), base.workOrderId(), false);
+        int updated = intakeRepository.updateAlarmEpisodeProgress(
+                episode.id(), base.workOrderId(), context.now(), context.now(), 1,
+                episode.occurrenceCount() + 1, context.now());
+        if (updated != 1) {
+            throw new IllegalStateException("Active alarm episode was not updated: id=" + episode.id());
+        }
+        return withEpisode(base, episode.id(), false);
+    }
+
+    private EventInsertOutcome insertAlarmEquipmentEvent(EventContext context, Long episodeId,
+                                                         Long resultWorkOrderId, boolean aggregated) {
+        try {
+            long eventId = intakeRepository.insertEquipmentEvent(new NewEquipmentEvent(
+                    context.equipment().id(),
+                    context.sourceType(),
+                    context.sourceEventId(),
+                    context.eventType(),
+                    context.occurredAt(),
+                    context.payloadJson(),
+                    context.payloadHash(),
+                    context.now(),
+                    context.now(),
+                    episodeId,
+                    resultWorkOrderId,
+                    aggregated));
+            return new EventInsertOutcome(eventId, null);
+        } catch (DuplicateSourceEventException exception) {
+            ExistingEquipmentEvent raced = intakeRepository
+                    .findEquipmentEvent(context.sourceType(), context.sourceEventId())
+                    .orElseThrow(() -> new IllegalStateException("Existing source event disappeared", exception));
+            IntakeResult duplicate = resolveDuplicateSourceEvent(
+                    context.sourceType(), raced, context.payloadHash(), context.sourceEventId());
+            return new EventInsertOutcome(-1L, duplicate);
+        }
+    }
+
+    private static boolean hasContentConflict(EventContext context) {
+        return context.explicitFaultTypeCode()
+                && hasOtherFaultAlias(context.conflictTexts(), context.faultType().code(),
+                context.activeFaultTypes());
+    }
+
+    private void recordMergedAudit(EventContext context, WorkOrderRecord target,
+                                   String dedupStatus, String dedupReason) {
+        Map<String, Object> before = new LinkedHashMap<>();
+        before.put("work_order_id", target.id());
+        before.put("status", target.status());
+        Map<String, Object> after = new LinkedHashMap<>();
+        after.put("order_no", target.orderNo());
+        after.put("source_event_id", context.sourceEventId());
+        after.put("source_type", context.sourceType());
+        after.put("dedup_review_status", dedupStatus);
+        after.put("dedup_review_reason", dedupReason);
+        auditRecorder.record(new AuditEntry(
+                actorId(context.actor()), actorRole(context.actor()),
+                "work_order.merged", "work_order", target.id(),
+                before, after, TraceIdFilter.currentTraceId(), context.ip(), context.now()));
+    }
+
+    private void recordWindowAggregatedAudit(EventContext context, AlarmEpisodeRecord episode,
+                                             WorkOrderRecord target, int newOccurrence,
+                                             Instant newWindowStart, int newWindowCount) {
+        Map<String, Object> before = new LinkedHashMap<>();
+        before.put("episode_id", episode.id());
+        before.put("window_started_at", episode.windowStartedAt());
+        before.put("window_count", episode.windowCount());
+        before.put("occurrence_count", episode.occurrenceCount());
+        Map<String, Object> after = new LinkedHashMap<>();
+        after.put("episode_id", episode.id());
+        after.put("equipment_id", context.equipment().id());
+        after.put("fault_type_code", context.faultType().code());
+        after.put("work_order_id", target.id());
+        after.put("window_started_at", episode.windowStartedAt());
+        after.put("window_count", episode.windowCount());
+        after.put("occurrence_count", newOccurrence);
+        after.put("source_event_id", context.sourceEventId());
+        after.put("new_window_started_at", newWindowStart);
+        after.put("new_window_count", newWindowCount);
+        auditRecorder.record(new AuditEntry(
+                actorId(context.actor()), actorRole(context.actor()),
+                "alarm.window_aggregated", "alarm_episode", episode.id(),
+                before, after, TraceIdFilter.currentTraceId(), context.ip(), context.now()));
+    }
+
+    private static IntakeResult withEpisode(IntakeResult base, long episodeId, boolean aggregated) {
+        return new IntakeResult(
+                base.status(), base.workOrderId(), base.orderNo(), base.workOrderStatus(),
+                base.sourceEventId(), base.merged(), base.duplicate(),
+                base.dedupReviewStatus(), base.dedupReviewReason(), episodeId, aggregated);
+    }
+
+    private record EventInsertOutcome(long eventId, IntakeResult duplicateResult) {
     }
 
     private EventContext finalizeAfterLocks(EventContext context) {
@@ -440,7 +715,7 @@ public class IntakeService {
 
         return new IntakeResult(
                 201, workOrderId, orderNo, STATUS_PENDING_DISPATCH, context.sourceEventId(),
-                false, false, DEDUP_NONE, null);
+                false, false, DEDUP_NONE, null, null, false);
     }
 
     private IntakeResult mergeInto(EventContext context, WorkOrderRecord target, long equipmentEventId) {
@@ -483,7 +758,7 @@ public class IntakeService {
 
         return new IntakeResult(
                 200, target.id(), target.orderNo(), target.status(), context.sourceEventId(),
-                true, false, dedupStatus, dedupReason);
+                true, false, dedupStatus, dedupReason, null, false);
     }
 
     private IntakeResult resolveDuplicateSourceEvent(String sourceType,
@@ -500,8 +775,14 @@ public class IntakeService {
         }
         SourceEventRecord sourceEvent = intakeRepository
                 .findSourceEvent(sourceType, sourceEventId)
-                .orElseThrow(() -> new IllegalStateException("Source event link missing for duplicate event"));
-        WorkOrderRecord workOrder = workOrderRepository.findById(sourceEvent.workOrderId())
+                .orElse(null);
+        Long resultWorkOrderId = existing.resultWorkOrderId() != null
+                ? existing.resultWorkOrderId()
+                : sourceEvent == null ? null : sourceEvent.workOrderId();
+        if (resultWorkOrderId == null) {
+            throw new IllegalStateException("Source event link missing for duplicate event");
+        }
+        WorkOrderRecord workOrder = workOrderRepository.findById(resultWorkOrderId)
                 .orElseThrow(() -> new IllegalStateException("Work order missing for duplicate source event"));
         return new IntakeResult(
                 200,
@@ -511,8 +792,10 @@ public class IntakeService {
                 sourceEventId,
                 false,
                 true,
-                sourceEvent.dedupReviewStatus(),
-                sourceEvent.dedupReviewReason());
+                sourceEvent == null ? DEDUP_NONE : sourceEvent.dedupReviewStatus(),
+                sourceEvent == null ? null : sourceEvent.dedupReviewReason(),
+                existing.alarmEpisodeId(),
+                existing.aggregated());
     }
 
     private FaultTypeDetailRecord resolveAlarmFaultType(ValidatedAlarm alarm,

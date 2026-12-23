@@ -18,10 +18,42 @@ public interface IntakeRepository {
             String payloadJson,
             String payloadHash,
             Instant receivedAt,
-            Instant createdAt) {
+            Instant createdAt,
+            Long alarmEpisodeId,
+            Long resultWorkOrderId,
+            boolean aggregated) {
+
+        public NewEquipmentEvent(long equipmentId, String sourceType, String sourceEventId, String eventType,
+                                 Instant occurredAt, String payloadJson, String payloadHash,
+                                 Instant receivedAt, Instant createdAt) {
+            this(equipmentId, sourceType, sourceEventId, eventType, occurredAt, payloadJson,
+                    payloadHash, receivedAt, createdAt, null, null, false);
+        }
     }
 
-    record ExistingEquipmentEvent(long id, String payloadHash) {
+    record ExistingEquipmentEvent(long id, String payloadHash, Long alarmEpisodeId,
+                                  Long resultWorkOrderId, boolean aggregated) {
+
+        public ExistingEquipmentEvent(long id, String payloadHash) {
+            this(id, payloadHash, null, null, false);
+        }
+    }
+
+    record AlarmEpisodeRecord(
+            long id,
+            long equipmentId,
+            String faultTypeCode,
+            long workOrderId,
+            String status,
+            Instant startedAt,
+            Instant lastSeenAt,
+            Instant recoveredAt,
+            Instant windowStartedAt,
+            int windowCount,
+            int occurrenceCount,
+            String recoveryEventId,
+            Instant createdAt,
+            Instant updatedAt) {
     }
 
     record NewSourceEvent(
@@ -55,7 +87,28 @@ public interface IntakeRepository {
     void updateEquipmentEventTimes(long equipmentEventId, Instant occurredAt,
                                    Instant receivedAt, Instant createdAt);
 
+    void updateEquipmentEventEpisode(long equipmentEventId, Long alarmEpisodeId,
+                                     Long resultWorkOrderId, boolean aggregated);
+
     Optional<ExistingEquipmentEvent> findEquipmentEvent(String sourceType, String sourceEventId);
+
+    long insertAlarmEpisode(long equipmentId, String faultTypeCode, long workOrderId,
+                            Instant startedAt, Instant lastSeenAt, Instant windowStartedAt,
+                            int windowCount, int occurrenceCount, Instant createdAt, Instant updatedAt);
+
+    Optional<AlarmEpisodeRecord> lockActiveAlarmEpisode(long equipmentId, String faultTypeCode);
+
+    Optional<AlarmEpisodeRecord> findAlarmEpisodeById(long episodeId);
+
+    int updateAlarmEpisodeProgress(long episodeId, long workOrderId, Instant lastSeenAt,
+                                   Instant windowStartedAt, int windowCount, int occurrenceCount,
+                                   Instant updatedAt);
+
+    int recoverAlarmEpisode(long episodeId, Instant recoveredAt, String recoveryEventId, Instant updatedAt);
+
+    long countAlarmEpisodes(String status, Long equipmentId);
+
+    List<AlarmEpisodeRecord> findAlarmEpisodes(String status, Long equipmentId, int page, int size);
 
     long insertSourceEvent(NewSourceEvent event);
 
