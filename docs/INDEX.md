@@ -452,6 +452,25 @@
 | 8. 结论与下一步 | `docs/ai-retrieval-threshold-sweep-2026-12-24.md#8. 结论与下一步` | 66–70 | 单一阈值不足的结论与后续校准/裁判方向 | 读：决定下一步做什么时；不读：只看实验细节时 |
 | 9. 产物与复现 | `docs/ai-retrieval-threshold-sweep-2026-12-24.md#9. 产物与复现` | 72–76 | 脚本、数据与复现命令 | 读：重跑扫描时；不读：只读结论时 |
 
+#### `docs/ai-sufficiency-judge-design-2026-12-24.md`
+
+全文 124 行。用途：生成前充分性裁判的设计，包括 20 题校准集、离线预扫、裁判输出与校验、候选 Prompt、小样本调用预算与门槛。何时读：评审或实现语义拒答第二阶段时。何时不读：只看已完成的阈值扫描时。
+
+| 标题原文 | 锚点 | 起止行 | 一句话用途 | 何时读 / 何时不读 |
+|---|---|---|---|---|
+| 1. 背景 | `docs/ai-sufficiency-judge-design-2026-12-24.md#1. 背景` | 5–9 | 阈值扫描后的缺口与裁判目标 | 读：确认为什么需要裁判；不读：只看方案时 |
+| 2. 独立校准集（已补建） | `docs/ai-sufficiency-judge-design-2026-12-24.md#2. 独立校准集（已补建）` | 11–18 | 20 题构成、标签与独立性边界 | 读：核对校准集可靠性时；不读：只看裁判设计时 |
+| 2.1 校准集离线预扫（0 次模型调用） | `docs/ai-sufficiency-judge-design-2026-12-24.md#2.1 校准集离线预扫（0 次模型调用）` | 20–30 | 新校准集分数分布与阈值失效率 | 读：确认高分不可答仍存在时；不读：只看分布表时 |
+| 3. 裁判位置与数据流 | `docs/ai-sufficiency-judge-design-2026-12-24.md#3. 裁判位置与数据流` | 32–47 | 阈值、预算、allowlist 与裁判先后顺序 | 读：实现链路前；不读：只看 Prompt 时 |
+| 4. 裁判输出结构 | `docs/ai-sufficiency-judge-design-2026-12-24.md#4. 裁判输出结构` | 49–69 | verdict 定义与 JSON 输出 schema | 读：实现解析与校验时；不读：只看测试计划时 |
+| 4.1 程序侧确定性校验 | `docs/ai-sufficiency-judge-design-2026-12-24.md#4.1 程序侧确定性校验` | 71–76 | 枚举、引用与原文子串校验及 fail-closed | 读：编写校验逻辑时；不读：只看 Prompt 时 |
+| 5. 候选裁判 System Prompt（草案） | `docs/ai-sufficiency-judge-design-2026-12-24.md#5. 候选裁判 System Prompt（草案）` | 78–90 | 裁判规则与输出格式草案 | 读：评审提示词时；不读：只看执行方案时 |
+| 6. 小样本验证方案与调用预算 | `docs/ai-sufficiency-judge-design-2026-12-24.md#6. 小样本验证方案与调用预算` | 92–111 | Phase 0/1 门槛、题量与调用上限 | 读：执行或审批调用前；不读：只读最终结论时 |
+| Phase 0：裁判单独验证（最多 20 次调用） | `docs/ai-sufficiency-judge-design-2026-12-24.md#Phase 0：裁判单独验证（最多 20 次调用）` | 94–104 | 20 题裁判单独验证与停止条件 | 读：准备跑第一阶段时；不读：只看端到端时 |
+| Phase 1：端到端小样本（仅 Phase 0 通过后，最多 20 次调用） | `docs/ai-sufficiency-judge-design-2026-12-24.md#Phase 1：端到端小样本（仅 Phase 0 通过后，最多 20 次调用）` | 106–111 | 高分回归集与端到端调用上限 | 读：Phase 0 通过后规划联调时；不读：尚未通过时 |
+| 7. 非目标与边界 | `docs/ai-sufficiency-judge-design-2026-12-24.md#7. 非目标与边界` | 113–118 | 不改检索、不硬编码与校准集边界 | 读：防止范围扩大时；不读：日常实现 |
+| 8. 下一步 | `docs/ai-sufficiency-judge-design-2026-12-24.md#8. 下一步` | 120–124 | 评审、脚本实现与 Phase 0 执行顺序 | 读：继续推进时；不读：只看历史结果时 |
+
 #### `docs/agents/issue-tracker.md`
 
 全文 31 行。用途：本地 Markdown issue tracker 约定与 Context Pack 要求。何时读：创建或维护 issue 时。何时不读：实现代码任务不读。
