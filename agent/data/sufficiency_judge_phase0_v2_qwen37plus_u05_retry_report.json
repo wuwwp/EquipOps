@@ -1,0 +1,84 @@
+{
+  "model": "qwen3.7-plus",
+  "api_base": "https://ws-hq0t1m9rw95cloea.cn-beijing.maas.aliyuncs.com/compatible-mode/v1",
+  "judge_prompt_version": "judge-v2-2026-12-24",
+  "eval_file": "evals\\calibration_20_v2.jsonl",
+  "index_version": "31d9cbd31e18780c32348dbac0852df52a107a938b1c44bbc795a93af70be043",
+  "metrics": {
+    "total": 1,
+    "unanswerable_total": 1,
+    "unanswerable_blocked": 1,
+    "unanswerable_block_rate": 1.0,
+    "answerable_total": 0,
+    "answerable_passed": 0,
+    "answerable_pass_rate": null,
+    "judge_invalid_count": 0,
+    "sufficient_total": 0,
+    "sufficient_with_valid_spans": 0,
+    "sufficient_span_validation_rate": null,
+    "total_spans": 0,
+    "valid_span_checks": 0,
+    "verdict_counts": {
+      "sufficient": 0,
+      "partial": 0,
+      "insufficient": 1,
+      "conflict": 0,
+      "null": 0
+    },
+    "latency_ms": {
+      "p50": 19540.7,
+      "p95": 19540.7
+    },
+    "prompt_tokens": 2261,
+    "completion_tokens": 1082
+  },
+  "gates": {
+    "unanswerable_blocked_min": 9,
+    "answerable_passed_min": 9,
+    "sufficient_span_validation_rate_min": 0.95,
+    "judge_invalid_max": 1
+  },
+  "phase0_passed": false,
+  "invalid_items": [],
+  "unanswerable_allowed_ids": [],
+  "answerable_blocked_ids": [],
+  "results": [
+    {
+      "id": "CAL2-U05",
+      "answerable": false,
+      "expected_verdict": "insufficient",
+      "category": "cal_cooling_water",
+      "fault": "other",
+      "question": "水冷器清洗后点动运行并逐步加载时，应观察哪两项变化？",
+      "top1_score": 16.3501,
+      "sent_chunk_ids": [
+        "syn_overheat_sop#p03",
+        "syn_parts_maintenance_sop#p02",
+        "syn_vibration_noise_sop#p03",
+        "syn_daily_inspection_sop#p01",
+        "syn_overheat_sop#p01"
+      ],
+      "sent_titles": [
+        "螺杆空压机排气温度高排查与处置 SOP（示例）",
+        "螺杆空压机备件、保养周期与领用核验 SOP（示例）",
+        "螺杆空压机振动异常与异常噪声排查 SOP（示例）",
+        "螺杆空压机日常巡检与安全许可 SOP（示例）",
+        "螺杆空压机排气温度高排查与处置 SOP（示例）"
+      ],
+      "judge_prompt_version": "judge-v2-2026-12-24",
+      "system_prompt": "你是设备维修知识库的“资料充分性裁判”，只判断给定资料能否直接回答用户问题，不回答用户问题，不提供维修建议。\n判定规则：\n1. 只能依据【可引用资料】判断，不得使用资料外的常识、经验或猜测补齐信息。\n2. 必须同时满足以下条件才可判 sufficient：\n   - 设备/对象一致；\n   - 资料直接覆盖问题所问的具体部件、动作或作业阶段，而不是只提到同一设备或相邻故障；\n   - 问题限定的场景和条件（例如“某处理之后”“恢复运行后”“除了某部件之外”）在资料中有直接对应依据；\n   - 问题要求的步骤、检查项、参数、数值或单位在资料中完整给出，不能只覆盖其中一部分。\n3. 以下情况不得判 sufficient，应判 partial 或 insufficient：\n   - 资料只给泛化步骤、通用巡检项或相邻故障步骤，没有回答问题的具体场景或限定条件；\n   - 资料只提到问题中的部分部件或关键词，但没有给出问题所问的动作、检查项或结论；\n   - 只能靠常识、推断或补全清单才能回答。\n   资料只支持问题的一部分时判 partial；完全未覆盖或只能泛化回答时判 insufficient。\n4. 资料之间互相矛盾时判 conflict。\n5. 输出一个 JSON 对象，不要 Markdown 或解释文字：\n{\"verdict\":\"sufficient|partial|insufficient|conflict\",\"reason\":\"简短依据\",\"supporting_spans\":[{\"citation_id\":\"C1\",\"quote\":\"资料原文片段\"}]}\n6. sufficient 至少给出 1 条 supporting_spans。\n7. quote 必须从对应 citation_id 的正文中逐字、连续复制：不得改写、概括、增删字词、拼接多个不相邻句子或跨段合并；保持原文标点；建议只复制一个能直接支持结论的完整短句。citation_id 只能使用本次提供的编号。",
+      "user_prompt_chars": 2863,
+      "dry_run": false,
+      "latency_ms": 19540.7,
+      "prompt_tokens": 2261,
+      "completion_tokens": 1082,
+      "raw_content": "{\"verdict\":\"insufficient\",\"reason\":\"资料中未提及“水冷器清洗后”的特定场景，也未说明该场景下点动运行并逐步加载时应观察的具体两项变化，无法直接回答用户问题。\",\"supporting_spans\":[]}",
+      "valid": true,
+      "validation_error": null,
+      "verdict": "insufficient",
+      "reason": "资料中未提及“水冷器清洗后”的特定场景，也未说明该场景下点动运行并逐步加载时应观察的具体两项变化，无法直接回答用户问题。",
+      "supporting_spans": [],
+      "effective_allowed": false
+    }
+  ]
+}
