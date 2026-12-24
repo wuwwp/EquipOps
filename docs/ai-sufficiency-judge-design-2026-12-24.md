@@ -300,3 +300,4 @@
   - `backend/.../AgentOutputValidator.java`：审计诊断白名单加入 `quote_repaired`，仍不保存 `reason` 或原始响应。
 - 设计原因：降级只在主裁判调用异常时发生一次，属于最后一层可用性兜底；弱模型复制 quote 常见外层多字、标点或轻微改写，但数值/代码改写可能改变维修语义，必须继续拒绝。用确定性引用窗口对齐代替再次调用模型，不增加 token 和时延，也不把 quote 校验放宽到主裁判路径。
 - 验证：`python -m unittest discover -s agent/tests -v` **37 tests OK**（新增 3 项：降级轻微改写 quote 被修复并进入生成、降级把 `100°C` 改成 `110°C` 仍 fail-closed、主裁判轻微改写仍保持严格校验）；后端全量 `mvnw test` **427 tests / 0 failures / 0 errors / 84 skipped**（本机无 Docker，MySQL 用例跳过），其中 `AgentOutputValidatorTest` 通过。未发起真实模型调用；待部署 VM 并另行确认是否做真实复验。
+- VM 部署：修改文件已同步至 `/home/wwp/equipops-ai`；`agent` 镜像通过 `rag-index` 构建服务重建（`agent` 复用 `equipops-agent:local`）、`backend` 重新构建；`agent`/`backend`/`frontend`/`mysql`/`mosquitto` 均 healthy，`agent /health` 正常；容器内 `validate_judgment` 签名为四参数且实测轻微改写被修复原文、`110°C` 改写被拒绝。未发起真实模型调用；是否做真实复验待确认。
