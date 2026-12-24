@@ -404,7 +404,7 @@
 ## 12. 第三阶段只读 AI MVP 测试记录（2026-12-23）
 
 **Python 服务与检索**：
-- `agent` 目录 `python -m unittest discover -s tests -v`：19 项通过（`test_agent.py` 15 项：分词/索引构建/检索/许可过滤/输出校验/预算/拒答、空壳 `sufficient` 归一化及危险词同分句否定回归等；`test_http.py` 4 项：`/advise` 缺/错 token 401、422、额外字段忽略）。
+- `agent` 目录 `python -m unittest discover -s tests -v`：19 项通过（`test_agent.py` 15 项：分词/索引构建/检索/许可过滤/输出校验/预算/拒答、空壳 `sufficient` 归一化及危险词同分句否定回归等；`test_http.py` 4 项：`/advise` 缺/错 token 401、422、额外字段忽略）。**2026-12-24 结构化输出加固后：23 项通过**（新增 `INVALID_ITEM`/JSON 解析失败一次修复重问、连续失败仅重问 1 次、危险输出不重问、token/attempt 累计、`response_format=json_object` 请求参数 4 项）。
 - 离线检索评测（`agent/scripts/eval_retrieval.py`）：索引内 50 题 Recall@5 = 0.96（48/50，Q06、Q40 未命中）、evidence_coverage@5 = 0.96；留出对照集 Recall@5 = 1.0；检索耗时 P50 8.58 ms / P95 9.7 ms。索引 `index_version=31d9cbd31e18780c32348dbac0852df52a107a938b1c44bbc795a93af70be043`，分词器 `zh-domain-v2`。
 
 **Java 后端（VM 真实 MySQL 8.4 / Testcontainers 严格模式）**：
@@ -422,3 +422,4 @@
 **真实模型生成式评测（2026-12-23）**：已运行 `agent/scripts/eval_generation.py` 对 50 道索引内题 + 20 道留出题（10 不可答 + 10 可答对照）进行真实 `qwen-flash` 评测，正式调用 70 次（另约 10 次调试调用），报告见 [ai-generation-eval-2026-12-23.md](ai-generation-eval-2026-12-23.md)。核心结果：索引内金标引用命中 47/50（94%）、集合完全一致 4/50（8%）、引用精确率 28.0%、TSR 40/50（80%）；留出不可答严格 `no_evidence` 拒答 0/10、空内容未作答 4/10、误答 4/10、校验降级 2/10；校验前无效引用 0/1154、校验后展示违规 0/212。耗时 P50 5,998 ms / P95 9,106 ms（`AgentService.advise` 内，不含 Java/HTTP），平均输出 686.5 completion tokens、约 129 tokens/s，耗时主要由模型生成长 JSON 决定（见报告 §4）。评测中发现并修复“不得强制复位或短接联锁”类同分句否定误报（新增 Python 单测，总计 17 项通过）。
 **P0 生成质量修订（2026-12-23）**：保留 `sufficient` 空壳归一化为 `no_evidence` 且 `limited` 空结果不改标签；`eval_generation.py` 支持 `--ids` 子集评测；Prompt 三版实验均未通过 30 题门禁（留出不可答严格拒答 4–5/10、误答 5–6/10，对照完整回答 1–3/10），已恢复基线 Prompt，不提交实验提示词，不重跑 70 题；Python 单测增至 19 项通过。详见 [ai-p0-revision-2026-12-23.md](ai-p0-revision-2026-12-23.md)。
 **未执行项（边界）**：20 条人工对齐（按设计 §10.3 检查额外引用是否语义支持每条建议）尚未执行；许可校验失败、Python 不可用、模型未配置、快照过期/并发暂停恢复等真实 VM 注入场景未逐条执行；VM 上的 `agent` 容器尚未重建包含本次危险词过滤修复的镜像。**2026-12-24 复核补充**：已修复 Java/Python 危险词否定判断不一致（Java 对齐 Python 同分句规则，以匹配点向前最多 24 个码点找最近标点并检查分句内否定词），新增 Java 3 个用例与 Python 边界断言；Python 19 项、`AgentOutputValidatorTest` 11 项与本地全量 424 项通过（84 项 MySQL 本机跳过），离线重放四轮记录双端均 0 误报。Q37 根因为评测 `parts=[]` 导致备件建议被丢弃；旧“完整回答”指标要求 `causes` 与 `steps` 均非空，对纯事实题存在偏差。详见 [ai-p0-revision-2026-12-23.md](ai-p0-revision-2026-12-23.md) §6。
+**2026-12-24 结构化输出尝试**：在保留基线 Prompt 的前提下加入 `response_format=json_object`、Pydantic 严格结构校验与最多 1 次格式修复重问；Python 单测增至 23 项通过。A 批 10 题真实 `qwen-flash` 评测实际调用 10 次（均未触发重问），10/10 succeeded、0 `MODEL_UNPARSEABLE`；但语义门禁未通过：留出不可答严格拒答 0/5、误答 5/5，索引内 Q37/Q48 返回 `no_evidence`。格式层有效、语义问题未解决，停止扩量；详见 [ai-structured-output-2026-12-24.md](ai-structured-output-2026-12-24.md)。

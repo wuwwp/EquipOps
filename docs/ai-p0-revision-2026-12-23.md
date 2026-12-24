@@ -101,3 +101,9 @@
 - 结果：**5/10 succeeded、5/10 degraded `MODEL_UNPARSEABLE`**（`skip_reason=INVALID_ITEM`，Q37/Q48/H06/H10/H13）；不可答 5 题严格拒答 **0/5**、误答 **3/5**（H03/H04/H09）、校验失败 **2/5**；对照 H13 degraded，H17/H19 succeeded 但均无 `causes`，Q37/Q48 均 degraded。
 - 按 GPT 报告 A 批止损规则（至少 4/5 严格拒答、误答 ≤1、降级 0、H13/H17/Q37/Q48 正确）立即停止，未跑 B/C 批，未再调用模型。
 - 处理：已恢复基线 Prompt，候选 Prompt 不提交；失败原始结果与报告保留在 `agent/data/generation_eval_candidate_prompt_a_results.jsonl`、`generation_eval_candidate_prompt_a_report.json`。后续如再试，需先修正候选 Prompt 的 JSON 结构指令并做离线解析验证，不能直接上线。
+
+### 6.5 JSON Object + 一次格式修复实测（2026-12-24）
+
+- 采用 `response_format=json_object` + Pydantic 严格结构校验 + 最多 1 次格式修复重问（不开启 `json_schema`，当前 `qwen-flash` 不支持严格 Schema），保留基线 Prompt 与现有业务校验。
+- A 批 10 题真实运行：模型调用 **10 次**（`attempt_count` 均为 1，未触发修复重问），**10/10 succeeded、0 degraded、0 个 `MODEL_UNPARSEABLE`**；但语义门禁仍未通过：留出不可答 5 题严格拒答 **0/5**、误答 **5/5**；对照 3 题金标命中 2/3、完整回答 2/3、引用精确率 0.2857（H17 返回 `no_evidence`）；Q37/Q48 均返回 `no_evidence`。
+- 结论：格式修复层有效，语义拒答/误答问题未解决；停止扩量。结果见 `agent/data/generation_eval_json_mode_a_results.jsonl`、`generation_eval_json_mode_a_report.json`，方案与细节见 [ai-structured-output-2026-12-24.md](ai-structured-output-2026-12-24.md)。

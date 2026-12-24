@@ -64,6 +64,21 @@ class FakeModel:
         return self.response
 
 
+class SequenceModel:
+    def __init__(self, responses):
+        self.responses = list(responses)
+        self.calls = 0
+        self.prompts = []
+
+    def invoke(self, system_prompt, user_prompt, *, timeout_seconds):
+        self.calls += 1
+        self.prompts.append((system_prompt, user_prompt, timeout_seconds))
+        item = self.responses[min(self.calls - 1, len(self.responses) - 1)]
+        if isinstance(item, Exception):
+            raise item
+        return item
+
+
 def json_response(obj):
     return ModelResponse(content=json.dumps(obj, ensure_ascii=False), prompt_tokens=11, completion_tokens=7)
 
@@ -250,6 +265,61 @@ class ServiceTests(unittest.TestCase):
         self.assertEqual(out["causes"], [])
         self.assertEqual(out["citations"], [])
         self.assertEqual(len(out["local_excerpts"]), 1)
+        self.assertEqual(model.calls, 1)
+
+    def test_invalid_item_triggers_one_repair_and_succeeds(self):
+        bad = json_response({
+            "evidence_label": "sufficient", "evidence_conflict": False,
+            "causes": ["排气温度过高"],  # string item -> INVALID_ITEM
+            "steps": [{"text": "停止加载并停机检查。", "citation_ids": ["C1"]}],
+            "part_suggestions": [],
+        })
+        good = json_response({
+            "evidence_label": "sufficient", "evidence_conflict": False,
+            "causes": [{"text": "排气温度过高。", "citation_ids": ["C1"]}],
+            "steps": [{"text": "停止加载并停机检查。", "citation_ids": ["C1"]}],
+            "part_suggestions": [],
+        })
+        model = SequenceModel([bad, good])
+        out = self.service(model=model).advise(request())
+        self.assertEqual(out["status"], "succeeded")
+        self.assertEqual(out["evidence_label"], "sufficient")
+        self.assertEqual(model.calls, 2)
+        self.assertEqual(out["attempt_count"], 2)
+        self.assertEqual(out["usage"], {"prompt_tokens": 22, "completion_tokens": 14})
+        self.assertIn("格式修复", model.prompts[1][1])
+        self.assertIn("INVALID_ITEM", model.prompts[1][1])
+        self.assertEqual(out["causes"][0]["text"], "排气温度过高。")
+
+    def test_repair_reask_is_bounded_to_one_retry(self):
+        bad_payload = {
+            "evidence_label": "sufficient", "evidence_conflict": False,
+            "causes": ["排气温度过高"],
+            "steps": [{"text": "停止加载并停机检查。", "citation_ids": ["C1"]}],
+            "part_suggestions": [],
+        }
+        model = SequenceModel([json_response(bad_payload), json_response(bad_payload)])
+        out = self.service(model=model).advise(request())
+        self.assertEqual(model.calls, 2)
+        self.assertEqual(out["attempt_count"], 2)
+        self.assertEqual(out["status"], "degraded")
+        self.assertEqual(out["error_code"], "MODEL_UNPARSEABLE")
+        self.assertEqual(out["skip_reason"], "INVALID_ITEM")
+        self.assertEqual(out["causes"], [])
+        self.assertEqual(out["local_excerpts"][0]["chunk_id"], "chunk-1")
+
+    def test_malformed_json_triggers_one_repair(self):
+        bad = ModelResponse(content="not json", prompt_tokens=5, completion_tokens=2)
+        good = json_response({
+            "evidence_label": "sufficient", "evidence_conflict": False,
+            "causes": [{"text": "排气温度过高。", "citation_ids": ["C1"]}],
+            "steps": [], "part_suggestions": [],
+        })
+        model = SequenceModel([bad, good])
+        out = self.service(model=model).advise(request())
+        self.assertEqual(out["status"], "succeeded")
+        self.assertEqual(model.calls, 2)
+        self.assertIn("OUTPUT_UNPARSEABLE", model.prompts[1][1])
 
     def test_negated_dangerous_text_in_same_clause_is_allowed(self):
         self.assertFalse(is_dangerous_text("若温度仍异常，不得强制复位或短接联锁，应升级维修主管。"))
@@ -313,6 +383,23 @@ class ServiceTests(unittest.TestCase):
     def test_token_estimator_is_deterministic(self):
         self.assertGreater(estimate_tokens("中文测试abc"), 0)
         self.assertEqual(estimate_tokens("中文测试abc"), estimate_tokens("中文测试abc"))
+
+    def test_model_client_enables_json_object_mode(self):
+        from unittest.mock import patch
+        from app.model_client import LangChainModelClient
+
+        class DummyResponse:
+            content = '{"evidence_label":"no_evidence"}'
+            usage_metadata = {"input_tokens": 3, "output_tokens": 2}
+
+        with patch("langchain_openai.ChatOpenAI") as chat_cls:
+            chat_cls.return_value.invoke.return_value = DummyResponse()
+            client = LangChainModelClient("http://example.invalid/v1", "test-key", "qwen-flash")
+            response = client.invoke("system", "user", timeout_seconds=5)
+        kwargs = chat_cls.call_args.kwargs
+        self.assertEqual(kwargs["model_kwargs"], {"response_format": {"type": "json_object"}})
+        self.assertEqual(kwargs["temperature"], 0)
+        self.assertEqual(response.content, '{"evidence_label":"no_evidence"}')
 
 
 if __name__ == "__main__":

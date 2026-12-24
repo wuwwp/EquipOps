@@ -58,6 +58,9 @@ class LangChainModelClient:
                 temperature=0,
                 timeout=timeout_seconds,
                 max_retries=0,
+                # qwen-flash supports JSON Object mode, not strict json_schema.
+                # Pydantic validation + one repair reask remains the schema guard.
+                model_kwargs={"response_format": {"type": "json_object"}},
             )
             response = llm.invoke(
                 [SystemMessage(content=system_prompt), HumanMessage(content=user_prompt)]

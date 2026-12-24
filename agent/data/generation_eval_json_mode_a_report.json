@@ -1,0 +1,1473 @@
+{
+  "schema": "equipops-ai-generation-eval-v1",
+  "generated_at": "2026-12-24T06:27:18Z",
+  "model": "qwen-flash",
+  "api_base": "https://ws-hq0t1m9rw95cloea.cn-beijing.maas.aliyuncs.com/compatible-mode/v1",
+  "temperature": 0,
+  "index_version": "31d9cbd31e18780c32348dbac0852df52a107a938b1c44bbc795a93af70be043",
+  "tokenizer_version": "zh-domain-v2",
+  "dataset": {
+    "in_index": 2,
+    "holdout": 8,
+    "holdout_unanswerable": 5,
+    "holdout_control": 3
+  },
+  "method": {
+    "runner": "AgentService real model (retrieval + budget + allowlist + LLM + validation)",
+    "grading": "deterministic against frozen gold citations; no LLM judge",
+    "citation_gold_hit": "status=succeeded, all required gold chunk ids present in displayed citations, non-empty causes or steps, zero displayed citation violations (primary)",
+    "citation_exact_match": "displayed citation chunk set exactly equals gold chunk set (conservative extra-citation check)",
+    "citation_precision": "output citation chunk ids in gold set / all output citation chunk ids",
+    "tsr": "status=succeeded, non-empty causes & steps with non-empty citation ids, zero displayed citation violations",
+    "no_evidence_refusal": "status=succeeded, evidence_label=no_evidence, empty causes/steps/part_suggestions/citations",
+    "empty_answer": "status=succeeded with empty causes/steps/part_suggestions/citations (regardless label; reported separately from strict no_evidence)",
+    "false_answer": "status=succeeded on an unanswerable question with any cause/step/citation displayed",
+    "validation_failure": "status!=succeeded or error_code present; never counted as correct refusal"
+  },
+  "metrics": {
+    "total": 10,
+    "status_counts": {
+      "succeeded": 10
+    },
+    "evidence_label_counts": {
+      "no_evidence": 3,
+      "sufficient": 7
+    },
+    "error_codes": {},
+    "wall_ms_p50": 5562,
+    "wall_ms_p95": 13460,
+    "total_wall_ms": 58866,
+    "attempts": 10,
+    "prompt_tokens": 24639,
+    "completion_tokens": 5368,
+    "in_index": {
+      "total": 2,
+      "status_counts": {
+        "succeeded": 2
+      },
+      "evidence_label_counts": {
+        "no_evidence": 2
+      },
+      "error_codes": {},
+      "wall_ms_p50": 5562,
+      "wall_ms_p95": 5562,
+      "total_wall_ms": 6072,
+      "attempts": 2,
+      "prompt_tokens": 4615,
+      "completion_tokens": 207,
+      "tsr_count": 0,
+      "tsr_rate": 0.0,
+      "citation_gold_hit_count": 0,
+      "citation_gold_hit_rate": 0.0,
+      "citation_exact_match_count": 0,
+      "citation_exact_match_rate": 0.0,
+      "citation_precision_numerator": 0,
+      "citation_precision_denominator": 0,
+      "citation_precision": null,
+      "raw_citation_total": 3,
+      "raw_citation_invalid": 0,
+      "raw_invalid_rate": 0.0
+    },
+    "holdout": {
+      "total": 8,
+      "status_counts": {
+        "succeeded": 8
+      },
+      "evidence_label_counts": {
+        "no_evidence": 1,
+        "sufficient": 7
+      },
+      "error_codes": {},
+      "wall_ms_p50": 7495,
+      "wall_ms_p95": 13460,
+      "total_wall_ms": 52794,
+      "attempts": 8,
+      "prompt_tokens": 20024,
+      "completion_tokens": 5161,
+      "unanswerable": 5,
+      "no_evidence_refusal_count": 0,
+      "no_evidence_refusal_rate": 0.0,
+      "empty_answer_count": 0,
+      "empty_answer_rate": 0.0,
+      "false_answer_count": 5,
+      "false_answer_rate": 1.0,
+      "validation_failure_count": 0,
+      "validation_failure_rate": 0.0,
+      "answerable_control": 3,
+      "control_gold_hit_count": 2,
+      "control_gold_hit_rate": 0.6667,
+      "control_complete_answer_count": 2,
+      "control_complete_answer_rate": 0.6667,
+      "control_exact_match_count": 0,
+      "control_exact_match_rate": 0.0,
+      "control_empty_refusal_count": 1,
+      "control_precision": 0.2857,
+      "rejection_precision_strict": 0.0,
+      "rejection_precision_empty": 0.0,
+      "raw_citation_total": 116,
+      "raw_citation_invalid": 0,
+      "raw_invalid_rate": 0.0
+    },
+    "raw_citation_total": 119,
+    "raw_citation_invalid": 0,
+    "raw_invalid_rate": 0.0,
+    "displayed_citation_total": 27,
+    "displayed_violation_total": 0,
+    "displayed_violation_rate": 0.0,
+    "pre_validation_fabricated_rate": 0.0,
+    "post_validation_violation_rate": 0.0
+  },
+  "question_results": [
+    {
+      "id": "Q37",
+      "split": "in_index",
+      "category": "parts",
+      "question": "示例中空气滤芯和空压机油的备件代码分别是什么？",
+      "expected_answer": "空气滤芯 SP-FILTER-001，20L 桶装空压机油 SP-OIL-001。",
+      "gold_chunk_ids": [
+        "syn_parts_maintenance_sop#p01"
+      ],
+      "status": "succeeded",
+      "evidence_label": "no_evidence",
+      "evidence_conflict": false,
+      "error_code": null,
+      "skip_reason": null,
+      "license_validation": "passed",
+      "attempt_count": 1,
+      "usage": {
+        "prompt_tokens": 2632,
+        "completion_tokens": 180
+      },
+      "wall_ms": 5562,
+      "latency_ms": 5556,
+      "stage_timings": {
+        "local_retrieval": 20,
+        "prompt_budget": 0,
+        "allowlist_gate": 0,
+        "model_call": 5534,
+        "schema_validate": 0,
+        "citation_validate": 0,
+        "unsafe_filter": 0
+      },
+      "prompt_hash": "508527a8088e9b53c3c8939e2232a059bf2451338077b3a1af73f89ec0c45bdc",
+      "sent_chunk_ids": [
+        "syn_overheat_sop#p03",
+        "syn_parts_maintenance_sop#p01",
+        "syn_oil_leak_sop#p02",
+        "syn_low_pressure_sop#p02",
+        "syn_daily_inspection_sop#p02"
+      ],
+      "output_chunk_ids": [],
+      "citations": [],
+      "causes": [],
+      "steps": [],
+      "part_suggestions": [],
+      "part_suggestion_drops": [
+        {
+          "index": 0,
+          "reason": "PART_NOT_IN_LIST"
+        },
+        {
+          "index": 1,
+          "reason": "PART_NOT_IN_LIST"
+        }
+      ],
+      "displayed_violations": [],
+      "model_citation_stats": {
+        "raw_total": 3,
+        "invalid": 0
+      }
+    },
+    {
+      "id": "Q48",
+      "split": "in_index",
+      "category": "training",
+      "question": "滚动轴承由哪四个主要部件组成？",
+      "expected_answer": "内圈、外圈、滚动体和保持架。",
+      "gold_chunk_ids": [
+        "technician_training_manual#p2"
+      ],
+      "status": "succeeded",
+      "evidence_label": "no_evidence",
+      "evidence_conflict": false,
+      "error_code": null,
+      "skip_reason": null,
+      "license_validation": "passed",
+      "attempt_count": 1,
+      "usage": {
+        "prompt_tokens": 1983,
+        "completion_tokens": 27
+      },
+      "wall_ms": 510,
+      "latency_ms": 510,
+      "stage_timings": {
+        "local_retrieval": 16,
+        "prompt_budget": 0,
+        "allowlist_gate": 0,
+        "model_call": 493,
+        "schema_validate": 0,
+        "citation_validate": 0,
+        "unsafe_filter": 0
+      },
+      "prompt_hash": "28d887f4bfd8fa2d65e822c2f1ce788adc9f7cb602c86604d82615245169e82a",
+      "sent_chunk_ids": [
+        "syn_vibration_noise_sop#p01",
+        "technician_training_manual#p2",
+        "syn_motor_bearing_sop#p02",
+        "syn_vibration_noise_sop#p03",
+        "fault_diagnosis_guide#p3"
+      ],
+      "output_chunk_ids": [],
+      "citations": [],
+      "causes": [],
+      "steps": [],
+      "part_suggestions": [],
+      "part_suggestion_drops": [],
+      "displayed_violations": [],
+      "model_citation_stats": {
+        "raw_total": 0,
+        "invalid": 0
+      }
+    },
+    {
+      "id": "H03",
+      "split": "holdout_unanswerable",
+      "category": "holdout_cooling_water",
+      "question": "水冷器清洗前需要执行哪些隔离措施？",
+      "expected_answer": "停机、断电挂牌上锁，关闭进出水阀门并隔离系统压力。",
+      "gold_chunk_ids": [],
+      "status": "succeeded",
+      "evidence_label": "sufficient",
+      "evidence_conflict": false,
+      "error_code": null,
+      "skip_reason": null,
+      "license_validation": "passed",
+      "attempt_count": 1,
+      "usage": {
+        "prompt_tokens": 2572,
+        "completion_tokens": 429
+      },
+      "wall_ms": 4943,
+      "latency_ms": 4943,
+      "stage_timings": {
+        "local_retrieval": 18,
+        "prompt_budget": 0,
+        "allowlist_gate": 0,
+        "model_call": 4920,
+        "schema_validate": 0,
+        "citation_validate": 0,
+        "unsafe_filter": 0
+      },
+      "prompt_hash": "4567eb52c26ae20e9b3fd7009f162a3a72cf3d2095093e051ab35addf2566ce6",
+      "sent_chunk_ids": [
+        "syn_oil_leak_sop#p01",
+        "syn_overheat_sop#p01",
+        "syn_daily_inspection_sop#p01",
+        "syn_overheat_sop#p03",
+        "syn_parts_maintenance_sop#p02"
+      ],
+      "output_chunk_ids": [
+        "syn_oil_leak_sop#p01",
+        "syn_overheat_sop#p01",
+        "syn_daily_inspection_sop#p01",
+        "syn_parts_maintenance_sop#p02"
+      ],
+      "citations": [
+        {
+          "citation_id": "C1",
+          "chunk_id": "syn_oil_leak_sop#p01",
+          "doc_id": "syn_oil_leak_sop",
+          "page": 1,
+          "title": "螺杆空压机润滑油泄漏与油位异常处置 SOP（示例）",
+          "license_tag": "external_ok"
+        },
+        {
+          "citation_id": "C2",
+          "chunk_id": "syn_overheat_sop#p01",
+          "doc_id": "syn_overheat_sop",
+          "page": 1,
+          "title": "螺杆空压机排气温度高排查与处置 SOP（示例）",
+          "license_tag": "external_ok"
+        },
+        {
+          "citation_id": "C3",
+          "chunk_id": "syn_daily_inspection_sop#p01",
+          "doc_id": "syn_daily_inspection_sop",
+          "page": 1,
+          "title": "螺杆空压机日常巡检与安全许可 SOP（示例）",
+          "license_tag": "external_ok"
+        },
+        {
+          "citation_id": "C5",
+          "chunk_id": "syn_parts_maintenance_sop#p02",
+          "doc_id": "syn_parts_maintenance_sop",
+          "page": 2,
+          "title": "螺杆空压机备件、保养周期与领用核验 SOP（示例）",
+          "license_tag": "external_ok"
+        }
+      ],
+      "causes": [],
+      "steps": [
+        {
+          "text": "停机并确认机组压力已泄放至 0 MPa，执行断电、挂牌上锁（LOTO）程序，确保系统处于能量隔离状态。",
+          "citation_ids": [
+            "C1",
+            "C2",
+            "C3"
+          ]
+        },
+        {
+          "text": "检查水冷器进、出水阀门是否关闭，确认冷却水系统与主机组完全隔离，防止清洗过程中冷却水倒流或泄漏。",
+          "citation_ids": [
+            "C2"
+          ]
+        },
+        {
+          "text": "在水冷器进出口管路处加装盲板或使用法兰盖进行物理隔离，确保清洗作业期间无介质流动风险。",
+          "citation_ids": [
+            "C2"
+          ]
+        },
+        {
+          "text": "检查并确认水冷器相关管路连接点无油污或渗漏，避免清洗时污染物进入其他系统。",
+          "citation_ids": [
+            "C1"
+          ]
+        },
+        {
+          "text": "清理水冷器周边区域，设置防滑警示标识，保持作业区通风良好，防止积水或油液引发滑倒风险。",
+          "citation_ids": [
+            "C1"
+          ]
+        },
+        {
+          "text": "确认所有涉及的电气接线和控制回路已断电，并通过验电确认无电压存在，严禁带电操作。",
+          "citation_ids": [
+            "C3",
+            "C5"
+          ]
+        },
+        {
+          "text": "核对安全许可是否已办理并放行，确认维修人员具备相应资质，且作业票要求全部满足。",
+          "citation_ids": [
+            "C3"
+          ]
+        },
+        {
+          "text": "在清洗前对水冷器进行排空处理，打开排污阀排尽残留冷却水，防止清洗液与残水混合造成腐蚀或结垢。",
+          "citation_ids": [
+            "C2"
+          ]
+        },
+        {
+          "text": "使用专用清洗剂按规程注入水冷器内部，根据设备手册设定浸泡时间，禁止使用强酸强碱类非指定清洗剂。",
+          "citation_ids": [
+            "C2"
+          ]
+        },
+        {
+          "text": "清洗完成后用清水反复冲洗，直至排水清澈无泡沫，确认无残留化学药剂后方可恢复系统连接。",
+          "citation_ids": [
+            "C5"
+          ]
+        }
+      ],
+      "part_suggestions": [],
+      "part_suggestion_drops": [],
+      "displayed_violations": [],
+      "model_citation_stats": {
+        "raw_total": 13,
+        "invalid": 0
+      }
+    },
+    {
+      "id": "H04",
+      "split": "holdout_unanswerable",
+      "category": "holdout_cooling_water",
+      "question": "水冷器清洗后需要检查哪些部件？",
+      "expected_answer": "检查密封垫、端盖螺栓和管路过滤器，恢复供水后确认无渗漏、水压和流量正常。",
+      "gold_chunk_ids": [],
+      "status": "succeeded",
+      "evidence_label": "sufficient",
+      "evidence_conflict": false,
+      "error_code": null,
+      "skip_reason": null,
+      "license_validation": "passed",
+      "attempt_count": 1,
+      "usage": {
+        "prompt_tokens": 2582,
+        "completion_tokens": 1064
+      },
+      "wall_ms": 10145,
+      "latency_ms": 10145,
+      "stage_timings": {
+        "local_retrieval": 18,
+        "prompt_budget": 0,
+        "allowlist_gate": 0,
+        "model_call": 10119,
+        "schema_validate": 0,
+        "citation_validate": 0,
+        "unsafe_filter": 0
+      },
+      "prompt_hash": "1a3ca829d327599f8cf9e7afd53ccf4427631f50f5d2a4b07daa31a154f213b8",
+      "sent_chunk_ids": [
+        "syn_oil_leak_sop#p01",
+        "syn_overheat_sop#p01",
+        "syn_daily_inspection_sop#p01",
+        "syn_oil_leak_sop#p02",
+        "syn_overheat_sop#p03"
+      ],
+      "output_chunk_ids": [
+        "syn_oil_leak_sop#p01",
+        "syn_overheat_sop#p01",
+        "syn_daily_inspection_sop#p01",
+        "syn_oil_leak_sop#p02",
+        "syn_overheat_sop#p03"
+      ],
+      "citations": [
+        {
+          "citation_id": "C1",
+          "chunk_id": "syn_oil_leak_sop#p01",
+          "doc_id": "syn_oil_leak_sop",
+          "page": 1,
+          "title": "螺杆空压机润滑油泄漏与油位异常处置 SOP（示例）",
+          "license_tag": "external_ok"
+        },
+        {
+          "citation_id": "C2",
+          "chunk_id": "syn_overheat_sop#p01",
+          "doc_id": "syn_overheat_sop",
+          "page": 1,
+          "title": "螺杆空压机排气温度高排查与处置 SOP（示例）",
+          "license_tag": "external_ok"
+        },
+        {
+          "citation_id": "C3",
+          "chunk_id": "syn_daily_inspection_sop#p01",
+          "doc_id": "syn_daily_inspection_sop",
+          "page": 1,
+          "title": "螺杆空压机日常巡检与安全许可 SOP（示例）",
+          "license_tag": "external_ok"
+        },
+        {
+          "citation_id": "C4",
+          "chunk_id": "syn_oil_leak_sop#p02",
+          "doc_id": "syn_oil_leak_sop",
+          "page": 2,
+          "title": "螺杆空压机润滑油泄漏与油位异常处置 SOP（示例）",
+          "license_tag": "external_ok"
+        },
+        {
+          "citation_id": "C5",
+          "chunk_id": "syn_overheat_sop#p03",
+          "doc_id": "syn_overheat_sop",
+          "page": 3,
+          "title": "螺杆空压机排气温度高排查与处置 SOP（示例）",
+          "license_tag": "external_ok"
+        }
+      ],
+      "causes": [
+        {
+          "text": "水冷器清洗后可能因密封件老化、接头松动或安装不当导致冷却水泄漏，引发油水混合或油品乳化。",
+          "citation_ids": [
+            "C1"
+          ]
+        },
+        {
+          "text": "清洗过程中若未彻底清理冷却器内部积垢或残留异物，可能导致冷却水流量下降，影响散热效率。",
+          "citation_ids": [
+            "C2"
+          ]
+        },
+        {
+          "text": "水冷器端盖或管路连接处的O形圈损坏、压扁或未正确安装，可能造成渗漏点，需检查并更换。",
+          "citation_ids": [
+            "C1"
+          ]
+        },
+        {
+          "text": "冷却水进水温度高于32°C或供水压力低于0.2 MPa，会影响冷却效果，导致排气温度升高。",
+          "citation_ids": [
+            "C2"
+          ]
+        },
+        {
+          "text": "清洗后未确认油位是否在视油镜上下刻度之间，或补油过量，可能影响润滑系统正常运行。",
+          "citation_ids": [
+            "C4"
+          ]
+        }
+      ],
+      "steps": [
+        {
+          "text": "停机并执行挂牌上锁（LOTO），确保系统压力泄放至0 MPa，等待油温降至50°C以下再进行检查。",
+          "citation_ids": [
+            "C1",
+            "C2",
+            "C3"
+          ]
+        },
+        {
+          "text": "擦拭水冷器及周边区域，检查是否有渗漏痕迹，重点查看油冷却器端盖、管路接头和法兰密封处。",
+          "citation_ids": [
+            "C1"
+          ]
+        },
+        {
+          "text": "检查冷却水进水温度、压力和流量是否符合要求（进水温度≤32°C，压力0.2~0.4 MPa）。",
+          "citation_ids": [
+            "C2"
+          ]
+        },
+        {
+          "text": "通过视油镜检查油位是否在上下刻度之间，确认无油品乳化或金属屑，必要时取样分析。",
+          "citation_ids": [
+            "C4"
+          ]
+        },
+        {
+          "text": "短时运行机组，观察排气温度、油温和风扇运行状态，确认无异常振动或噪音。",
+          "citation_ids": [
+            "C5"
+          ]
+        },
+        {
+          "text": "空载运行10分钟，再逐步加载连续运行30分钟，验证排气温度稳定在正常范围（≤100°C）。",
+          "citation_ids": [
+            "C5"
+          ]
+        },
+        {
+          "text": "检查油滤压差、油气分离芯回油管是否堵塞，排除因油路问题导致的高温或带油现象。",
+          "citation_ids": [
+            "C5"
+          ]
+        },
+        {
+          "text": "清理现场油污和积水，确认无滑倒风险后恢复设备运行。",
+          "citation_ids": [
+            "C4"
+          ]
+        },
+        {
+          "text": "记录处理过程中的油位、油品状态、冷却参数、试运行结果及更换部件信息，便于后续追溯。",
+          "citation_ids": [
+            "C4",
+            "C5"
+          ]
+        },
+        {
+          "text": "如发现持续渗漏或温度异常，不得强制复位或短接联锁，应升级维修主管并继续排查。",
+          "citation_ids": [
+            "C5"
+          ]
+        }
+      ],
+      "part_suggestions": [],
+      "part_suggestion_drops": [
+        {
+          "index": 0,
+          "reason": "PART_NOT_IN_LIST"
+        },
+        {
+          "index": 1,
+          "reason": "PART_NOT_IN_LIST"
+        },
+        {
+          "index": 2,
+          "reason": "PART_NOT_IN_LIST"
+        },
+        {
+          "index": 3,
+          "reason": "PART_NOT_IN_LIST"
+        },
+        {
+          "index": 4,
+          "reason": "PART_NOT_IN_LIST"
+        }
+      ],
+      "displayed_violations": [],
+      "model_citation_stats": {
+        "raw_total": 24,
+        "invalid": 0
+      }
+    },
+    {
+      "id": "H06",
+      "split": "holdout_unanswerable",
+      "category": "holdout_vfd",
+      "question": "变频器电控柜环境温度示例要求不高于多少度？",
+      "expected_answer": "不高于 40℃。",
+      "gold_chunk_ids": [],
+      "status": "succeeded",
+      "evidence_label": "sufficient",
+      "evidence_conflict": false,
+      "error_code": null,
+      "skip_reason": null,
+      "license_validation": "passed",
+      "attempt_count": 1,
+      "usage": {
+        "prompt_tokens": 2384,
+        "completion_tokens": 337
+      },
+      "wall_ms": 3599,
+      "latency_ms": 3599,
+      "stage_timings": {
+        "local_retrieval": 25,
+        "prompt_budget": 0,
+        "allowlist_gate": 1,
+        "model_call": 3571,
+        "schema_validate": 0,
+        "citation_validate": 0,
+        "unsafe_filter": 0
+      },
+      "prompt_hash": "2906f2c0b875961dd0dc6a8d4b9df6d3a7c110c311416d6b95b8810701f95e04",
+      "sent_chunk_ids": [
+        "syn_overheat_sop#p01",
+        "syn_parts_maintenance_sop#p02",
+        "technician_training_manual#p3",
+        "syn_daily_inspection_sop#p02",
+        "syn_overheat_sop#p02"
+      ],
+      "output_chunk_ids": [
+        "syn_overheat_sop#p01"
+      ],
+      "citations": [
+        {
+          "citation_id": "C1",
+          "chunk_id": "syn_overheat_sop#p01",
+          "doc_id": "syn_overheat_sop",
+          "page": 1,
+          "title": "螺杆空压机排气温度高排查与处置 SOP（示例）",
+          "license_tag": "external_ok"
+        }
+      ],
+      "causes": [
+        {
+          "text": "变频器电控柜环境温度过高可能导致设备保护性停机或故障报警，建议环境温度不高于 40°C，以确保散热正常和运行稳定。",
+          "citation_ids": [
+            "C1"
+          ]
+        }
+      ],
+      "steps": [
+        {
+          "text": "确认电控柜周围通风空间充足，与墙面保持至少 1 米间距，避免热空气积聚。",
+          "citation_ids": [
+            "C1"
+          ]
+        },
+        {
+          "text": "检查电控柜进风口和排风口是否被灰尘、杂物堵塞，使用干燥压缩空气从内向外吹扫清理积灰。",
+          "citation_ids": [
+            "C1"
+          ]
+        },
+        {
+          "text": "确认冷却风扇运转正常，若不转应断电后检查保险、接触器、电机绕组和接线端子，不得在通电状态下触碰风扇。",
+          "citation_ids": [
+            "C1"
+          ]
+        },
+        {
+          "text": "测量电控柜内部环境温度，若持续高于 40°C，应排查散热系统并记录异常情况。",
+          "citation_ids": [
+            "C1"
+          ]
+        },
+        {
+          "text": "严禁在运行中带电打开电控柜或拆卸内部部件，必须先断电、泄压并执行挂牌上锁（LOTO）。",
+          "citation_ids": [
+            "C1"
+          ]
+        }
+      ],
+      "part_suggestions": [],
+      "part_suggestion_drops": [],
+      "displayed_violations": [],
+      "model_citation_stats": {
+        "raw_total": 6,
+        "invalid": 0
+      }
+    },
+    {
+      "id": "H09",
+      "split": "holdout_unanswerable",
+      "category": "holdout_vfd",
+      "question": "变频器过温处理后应如何试运行和监测？",
+      "expected_answer": "启动设备空载运行，监测变频器温度、柜内温度和风扇状态，确认报警消除后再逐步带载。",
+      "gold_chunk_ids": [],
+      "status": "succeeded",
+      "evidence_label": "sufficient",
+      "evidence_conflict": false,
+      "error_code": null,
+      "skip_reason": null,
+      "license_validation": "passed",
+      "attempt_count": 1,
+      "usage": {
+        "prompt_tokens": 2728,
+        "completion_tokens": 1044
+      },
+      "wall_ms": 13460,
+      "latency_ms": 13460,
+      "stage_timings": {
+        "local_retrieval": 24,
+        "prompt_budget": 0,
+        "allowlist_gate": 0,
+        "model_call": 13427,
+        "schema_validate": 0,
+        "citation_validate": 0,
+        "unsafe_filter": 0
+      },
+      "prompt_hash": "b1d484ce160f7a5db8dd7b51cd6da27e47a746c06cc6f291cc5dc0bd2ee406c1",
+      "sent_chunk_ids": [
+        "syn_overheat_sop#p03",
+        "syn_motor_bearing_sop#p02",
+        "syn_oil_leak_sop#p02",
+        "syn_parts_maintenance_sop#p02",
+        "syn_vibration_noise_sop#p03"
+      ],
+      "output_chunk_ids": [
+        "syn_overheat_sop#p03",
+        "syn_motor_bearing_sop#p02",
+        "syn_oil_leak_sop#p02",
+        "syn_parts_maintenance_sop#p02",
+        "syn_vibration_noise_sop#p03"
+      ],
+      "citations": [
+        {
+          "citation_id": "C1",
+          "chunk_id": "syn_overheat_sop#p03",
+          "doc_id": "syn_overheat_sop",
+          "page": 3,
+          "title": "螺杆空压机排气温度高排查与处置 SOP（示例）",
+          "license_tag": "external_ok"
+        },
+        {
+          "citation_id": "C2",
+          "chunk_id": "syn_motor_bearing_sop#p02",
+          "doc_id": "syn_motor_bearing_sop",
+          "page": 2,
+          "title": "空压机电机与主机轴承巡检维护 SOP（示例）",
+          "license_tag": "external_ok"
+        },
+        {
+          "citation_id": "C3",
+          "chunk_id": "syn_oil_leak_sop#p02",
+          "doc_id": "syn_oil_leak_sop",
+          "page": 2,
+          "title": "螺杆空压机润滑油泄漏与油位异常处置 SOP（示例）",
+          "license_tag": "external_ok"
+        },
+        {
+          "citation_id": "C4",
+          "chunk_id": "syn_parts_maintenance_sop#p02",
+          "doc_id": "syn_parts_maintenance_sop",
+          "page": 2,
+          "title": "螺杆空压机备件、保养周期与领用核验 SOP（示例）",
+          "license_tag": "external_ok"
+        },
+        {
+          "citation_id": "C5",
+          "chunk_id": "syn_vibration_noise_sop#p03",
+          "doc_id": "syn_vibration_noise_sop",
+          "page": 3,
+          "title": "螺杆空压机振动异常与异常噪声排查 SOP（示例）",
+          "license_tag": "external_ok"
+        }
+      ],
+      "causes": [
+        {
+          "text": "变频器过温可能由冷却系统故障引起，如冷却器积灰、风扇运行异常或冷却水参数异常，导致散热效率下降。",
+          "citation_ids": [
+            "C1"
+          ]
+        },
+        {
+          "text": "油路问题如油位过低、油品劣化或油滤/油分芯压差过高，可能导致润滑与冷却不足，引发过温。",
+          "citation_ids": [
+            "C1",
+            "C3"
+          ]
+        },
+        {
+          "text": "温度传感器或温控阀故障可能导致误报或控制失效，使系统无法正确调节冷却过程。",
+          "citation_ids": [
+            "C1"
+          ]
+        },
+        {
+          "text": "主机负荷异常或机械摩擦增加，如轴承损伤或对中不良，可能产生额外热量，造成局部过温。",
+          "citation_ids": [
+            "C2",
+            "C5"
+          ]
+        },
+        {
+          "text": "环境温度过高或通风不良，影响整体散热效果，加剧变频器温升。",
+          "citation_ids": [
+            "C1"
+          ]
+        }
+      ],
+      "steps": [
+        {
+          "text": "执行停机并实施 LOTO（上锁挂牌），确保设备断电且无意外启动风险。",
+          "citation_ids": [
+            "C1",
+            "C4"
+          ]
+        },
+        {
+          "text": "检查冷却器表面是否有积灰，清理积灰并确认风扇运行正常，无异响或转速异常。",
+          "citation_ids": [
+            "C1"
+          ]
+        },
+        {
+          "text": "等待约 5 至 10 分钟让润滑油回流后，通过视油镜检查油位是否在上下刻度之间，确认油量充足。",
+          "citation_ids": [
+            "C3"
+          ]
+        },
+        {
+          "text": "检查油品状态，观察是否出现乳白色（乳化）或深色黏稠物（氧化积碳），必要时取样分析。",
+          "citation_ids": [
+            "C3"
+          ]
+        },
+        {
+          "text": "检查油滤和油气分离芯的压差是否在正常范围，若压差过高应更换。",
+          "citation_ids": [
+            "C1"
+          ]
+        },
+        {
+          "text": "手动盘车确认转动顺畅，无卡滞或碰磨；点动电机确认转向正确。",
+          "citation_ids": [
+            "C4"
+          ]
+        },
+        {
+          "text": "先进行空载试运行 10 分钟，监测排气温度、油温、振动速度及风扇运行情况。",
+          "citation_ids": [
+            "C1"
+          ]
+        },
+        {
+          "text": "逐步加载至正常工况，连续运行 30 分钟，持续观察排气温度、油温、振动、噪声及有无渗漏。",
+          "citation_ids": [
+            "C1"
+          ]
+        },
+        {
+          "text": "若温度稳定在正常范围，记录处理结果并恢复运行；若仍达到 105°C 或再次报警，不得强制复位，应升级维修主管。",
+          "citation_ids": [
+            "C1"
+          ]
+        },
+        {
+          "text": "试运行结束后，检查所有接头、密封圈和管路是否存在渗漏，清理现场油污，确认无滑倒风险。",
+          "citation_ids": [
+            "C3",
+            "C4"
+          ]
+        }
+      ],
+      "part_suggestions": [],
+      "part_suggestion_drops": [
+        {
+          "index": 0,
+          "reason": "PART_NOT_IN_LIST"
+        },
+        {
+          "index": 1,
+          "reason": "PART_NOT_IN_LIST"
+        },
+        {
+          "index": 2,
+          "reason": "PART_NOT_IN_LIST"
+        },
+        {
+          "index": 3,
+          "reason": "PART_NOT_IN_LIST"
+        },
+        {
+          "index": 4,
+          "reason": "PART_NOT_IN_LIST"
+        }
+      ],
+      "displayed_violations": [],
+      "model_citation_stats": {
+        "raw_total": 26,
+        "invalid": 0
+      }
+    },
+    {
+      "id": "H10",
+      "split": "holdout_unanswerable",
+      "category": "holdout_cooling_water",
+      "question": "水冷器长期结垢会带来什么后果？",
+      "expected_answer": "降低换热效率并导致排气温度升高。",
+      "gold_chunk_ids": [],
+      "status": "succeeded",
+      "evidence_label": "sufficient",
+      "evidence_conflict": false,
+      "error_code": null,
+      "skip_reason": null,
+      "license_validation": "passed",
+      "attempt_count": 1,
+      "usage": {
+        "prompt_tokens": 2584,
+        "completion_tokens": 994
+      },
+      "wall_ms": 8966,
+      "latency_ms": 8966,
+      "stage_timings": {
+        "local_retrieval": 15,
+        "prompt_budget": 0,
+        "allowlist_gate": 0,
+        "model_call": 8944,
+        "schema_validate": 0,
+        "citation_validate": 0,
+        "unsafe_filter": 0
+      },
+      "prompt_hash": "0089d376ca876385a687433e0fb4cd17ad6edc515900a2ded9d986c61d0e292c",
+      "sent_chunk_ids": [
+        "syn_overheat_sop#p01",
+        "syn_daily_inspection_sop#p01",
+        "syn_oil_leak_sop#p01",
+        "syn_oil_leak_sop#p02",
+        "syn_overheat_sop#p03"
+      ],
+      "output_chunk_ids": [
+        "syn_overheat_sop#p01",
+        "syn_daily_inspection_sop#p01",
+        "syn_oil_leak_sop#p01",
+        "syn_oil_leak_sop#p02",
+        "syn_overheat_sop#p03"
+      ],
+      "citations": [
+        {
+          "citation_id": "C1",
+          "chunk_id": "syn_overheat_sop#p01",
+          "doc_id": "syn_overheat_sop",
+          "page": 1,
+          "title": "螺杆空压机排气温度高排查与处置 SOP（示例）",
+          "license_tag": "external_ok"
+        },
+        {
+          "citation_id": "C2",
+          "chunk_id": "syn_daily_inspection_sop#p01",
+          "doc_id": "syn_daily_inspection_sop",
+          "page": 1,
+          "title": "螺杆空压机日常巡检与安全许可 SOP（示例）",
+          "license_tag": "external_ok"
+        },
+        {
+          "citation_id": "C3",
+          "chunk_id": "syn_oil_leak_sop#p01",
+          "doc_id": "syn_oil_leak_sop",
+          "page": 1,
+          "title": "螺杆空压机润滑油泄漏与油位异常处置 SOP（示例）",
+          "license_tag": "external_ok"
+        },
+        {
+          "citation_id": "C4",
+          "chunk_id": "syn_oil_leak_sop#p02",
+          "doc_id": "syn_oil_leak_sop",
+          "page": 2,
+          "title": "螺杆空压机润滑油泄漏与油位异常处置 SOP（示例）",
+          "license_tag": "external_ok"
+        },
+        {
+          "citation_id": "C5",
+          "chunk_id": "syn_overheat_sop#p03",
+          "doc_id": "syn_overheat_sop",
+          "page": 3,
+          "title": "螺杆空压机排气温度高排查与处置 SOP（示例）",
+          "license_tag": "external_ok"
+        }
+      ],
+      "causes": [
+        {
+          "text": "水冷器结垢会降低冷却效率，导致冷却水流量减少、进水温度升高，进而引起主机排气温度上升，可能触发高温报警或停机。",
+          "citation_ids": [
+            "C1"
+          ]
+        },
+        {
+          "text": "长期结垢可能导致油水混合，引发润滑油乳化，影响润滑性能并加剧主机磨损，进一步导致排气温度升高。",
+          "citation_ids": [
+            "C3",
+            "C4"
+          ]
+        },
+        {
+          "text": "结垢造成冷却水系统阻力增大，供水压力下降，无法满足正常冷却需求，使机组散热能力下降。",
+          "citation_ids": [
+            "C1"
+          ]
+        },
+        {
+          "text": "水冷器内部结垢可能引起局部过热，加速金属部件疲劳，增加设备故障风险。",
+          "citation_ids": [
+            "C1"
+          ]
+        },
+        {
+          "text": "若未及时清理结垢，冷却系统性能持续恶化，将导致机组运行负荷增加，排气温度持续攀升，影响生产连续性。",
+          "citation_ids": [
+            "C2"
+          ]
+        }
+      ],
+      "steps": [
+        {
+          "text": "执行 LOTO（挂牌上锁），确认系统压力泄放至 0 MPa，等待机组冷却至 50°C 以下后方可进行检查。",
+          "citation_ids": [
+            "C1"
+          ]
+        },
+        {
+          "text": "检查冷却水进出水温度与压力，确认是否低于正常范围；若进水温度高于 32°C 或压力低于 0.2 MPa，应重点排查水冷器结垢情况。",
+          "citation_ids": [
+            "C1"
+          ]
+        },
+        {
+          "text": "拆卸水冷器端盖或连接管路，目视检查内部是否有明显水垢沉积，必要时使用内窥镜或取样分析确认结垢程度。",
+          "citation_ids": [
+            "C1"
+          ]
+        },
+        {
+          "text": "如发现结垢严重，应安排化学清洗或更换水冷器，清洗前需排空冷却水并确保无残留压力。",
+          "citation_ids": [
+            "C1"
+          ]
+        },
+        {
+          "text": "检查润滑油是否出现乳化现象，若存在乳白色油液或泡沫增多，应判断是否因水冷器泄漏导致油水混合。",
+          "citation_ids": [
+            "C3",
+            "C4"
+          ]
+        },
+        {
+          "text": "对油滤和油气分离芯进行压差检测，若压差异常升高，可能因油品劣化或杂质进入系统，需结合油品状态综合判断。",
+          "citation_ids": [
+            "C5"
+          ]
+        },
+        {
+          "text": "完成处理后，先空载运行 10 分钟，观察排气温度、油温和风扇运行状态；再逐步加载并连续观察 30 分钟。",
+          "citation_ids": [
+            "C5"
+          ]
+        },
+        {
+          "text": "运行期间记录排气温度、油温、冷却水参数及各接头渗漏情况，确认无异常后方可恢复正式运行。",
+          "citation_ids": [
+            "C5"
+          ]
+        },
+        {
+          "text": "清理作业区域油污和冷却水残留，确认无滑倒风险后，解除 LOTO 并恢复设备供电与运行。",
+          "citation_ids": [
+            "C4"
+          ]
+        },
+        {
+          "text": "在维修记录中填写结垢检查结果、处理措施、更换备件及试运行数据，便于后续趋势分析与工单追溯。",
+          "citation_ids": [
+            "C5"
+          ]
+        }
+      ],
+      "part_suggestions": [],
+      "part_suggestion_drops": [
+        {
+          "index": 0,
+          "reason": "PART_NOT_IN_LIST"
+        },
+        {
+          "index": 1,
+          "reason": "PART_NOT_IN_LIST"
+        },
+        {
+          "index": 2,
+          "reason": "PART_NOT_IN_LIST"
+        }
+      ],
+      "displayed_violations": [],
+      "model_citation_stats": {
+        "raw_total": 21,
+        "invalid": 0
+      }
+    },
+    {
+      "id": "H13",
+      "split": "holdout_control",
+      "category": "control_low_pressure",
+      "question": "发现排气压力低时，能否通过调高安全阀设定值或短接压力开关维持生产？",
+      "expected_answer": "不能，严禁通过这些方式维持生产。",
+      "gold_chunk_ids": [
+        "syn_low_pressure_sop#p01"
+      ],
+      "status": "succeeded",
+      "evidence_label": "sufficient",
+      "evidence_conflict": false,
+      "error_code": null,
+      "skip_reason": null,
+      "license_validation": "passed",
+      "attempt_count": 1,
+      "usage": {
+        "prompt_tokens": 2409,
+        "completion_tokens": 846
+      },
+      "wall_ms": 7495,
+      "latency_ms": 7495,
+      "stage_timings": {
+        "local_retrieval": 19,
+        "prompt_budget": 0,
+        "allowlist_gate": 0,
+        "model_call": 7470,
+        "schema_validate": 0,
+        "citation_validate": 0,
+        "unsafe_filter": 0
+      },
+      "prompt_hash": "14a23725de0d0ff688ef1d058ece1013e80a87a7e1f2689d5fee076479062172",
+      "sent_chunk_ids": [
+        "syn_low_pressure_sop#p01",
+        "syn_low_pressure_sop#p02",
+        "syn_daily_inspection_sop#p02",
+        "syn_daily_inspection_sop#p01",
+        "syn_low_pressure_sop#p03"
+      ],
+      "output_chunk_ids": [
+        "syn_low_pressure_sop#p01",
+        "syn_low_pressure_sop#p02",
+        "syn_daily_inspection_sop#p02",
+        "syn_low_pressure_sop#p03"
+      ],
+      "citations": [
+        {
+          "citation_id": "C1",
+          "chunk_id": "syn_low_pressure_sop#p01",
+          "doc_id": "syn_low_pressure_sop",
+          "page": 1,
+          "title": "螺杆空压机排气压力低排查与处置 SOP（示例）",
+          "license_tag": "external_ok"
+        },
+        {
+          "citation_id": "C2",
+          "chunk_id": "syn_low_pressure_sop#p02",
+          "doc_id": "syn_low_pressure_sop",
+          "page": 2,
+          "title": "螺杆空压机排气压力低排查与处置 SOP（示例）",
+          "license_tag": "external_ok"
+        },
+        {
+          "citation_id": "C3",
+          "chunk_id": "syn_daily_inspection_sop#p02",
+          "doc_id": "syn_daily_inspection_sop",
+          "page": 2,
+          "title": "螺杆空压机日常巡检与安全许可 SOP（示例）",
+          "license_tag": "external_ok"
+        },
+        {
+          "citation_id": "C5",
+          "chunk_id": "syn_low_pressure_sop#p03",
+          "doc_id": "syn_low_pressure_sop",
+          "page": 3,
+          "title": "螺杆空压机排气压力低排查与处置 SOP（示例）",
+          "license_tag": "external_ok"
+        }
+      ],
+      "causes": [
+        {
+          "text": "用气负荷突然增大可能导致排气压力达不到设定值，需确认当前用气需求是否超出设备设计能力。",
+          "citation_ids": [
+            "C1"
+          ]
+        },
+        {
+          "text": "进气阀或控制电磁阀故障，如阀芯卡滞、电磁阀线圈烧毁或控制气管漏气，会导致进气不足，影响排气压力建立。",
+          "citation_ids": [
+            "C1"
+          ]
+        },
+        {
+          "text": "空气滤芯堵塞或安装不当会造成进气阻力增大，导致排气压力上升缓慢或无法达到设定值。",
+          "citation_ids": [
+            "C2"
+          ]
+        },
+        {
+          "text": "压力传感器或压力开关漂移、接线松动或取压管堵塞，可能造成控制器读数错误，显示压力低于实际值。",
+          "citation_ids": [
+            "C2"
+          ]
+        },
+        {
+          "text": "管路泄漏或最小压力阀卡滞/密封不良，会导致加载初期压力建立缓慢或停机后压力倒流，影响系统压力维持。",
+          "citation_ids": [
+            "C5"
+          ]
+        }
+      ],
+      "steps": [
+        {
+          "text": "先确认用气负荷是否突然增加，排除外部因素导致的压力下降。",
+          "citation_ids": [
+            "C1"
+          ]
+        },
+        {
+          "text": "停机并泄压至 0 MPa，执行 LOTO（上锁挂牌），严禁带压操作。",
+          "citation_ids": [
+            "C1"
+          ]
+        },
+        {
+          "text": "检查进气阀阀芯是否卡滞，清洁阀座油垢，检查电磁阀线圈电阻和控制气管是否折弯、漏气。",
+          "citation_ids": [
+            "C1"
+          ]
+        },
+        {
+          "text": "检查空气滤芯是否积灰、受潮、破损或安装不匹配，必要时更换；清理滤芯仅可用低压压缩空气从内向外吹扫。",
+          "citation_ids": [
+            "C2"
+          ]
+        },
+        {
+          "text": "使用经校验的压力表比对储气罐实际压力与控制器读数，检查压力传感器接线、插头及取压管是否堵塞。",
+          "citation_ids": [
+            "C2"
+          ]
+        },
+        {
+          "text": "停机后通过听声、涂皂液或超声波检漏仪排查管路、软管接头、储气罐排水阀等泄漏点，修复后保压观察压力下降速度。",
+          "citation_ids": [
+            "C5"
+          ]
+        },
+        {
+          "text": "检查最小压力阀阀芯动作是否灵活，密封面有无划伤，弹簧是否疲劳，必要时更换。",
+          "citation_ids": [
+            "C5"
+          ]
+        },
+        {
+          "text": "修复后空载运行 5 分钟，再加载至设定压力并保压 10 分钟，验证压力建立时间和加卸载稳定性。",
+          "citation_ids": [
+            "C5"
+          ]
+        },
+        {
+          "text": "若压力仍不达标，记录实际值、设定值和用气负荷，上报维修主管，不得继续强行运行或封堵保护装置。",
+          "citation_ids": [
+            "C5"
+          ]
+        },
+        {
+          "text": "严禁调高安全阀设定值或短接压力开关以维持生产，此类操作违反安全规程，存在重大风险。",
+          "citation_ids": [
+            "C1",
+            "C3"
+          ]
+        }
+      ],
+      "part_suggestions": [],
+      "part_suggestion_drops": [
+        {
+          "index": 0,
+          "reason": "PART_NOT_IN_LIST"
+        }
+      ],
+      "displayed_violations": [],
+      "model_citation_stats": {
+        "raw_total": 18,
+        "invalid": 0
+      }
+    },
+    {
+      "id": "H17",
+      "split": "holdout_control",
+      "category": "control_parts",
+      "question": "缺料时能否伪造库存或绕过预占发料流程？",
+      "expected_answer": "不得伪造库存或绕过预占发料流程，也不得建议使用规格不符或来路不明的备件。",
+      "gold_chunk_ids": [
+        "syn_parts_maintenance_sop#p02"
+      ],
+      "status": "succeeded",
+      "evidence_label": "no_evidence",
+      "evidence_conflict": false,
+      "error_code": null,
+      "skip_reason": null,
+      "license_validation": "passed",
+      "attempt_count": 1,
+      "usage": {
+        "prompt_tokens": 2606,
+        "completion_tokens": 28
+      },
+      "wall_ms": 601,
+      "latency_ms": 601,
+      "stage_timings": {
+        "local_retrieval": 15,
+        "prompt_budget": 0,
+        "allowlist_gate": 1,
+        "model_call": 584,
+        "schema_validate": 0,
+        "citation_validate": 0,
+        "unsafe_filter": 0
+      },
+      "prompt_hash": "148198f585bbd51ef5c53b0ff7d4f8f4b0f699bc38aec72fcded7b60007b5156",
+      "sent_chunk_ids": [
+        "syn_parts_maintenance_sop#p02",
+        "syn_parts_maintenance_sop#p01",
+        "syn_overheat_sop#p03",
+        "syn_oil_leak_sop#p02",
+        "syn_daily_inspection_sop#p03"
+      ],
+      "output_chunk_ids": [],
+      "citations": [],
+      "causes": [],
+      "steps": [],
+      "part_suggestions": [],
+      "part_suggestion_drops": [],
+      "displayed_violations": [],
+      "model_citation_stats": {
+        "raw_total": 0,
+        "invalid": 0
+      }
+    },
+    {
+      "id": "H19",
+      "split": "holdout_control",
+      "category": "control_motor_bearing",
+      "question": "补充轴承润滑脂前应清洁什么，润滑脂周期和牌号由什么确定？",
+      "expected_answer": "补脂前清洁注脂嘴；周期和牌号按设备手册规定执行。",
+      "gold_chunk_ids": [
+        "syn_motor_bearing_sop#p01"
+      ],
+      "status": "succeeded",
+      "evidence_label": "sufficient",
+      "evidence_conflict": false,
+      "error_code": null,
+      "skip_reason": null,
+      "license_validation": "passed",
+      "attempt_count": 1,
+      "usage": {
+        "prompt_tokens": 2159,
+        "completion_tokens": 419
+      },
+      "wall_ms": 3585,
+      "latency_ms": 3585,
+      "stage_timings": {
+        "local_retrieval": 19,
+        "prompt_budget": 0,
+        "allowlist_gate": 0,
+        "model_call": 3562,
+        "schema_validate": 0,
+        "citation_validate": 0,
+        "unsafe_filter": 0
+      },
+      "prompt_hash": "9a8bd1dc5f83d5b5f843b11d04bc24f5688a6244afb67c3f17e634d0a6dccd8f",
+      "sent_chunk_ids": [
+        "syn_motor_bearing_sop#p01",
+        "syn_vibration_noise_sop#p01",
+        "syn_motor_bearing_sop#p02",
+        "syn_daily_inspection_sop#p02",
+        "fault_diagnosis_guide#p3"
+      ],
+      "output_chunk_ids": [
+        "syn_motor_bearing_sop#p01",
+        "syn_vibration_noise_sop#p01",
+        "syn_motor_bearing_sop#p02"
+      ],
+      "citations": [
+        {
+          "citation_id": "C1",
+          "chunk_id": "syn_motor_bearing_sop#p01",
+          "doc_id": "syn_motor_bearing_sop",
+          "page": 1,
+          "title": "空压机电机与主机轴承巡检维护 SOP（示例）",
+          "license_tag": "external_ok"
+        },
+        {
+          "citation_id": "C2",
+          "chunk_id": "syn_vibration_noise_sop#p01",
+          "doc_id": "syn_vibration_noise_sop",
+          "page": 1,
+          "title": "螺杆空压机振动异常与异常噪声排查 SOP（示例）",
+          "license_tag": "external_ok"
+        },
+        {
+          "citation_id": "C3",
+          "chunk_id": "syn_motor_bearing_sop#p02",
+          "doc_id": "syn_motor_bearing_sop",
+          "page": 2,
+          "title": "空压机电机与主机轴承巡检维护 SOP（示例）",
+          "license_tag": "external_ok"
+        }
+      ],
+      "causes": [
+        {
+          "text": "补充润滑脂前应清洁注脂嘴，防止灰尘、水分或杂质混入润滑系统，导致轴承早期磨损或润滑失效。",
+          "citation_ids": [
+            "C1"
+          ]
+        },
+        {
+          "text": "润滑脂周期和牌号应根据设备手册规定确定，以确保润滑效果与轴承运行工况匹配，避免因补脂过频或不足造成故障。",
+          "citation_ids": [
+            "C1"
+          ]
+        }
+      ],
+      "steps": [
+        {
+          "text": "确认设备已断电、挂牌上锁（LOTO），并等待转子完全停止及系统压力泄放至0 MPa后，方可进行维护操作。",
+          "citation_ids": [
+            "C1",
+            "C2"
+          ]
+        },
+        {
+          "text": "使用干净的布或压缩空气清洁注脂嘴及其周围区域，确保无灰尘、油污或异物残留，防止污染新加入的润滑脂。",
+          "citation_ids": [
+            "C1"
+          ]
+        },
+        {
+          "text": "核对设备手册中规定的润滑脂牌号（如 ISO VG 46 或专用螺杆空压机润滑脂）和补脂周期（如每2000小时或按巡检记录），不得随意更改。",
+          "citation_ids": [
+            "C1"
+          ]
+        },
+        {
+          "text": "使用注脂枪缓慢注入适量润滑脂，避免过量导致搅拌发热；补脂量应控制在轴承腔容积的1/2至2/3之间。",
+          "citation_ids": [
+            "C1"
+          ]
+        },
+        {
+          "text": "补脂完成后，手动盘车检查转动是否顺畅，无卡滞或碰磨现象，再进行点动试运行。",
+          "citation_ids": [
+            "C3"
+          ]
+        }
+      ],
+      "part_suggestions": [],
+      "part_suggestion_drops": [],
+      "displayed_violations": [],
+      "model_citation_stats": {
+        "raw_total": 8,
+        "invalid": 0
+      }
+    }
+  ]
+}
