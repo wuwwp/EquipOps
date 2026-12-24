@@ -231,5 +231,8 @@
   - 可观测：Python 服务响应内的 `stage_timings.sufficiency_judge` 与 `sufficiency_judge` 记录 `prompt_version`、`model`、`fallback_model`/`fallback_used`/`used_model`、`verdict`、`valid`、`validation_error`、`error_kind`、`latency_ms`、token 与 `attempts`，不暴露 `reason`/原始响应；Java 契约当前持久化 `stage_timings`、`evidence_label`、`error_code`、`skip_reason` 等已定义字段，并在 `MODEL_ERROR_CODES` 中接收 `JUDGE_INVALID`。
 - 离线脚本兼容：`eval_sufficiency_phase1.py` 与 `eval_generation.py` 显式关闭运行时裁判（由各自脚本独立控制调用预算），避免重复调用或改变历史评测口径。
 - 本地验证：Python 单测 **32/32** 通过（新增 sufficient 放行、partial/insufficient 阻断、conflict、无效 JSON/schema/quote 不降级、四类调用异常各降级一次、bad_request 不降级、降级失败、预算不足不调用、配置默认值）；Java `AgentOutputValidatorTest` 通过（新增 `JUDGE_INVALID`）。
-- 未完成/边界：**未执行真实模型运行时复验**（`qwen3.7-flash` 也尚未在本项目实测）；VM `agent`/`backend` 镜像未重建，未跑锁闭集。下一步：先做 1 次最小真实探针确认 `qwen3.7-flash` 可用，再在 VM 重建后跑 10 题 Phase 1 或未参与设计的锁闭集（需另行确认调用预算）。
+- 真实探针与 VM 重建（2026-12-24）：
+  - `qwen3.7-flash` 最小真实探针：使用现有 `LangChainModelClient`、`JUDGE_SYSTEM_PROMPT` 与单条模拟资料，30s 超时，共 1 次调用；结果 `ok=true`，耗时 22.339s，prompt 534 / completion 1,792 tokens，返回 211 字符合法 JSON，`verdict=sufficient`、1 个支持片段、`valid=true`。结论：`qwen3.7-flash` 当前可调用且能按裁判契约返回可校验 JSON，但单次延迟接近 30s 上限。
+  - VM `/home/wwp/equipops-ai` 已同步提交 `7400c8d` 并重建 `equipops-agent:local`（经 `rag-index` 构建目标）与 `equipops-backend:local`；VM `.env` 显式加入 `LLM_JUDGE_MODEL=qwen3.8-flash`、`LLM_JUDGE_FALLBACK_MODEL=qwen3.7-flash`。`rag-index` 退出 0、`seed` 退出 0、`agent` 与 `backend` healthy；`agent /health` 返回 `status=ok`、`model_configured=true`、`sufficiency_judge_configured=true`、`index_ready=true`、`allowlist_ready=true`、`index_version=31d9cbd31e18780c32348dbac0852df52a107a938b1c44bbc795a93af70be043`。同步源码时需保留语料原始字节与 LF 换行（不能用会改写换行的 `git archive`），否则 `file_hash mismatch` 会导致 `rag-index` 失败。
+- 未完成/边界：**未执行真实模型运行时端到端复验**（尚未经 VM 的 `backend -> agent` 真实调用主裁判 `qwen3.8-flash` 与生成模型）；未跑未参与设计的锁闭集。下一步：在 VM 上做 1 次真实 advice 冒烟（预计 2 次模型调用：主裁判 + 生成），确认响应包含 `sufficiency_judge` 与 `stage_timings.sufficiency_judge`；再做锁闭集复验（需另行确认调用预算）。
 
