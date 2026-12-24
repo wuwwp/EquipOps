@@ -6,7 +6,8 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 sys.path.insert(0, str(ROOT / "scripts"))
 
-from eval_generation import is_gold_hit, resolve_gold_chunk_groups  # noqa: E402
+from eval_generation import build_request, is_gold_hit, resolve_gold_chunk_groups  # noqa: E402
+from eval_locked_ab import part_suggestion_metrics  # noqa: E402
 
 
 class FakeRetriever:
@@ -50,6 +51,42 @@ class GoldGroupScoringTests(unittest.TestCase):
         row = {"gold_citation_groups": [[{"id": "a"}, {"id": "b"}]]}
         self.assertEqual(resolve_gold_chunk_groups(FakeRetriever(), row), [["a", "b"]])
         self.assertEqual(resolve_gold_chunk_groups(FakeRetriever(), {}), [])
+
+
+class EvalPartsTests(unittest.TestCase):
+    def test_build_request_copies_fixed_parts_and_defaults_empty(self):
+        parts = [{"part_code": "SP-OIL-001", "name": "空压机油", "available_quantity": 0}]
+        request = build_request({"id": "Q01", "question": "问题"}, "other", parts=parts)
+        self.assertEqual(request["parts"], parts)
+        self.assertIsNot(request["parts"], parts)
+        self.assertEqual(build_request({"id": "Q01", "question": "问题"}, "other")["parts"], [])
+
+    def test_part_suggestion_metrics_counts_valid_and_detects_violations(self):
+        parts = [{"part_code": "SP-OIL-001", "name": "空压机油", "available_quantity": 0}]
+        valid = {
+            "id": "Q01",
+            "part_suggestions": [
+                {"part_code": "SP-OIL-001", "quantity": 1, "citation_ids": ["C1"]}
+            ],
+            "citations": [{"citation_id": "C1"}],
+            "part_suggestion_drops": [],
+        }
+        invalid = {
+            "id": "Q02",
+            "part_suggestions": [
+                {"part_code": "SP-NOT-IN-LIST", "quantity": 0, "citation_ids": ["C9"]}
+            ],
+            "citations": [{"citation_id": "C1"}],
+            "part_suggestion_drops": [{"index": 1, "reason": "PART_NOT_IN_LIST"}],
+        }
+        metrics = part_suggestion_metrics([valid, invalid], parts)
+        self.assertEqual(metrics["parts_in_request"], 1)
+        self.assertEqual(metrics["suggestions_total"], 2)
+        self.assertEqual(metrics["questions_with_suggestions"], 2)
+        self.assertEqual(metrics["questions_with_suggestions_ids"], ["Q01", "Q02"])
+        self.assertEqual(metrics["drops_total"], 1)
+        self.assertEqual(metrics["drop_reasons"], {"PART_NOT_IN_LIST": 1})
+        self.assertEqual(metrics["integrity_violations"], 3)
 
 
 if __name__ == "__main__":

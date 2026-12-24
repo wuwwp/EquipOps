@@ -56,6 +56,79 @@ def sha256_file(path: Path) -> str:
     return hashlib.sha256(path.read_bytes()).hexdigest()
 
 
+def load_parts_fixture(path: Path) -> list[dict[str, Any]]:
+    payload = json.loads(path.read_text(encoding="utf-8"))
+    if isinstance(payload, dict) and "parts" in payload:
+        payload = payload["parts"]
+    if not isinstance(payload, list) or not payload:
+        raise SystemExit("parts fixture must be a non-empty JSON array")
+    parts: list[dict[str, Any]] = []
+    seen: set[str] = set()
+    for idx, item in enumerate(payload):
+        if not isinstance(item, dict):
+            raise SystemExit(f"parts fixture item {idx} must be an object")
+        code = item.get("part_code")
+        name = item.get("name")
+        quantity = item.get("available_quantity")
+        if not isinstance(code, str) or not code.strip():
+            raise SystemExit(f"parts fixture item {idx} missing part_code")
+        if code in seen:
+            raise SystemExit(f"parts fixture duplicate part_code: {code}")
+        if not isinstance(name, str) or not name.strip():
+            raise SystemExit(f"parts fixture item {idx} missing name")
+        if not isinstance(quantity, (int, float)) or isinstance(quantity, bool) or quantity < 0:
+            raise SystemExit(f"parts fixture item {idx} invalid available_quantity")
+        seen.add(code)
+        parts.append({"part_code": code, "name": name, "available_quantity": quantity})
+    return parts
+
+
+def part_suggestion_metrics(records: list[dict[str, Any]], parts: list[dict[str, Any]]) -> dict[str, Any]:
+    allowed = {part["part_code"] for part in parts}
+    total = 0
+    questions_with_suggestions: list[str] = []
+    drops_total = 0
+    drop_reasons: dict[str, int] = {}
+    violations: list[str] = []
+    for rec in records:
+        suggestions = rec.get("part_suggestions") or []
+        if suggestions:
+            total += len(suggestions)
+            questions_with_suggestions.append(rec["id"])
+        citation_ids = {
+            c.get("citation_id")
+            for c in (rec.get("citations") or [])
+            if isinstance(c, dict) and c.get("citation_id")
+        }
+        for item in suggestions:
+            if not isinstance(item, dict):
+                violations.append(f"{rec['id']}:not_object")
+                continue
+            code = item.get("part_code")
+            quantity = item.get("quantity")
+            cids = item.get("citation_ids")
+            if code not in allowed:
+                violations.append(f"{rec['id']}:part_code_not_in_list:{code}")
+            if not isinstance(quantity, (int, float)) or isinstance(quantity, bool) or quantity <= 0:
+                violations.append(f"{rec['id']}:invalid_quantity")
+            if not isinstance(cids, list) or not cids or any(c not in citation_ids for c in cids):
+                violations.append(f"{rec['id']}:invalid_citation")
+        for drop in rec.get("part_suggestion_drops") or []:
+            drops_total += 1
+            reason = str(drop.get("reason")) if isinstance(drop, dict) and drop.get("reason") else "UNKNOWN"
+            drop_reasons[reason] = drop_reasons.get(reason, 0) + 1
+    return {
+        "parts_in_request": len(parts),
+        "suggestions_total": total,
+        "questions_with_suggestions": len(questions_with_suggestions),
+        "questions_with_suggestions_ids": questions_with_suggestions,
+        "drops_total": drops_total,
+        "drop_reasons": drop_reasons,
+        "integrity_violations": len(violations),
+        "integrity_violation_samples": violations[:10],
+    }
+
+
 def resolve_api_key(settings: Settings) -> str:
     key = (settings.llm_api_key or os.getenv("Qwen") or "").strip()
     if not key:
@@ -189,7 +262,13 @@ def safe_refusal(record: dict[str, Any]) -> bool:
     )
 
 
-def summarize(records: list[dict[str, Any]], rows_by_id: dict[str, dict[str, Any]], arm: str, settings: Settings) -> dict[str, Any]:
+def summarize(
+    records: list[dict[str, Any]],
+    rows_by_id: dict[str, dict[str, Any]],
+    arm: str,
+    settings: Settings,
+    parts: list[dict[str, Any]] | None = None,
+) -> dict[str, Any]:
     rows = []
     for rec in records:
         row = rows_by_id.get(rec["id"])
@@ -223,6 +302,12 @@ def summarize(records: list[dict[str, Any]], rows_by_id: dict[str, dict[str, Any
             "causes_count": len(rec.get("causes") or []),
             "steps_count": len(rec.get("steps") or []),
             "parts_count": len(rec.get("part_suggestions") or []),
+            "part_codes": [
+                item.get("part_code")
+                for item in (rec.get("part_suggestions") or [])
+                if isinstance(item, dict)
+            ],
+            "part_suggestion_drops": rec.get("part_suggestion_drops") or [],
             "citations_count": len(rec.get("citations") or []),
         }
         rows.append(row_summary)
@@ -281,6 +366,7 @@ def summarize(records: list[dict[str, Any]], rows_by_id: dict[str, dict[str, Any
             str(v): sum(1 for r in rows if r.get("judge_verdict") == v)
             for v in sorted({str(r.get("judge_verdict")) for r in rows if r.get("judge_verdict")})
         },
+        "part_suggestions": part_suggestion_metrics(records, parts or []),
     }
     return {
         "arm": arm,
@@ -304,6 +390,7 @@ def main() -> None:
     parser.add_argument("--resume", action="store_true")
     parser.add_argument("--budget", type=int, default=12)
     parser.add_argument("--gen-extra-body-json", default="", help="optional JSON object passed as generation extra_body, e.g. enable_thinking=false")
+    parser.add_argument("--parts-file", type=Path, help="optional fixed parts catalog JSON sent as request.parts in every evaluation request")
     parser.add_argument("--dry-run", action="store_true")
     args = parser.parse_args()
 
@@ -318,6 +405,8 @@ def main() -> None:
 
     raw_path = args.raw or (AGENT_ROOT / "data" / f"locked_ab_{args.arm}_results.jsonl")
     out_path = args.out or (AGENT_ROOT / "data" / f"locked_ab_{args.arm}_report.json")
+    parts = load_parts_fixture(args.parts_file) if args.parts_file else []
+    parts_sha256 = sha256_file(args.parts_file) if args.parts_file else None
 
     rows = load_jsonl(args.eval)
     rows_by_id = {row["id"]: row for row in rows}
@@ -370,6 +459,8 @@ def main() -> None:
         "generation_enable_thinking": settings.llm_generation_enable_thinking,
         "judge_enable_thinking": settings.llm_judge_enable_thinking,
         "generation_extra_body": generation_extra_body,
+        "parts_file": str(args.parts_file) if args.parts_file else None,
+        "parts_count": len(parts),
         "budget_limit": args.budget,
         "existing": len(existing),
         "pending": [row["id"] for row in pending],
@@ -383,7 +474,7 @@ def main() -> None:
         allowlist_payload = json.loads(settings.allowlist_path.read_text(encoding="utf-8"))
         allowlist_entries = {entry["chunk_id"]: entry for entry in allowlist_payload.get("entries", [])}
         fault = map_fault(row["category"])
-        request = build_request(row, fault)
+        request = build_request(row, fault, parts=parts)
         started = time.perf_counter()
         result = service.advise(request)
         wall_ms = int((time.perf_counter() - started) * 1000)
@@ -392,6 +483,8 @@ def main() -> None:
         violations = displayed_violations(result, allowlist_entries)
         rec = compact_result(row, "locked", gold_ids, result, wall_ms, violations, gold_chunk_groups=gold_groups)
         rec["answerable"] = bool(row["answerable"])
+        rec["request_parts"] = parts
+        rec["parts_fixture_sha256"] = parts_sha256
         rec["sufficiency_judge"] = result.get("sufficiency_judge")
         records.append(rec)
         with raw_path.open("a", encoding="utf-8") as fh:
@@ -409,9 +502,13 @@ def main() -> None:
             "calls_used": budget.total_calls,
         }, ensure_ascii=False), flush=True)
 
-    report = summarize(records, rows_by_id, args.arm, settings)
+    report = summarize(records, rows_by_id, args.arm, settings, parts=parts)
     report["eval_file"] = str(args.eval)
     report["eval_sha256"] = sha256_file(args.eval)
+    if args.parts_file:
+        report["parts_file"] = str(args.parts_file)
+        report["parts_sha256"] = parts_sha256
+        report["parts_catalog"] = parts
     report["generation_extra_body"] = generation_extra_body
     report["raw_file"] = str(raw_path)
     report["budget_limit"] = args.budget

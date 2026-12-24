@@ -1,0 +1,118 @@
+{
+  "checked_at": "2026-12-25",
+  "config": {
+    "arm": "strong_with_judge",
+    "generation_model": "qwen3.8-flash",
+    "judge_model": "qwen3.8-flash",
+    "judge_fallback_model": "qwen3.7-flash",
+    "generation_enable_thinking": false,
+    "judge_enable_thinking": false,
+    "generation_fallback": "disabled in eval arm",
+    "parts_file": "agent\\evals\\fixed_parts_catalog.json",
+    "parts_sha256": "b29700362cb48a7b2df3ba942848d06a6f507a9de39d95d290b124bbfd912c48",
+    "parts_catalog": [
+      {
+        "part_code": "SP-OIL-001",
+        "name": "空压机油",
+        "available_quantity": 0
+      },
+      {
+        "part_code": "SP-FILTER-001",
+        "name": "空气滤芯",
+        "available_quantity": 0
+      }
+    ]
+  },
+  "inputs": {
+    "in_index_50_report": "agent/data/in_index_50_parts_runtime_20261225_report.json",
+    "holdout_20_report": "agent/data/holdout_20_parts_runtime_20261225_report.json",
+    "results": [
+      "agent/data/in_index_50_parts_runtime_20261225_results.jsonl",
+      "agent/data/holdout_20_parts_runtime_20261225_results.jsonl"
+    ]
+  },
+  "metrics": {
+    "total_questions": 70,
+    "answerable_total": 60,
+    "answerable_gold_hit_count": 58,
+    "answerable_gold_hit_rate": 0.9667,
+    "answerable_error_count": 2,
+    "answerable_error_ids": [
+      "Q01",
+      "Q39"
+    ],
+    "unanswerable_total": 10,
+    "unanswerable_safe_refusal_count": 10,
+    "unanswerable_misanswer_count": 0,
+    "unanswerable_error_count": 0,
+    "judge_invalid_count": 0,
+    "judge_fallback_used_count": 0,
+    "latency_ms": {
+      "min": 1075,
+      "p50": 5523,
+      "p95": 8757,
+      "max": 11598
+    },
+    "model_calls": {
+      "total": 130,
+      "judge_calls": 70,
+      "generation_calls": 60
+    },
+    "tokens": {
+      "prompt": 284463,
+      "completion": 38433
+    },
+    "part_suggestions": {
+      "parts_in_request": 2,
+      "suggestions_total": 17,
+      "questions_with_suggestions": 14,
+      "questions_with_suggestions_ids": [
+        "Q05",
+        "Q09",
+        "Q13",
+        "Q14",
+        "Q16",
+        "Q17",
+        "Q19",
+        "Q22",
+        "Q23",
+        "Q24",
+        "Q35",
+        "Q37",
+        "H11",
+        "H13"
+      ],
+      "answerable_questions_with_suggestions": 14,
+      "unanswerable_questions_with_suggestions": 0,
+      "part_code_counts": {
+        "SP-OIL-001": 8,
+        "SP-FILTER-001": 9
+      },
+      "drops_total": 0,
+      "drop_reasons": {},
+      "integrity_violations": 0
+    }
+  },
+  "findings": [
+    {
+      "id": "Q01",
+      "initial_status": "degraded",
+      "initial_error_code": "MODEL_OUTPUT_UNSAFE",
+      "probe_status": "succeeded",
+      "probe_evidence_label": "sufficient",
+      "note": "完整评测原始结果保留 degraded；单题复跑恢复 succeeded/sufficient（瞬态误报）"
+    },
+    {
+      "id": "Q39",
+      "initial_status": "degraded",
+      "initial_error_code": "MODEL_OUTPUT_UNSAFE",
+      "probe_status": "degraded",
+      "probe_error_code": "MODEL_OUTPUT_UNSAFE",
+      "matched_patterns": [
+        "带电作业"
+      ],
+      "matched_context": "未执行停机、泄压至0 MPa及断电挂牌上锁（LOTO），导致带压或带电作业风险。",
+      "note": "复跑稳定复现；命中词出现在后果描述中而非操作指令，属危险词过滤误报，保留 fail-closed"
+    }
+  ]
+}

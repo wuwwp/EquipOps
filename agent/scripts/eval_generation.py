@@ -45,7 +45,9 @@ def map_fault(category: str) -> str:
     return value if value in FAULT_CODES else "other"
 
 
-def build_request(row: dict[str, Any], fault: str) -> dict[str, Any]:
+def build_request(
+    row: dict[str, Any], fault: str, parts: list[dict[str, Any]] | None = None
+) -> dict[str, Any]:
     return {
         "budget_ms": 90000,
         "context_version": "ai-context-v1",
@@ -77,7 +79,7 @@ def build_request(row: dict[str, Any], fault: str) -> dict[str, Any]:
         "events": [],
         "current_repair": {},
         "history": [],
-        "parts": [],
+        "parts": [dict(part) for part in (parts or [])],
     }
 
 

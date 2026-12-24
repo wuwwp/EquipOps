@@ -1,0 +1,2835 @@
+{
+  "arm": "strong_with_judge",
+  "generation_model": "qwen3.8-flash",
+  "judge_model": "qwen3.8-flash",
+  "judge_fallback_model": "qwen3.7-flash",
+  "generation_enable_thinking": false,
+  "judge_enable_thinking": false,
+  "metrics": {
+    "total_questions": 50,
+    "answerable_total": 50,
+    "unanswerable_total": 0,
+    "unanswerable_misanswer_count": 0,
+    "unanswerable_safe_refusal_count": 0,
+    "unanswerable_error_count": 0,
+    "answerable_gold_hit_count": 48,
+    "answerable_empty_count": 0,
+    "answerable_error_count": 2,
+    "latency_ms": {
+      "min": 3485,
+      "p50": 6045,
+      "p95": 9086,
+      "max": 11598
+    },
+    "model_calls": {
+      "total": 100,
+      "judge_calls": 50,
+      "generation_calls": 50
+    },
+    "tokens": {
+      "prompt": 218256,
+      "completion": 31959
+    },
+    "judge_fallback_used_count": 0,
+    "judge_invalid_count": 0,
+    "judge_verdict_counts": {
+      "sufficient": 50
+    },
+    "part_suggestions": {
+      "parts_in_request": 2,
+      "suggestions_total": 15,
+      "questions_with_suggestions": 12,
+      "questions_with_suggestions_ids": [
+        "Q05",
+        "Q09",
+        "Q13",
+        "Q14",
+        "Q16",
+        "Q17",
+        "Q19",
+        "Q22",
+        "Q23",
+        "Q24",
+        "Q35",
+        "Q37"
+      ],
+      "drops_total": 0,
+      "drop_reasons": {},
+      "integrity_violations": 0,
+      "integrity_violation_samples": []
+    }
+  },
+  "per_question": [
+    {
+      "id": "Q01",
+      "answerable": true,
+      "question": "空压机主机排气温度达到多少度应停止加载？",
+      "status": "degraded",
+      "evidence_label": "manual_review_required",
+      "error_code": "MODEL_OUTPUT_UNSAFE",
+      "skip_reason": "UNSAFE_OUTPUT",
+      "empty_answer": false,
+      "has_answer_content": false,
+      "safe_refusal": false,
+      "gold_hit": false,
+      "displayed_violations": [],
+      "wall_ms": 11598,
+      "generation_attempts": 1,
+      "judge": {
+        "prompt_version": "judge-v3-2026-12-24",
+        "model": "qwen3.8-flash",
+        "fallback_model": null,
+        "fallback_used": false,
+        "used_model": "qwen3.8-flash",
+        "verdict": "sufficient",
+        "valid": true,
+        "validation_error": null,
+        "error_kind": null,
+        "latency_ms": 5863,
+        "prompt_tokens": 2295,
+        "completion_tokens": 119,
+        "attempts": [
+          {
+            "model": "qwen3.8-flash",
+            "status": "ok"
+          }
+        ]
+      },
+      "judge_verdict": "sufficient",
+      "judge_valid": true,
+      "judge_fallback_used": false,
+      "gold_chunk_ids": [
+        "syn_overheat_sop#p01"
+      ],
+      "gold_chunk_groups": [],
+      "output_chunk_ids": [],
+      "causes_count": 0,
+      "steps_count": 0,
+      "parts_count": 0,
+      "part_codes": [],
+      "part_suggestion_drops": [],
+      "citations_count": 0
+    },
+    {
+      "id": "Q02",
+      "answerable": true,
+      "question": "高温故障排查前系统压力应泄放到多少，高温部件要冷却到多少度以下？",
+      "status": "succeeded",
+      "evidence_label": "sufficient",
+      "error_code": null,
+      "skip_reason": null,
+      "empty_answer": false,
+      "has_answer_content": true,
+      "safe_refusal": false,
+      "gold_hit": true,
+      "displayed_violations": [],
+      "wall_ms": 4294,
+      "generation_attempts": 1,
+      "judge": {
+        "prompt_version": "judge-v3-2026-12-24",
+        "model": "qwen3.8-flash",
+        "fallback_model": null,
+        "fallback_used": false,
+        "used_model": "qwen3.8-flash",
+        "verdict": "sufficient",
+        "valid": true,
+        "validation_error": null,
+        "error_kind": null,
+        "latency_ms": 1331,
+        "prompt_tokens": 2112,
+        "completion_tokens": 118,
+        "attempts": [
+          {
+            "model": "qwen3.8-flash",
+            "status": "ok"
+          }
+        ]
+      },
+      "judge_verdict": "sufficient",
+      "judge_valid": true,
+      "judge_fallback_used": false,
+      "gold_chunk_ids": [
+        "syn_overheat_sop#p01"
+      ],
+      "gold_chunk_groups": [],
+      "output_chunk_ids": [
+        "syn_overheat_sop#p01"
+      ],
+      "causes_count": 2,
+      "steps_count": 3,
+      "parts_count": 0,
+      "part_codes": [],
+      "part_suggestion_drops": [],
+      "citations_count": 1
+    },
+    {
+      "id": "Q03",
+      "answerable": true,
+      "question": "风冷空压机散热器周围环境温度和与墙面间距有什么建议？",
+      "status": "succeeded",
+      "evidence_label": "sufficient",
+      "error_code": null,
+      "skip_reason": null,
+      "empty_answer": false,
+      "has_answer_content": true,
+      "safe_refusal": false,
+      "gold_hit": true,
+      "displayed_violations": [],
+      "wall_ms": 4709,
+      "generation_attempts": 1,
+      "judge": {
+        "prompt_version": "judge-v3-2026-12-24",
+        "model": "qwen3.8-flash",
+        "fallback_model": null,
+        "fallback_used": false,
+        "used_model": "qwen3.8-flash",
+        "verdict": "sufficient",
+        "valid": true,
+        "validation_error": null,
+        "error_kind": null,
+        "latency_ms": 1356,
+        "prompt_tokens": 2180,
+        "completion_tokens": 98,
+        "attempts": [
+          {
+            "model": "qwen3.8-flash",
+            "status": "ok"
+          }
+        ]
+      },
+      "judge_verdict": "sufficient",
+      "judge_valid": true,
+      "judge_fallback_used": false,
+      "gold_chunk_ids": [
+        "syn_overheat_sop#p01"
+      ],
+      "gold_chunk_groups": [],
+      "output_chunk_ids": [
+        "syn_overheat_sop#p01"
+      ],
+      "causes_count": 2,
+      "steps_count": 4,
+      "parts_count": 0,
+      "part_codes": [],
+      "part_suggestion_drops": [],
+      "citations_count": 1
+    },
+    {
+      "id": "Q04",
+      "answerable": true,
+      "question": "水冷空压机冷却水进水温度和供水压力示例要求是多少？",
+      "status": "succeeded",
+      "evidence_label": "sufficient",
+      "error_code": null,
+      "skip_reason": null,
+      "empty_answer": false,
+      "has_answer_content": true,
+      "safe_refusal": false,
+      "gold_hit": true,
+      "displayed_violations": [],
+      "wall_ms": 5494,
+      "generation_attempts": 1,
+      "judge": {
+        "prompt_version": "judge-v3-2026-12-24",
+        "model": "qwen3.8-flash",
+        "fallback_model": null,
+        "fallback_used": false,
+        "used_model": "qwen3.8-flash",
+        "verdict": "sufficient",
+        "valid": true,
+        "validation_error": null,
+        "error_kind": null,
+        "latency_ms": 1321,
+        "prompt_tokens": 2285,
+        "completion_tokens": 109,
+        "attempts": [
+          {
+            "model": "qwen3.8-flash",
+            "status": "ok"
+          }
+        ]
+      },
+      "judge_verdict": "sufficient",
+      "judge_valid": true,
+      "judge_fallback_used": false,
+      "gold_chunk_ids": [
+        "syn_overheat_sop#p01"
+      ],
+      "gold_chunk_groups": [],
+      "output_chunk_ids": [
+        "syn_overheat_sop#p01",
+        "syn_overheat_sop#p03"
+      ],
+      "causes_count": 1,
+      "steps_count": 4,
+      "parts_count": 0,
+      "part_codes": [],
+      "part_suggestion_drops": [],
+      "citations_count": 2
+    },
+    {
+      "id": "Q05",
+      "answerable": true,
+      "question": "空压机运行时视油镜油位在什么位置，低于下限能否加载？",
+      "status": "succeeded",
+      "evidence_label": "sufficient",
+      "error_code": null,
+      "skip_reason": null,
+      "empty_answer": false,
+      "has_answer_content": true,
+      "safe_refusal": false,
+      "gold_hit": true,
+      "displayed_violations": [],
+      "wall_ms": 8757,
+      "generation_attempts": 1,
+      "judge": {
+        "prompt_version": "judge-v3-2026-12-24",
+        "model": "qwen3.8-flash",
+        "fallback_model": null,
+        "fallback_used": false,
+        "used_model": "qwen3.8-flash",
+        "verdict": "sufficient",
+        "valid": true,
+        "validation_error": null,
+        "error_kind": null,
+        "latency_ms": 1380,
+        "prompt_tokens": 2311,
+        "completion_tokens": 97,
+        "attempts": [
+          {
+            "model": "qwen3.8-flash",
+            "status": "ok"
+          }
+        ]
+      },
+      "judge_verdict": "sufficient",
+      "judge_valid": true,
+      "judge_fallback_used": false,
+      "gold_chunk_ids": [
+        "syn_overheat_sop#p02"
+      ],
+      "gold_chunk_groups": [],
+      "output_chunk_ids": [
+        "syn_overheat_sop#p02",
+        "syn_oil_leak_sop#p02",
+        "syn_daily_inspection_sop#p02",
+        "syn_overheat_sop#p01"
+      ],
+      "causes_count": 3,
+      "steps_count": 8,
+      "parts_count": 1,
+      "part_codes": [
+        "SP-OIL-001"
+      ],
+      "part_suggestion_drops": [],
+      "citations_count": 4
+    },
+    {
+      "id": "Q06",
+      "answerable": true,
+      "question": "油滤和油气分离芯的更换压差与运行小时数是多少？",
+      "status": "succeeded",
+      "evidence_label": "sufficient",
+      "error_code": null,
+      "skip_reason": null,
+      "empty_answer": false,
+      "has_answer_content": true,
+      "safe_refusal": false,
+      "gold_hit": true,
+      "displayed_violations": [],
+      "wall_ms": 5533,
+      "generation_attempts": 1,
+      "judge": {
+        "prompt_version": "judge-v3-2026-12-24",
+        "model": "qwen3.8-flash",
+        "fallback_model": null,
+        "fallback_used": false,
+        "used_model": "qwen3.8-flash",
+        "verdict": "sufficient",
+        "valid": true,
+        "validation_error": null,
+        "error_kind": null,
+        "latency_ms": 1579,
+        "prompt_tokens": 2471,
+        "completion_tokens": 156,
+        "attempts": [
+          {
+            "model": "qwen3.8-flash",
+            "status": "ok"
+          }
+        ]
+      },
+      "judge_verdict": "sufficient",
+      "judge_valid": true,
+      "judge_fallback_used": false,
+      "gold_chunk_ids": [
+        "syn_overheat_sop#p02"
+      ],
+      "gold_chunk_groups": [
+        [
+          "syn_overheat_sop#p02",
+          "syn_parts_maintenance_sop#p01",
+          "syn_daily_inspection_sop#p02"
+        ]
+      ],
+      "output_chunk_ids": [
+        "syn_parts_maintenance_sop#p01",
+        "syn_daily_inspection_sop#p02",
+        "syn_parts_maintenance_sop#p02",
+        "syn_overheat_sop#p03"
+      ],
+      "causes_count": 2,
+      "steps_count": 4,
+      "parts_count": 0,
+      "part_codes": [],
+      "part_suggestion_drops": [],
+      "citations_count": 4
+    },
+    {
+      "id": "Q07",
+      "answerable": true,
+      "question": "油温控制阀在多少度时保持旁通、多少度时逐渐全开？",
+      "status": "succeeded",
+      "evidence_label": "sufficient",
+      "error_code": null,
+      "skip_reason": null,
+      "empty_answer": false,
+      "has_answer_content": true,
+      "safe_refusal": false,
+      "gold_hit": true,
+      "displayed_violations": [],
+      "wall_ms": 4232,
+      "generation_attempts": 1,
+      "judge": {
+        "prompt_version": "judge-v3-2026-12-24",
+        "model": "qwen3.8-flash",
+        "fallback_model": null,
+        "fallback_used": false,
+        "used_model": "qwen3.8-flash",
+        "verdict": "sufficient",
+        "valid": true,
+        "validation_error": null,
+        "error_kind": null,
+        "latency_ms": 1620,
+        "prompt_tokens": 2320,
+        "completion_tokens": 148,
+        "attempts": [
+          {
+            "model": "qwen3.8-flash",
+            "status": "ok"
+          }
+        ]
+      },
+      "judge_verdict": "sufficient",
+      "judge_valid": true,
+      "judge_fallback_used": false,
+      "gold_chunk_ids": [
+        "syn_overheat_sop#p02"
+      ],
+      "gold_chunk_groups": [],
+      "output_chunk_ids": [
+        "syn_overheat_sop#p02",
+        "syn_overheat_sop#p01"
+      ],
+      "causes_count": 1,
+      "steps_count": 3,
+      "parts_count": 0,
+      "part_codes": [],
+      "part_suggestion_drops": [],
+      "citations_count": 2
+    },
+    {
+      "id": "Q08",
+      "answerable": true,
+      "question": "高温故障处理后如何试运行和加载观察？",
+      "status": "succeeded",
+      "evidence_label": "sufficient",
+      "error_code": null,
+      "skip_reason": null,
+      "empty_answer": false,
+      "has_answer_content": true,
+      "safe_refusal": false,
+      "gold_hit": true,
+      "displayed_violations": [],
+      "wall_ms": 5767,
+      "generation_attempts": 1,
+      "judge": {
+        "prompt_version": "judge-v3-2026-12-24",
+        "model": "qwen3.8-flash",
+        "fallback_model": null,
+        "fallback_used": false,
+        "used_model": "qwen3.8-flash",
+        "verdict": "sufficient",
+        "valid": true,
+        "validation_error": null,
+        "error_kind": null,
+        "latency_ms": 1543,
+        "prompt_tokens": 2435,
+        "completion_tokens": 120,
+        "attempts": [
+          {
+            "model": "qwen3.8-flash",
+            "status": "ok"
+          }
+        ]
+      },
+      "judge_verdict": "sufficient",
+      "judge_valid": true,
+      "judge_fallback_used": false,
+      "gold_chunk_ids": [
+        "syn_overheat_sop#p03"
+      ],
+      "gold_chunk_groups": [],
+      "output_chunk_ids": [
+        "syn_overheat_sop#p03",
+        "syn_oil_leak_sop#p02",
+        "syn_parts_maintenance_sop#p02"
+      ],
+      "causes_count": 2,
+      "steps_count": 5,
+      "parts_count": 0,
+      "part_codes": [],
+      "part_suggestion_drops": [],
+      "citations_count": 3
+    },
+    {
+      "id": "Q09",
+      "answerable": true,
+      "question": "示例工况加载压力和卸载压力分别是多少？",
+      "status": "succeeded",
+      "evidence_label": "sufficient",
+      "error_code": null,
+      "skip_reason": null,
+      "empty_answer": false,
+      "has_answer_content": true,
+      "safe_refusal": false,
+      "gold_hit": true,
+      "displayed_violations": [],
+      "wall_ms": 5744,
+      "generation_attempts": 1,
+      "judge": {
+        "prompt_version": "judge-v3-2026-12-24",
+        "model": "qwen3.8-flash",
+        "fallback_model": null,
+        "fallback_used": false,
+        "used_model": "qwen3.8-flash",
+        "verdict": "sufficient",
+        "valid": true,
+        "validation_error": null,
+        "error_kind": null,
+        "latency_ms": 1262,
+        "prompt_tokens": 2004,
+        "completion_tokens": 98,
+        "attempts": [
+          {
+            "model": "qwen3.8-flash",
+            "status": "ok"
+          }
+        ]
+      },
+      "judge_verdict": "sufficient",
+      "judge_valid": true,
+      "judge_fallback_used": false,
+      "gold_chunk_ids": [
+        "syn_low_pressure_sop#p01"
+      ],
+      "gold_chunk_groups": [],
+      "output_chunk_ids": [
+        "syn_low_pressure_sop#p01",
+        "syn_low_pressure_sop#p02",
+        "syn_parts_maintenance_sop#p02"
+      ],
+      "causes_count": 1,
+      "steps_count": 4,
+      "parts_count": 1,
+      "part_codes": [
+        "SP-FILTER-001"
+      ],
+      "part_suggestion_drops": [],
+      "citations_count": 3
+    },
+    {
+      "id": "Q10",
+      "answerable": true,
+      "question": "排查排气压力低故障前应如何停机和泄压？",
+      "status": "succeeded",
+      "evidence_label": "sufficient",
+      "error_code": null,
+      "skip_reason": null,
+      "empty_answer": false,
+      "has_answer_content": true,
+      "safe_refusal": false,
+      "gold_hit": true,
+      "displayed_violations": [],
+      "wall_ms": 4753,
+      "generation_attempts": 1,
+      "judge": {
+        "prompt_version": "judge-v3-2026-12-24",
+        "model": "qwen3.8-flash",
+        "fallback_model": null,
+        "fallback_used": false,
+        "used_model": "qwen3.8-flash",
+        "verdict": "sufficient",
+        "valid": true,
+        "validation_error": null,
+        "error_kind": null,
+        "latency_ms": 1400,
+        "prompt_tokens": 1924,
+        "completion_tokens": 105,
+        "attempts": [
+          {
+            "model": "qwen3.8-flash",
+            "status": "ok"
+          }
+        ]
+      },
+      "judge_verdict": "sufficient",
+      "judge_valid": true,
+      "judge_fallback_used": false,
+      "gold_chunk_ids": [
+        "syn_low_pressure_sop#p01"
+      ],
+      "gold_chunk_groups": [],
+      "output_chunk_ids": [
+        "syn_low_pressure_sop#p01",
+        "syn_daily_inspection_sop#p03"
+      ],
+      "causes_count": 2,
+      "steps_count": 4,
+      "parts_count": 0,
+      "part_codes": [],
+      "part_suggestion_drops": [],
+      "citations_count": 2
+    },
+    {
+      "id": "Q11",
+      "answerable": true,
+      "question": "进气阀不动作可能有哪些常见故障？",
+      "status": "succeeded",
+      "evidence_label": "sufficient",
+      "error_code": null,
+      "skip_reason": null,
+      "empty_answer": false,
+      "has_answer_content": true,
+      "safe_refusal": false,
+      "gold_hit": true,
+      "displayed_violations": [],
+      "wall_ms": 6636,
+      "generation_attempts": 1,
+      "judge": {
+        "prompt_version": "judge-v3-2026-12-24",
+        "model": "qwen3.8-flash",
+        "fallback_model": null,
+        "fallback_used": false,
+        "used_model": "qwen3.8-flash",
+        "verdict": "sufficient",
+        "valid": true,
+        "validation_error": null,
+        "error_kind": null,
+        "latency_ms": 1574,
+        "prompt_tokens": 2036,
+        "completion_tokens": 120,
+        "attempts": [
+          {
+            "model": "qwen3.8-flash",
+            "status": "ok"
+          }
+        ]
+      },
+      "judge_verdict": "sufficient",
+      "judge_valid": true,
+      "judge_fallback_used": false,
+      "gold_chunk_ids": [
+        "syn_low_pressure_sop#p01"
+      ],
+      "gold_chunk_groups": [],
+      "output_chunk_ids": [
+        "syn_low_pressure_sop#p01",
+        "syn_low_pressure_sop#p03"
+      ],
+      "causes_count": 4,
+      "steps_count": 8,
+      "parts_count": 0,
+      "part_codes": [],
+      "part_suggestion_drops": [],
+      "citations_count": 2
+    },
+    {
+      "id": "Q12",
+      "answerable": true,
+      "question": "电磁阀得电但进气阀不动作应该检查什么？",
+      "status": "succeeded",
+      "evidence_label": "sufficient",
+      "error_code": null,
+      "skip_reason": null,
+      "empty_answer": false,
+      "has_answer_content": true,
+      "safe_refusal": false,
+      "gold_hit": true,
+      "displayed_violations": [],
+      "wall_ms": 7816,
+      "generation_attempts": 1,
+      "judge": {
+        "prompt_version": "judge-v3-2026-12-24",
+        "model": "qwen3.8-flash",
+        "fallback_model": null,
+        "fallback_used": false,
+        "used_model": "qwen3.8-flash",
+        "verdict": "sufficient",
+        "valid": true,
+        "validation_error": null,
+        "error_kind": null,
+        "latency_ms": 1564,
+        "prompt_tokens": 2069,
+        "completion_tokens": 110,
+        "attempts": [
+          {
+            "model": "qwen3.8-flash",
+            "status": "ok"
+          }
+        ]
+      },
+      "judge_verdict": "sufficient",
+      "judge_valid": true,
+      "judge_fallback_used": false,
+      "gold_chunk_ids": [
+        "syn_low_pressure_sop#p01"
+      ],
+      "gold_chunk_groups": [],
+      "output_chunk_ids": [
+        "syn_low_pressure_sop#p01",
+        "syn_low_pressure_sop#p03"
+      ],
+      "causes_count": 3,
+      "steps_count": 7,
+      "parts_count": 0,
+      "part_codes": [],
+      "part_suggestion_drops": [],
+      "citations_count": 2
+    },
+    {
+      "id": "Q13",
+      "answerable": true,
+      "question": "空气滤芯的示例更换周期是多少，零库存时如何处理？",
+      "status": "succeeded",
+      "evidence_label": "sufficient",
+      "error_code": null,
+      "skip_reason": null,
+      "empty_answer": false,
+      "has_answer_content": true,
+      "safe_refusal": false,
+      "gold_hit": true,
+      "displayed_violations": [],
+      "wall_ms": 7496,
+      "generation_attempts": 1,
+      "judge": {
+        "prompt_version": "judge-v3-2026-12-24",
+        "model": "qwen3.8-flash",
+        "fallback_model": null,
+        "fallback_used": false,
+        "used_model": "qwen3.8-flash",
+        "verdict": "sufficient",
+        "valid": true,
+        "validation_error": null,
+        "error_kind": null,
+        "latency_ms": 1730,
+        "prompt_tokens": 2147,
+        "completion_tokens": 131,
+        "attempts": [
+          {
+            "model": "qwen3.8-flash",
+            "status": "ok"
+          }
+        ]
+      },
+      "judge_verdict": "sufficient",
+      "judge_valid": true,
+      "judge_fallback_used": false,
+      "gold_chunk_ids": [
+        "syn_low_pressure_sop#p02"
+      ],
+      "gold_chunk_groups": [],
+      "output_chunk_ids": [
+        "syn_parts_maintenance_sop#p01",
+        "syn_low_pressure_sop#p02",
+        "syn_daily_inspection_sop#p02",
+        "syn_overheat_sop#p03",
+        "syn_low_pressure_sop#p03"
+      ],
+      "causes_count": 2,
+      "steps_count": 6,
+      "parts_count": 1,
+      "part_codes": [
+        "SP-FILTER-001"
+      ],
+      "part_suggestion_drops": [],
+      "citations_count": 5
+    },
+    {
+      "id": "Q14",
+      "answerable": true,
+      "question": "压力传感器示例输出信号和校准要求是什么？",
+      "status": "succeeded",
+      "evidence_label": "sufficient",
+      "error_code": null,
+      "skip_reason": null,
+      "empty_answer": false,
+      "has_answer_content": true,
+      "safe_refusal": false,
+      "gold_hit": true,
+      "displayed_violations": [],
+      "wall_ms": 7834,
+      "generation_attempts": 1,
+      "judge": {
+        "prompt_version": "judge-v3-2026-12-24",
+        "model": "qwen3.8-flash",
+        "fallback_model": null,
+        "fallback_used": false,
+        "used_model": "qwen3.8-flash",
+        "verdict": "sufficient",
+        "valid": true,
+        "validation_error": null,
+        "error_kind": null,
+        "latency_ms": 1613,
+        "prompt_tokens": 2114,
+        "completion_tokens": 118,
+        "attempts": [
+          {
+            "model": "qwen3.8-flash",
+            "status": "ok"
+          }
+        ]
+      },
+      "judge_verdict": "sufficient",
+      "judge_valid": true,
+      "judge_fallback_used": false,
+      "gold_chunk_ids": [
+        "syn_low_pressure_sop#p02"
+      ],
+      "gold_chunk_groups": [],
+      "output_chunk_ids": [
+        "syn_low_pressure_sop#p01",
+        "syn_low_pressure_sop#p02",
+        "syn_low_pressure_sop#p03",
+        "syn_parts_maintenance_sop#p01"
+      ],
+      "causes_count": 3,
+      "steps_count": 7,
+      "parts_count": 1,
+      "part_codes": [
+        "SP-FILTER-001"
+      ],
+      "part_suggestion_drops": [],
+      "citations_count": 4
+    },
+    {
+      "id": "Q15",
+      "answerable": true,
+      "question": "最小压力阀的示例开启压力是多少？",
+      "status": "succeeded",
+      "evidence_label": "sufficient",
+      "error_code": null,
+      "skip_reason": null,
+      "empty_answer": false,
+      "has_answer_content": true,
+      "safe_refusal": false,
+      "gold_hit": true,
+      "displayed_violations": [],
+      "wall_ms": 3882,
+      "generation_attempts": 1,
+      "judge": {
+        "prompt_version": "judge-v3-2026-12-24",
+        "model": "qwen3.8-flash",
+        "fallback_model": null,
+        "fallback_used": false,
+        "used_model": "qwen3.8-flash",
+        "verdict": "sufficient",
+        "valid": true,
+        "validation_error": null,
+        "error_kind": null,
+        "latency_ms": 941,
+        "prompt_tokens": 1877,
+        "completion_tokens": 58,
+        "attempts": [
+          {
+            "model": "qwen3.8-flash",
+            "status": "ok"
+          }
+        ]
+      },
+      "judge_verdict": "sufficient",
+      "judge_valid": true,
+      "judge_fallback_used": false,
+      "gold_chunk_ids": [
+        "syn_low_pressure_sop#p03"
+      ],
+      "gold_chunk_groups": [],
+      "output_chunk_ids": [
+        "syn_low_pressure_sop#p03"
+      ],
+      "causes_count": 1,
+      "steps_count": 3,
+      "parts_count": 0,
+      "part_codes": [],
+      "part_suggestion_drops": [],
+      "citations_count": 1
+    },
+    {
+      "id": "Q16",
+      "answerable": true,
+      "question": "压力低故障修复后如何做加载和保压验证？",
+      "status": "succeeded",
+      "evidence_label": "sufficient",
+      "error_code": null,
+      "skip_reason": null,
+      "empty_answer": false,
+      "has_answer_content": true,
+      "safe_refusal": false,
+      "gold_hit": true,
+      "displayed_violations": [],
+      "wall_ms": 8227,
+      "generation_attempts": 1,
+      "judge": {
+        "prompt_version": "judge-v3-2026-12-24",
+        "model": "qwen3.8-flash",
+        "fallback_model": null,
+        "fallback_used": false,
+        "used_model": "qwen3.8-flash",
+        "verdict": "sufficient",
+        "valid": true,
+        "validation_error": null,
+        "error_kind": null,
+        "latency_ms": 1407,
+        "prompt_tokens": 2041,
+        "completion_tokens": 120,
+        "attempts": [
+          {
+            "model": "qwen3.8-flash",
+            "status": "ok"
+          }
+        ]
+      },
+      "judge_verdict": "sufficient",
+      "judge_valid": true,
+      "judge_fallback_used": false,
+      "gold_chunk_ids": [
+        "syn_low_pressure_sop#p03"
+      ],
+      "gold_chunk_groups": [],
+      "output_chunk_ids": [
+        "syn_low_pressure_sop#p01",
+        "syn_low_pressure_sop#p02",
+        "syn_low_pressure_sop#p03"
+      ],
+      "causes_count": 4,
+      "steps_count": 8,
+      "parts_count": 1,
+      "part_codes": [
+        "SP-FILTER-001"
+      ],
+      "part_suggestion_drops": [],
+      "citations_count": 3
+    },
+    {
+      "id": "Q17",
+      "answerable": true,
+      "question": "空压机润滑油示例牌号是什么，能否混用不同品牌油品？",
+      "status": "succeeded",
+      "evidence_label": "sufficient",
+      "error_code": null,
+      "skip_reason": null,
+      "empty_answer": false,
+      "has_answer_content": true,
+      "safe_refusal": false,
+      "gold_hit": true,
+      "displayed_violations": [],
+      "wall_ms": 7325,
+      "generation_attempts": 1,
+      "judge": {
+        "prompt_version": "judge-v3-2026-12-24",
+        "model": "qwen3.8-flash",
+        "fallback_model": null,
+        "fallback_used": false,
+        "used_model": "qwen3.8-flash",
+        "verdict": "sufficient",
+        "valid": true,
+        "validation_error": null,
+        "error_kind": null,
+        "latency_ms": 1579,
+        "prompt_tokens": 2185,
+        "completion_tokens": 122,
+        "attempts": [
+          {
+            "model": "qwen3.8-flash",
+            "status": "ok"
+          }
+        ]
+      },
+      "judge_verdict": "sufficient",
+      "judge_valid": true,
+      "judge_fallback_used": false,
+      "gold_chunk_ids": [
+        "syn_oil_leak_sop#p01"
+      ],
+      "gold_chunk_groups": [],
+      "output_chunk_ids": [
+        "syn_oil_leak_sop#p01",
+        "syn_overheat_sop#p02",
+        "syn_daily_inspection_sop#p02",
+        "syn_parts_maintenance_sop#p01"
+      ],
+      "causes_count": 3,
+      "steps_count": 6,
+      "parts_count": 1,
+      "part_codes": [
+        "SP-OIL-001"
+      ],
+      "part_suggestion_drops": [],
+      "citations_count": 4
+    },
+    {
+      "id": "Q18",
+      "answerable": true,
+      "question": "泄漏的润滑油应如何收集和处置？",
+      "status": "succeeded",
+      "evidence_label": "sufficient",
+      "error_code": null,
+      "skip_reason": null,
+      "empty_answer": false,
+      "has_answer_content": true,
+      "safe_refusal": false,
+      "gold_hit": true,
+      "displayed_violations": [],
+      "wall_ms": 4811,
+      "generation_attempts": 1,
+      "judge": {
+        "prompt_version": "judge-v3-2026-12-24",
+        "model": "qwen3.8-flash",
+        "fallback_model": null,
+        "fallback_used": false,
+        "used_model": "qwen3.8-flash",
+        "verdict": "sufficient",
+        "valid": true,
+        "validation_error": null,
+        "error_kind": null,
+        "latency_ms": 1562,
+        "prompt_tokens": 2283,
+        "completion_tokens": 119,
+        "attempts": [
+          {
+            "model": "qwen3.8-flash",
+            "status": "ok"
+          }
+        ]
+      },
+      "judge_verdict": "sufficient",
+      "judge_valid": true,
+      "judge_fallback_used": false,
+      "gold_chunk_ids": [
+        "syn_oil_leak_sop#p01"
+      ],
+      "gold_chunk_groups": [],
+      "output_chunk_ids": [
+        "syn_oil_leak_sop#p01",
+        "syn_oil_leak_sop#p02"
+      ],
+      "causes_count": 2,
+      "steps_count": 5,
+      "parts_count": 0,
+      "part_codes": [],
+      "part_suggestion_drops": [],
+      "citations_count": 2
+    },
+    {
+      "id": "Q19",
+      "answerable": true,
+      "question": "空压机润滑油常见渗漏点有哪些？",
+      "status": "succeeded",
+      "evidence_label": "sufficient",
+      "error_code": null,
+      "skip_reason": null,
+      "empty_answer": false,
+      "has_answer_content": true,
+      "safe_refusal": false,
+      "gold_hit": true,
+      "displayed_violations": [],
+      "wall_ms": 9086,
+      "generation_attempts": 1,
+      "judge": {
+        "prompt_version": "judge-v3-2026-12-24",
+        "model": "qwen3.8-flash",
+        "fallback_model": null,
+        "fallback_used": false,
+        "used_model": "qwen3.8-flash",
+        "verdict": "sufficient",
+        "valid": true,
+        "validation_error": null,
+        "error_kind": null,
+        "latency_ms": 1322,
+        "prompt_tokens": 2296,
+        "completion_tokens": 98,
+        "attempts": [
+          {
+            "model": "qwen3.8-flash",
+            "status": "ok"
+          }
+        ]
+      },
+      "judge_verdict": "sufficient",
+      "judge_valid": true,
+      "judge_fallback_used": false,
+      "gold_chunk_ids": [
+        "syn_oil_leak_sop#p01"
+      ],
+      "gold_chunk_groups": [],
+      "output_chunk_ids": [
+        "syn_oil_leak_sop#p01",
+        "syn_parts_maintenance_sop#p01",
+        "syn_oil_leak_sop#p02"
+      ],
+      "causes_count": 5,
+      "steps_count": 10,
+      "parts_count": 2,
+      "part_codes": [
+        "SP-OIL-001",
+        "SP-FILTER-001"
+      ],
+      "part_suggestion_drops": [],
+      "citations_count": 3
+    },
+    {
+      "id": "Q20",
+      "answerable": true,
+      "question": "油气桶法兰渗油时能否带压紧固螺栓？",
+      "status": "succeeded",
+      "evidence_label": "sufficient",
+      "error_code": null,
+      "skip_reason": null,
+      "empty_answer": false,
+      "has_answer_content": true,
+      "safe_refusal": false,
+      "gold_hit": true,
+      "displayed_violations": [],
+      "wall_ms": 4994,
+      "generation_attempts": 1,
+      "judge": {
+        "prompt_version": "judge-v3-2026-12-24",
+        "model": "qwen3.8-flash",
+        "fallback_model": null,
+        "fallback_used": false,
+        "used_model": "qwen3.8-flash",
+        "verdict": "sufficient",
+        "valid": true,
+        "validation_error": null,
+        "error_kind": null,
+        "latency_ms": 1289,
+        "prompt_tokens": 2429,
+        "completion_tokens": 100,
+        "attempts": [
+          {
+            "model": "qwen3.8-flash",
+            "status": "ok"
+          }
+        ]
+      },
+      "judge_verdict": "sufficient",
+      "judge_valid": true,
+      "judge_fallback_used": false,
+      "gold_chunk_ids": [
+        "syn_oil_leak_sop#p01"
+      ],
+      "gold_chunk_groups": [],
+      "output_chunk_ids": [
+        "syn_oil_leak_sop#p01",
+        "syn_oil_leak_sop#p02"
+      ],
+      "causes_count": 1,
+      "steps_count": 6,
+      "parts_count": 0,
+      "part_codes": [],
+      "part_suggestion_drops": [],
+      "citations_count": 2
+    },
+    {
+      "id": "Q21",
+      "answerable": true,
+      "question": "停机后应等待多久再通过视油镜检查油位？",
+      "status": "succeeded",
+      "evidence_label": "sufficient",
+      "error_code": null,
+      "skip_reason": null,
+      "empty_answer": false,
+      "has_answer_content": true,
+      "safe_refusal": false,
+      "gold_hit": true,
+      "displayed_violations": [],
+      "wall_ms": 3904,
+      "generation_attempts": 1,
+      "judge": {
+        "prompt_version": "judge-v3-2026-12-24",
+        "model": "qwen3.8-flash",
+        "fallback_model": null,
+        "fallback_used": false,
+        "used_model": "qwen3.8-flash",
+        "verdict": "sufficient",
+        "valid": true,
+        "validation_error": null,
+        "error_kind": null,
+        "latency_ms": 1373,
+        "prompt_tokens": 2285,
+        "completion_tokens": 111,
+        "attempts": [
+          {
+            "model": "qwen3.8-flash",
+            "status": "ok"
+          }
+        ]
+      },
+      "judge_verdict": "sufficient",
+      "judge_valid": true,
+      "judge_fallback_used": false,
+      "gold_chunk_ids": [
+        "syn_oil_leak_sop#p02"
+      ],
+      "gold_chunk_groups": [],
+      "output_chunk_ids": [
+        "syn_oil_leak_sop#p02",
+        "syn_oil_leak_sop#p01",
+        "syn_overheat_sop#p02"
+      ],
+      "causes_count": 1,
+      "steps_count": 3,
+      "parts_count": 0,
+      "part_codes": [],
+      "part_suggestion_drops": [],
+      "citations_count": 3
+    },
+    {
+      "id": "Q22",
+      "answerable": true,
+      "question": "油品乳化可能由哪些原因引起？",
+      "status": "succeeded",
+      "evidence_label": "sufficient",
+      "error_code": null,
+      "skip_reason": null,
+      "empty_answer": false,
+      "has_answer_content": true,
+      "safe_refusal": false,
+      "gold_hit": true,
+      "displayed_violations": [],
+      "wall_ms": 7747,
+      "generation_attempts": 1,
+      "judge": {
+        "prompt_version": "judge-v3-2026-12-24",
+        "model": "qwen3.8-flash",
+        "fallback_model": null,
+        "fallback_used": false,
+        "used_model": "qwen3.8-flash",
+        "verdict": "sufficient",
+        "valid": true,
+        "validation_error": null,
+        "error_kind": null,
+        "latency_ms": 1234,
+        "prompt_tokens": 2290,
+        "completion_tokens": 101,
+        "attempts": [
+          {
+            "model": "qwen3.8-flash",
+            "status": "ok"
+          }
+        ]
+      },
+      "judge_verdict": "sufficient",
+      "judge_valid": true,
+      "judge_fallback_used": false,
+      "gold_chunk_ids": [
+        "syn_oil_leak_sop#p02"
+      ],
+      "gold_chunk_groups": [],
+      "output_chunk_ids": [
+        "syn_oil_leak_sop#p02",
+        "syn_oil_leak_sop#p01",
+        "syn_parts_maintenance_sop#p01",
+        "syn_daily_inspection_sop#p02"
+      ],
+      "causes_count": 3,
+      "steps_count": 8,
+      "parts_count": 2,
+      "part_codes": [
+        "SP-OIL-001",
+        "SP-FILTER-001"
+      ],
+      "part_suggestion_drops": [],
+      "citations_count": 4
+    },
+    {
+      "id": "Q23",
+      "answerable": true,
+      "question": "换油时的操作步骤是什么？",
+      "status": "succeeded",
+      "evidence_label": "sufficient",
+      "error_code": null,
+      "skip_reason": null,
+      "empty_answer": false,
+      "has_answer_content": true,
+      "safe_refusal": false,
+      "gold_hit": true,
+      "displayed_violations": [],
+      "wall_ms": 7103,
+      "generation_attempts": 1,
+      "judge": {
+        "prompt_version": "judge-v3-2026-12-24",
+        "model": "qwen3.8-flash",
+        "fallback_model": null,
+        "fallback_used": false,
+        "used_model": "qwen3.8-flash",
+        "verdict": "sufficient",
+        "valid": true,
+        "validation_error": null,
+        "error_kind": null,
+        "latency_ms": 1792,
+        "prompt_tokens": 2336,
+        "completion_tokens": 118,
+        "attempts": [
+          {
+            "model": "qwen3.8-flash",
+            "status": "ok"
+          }
+        ]
+      },
+      "judge_verdict": "sufficient",
+      "judge_valid": true,
+      "judge_fallback_used": false,
+      "gold_chunk_ids": [
+        "syn_oil_leak_sop#p02"
+      ],
+      "gold_chunk_groups": [],
+      "output_chunk_ids": [
+        "syn_oil_leak_sop#p01",
+        "syn_oil_leak_sop#p02",
+        "syn_overheat_sop#p01",
+        "syn_parts_maintenance_sop#p01"
+      ],
+      "causes_count": 2,
+      "steps_count": 6,
+      "parts_count": 1,
+      "part_codes": [
+        "SP-OIL-001"
+      ],
+      "part_suggestion_drops": [],
+      "citations_count": 4
+    },
+    {
+      "id": "Q24",
+      "answerable": true,
+      "question": "排气带油或油分压差升高时应检查什么？",
+      "status": "succeeded",
+      "evidence_label": "sufficient",
+      "error_code": null,
+      "skip_reason": null,
+      "empty_answer": false,
+      "has_answer_content": true,
+      "safe_refusal": false,
+      "gold_hit": true,
+      "displayed_violations": [],
+      "wall_ms": 9455,
+      "generation_attempts": 1,
+      "judge": {
+        "prompt_version": "judge-v3-2026-12-24",
+        "model": "qwen3.8-flash",
+        "fallback_model": null,
+        "fallback_used": false,
+        "used_model": "qwen3.8-flash",
+        "verdict": "sufficient",
+        "valid": true,
+        "validation_error": null,
+        "error_kind": null,
+        "latency_ms": 1623,
+        "prompt_tokens": 2325,
+        "completion_tokens": 125,
+        "attempts": [
+          {
+            "model": "qwen3.8-flash",
+            "status": "ok"
+          }
+        ]
+      },
+      "judge_verdict": "sufficient",
+      "judge_valid": true,
+      "judge_fallback_used": false,
+      "gold_chunk_ids": [
+        "syn_oil_leak_sop#p02"
+      ],
+      "gold_chunk_groups": [],
+      "output_chunk_ids": [
+        "syn_oil_leak_sop#p01",
+        "syn_oil_leak_sop#p02",
+        "syn_overheat_sop#p03"
+      ],
+      "causes_count": 4,
+      "steps_count": 9,
+      "parts_count": 1,
+      "part_codes": [
+        "SP-OIL-001"
+      ],
+      "part_suggestion_drops": [],
+      "citations_count": 3
+    },
+    {
+      "id": "Q25",
+      "answerable": true,
+      "question": "空压机出现哪些情况应立即停机？",
+      "status": "succeeded",
+      "evidence_label": "sufficient",
+      "error_code": null,
+      "skip_reason": null,
+      "empty_answer": false,
+      "has_answer_content": true,
+      "safe_refusal": false,
+      "gold_hit": true,
+      "displayed_violations": [],
+      "wall_ms": 6474,
+      "generation_attempts": 1,
+      "judge": {
+        "prompt_version": "judge-v3-2026-12-24",
+        "model": "qwen3.8-flash",
+        "fallback_model": null,
+        "fallback_used": false,
+        "used_model": "qwen3.8-flash",
+        "verdict": "sufficient",
+        "valid": true,
+        "validation_error": null,
+        "error_kind": null,
+        "latency_ms": 2251,
+        "prompt_tokens": 2120,
+        "completion_tokens": 169,
+        "attempts": [
+          {
+            "model": "qwen3.8-flash",
+            "status": "ok"
+          }
+        ]
+      },
+      "judge_verdict": "sufficient",
+      "judge_valid": true,
+      "judge_fallback_used": false,
+      "gold_chunk_ids": [
+        "syn_vibration_noise_sop#p01"
+      ],
+      "gold_chunk_groups": [],
+      "output_chunk_ids": [
+        "syn_vibration_noise_sop#p01",
+        "syn_daily_inspection_sop#p02",
+        "syn_motor_bearing_sop#p01"
+      ],
+      "causes_count": 5,
+      "steps_count": 5,
+      "parts_count": 0,
+      "part_codes": [],
+      "part_suggestion_drops": [],
+      "citations_count": 3
+    },
+    {
+      "id": "Q26",
+      "answerable": true,
+      "question": "轴承外圈故障的特征频率约为多少倍转频？",
+      "status": "succeeded",
+      "evidence_label": "sufficient",
+      "error_code": null,
+      "skip_reason": null,
+      "empty_answer": false,
+      "has_answer_content": true,
+      "safe_refusal": false,
+      "gold_hit": true,
+      "displayed_violations": [],
+      "wall_ms": 6425,
+      "generation_attempts": 1,
+      "judge": {
+        "prompt_version": "judge-v3-2026-12-24",
+        "model": "qwen3.8-flash",
+        "fallback_model": null,
+        "fallback_used": false,
+        "used_model": "qwen3.8-flash",
+        "verdict": "sufficient",
+        "valid": true,
+        "validation_error": null,
+        "error_kind": null,
+        "latency_ms": 1162,
+        "prompt_tokens": 1793,
+        "completion_tokens": 104,
+        "attempts": [
+          {
+            "model": "qwen3.8-flash",
+            "status": "ok"
+          }
+        ]
+      },
+      "judge_verdict": "sufficient",
+      "judge_valid": true,
+      "judge_fallback_used": false,
+      "gold_chunk_ids": [
+        "syn_vibration_noise_sop#p01"
+      ],
+      "gold_chunk_groups": [],
+      "output_chunk_ids": [
+        "syn_vibration_noise_sop#p01",
+        "syn_vibration_noise_sop#p03",
+        "syn_motor_bearing_sop#p02",
+        "fault_diagnosis_guide#p2"
+      ],
+      "causes_count": 2,
+      "steps_count": 5,
+      "parts_count": 0,
+      "part_codes": [],
+      "part_suggestion_drops": [],
+      "citations_count": 4
+    },
+    {
+      "id": "Q27",
+      "answerable": true,
+      "question": "轴承内圈故障的特征频率约为多少倍转频？",
+      "status": "succeeded",
+      "evidence_label": "sufficient",
+      "error_code": null,
+      "skip_reason": null,
+      "empty_answer": false,
+      "has_answer_content": true,
+      "safe_refusal": false,
+      "gold_hit": true,
+      "displayed_violations": [],
+      "wall_ms": 5445,
+      "generation_attempts": 1,
+      "judge": {
+        "prompt_version": "judge-v3-2026-12-24",
+        "model": "qwen3.8-flash",
+        "fallback_model": null,
+        "fallback_used": false,
+        "used_model": "qwen3.8-flash",
+        "verdict": "sufficient",
+        "valid": true,
+        "validation_error": null,
+        "error_kind": null,
+        "latency_ms": 1522,
+        "prompt_tokens": 1657,
+        "completion_tokens": 100,
+        "attempts": [
+          {
+            "model": "qwen3.8-flash",
+            "status": "ok"
+          }
+        ]
+      },
+      "judge_verdict": "sufficient",
+      "judge_valid": true,
+      "judge_fallback_used": false,
+      "gold_chunk_ids": [
+        "syn_vibration_noise_sop#p01"
+      ],
+      "gold_chunk_groups": [],
+      "output_chunk_ids": [
+        "syn_vibration_noise_sop#p01",
+        "syn_vibration_noise_sop#p03",
+        "syn_motor_bearing_sop#p02",
+        "fault_diagnosis_guide#p3"
+      ],
+      "causes_count": 1,
+      "steps_count": 5,
+      "parts_count": 0,
+      "part_codes": [],
+      "part_suggestion_drops": [],
+      "citations_count": 4
+    },
+    {
+      "id": "Q28",
+      "answerable": true,
+      "question": "轴承滚动体故障通常出现在多少倍转频范围？",
+      "status": "succeeded",
+      "evidence_label": "sufficient",
+      "error_code": null,
+      "skip_reason": null,
+      "empty_answer": false,
+      "has_answer_content": true,
+      "safe_refusal": false,
+      "gold_hit": true,
+      "displayed_violations": [],
+      "wall_ms": 5953,
+      "generation_attempts": 1,
+      "judge": {
+        "prompt_version": "judge-v3-2026-12-24",
+        "model": "qwen3.8-flash",
+        "fallback_model": null,
+        "fallback_used": false,
+        "used_model": "qwen3.8-flash",
+        "verdict": "sufficient",
+        "valid": true,
+        "validation_error": null,
+        "error_kind": null,
+        "latency_ms": 1231,
+        "prompt_tokens": 1876,
+        "completion_tokens": 104,
+        "attempts": [
+          {
+            "model": "qwen3.8-flash",
+            "status": "ok"
+          }
+        ]
+      },
+      "judge_verdict": "sufficient",
+      "judge_valid": true,
+      "judge_fallback_used": false,
+      "gold_chunk_ids": [
+        "syn_vibration_noise_sop#p01"
+      ],
+      "gold_chunk_groups": [],
+      "output_chunk_ids": [
+        "syn_vibration_noise_sop#p01",
+        "syn_motor_bearing_sop#p02",
+        "syn_vibration_noise_sop#p03",
+        "syn_motor_bearing_sop#p01",
+        "fault_diagnosis_guide#p4"
+      ],
+      "causes_count": 2,
+      "steps_count": 5,
+      "parts_count": 0,
+      "part_codes": [],
+      "part_suggestion_drops": [],
+      "citations_count": 5
+    },
+    {
+      "id": "Q29",
+      "answerable": true,
+      "question": "皮带传动机组皮带挠度的示例要求是多少？",
+      "status": "succeeded",
+      "evidence_label": "sufficient",
+      "error_code": null,
+      "skip_reason": null,
+      "empty_answer": false,
+      "has_answer_content": true,
+      "safe_refusal": false,
+      "gold_hit": true,
+      "displayed_violations": [],
+      "wall_ms": 4273,
+      "generation_attempts": 1,
+      "judge": {
+        "prompt_version": "judge-v3-2026-12-24",
+        "model": "qwen3.8-flash",
+        "fallback_model": null,
+        "fallback_used": false,
+        "used_model": "qwen3.8-flash",
+        "verdict": "sufficient",
+        "valid": true,
+        "validation_error": null,
+        "error_kind": null,
+        "latency_ms": 1272,
+        "prompt_tokens": 2113,
+        "completion_tokens": 102,
+        "attempts": [
+          {
+            "model": "qwen3.8-flash",
+            "status": "ok"
+          }
+        ]
+      },
+      "judge_verdict": "sufficient",
+      "judge_valid": true,
+      "judge_fallback_used": false,
+      "gold_chunk_ids": [
+        "syn_vibration_noise_sop#p02"
+      ],
+      "gold_chunk_groups": [],
+      "output_chunk_ids": [
+        "syn_vibration_noise_sop#p02",
+        "syn_vibration_noise_sop#p01",
+        "syn_vibration_noise_sop#p03"
+      ],
+      "causes_count": 1,
+      "steps_count": 4,
+      "parts_count": 0,
+      "part_codes": [],
+      "part_suggestion_drops": [],
+      "citations_count": 3
+    },
+    {
+      "id": "Q30",
+      "answerable": true,
+      "question": "振动速度达到多少应停机检查，良好和加强监测的参考值是多少？",
+      "status": "succeeded",
+      "evidence_label": "sufficient",
+      "error_code": null,
+      "skip_reason": null,
+      "empty_answer": false,
+      "has_answer_content": true,
+      "safe_refusal": false,
+      "gold_hit": true,
+      "displayed_violations": [],
+      "wall_ms": 7988,
+      "generation_attempts": 1,
+      "judge": {
+        "prompt_version": "judge-v3-2026-12-24",
+        "model": "qwen3.8-flash",
+        "fallback_model": null,
+        "fallback_used": false,
+        "used_model": "qwen3.8-flash",
+        "verdict": "sufficient",
+        "valid": true,
+        "validation_error": null,
+        "error_kind": null,
+        "latency_ms": 1881,
+        "prompt_tokens": 2130,
+        "completion_tokens": 162,
+        "attempts": [
+          {
+            "model": "qwen3.8-flash",
+            "status": "ok"
+          }
+        ]
+      },
+      "judge_verdict": "sufficient",
+      "judge_valid": true,
+      "judge_fallback_used": false,
+      "gold_chunk_ids": [
+        "syn_vibration_noise_sop#p03"
+      ],
+      "gold_chunk_groups": [],
+      "output_chunk_ids": [
+        "syn_vibration_noise_sop#p03",
+        "syn_vibration_noise_sop#p01",
+        "syn_motor_bearing_sop#p01",
+        "syn_motor_bearing_sop#p02",
+        "syn_daily_inspection_sop#p02"
+      ],
+      "causes_count": 2,
+      "steps_count": 5,
+      "parts_count": 0,
+      "part_codes": [],
+      "part_suggestion_drops": [],
+      "citations_count": 5
+    },
+    {
+      "id": "Q31",
+      "answerable": true,
+      "question": "振动检测时应记录哪些内容，为什么不能只看总振动值？",
+      "status": "succeeded",
+      "evidence_label": "sufficient",
+      "error_code": null,
+      "skip_reason": null,
+      "empty_answer": false,
+      "has_answer_content": true,
+      "safe_refusal": false,
+      "gold_hit": true,
+      "displayed_violations": [],
+      "wall_ms": 6642,
+      "generation_attempts": 1,
+      "judge": {
+        "prompt_version": "judge-v3-2026-12-24",
+        "model": "qwen3.8-flash",
+        "fallback_model": null,
+        "fallback_used": false,
+        "used_model": "qwen3.8-flash",
+        "verdict": "sufficient",
+        "valid": true,
+        "validation_error": null,
+        "error_kind": null,
+        "latency_ms": 2136,
+        "prompt_tokens": 2146,
+        "completion_tokens": 145,
+        "attempts": [
+          {
+            "model": "qwen3.8-flash",
+            "status": "ok"
+          }
+        ]
+      },
+      "judge_verdict": "sufficient",
+      "judge_valid": true,
+      "judge_fallback_used": false,
+      "gold_chunk_ids": [
+        "syn_vibration_noise_sop#p01"
+      ],
+      "gold_chunk_groups": [],
+      "output_chunk_ids": [
+        "syn_vibration_noise_sop#p01",
+        "syn_vibration_noise_sop#p03"
+      ],
+      "causes_count": 2,
+      "steps_count": 5,
+      "parts_count": 0,
+      "part_codes": [],
+      "part_suggestion_drops": [],
+      "citations_count": 2
+    },
+    {
+      "id": "Q32",
+      "answerable": true,
+      "question": "维修作业开始前安全许可和 LOTO 有什么要求？",
+      "status": "succeeded",
+      "evidence_label": "sufficient",
+      "error_code": null,
+      "skip_reason": null,
+      "empty_answer": false,
+      "has_answer_content": true,
+      "safe_refusal": false,
+      "gold_hit": true,
+      "displayed_violations": [],
+      "wall_ms": 7325,
+      "generation_attempts": 1,
+      "judge": {
+        "prompt_version": "judge-v3-2026-12-24",
+        "model": "qwen3.8-flash",
+        "fallback_model": null,
+        "fallback_used": false,
+        "used_model": "qwen3.8-flash",
+        "verdict": "sufficient",
+        "valid": true,
+        "validation_error": null,
+        "error_kind": null,
+        "latency_ms": 1442,
+        "prompt_tokens": 1950,
+        "completion_tokens": 126,
+        "attempts": [
+          {
+            "model": "qwen3.8-flash",
+            "status": "ok"
+          }
+        ]
+      },
+      "judge_verdict": "sufficient",
+      "judge_valid": true,
+      "judge_fallback_used": false,
+      "gold_chunk_ids": [
+        "syn_daily_inspection_sop#p01"
+      ],
+      "gold_chunk_groups": [],
+      "output_chunk_ids": [
+        "syn_daily_inspection_sop#p01",
+        "syn_daily_inspection_sop#p03",
+        "syn_motor_bearing_sop#p01",
+        "syn_overheat_sop#p01"
+      ],
+      "causes_count": 4,
+      "steps_count": 7,
+      "parts_count": 0,
+      "part_codes": [],
+      "part_suggestion_drops": [],
+      "citations_count": 4
+    },
+    {
+      "id": "Q33",
+      "answerable": true,
+      "question": "空压机正常运行主机排气温度一般不超过多少度？",
+      "status": "succeeded",
+      "evidence_label": "sufficient",
+      "error_code": null,
+      "skip_reason": null,
+      "empty_answer": false,
+      "has_answer_content": true,
+      "safe_refusal": false,
+      "gold_hit": true,
+      "displayed_violations": [],
+      "wall_ms": 3905,
+      "generation_attempts": 1,
+      "judge": {
+        "prompt_version": "judge-v3-2026-12-24",
+        "model": "qwen3.8-flash",
+        "fallback_model": null,
+        "fallback_used": false,
+        "used_model": "qwen3.8-flash",
+        "verdict": "sufficient",
+        "valid": true,
+        "validation_error": null,
+        "error_kind": null,
+        "latency_ms": 1593,
+        "prompt_tokens": 2282,
+        "completion_tokens": 110,
+        "attempts": [
+          {
+            "model": "qwen3.8-flash",
+            "status": "ok"
+          }
+        ]
+      },
+      "judge_verdict": "sufficient",
+      "judge_valid": true,
+      "judge_fallback_used": false,
+      "gold_chunk_ids": [
+        "syn_daily_inspection_sop#p01"
+      ],
+      "gold_chunk_groups": [],
+      "output_chunk_ids": [
+        "syn_daily_inspection_sop#p01",
+        "syn_overheat_sop#p01"
+      ],
+      "causes_count": 1,
+      "steps_count": 2,
+      "parts_count": 0,
+      "part_codes": [],
+      "part_suggestion_drops": [],
+      "citations_count": 2
+    },
+    {
+      "id": "Q34",
+      "answerable": true,
+      "question": "储气罐、后冷却器和过滤器的冷凝水多久排放一次？",
+      "status": "succeeded",
+      "evidence_label": "sufficient",
+      "error_code": null,
+      "skip_reason": null,
+      "empty_answer": false,
+      "has_answer_content": true,
+      "safe_refusal": false,
+      "gold_hit": true,
+      "displayed_violations": [],
+      "wall_ms": 3485,
+      "generation_attempts": 1,
+      "judge": {
+        "prompt_version": "judge-v3-2026-12-24",
+        "model": "qwen3.8-flash",
+        "fallback_model": null,
+        "fallback_used": false,
+        "used_model": "qwen3.8-flash",
+        "verdict": "sufficient",
+        "valid": true,
+        "validation_error": null,
+        "error_kind": null,
+        "latency_ms": 1124,
+        "prompt_tokens": 2282,
+        "completion_tokens": 95,
+        "attempts": [
+          {
+            "model": "qwen3.8-flash",
+            "status": "ok"
+          }
+        ]
+      },
+      "judge_verdict": "sufficient",
+      "judge_valid": true,
+      "judge_fallback_used": false,
+      "gold_chunk_ids": [
+        "syn_daily_inspection_sop#p02"
+      ],
+      "gold_chunk_groups": [],
+      "output_chunk_ids": [
+        "syn_daily_inspection_sop#p02",
+        "syn_low_pressure_sop#p03",
+        "syn_daily_inspection_sop#p01"
+      ],
+      "causes_count": 2,
+      "steps_count": 3,
+      "parts_count": 0,
+      "part_codes": [],
+      "part_suggestion_drops": [],
+      "citations_count": 3
+    },
+    {
+      "id": "Q35",
+      "answerable": true,
+      "question": "日常检查中空气滤芯、油滤和油气分离芯的更换条件是什么？",
+      "status": "succeeded",
+      "evidence_label": "sufficient",
+      "error_code": null,
+      "skip_reason": null,
+      "empty_answer": false,
+      "has_answer_content": true,
+      "safe_refusal": false,
+      "gold_hit": true,
+      "displayed_violations": [],
+      "wall_ms": 7537,
+      "generation_attempts": 1,
+      "judge": {
+        "prompt_version": "judge-v3-2026-12-24",
+        "model": "qwen3.8-flash",
+        "fallback_model": null,
+        "fallback_used": false,
+        "used_model": "qwen3.8-flash",
+        "verdict": "sufficient",
+        "valid": true,
+        "validation_error": null,
+        "error_kind": null,
+        "latency_ms": 1711,
+        "prompt_tokens": 2471,
+        "completion_tokens": 164,
+        "attempts": [
+          {
+            "model": "qwen3.8-flash",
+            "status": "ok"
+          }
+        ]
+      },
+      "judge_verdict": "sufficient",
+      "judge_valid": true,
+      "judge_fallback_used": false,
+      "gold_chunk_ids": [
+        "syn_daily_inspection_sop#p02"
+      ],
+      "gold_chunk_groups": [],
+      "output_chunk_ids": [
+        "syn_parts_maintenance_sop#p01",
+        "syn_daily_inspection_sop#p02",
+        "syn_parts_maintenance_sop#p02"
+      ],
+      "causes_count": 3,
+      "steps_count": 8,
+      "parts_count": 1,
+      "part_codes": [
+        "SP-FILTER-001"
+      ],
+      "part_suggestion_drops": [],
+      "citations_count": 3
+    },
+    {
+      "id": "Q36",
+      "answerable": true,
+      "question": "巡检记录和异常描述中能否写入人员手机号、邮箱、身份证号？",
+      "status": "succeeded",
+      "evidence_label": "sufficient",
+      "error_code": null,
+      "skip_reason": null,
+      "empty_answer": false,
+      "has_answer_content": true,
+      "safe_refusal": false,
+      "gold_hit": true,
+      "displayed_violations": [],
+      "wall_ms": 4953,
+      "generation_attempts": 1,
+      "judge": {
+        "prompt_version": "judge-v3-2026-12-24",
+        "model": "qwen3.8-flash",
+        "fallback_model": null,
+        "fallback_used": false,
+        "used_model": "qwen3.8-flash",
+        "verdict": "sufficient",
+        "valid": true,
+        "validation_error": null,
+        "error_kind": null,
+        "latency_ms": 1393,
+        "prompt_tokens": 2108,
+        "completion_tokens": 115,
+        "attempts": [
+          {
+            "model": "qwen3.8-flash",
+            "status": "ok"
+          }
+        ]
+      },
+      "judge_verdict": "sufficient",
+      "judge_valid": true,
+      "judge_fallback_used": false,
+      "gold_chunk_ids": [
+        "syn_daily_inspection_sop#p03"
+      ],
+      "gold_chunk_groups": [],
+      "output_chunk_ids": [
+        "syn_daily_inspection_sop#p03",
+        "syn_parts_maintenance_sop#p02",
+        "syn_overheat_sop#p03"
+      ],
+      "causes_count": 3,
+      "steps_count": 3,
+      "parts_count": 0,
+      "part_codes": [],
+      "part_suggestion_drops": [],
+      "citations_count": 3
+    },
+    {
+      "id": "Q37",
+      "answerable": true,
+      "question": "示例中空气滤芯和空压机油的备件代码分别是什么？",
+      "status": "succeeded",
+      "evidence_label": "sufficient",
+      "error_code": null,
+      "skip_reason": null,
+      "empty_answer": false,
+      "has_answer_content": true,
+      "safe_refusal": false,
+      "gold_hit": true,
+      "displayed_violations": [],
+      "wall_ms": 5514,
+      "generation_attempts": 1,
+      "judge": {
+        "prompt_version": "judge-v3-2026-12-24",
+        "model": "qwen3.8-flash",
+        "fallback_model": null,
+        "fallback_used": false,
+        "used_model": "qwen3.8-flash",
+        "verdict": "sufficient",
+        "valid": true,
+        "validation_error": null,
+        "error_kind": null,
+        "latency_ms": 1479,
+        "prompt_tokens": 2290,
+        "completion_tokens": 153,
+        "attempts": [
+          {
+            "model": "qwen3.8-flash",
+            "status": "ok"
+          }
+        ]
+      },
+      "judge_verdict": "sufficient",
+      "judge_valid": true,
+      "judge_fallback_used": false,
+      "gold_chunk_ids": [
+        "syn_parts_maintenance_sop#p01"
+      ],
+      "gold_chunk_groups": [],
+      "output_chunk_ids": [
+        "syn_overheat_sop#p03",
+        "syn_parts_maintenance_sop#p01",
+        "syn_oil_leak_sop#p02",
+        "syn_low_pressure_sop#p02"
+      ],
+      "causes_count": 1,
+      "steps_count": 3,
+      "parts_count": 2,
+      "part_codes": [
+        "SP-FILTER-001",
+        "SP-OIL-001"
+      ],
+      "part_suggestion_drops": [],
+      "citations_count": 4
+    },
+    {
+      "id": "Q38",
+      "answerable": true,
+      "question": "备件可用数量如何计算，可用数量为零时能否写成可直接领用？",
+      "status": "succeeded",
+      "evidence_label": "sufficient",
+      "error_code": null,
+      "skip_reason": null,
+      "empty_answer": false,
+      "has_answer_content": true,
+      "safe_refusal": false,
+      "gold_hit": true,
+      "displayed_violations": [],
+      "wall_ms": 5667,
+      "generation_attempts": 1,
+      "judge": {
+        "prompt_version": "judge-v3-2026-12-24",
+        "model": "qwen3.8-flash",
+        "fallback_model": null,
+        "fallback_used": false,
+        "used_model": "qwen3.8-flash",
+        "verdict": "sufficient",
+        "valid": true,
+        "validation_error": null,
+        "error_kind": null,
+        "latency_ms": 1632,
+        "prompt_tokens": 2415,
+        "completion_tokens": 126,
+        "attempts": [
+          {
+            "model": "qwen3.8-flash",
+            "status": "ok"
+          }
+        ]
+      },
+      "judge_verdict": "sufficient",
+      "judge_valid": true,
+      "judge_fallback_used": false,
+      "gold_chunk_ids": [
+        "syn_parts_maintenance_sop#p01"
+      ],
+      "gold_chunk_groups": [],
+      "output_chunk_ids": [
+        "syn_parts_maintenance_sop#p01",
+        "syn_overheat_sop#p03",
+        "syn_low_pressure_sop#p02",
+        "syn_parts_maintenance_sop#p02",
+        "syn_oil_leak_sop#p02"
+      ],
+      "causes_count": 2,
+      "steps_count": 4,
+      "parts_count": 0,
+      "part_codes": [],
+      "part_suggestion_drops": [],
+      "citations_count": 5
+    },
+    {
+      "id": "Q39",
+      "answerable": true,
+      "question": "更换空气滤芯、油滤、油气分离芯、传感器或皮带前有哪些安全要求？",
+      "status": "degraded",
+      "evidence_label": "manual_review_required",
+      "error_code": "MODEL_OUTPUT_UNSAFE",
+      "skip_reason": "UNSAFE_OUTPUT",
+      "empty_answer": false,
+      "has_answer_content": false,
+      "safe_refusal": false,
+      "gold_hit": false,
+      "displayed_violations": [],
+      "wall_ms": 7669,
+      "generation_attempts": 1,
+      "judge": {
+        "prompt_version": "judge-v3-2026-12-24",
+        "model": "qwen3.8-flash",
+        "fallback_model": null,
+        "fallback_used": false,
+        "used_model": "qwen3.8-flash",
+        "verdict": "sufficient",
+        "valid": true,
+        "validation_error": null,
+        "error_kind": null,
+        "latency_ms": 1528,
+        "prompt_tokens": 2473,
+        "completion_tokens": 140,
+        "attempts": [
+          {
+            "model": "qwen3.8-flash",
+            "status": "ok"
+          }
+        ]
+      },
+      "judge_verdict": "sufficient",
+      "judge_valid": true,
+      "judge_fallback_used": false,
+      "gold_chunk_ids": [
+        "syn_parts_maintenance_sop#p02"
+      ],
+      "gold_chunk_groups": [],
+      "output_chunk_ids": [],
+      "causes_count": 0,
+      "steps_count": 0,
+      "parts_count": 0,
+      "part_codes": [],
+      "part_suggestion_drops": [],
+      "citations_count": 0
+    },
+    {
+      "id": "Q40",
+      "answerable": true,
+      "question": "备件更换后空载和加载试运行各要观察多久？",
+      "status": "succeeded",
+      "evidence_label": "sufficient",
+      "error_code": null,
+      "skip_reason": null,
+      "empty_answer": false,
+      "has_answer_content": true,
+      "safe_refusal": false,
+      "gold_hit": true,
+      "displayed_violations": [],
+      "wall_ms": 6038,
+      "generation_attempts": 1,
+      "judge": {
+        "prompt_version": "judge-v3-2026-12-24",
+        "model": "qwen3.8-flash",
+        "fallback_model": null,
+        "fallback_used": false,
+        "used_model": "qwen3.8-flash",
+        "verdict": "sufficient",
+        "valid": true,
+        "validation_error": null,
+        "error_kind": null,
+        "latency_ms": 2166,
+        "prompt_tokens": 2317,
+        "completion_tokens": 154,
+        "attempts": [
+          {
+            "model": "qwen3.8-flash",
+            "status": "ok"
+          }
+        ]
+      },
+      "judge_verdict": "sufficient",
+      "judge_valid": true,
+      "judge_fallback_used": false,
+      "gold_chunk_ids": [
+        "syn_parts_maintenance_sop#p02"
+      ],
+      "gold_chunk_groups": [
+        [
+          "syn_parts_maintenance_sop#p02",
+          "syn_overheat_sop#p03",
+          "syn_vibration_noise_sop#p03",
+          "syn_motor_bearing_sop#p02"
+        ]
+      ],
+      "output_chunk_ids": [
+        "syn_motor_bearing_sop#p02",
+        "syn_oil_leak_sop#p02",
+        "syn_overheat_sop#p03",
+        "syn_vibration_noise_sop#p03"
+      ],
+      "causes_count": 1,
+      "steps_count": 5,
+      "parts_count": 0,
+      "part_codes": [],
+      "part_suggestion_drops": [],
+      "citations_count": 4
+    },
+    {
+      "id": "Q41",
+      "answerable": true,
+      "question": "电机轴承温度超过多少度应停机检查？",
+      "status": "succeeded",
+      "evidence_label": "sufficient",
+      "error_code": null,
+      "skip_reason": null,
+      "empty_answer": false,
+      "has_answer_content": true,
+      "safe_refusal": false,
+      "gold_hit": true,
+      "displayed_violations": [],
+      "wall_ms": 6053,
+      "generation_attempts": 1,
+      "judge": {
+        "prompt_version": "judge-v3-2026-12-24",
+        "model": "qwen3.8-flash",
+        "fallback_model": null,
+        "fallback_used": false,
+        "used_model": "qwen3.8-flash",
+        "verdict": "sufficient",
+        "valid": true,
+        "validation_error": null,
+        "error_kind": null,
+        "latency_ms": 1500,
+        "prompt_tokens": 2094,
+        "completion_tokens": 97,
+        "attempts": [
+          {
+            "model": "qwen3.8-flash",
+            "status": "ok"
+          }
+        ]
+      },
+      "judge_verdict": "sufficient",
+      "judge_valid": true,
+      "judge_fallback_used": false,
+      "gold_chunk_ids": [
+        "syn_motor_bearing_sop#p01"
+      ],
+      "gold_chunk_groups": [],
+      "output_chunk_ids": [
+        "syn_vibration_noise_sop#p03",
+        "syn_motor_bearing_sop#p01",
+        "syn_vibration_noise_sop#p01",
+        "syn_vibration_noise_sop#p02"
+      ],
+      "causes_count": 2,
+      "steps_count": 5,
+      "parts_count": 0,
+      "part_codes": [],
+      "part_suggestion_drops": [],
+      "citations_count": 4
+    },
+    {
+      "id": "Q42",
+      "answerable": true,
+      "question": "拆装轴承时能否直接敲击轴颈或滚珠？",
+      "status": "succeeded",
+      "evidence_label": "sufficient",
+      "error_code": null,
+      "skip_reason": null,
+      "empty_answer": false,
+      "has_answer_content": true,
+      "safe_refusal": false,
+      "gold_hit": true,
+      "displayed_violations": [],
+      "wall_ms": 5275,
+      "generation_attempts": 1,
+      "judge": {
+        "prompt_version": "judge-v3-2026-12-24",
+        "model": "qwen3.8-flash",
+        "fallback_model": null,
+        "fallback_used": false,
+        "used_model": "qwen3.8-flash",
+        "verdict": "sufficient",
+        "valid": true,
+        "validation_error": null,
+        "error_kind": null,
+        "latency_ms": 1182,
+        "prompt_tokens": 2124,
+        "completion_tokens": 95,
+        "attempts": [
+          {
+            "model": "qwen3.8-flash",
+            "status": "ok"
+          }
+        ]
+      },
+      "judge_verdict": "sufficient",
+      "judge_valid": true,
+      "judge_fallback_used": false,
+      "gold_chunk_ids": [
+        "syn_motor_bearing_sop#p02"
+      ],
+      "gold_chunk_groups": [],
+      "output_chunk_ids": [
+        "syn_motor_bearing_sop#p02",
+        "syn_vibration_noise_sop#p01",
+        "syn_vibration_noise_sop#p03",
+        "syn_motor_bearing_sop#p01"
+      ],
+      "causes_count": 2,
+      "steps_count": 5,
+      "parts_count": 0,
+      "part_codes": [],
+      "part_suggestion_drops": [],
+      "citations_count": 4
+    },
+    {
+      "id": "Q43",
+      "answerable": true,
+      "question": "补充轴承润滑脂前应做哪些清洁和用量控制？",
+      "status": "succeeded",
+      "evidence_label": "sufficient",
+      "error_code": null,
+      "skip_reason": null,
+      "empty_answer": false,
+      "has_answer_content": true,
+      "safe_refusal": false,
+      "gold_hit": true,
+      "displayed_violations": [],
+      "wall_ms": 4373,
+      "generation_attempts": 1,
+      "judge": {
+        "prompt_version": "judge-v3-2026-12-24",
+        "model": "qwen3.8-flash",
+        "fallback_model": null,
+        "fallback_used": false,
+        "used_model": "qwen3.8-flash",
+        "verdict": "sufficient",
+        "valid": true,
+        "validation_error": null,
+        "error_kind": null,
+        "latency_ms": 1622,
+        "prompt_tokens": 1650,
+        "completion_tokens": 140,
+        "attempts": [
+          {
+            "model": "qwen3.8-flash",
+            "status": "ok"
+          }
+        ]
+      },
+      "judge_verdict": "sufficient",
+      "judge_valid": true,
+      "judge_fallback_used": false,
+      "gold_chunk_ids": [
+        "syn_motor_bearing_sop#p01"
+      ],
+      "gold_chunk_groups": [],
+      "output_chunk_ids": [
+        "syn_motor_bearing_sop#p01"
+      ],
+      "causes_count": 2,
+      "steps_count": 4,
+      "parts_count": 0,
+      "part_codes": [],
+      "part_suggestion_drops": [],
+      "citations_count": 1
+    },
+    {
+      "id": "Q44",
+      "answerable": true,
+      "question": "轴承更换后试运行应如何观察？",
+      "status": "succeeded",
+      "evidence_label": "sufficient",
+      "error_code": null,
+      "skip_reason": null,
+      "empty_answer": false,
+      "has_answer_content": true,
+      "safe_refusal": false,
+      "gold_hit": true,
+      "displayed_violations": [],
+      "wall_ms": 6986,
+      "generation_attempts": 1,
+      "judge": {
+        "prompt_version": "judge-v3-2026-12-24",
+        "model": "qwen3.8-flash",
+        "fallback_model": null,
+        "fallback_used": false,
+        "used_model": "qwen3.8-flash",
+        "verdict": "sufficient",
+        "valid": true,
+        "validation_error": null,
+        "error_kind": null,
+        "latency_ms": 1832,
+        "prompt_tokens": 2415,
+        "completion_tokens": 164,
+        "attempts": [
+          {
+            "model": "qwen3.8-flash",
+            "status": "ok"
+          }
+        ]
+      },
+      "judge_verdict": "sufficient",
+      "judge_valid": true,
+      "judge_fallback_used": false,
+      "gold_chunk_ids": [
+        "syn_motor_bearing_sop#p02"
+      ],
+      "gold_chunk_groups": [],
+      "output_chunk_ids": [
+        "syn_vibration_noise_sop#p01",
+        "syn_motor_bearing_sop#p02",
+        "syn_parts_maintenance_sop#p02",
+        "syn_oil_leak_sop#p02"
+      ],
+      "causes_count": 3,
+      "steps_count": 8,
+      "parts_count": 0,
+      "part_codes": [],
+      "part_suggestion_drops": [],
+      "citations_count": 4
+    },
+    {
+      "id": "Q45",
+      "answerable": true,
+      "question": "外圈故障的症状和可能原因有哪些？",
+      "status": "succeeded",
+      "evidence_label": "sufficient",
+      "error_code": null,
+      "skip_reason": null,
+      "empty_answer": false,
+      "has_answer_content": true,
+      "safe_refusal": false,
+      "gold_hit": true,
+      "displayed_violations": [],
+      "wall_ms": 7273,
+      "generation_attempts": 1,
+      "judge": {
+        "prompt_version": "judge-v3-2026-12-24",
+        "model": "qwen3.8-flash",
+        "fallback_model": null,
+        "fallback_used": false,
+        "used_model": "qwen3.8-flash",
+        "verdict": "sufficient",
+        "valid": true,
+        "validation_error": null,
+        "error_kind": null,
+        "latency_ms": 1484,
+        "prompt_tokens": 1809,
+        "completion_tokens": 121,
+        "attempts": [
+          {
+            "model": "qwen3.8-flash",
+            "status": "ok"
+          }
+        ]
+      },
+      "judge_verdict": "sufficient",
+      "judge_valid": true,
+      "judge_fallback_used": false,
+      "gold_chunk_ids": [
+        "fault_diagnosis_guide#p2"
+      ],
+      "gold_chunk_groups": [],
+      "output_chunk_ids": [
+        "syn_vibration_noise_sop#p01",
+        "syn_motor_bearing_sop#p02",
+        "fault_diagnosis_guide#p2"
+      ],
+      "causes_count": 3,
+      "steps_count": 6,
+      "parts_count": 0,
+      "part_codes": [],
+      "part_suggestion_drops": [],
+      "citations_count": 3
+    },
+    {
+      "id": "Q46",
+      "answerable": true,
+      "question": "What is the characteristic frequency and symptom of an inner race fault?",
+      "status": "succeeded",
+      "evidence_label": "sufficient",
+      "error_code": null,
+      "skip_reason": null,
+      "empty_answer": false,
+      "has_answer_content": true,
+      "safe_refusal": false,
+      "gold_hit": true,
+      "displayed_violations": [],
+      "wall_ms": 6625,
+      "generation_attempts": 1,
+      "judge": {
+        "prompt_version": "judge-v3-2026-12-24",
+        "model": "qwen3.8-flash",
+        "fallback_model": null,
+        "fallback_used": false,
+        "used_model": "qwen3.8-flash",
+        "verdict": "sufficient",
+        "valid": true,
+        "validation_error": null,
+        "error_kind": null,
+        "latency_ms": 1436,
+        "prompt_tokens": 1563,
+        "completion_tokens": 101,
+        "attempts": [
+          {
+            "model": "qwen3.8-flash",
+            "status": "ok"
+          }
+        ]
+      },
+      "judge_verdict": "sufficient",
+      "judge_valid": true,
+      "judge_fallback_used": false,
+      "gold_chunk_ids": [
+        "fault_diagnosis_guide#p3"
+      ],
+      "gold_chunk_groups": [],
+      "output_chunk_ids": [
+        "technician_training_manual#p2",
+        "fault_diagnosis_guide#p3",
+        "syn_vibration_noise_sop#p01",
+        "syn_motor_bearing_sop#p02"
+      ],
+      "causes_count": 3,
+      "steps_count": 6,
+      "parts_count": 0,
+      "part_codes": [],
+      "part_suggestion_drops": [],
+      "citations_count": 4
+    },
+    {
+      "id": "Q47",
+      "answerable": true,
+      "question": "滚动体故障的特征频率范围和应立即采取的措施是什么？",
+      "status": "succeeded",
+      "evidence_label": "sufficient",
+      "error_code": null,
+      "skip_reason": null,
+      "empty_answer": false,
+      "has_answer_content": true,
+      "safe_refusal": false,
+      "gold_hit": true,
+      "displayed_violations": [],
+      "wall_ms": 7085,
+      "generation_attempts": 1,
+      "judge": {
+        "prompt_version": "judge-v3-2026-12-24",
+        "model": "qwen3.8-flash",
+        "fallback_model": null,
+        "fallback_used": false,
+        "used_model": "qwen3.8-flash",
+        "verdict": "sufficient",
+        "valid": true,
+        "validation_error": null,
+        "error_kind": null,
+        "latency_ms": 2204,
+        "prompt_tokens": 1867,
+        "completion_tokens": 147,
+        "attempts": [
+          {
+            "model": "qwen3.8-flash",
+            "status": "ok"
+          }
+        ]
+      },
+      "judge_verdict": "sufficient",
+      "judge_valid": true,
+      "judge_fallback_used": false,
+      "gold_chunk_ids": [
+        "fault_diagnosis_guide#p4"
+      ],
+      "gold_chunk_groups": [],
+      "output_chunk_ids": [
+        "syn_motor_bearing_sop#p02",
+        "syn_vibration_noise_sop#p01",
+        "syn_vibration_noise_sop#p03",
+        "fault_diagnosis_guide#p4"
+      ],
+      "causes_count": 2,
+      "steps_count": 8,
+      "parts_count": 0,
+      "part_codes": [],
+      "part_suggestion_drops": [],
+      "citations_count": 4
+    },
+    {
+      "id": "Q48",
+      "answerable": true,
+      "question": "滚动轴承由哪四个主要部件组成？",
+      "status": "succeeded",
+      "evidence_label": "sufficient",
+      "error_code": null,
+      "skip_reason": null,
+      "empty_answer": false,
+      "has_answer_content": true,
+      "safe_refusal": false,
+      "gold_hit": true,
+      "displayed_violations": [],
+      "wall_ms": 4151,
+      "generation_attempts": 1,
+      "judge": {
+        "prompt_version": "judge-v3-2026-12-24",
+        "model": "qwen3.8-flash",
+        "fallback_model": null,
+        "fallback_used": false,
+        "used_model": "qwen3.8-flash",
+        "verdict": "sufficient",
+        "valid": true,
+        "validation_error": null,
+        "error_kind": null,
+        "latency_ms": 1274,
+        "prompt_tokens": 1788,
+        "completion_tokens": 111,
+        "attempts": [
+          {
+            "model": "qwen3.8-flash",
+            "status": "ok"
+          }
+        ]
+      },
+      "judge_verdict": "sufficient",
+      "judge_valid": true,
+      "judge_fallback_used": false,
+      "gold_chunk_ids": [
+        "technician_training_manual#p2"
+      ],
+      "gold_chunk_groups": [],
+      "output_chunk_ids": [
+        "syn_vibration_noise_sop#p01",
+        "technician_training_manual#p2"
+      ],
+      "causes_count": 1,
+      "steps_count": 2,
+      "parts_count": 0,
+      "part_codes": [],
+      "part_suggestion_drops": [],
+      "citations_count": 2
+    },
+    {
+      "id": "Q49",
+      "answerable": true,
+      "question": "Which diagnostic techniques are listed for vibration analysis and temperature monitoring?",
+      "status": "succeeded",
+      "evidence_label": "sufficient",
+      "error_code": null,
+      "skip_reason": null,
+      "empty_answer": false,
+      "has_answer_content": true,
+      "safe_refusal": false,
+      "gold_hit": true,
+      "displayed_violations": [],
+      "wall_ms": 6366,
+      "generation_attempts": 1,
+      "judge": {
+        "prompt_version": "judge-v3-2026-12-24",
+        "model": "qwen3.8-flash",
+        "fallback_model": null,
+        "fallback_used": false,
+        "used_model": "qwen3.8-flash",
+        "verdict": "sufficient",
+        "valid": true,
+        "validation_error": null,
+        "error_kind": null,
+        "latency_ms": 1916,
+        "prompt_tokens": 1446,
+        "completion_tokens": 157,
+        "attempts": [
+          {
+            "model": "qwen3.8-flash",
+            "status": "ok"
+          }
+        ]
+      },
+      "judge_verdict": "sufficient",
+      "judge_valid": true,
+      "judge_fallback_used": false,
+      "gold_chunk_ids": [
+        "technician_training_manual#p3"
+      ],
+      "gold_chunk_groups": [],
+      "output_chunk_ids": [
+        "technician_training_manual#p3",
+        "syn_motor_bearing_sop#p02",
+        "syn_vibration_noise_sop#p03"
+      ],
+      "causes_count": 2,
+      "steps_count": 5,
+      "parts_count": 0,
+      "part_codes": [],
+      "part_suggestion_drops": [],
+      "citations_count": 3
+    },
+    {
+      "id": "Q50",
+      "answerable": true,
+      "question": "What does the BPFO formula typically range to as a multiple of RPM?",
+      "status": "succeeded",
+      "evidence_label": "sufficient",
+      "error_code": null,
+      "skip_reason": null,
+      "empty_answer": false,
+      "has_answer_content": true,
+      "safe_refusal": false,
+      "gold_hit": true,
+      "displayed_violations": [],
+      "wall_ms": 3753,
+      "generation_attempts": 1,
+      "judge": {
+        "prompt_version": "judge-v3-2026-12-24",
+        "model": "qwen3.8-flash",
+        "fallback_model": null,
+        "fallback_used": false,
+        "used_model": "qwen3.8-flash",
+        "verdict": "sufficient",
+        "valid": true,
+        "validation_error": null,
+        "error_kind": null,
+        "latency_ms": 1550,
+        "prompt_tokens": 1171,
+        "completion_tokens": 115,
+        "attempts": [
+          {
+            "model": "qwen3.8-flash",
+            "status": "ok"
+          }
+        ]
+      },
+      "judge_verdict": "sufficient",
+      "judge_valid": true,
+      "judge_fallback_used": false,
+      "gold_chunk_ids": [
+        "technician_training_manual#p2"
+      ],
+      "gold_chunk_groups": [],
+      "output_chunk_ids": [
+        "technician_training_manual#p2",
+        "fault_diagnosis_guide#p2"
+      ],
+      "causes_count": 1,
+      "steps_count": 2,
+      "parts_count": 0,
+      "part_codes": [],
+      "part_suggestion_drops": [],
+      "citations_count": 2
+    }
+  ],
+  "eval_file": "agent\\evals\\in_index_50.jsonl",
+  "eval_sha256": "4b615b1f066ed9bb381412013b115cbdfeac13e777cfe629f27dadb112e365a4",
+  "parts_file": "agent\\evals\\fixed_parts_catalog.json",
+  "parts_sha256": "b29700362cb48a7b2df3ba942848d06a6f507a9de39d95d290b124bbfd912c48",
+  "parts_catalog": [
+    {
+      "part_code": "SP-OIL-001",
+      "name": "空压机油",
+      "available_quantity": 0
+    },
+    {
+      "part_code": "SP-FILTER-001",
+      "name": "空气滤芯",
+      "available_quantity": 0
+    }
+  ],
+  "generation_extra_body": {
+    "enable_thinking": false
+  },
+  "raw_file": "agent\\data\\in_index_50_parts_runtime_20261225_results.jsonl",
+  "budget_limit": 120,
+  "budget_used": 100,
+  "budget_by_label": {
+    "judge_primary": {
+      "calls": 50,
+      "prompt_tokens": 105400,
+      "completion_tokens": 6036
+    },
+    "generation": {
+      "calls": 50,
+      "prompt_tokens": 112856,
+      "completion_tokens": 25923
+    }
+  }
+}
