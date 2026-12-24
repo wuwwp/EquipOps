@@ -80,10 +80,17 @@ def build_settings(arm: str, base: Settings) -> Settings:
     raise SystemExit(f"unknown arm: {arm}")
 
 
-def make_service(settings: Settings, arm: str, api_base: str, api_key: str, budget_limit: int) -> tuple[AgentService, CallBudget]:
+def make_service(
+    settings: Settings,
+    arm: str,
+    api_base: str,
+    api_key: str,
+    budget_limit: int,
+    generation_extra_body: dict[str, Any] | None = None,
+) -> tuple[AgentService, CallBudget]:
     budget = CallBudget(budget_limit)
     gen_client = BudgetedModelClient(
-        LangChainModelClient(api_base, api_key, STRONG_MODEL), "generation", budget
+        LangChainModelClient(api_base, api_key, STRONG_MODEL, extra_body=generation_extra_body), "generation", budget
     )
     judge_client = None
     fallback_client = None
@@ -289,8 +296,18 @@ def main() -> None:
     parser.add_argument("--ids", default="")
     parser.add_argument("--resume", action="store_true")
     parser.add_argument("--budget", type=int, default=12)
+    parser.add_argument("--gen-extra-body-json", default="", help="optional JSON object passed as generation extra_body, e.g. enable_thinking=false")
     parser.add_argument("--dry-run", action="store_true")
     args = parser.parse_args()
+
+    generation_extra_body = None
+    if args.gen_extra_body_json:
+        try:
+            generation_extra_body = json.loads(args.gen_extra_body_json)
+        except json.JSONDecodeError as exc:
+            raise SystemExit(f"invalid --gen-extra-body-json: {exc}") from exc
+        if not isinstance(generation_extra_body, dict):
+            raise SystemExit("--gen-extra-body-json must be a JSON object")
 
     raw_path = args.raw or (AGENT_ROOT / "data" / f"locked_ab_{args.arm}_results.jsonl")
     out_path = args.out or (AGENT_ROOT / "data" / f"locked_ab_{args.arm}_report.json")
@@ -328,7 +345,9 @@ def main() -> None:
     done_ids = {rec["id"] for rec in existing}
     records = list(existing)
 
-    service, budget = make_service(settings, args.arm, api_base, api_key, args.budget)
+    service, budget = make_service(
+        settings, args.arm, api_base, api_key, args.budget, generation_extra_body=generation_extra_body
+    )
     pending = [row for row in rows if row["id"] not in done_ids]
     print(json.dumps({
         "arm": args.arm,
@@ -336,6 +355,7 @@ def main() -> None:
         "judge_model": settings.llm_judge_model,
         "judge_fallback_model": settings.llm_judge_fallback_model,
         "judge_enable_thinking": settings.llm_judge_enable_thinking,
+        "generation_extra_body": generation_extra_body,
         "budget_limit": args.budget,
         "existing": len(existing),
         "pending": [row["id"] for row in pending],
@@ -377,6 +397,7 @@ def main() -> None:
     report = summarize(records, rows_by_id, args.arm, settings)
     report["eval_file"] = str(args.eval)
     report["eval_sha256"] = sha256_file(args.eval)
+    report["generation_extra_body"] = generation_extra_body
     report["raw_file"] = str(raw_path)
     report["budget_limit"] = args.budget
     report["budget_used"] = budget.total_calls

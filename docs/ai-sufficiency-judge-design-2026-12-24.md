@@ -344,3 +344,15 @@
   - token：prompt 3,918（生成 2,039 + 裁判 1,879），completion 2,453（生成 2,345 + 裁判 108）。
 - 结论：把生成超时从 30s 放宽到 45s 后 `LOCK-A02` 可成功并命中金标，说明此前失分确属生成端预算不足；但端到端 74.1s 仍过慢，且依赖第二次生成尝试，45s 只是兜底而非性能治理完成。锁闭集可答金标在 45s 配置下达到 5/5（其余 9 题未以 45s 重跑但此前均已成功）。
 - 证据文件：`agent/data/locked_a02_timeout45_results.jsonl`、`agent/data/locked_a02_timeout45_report.json`。
+
+## 26. 生成端关闭 thinking 诊断（LOCK-A02，2026-12-24）
+
+- 目的：定位 `LOCK-A02` 生成端 69s / 2,345 completion tokens 的原因，验证生成端关闭 thinking 是否可缩短延迟。
+- 评测脚本新增 `--gen-extra-body-json`，仅透传给评测用生成客户端，未改运行时配置。命令：`LLM_GENERATION_TIMEOUT_SECONDS=30 python agent/scripts/eval_locked_ab.py --arm strong_with_judge --eval agent/evals/locked_10.jsonl --ids LOCK-A02 --budget 5 --gen-extra-body-json '{"enable_thinking": false}' --raw agent/data/locked_a02_gen_nonthinking_results.jsonl --out agent/data/locked_a02_gen_nonthinking_report.json`。
+- 结果（1 题，2 次调用：裁判 1 + 生成 1；与 §25 的 `prompt_hash` 均为 `dcfce01916553fb3fc2cc58fa07e3a1af1c8c43cdcea6601a624ec35c6256342`，输入提示一致）：
+  - `status=succeeded`、`evidence_label=sufficient`、`gold_hit=true`、`displayed_violations=[]`；生成 1 次尝试成功。
+  - 总耗时 **11.435s**（§25 为 74.099s）：裁判 `5.271s`、生成 `model_call=6.141s`（§25 为 69.018s、2 次尝试）。
+  - 生成 usage：prompt 2,003 / completion **703**（§25 生成为 prompt 2,039 / completion 2,345）；总 completion 811（含裁判 108），§25 为 2,453。
+  - 输出更短：causes 4 / steps 7 / citations 2（§25 为 5 / 10 / 4），但金标仍命中、裁判仍为 `sufficient`。
+- 结论：同一 prompt 下生成端默认模式 completion 2,345 tokens、耗时 69s，关闭 thinking 后 completion 703 tokens、6.1s 单次成功，证明 `LOCK-A02` 慢主要在生成端默认思考/长输出，而非裁判或检索。代价是输出条目减少；目前只有单题证据，不能认定质量与默认模式等价。本次仅做评测诊断，尚未修改 runtime 的生成 thinking 开关。
+- 证据文件：`agent/data/locked_a02_gen_nonthinking_results.jsonl`、`agent/data/locked_a02_gen_nonthinking_report.json`。
