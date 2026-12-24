@@ -17,7 +17,7 @@
 
 ## 2. 当前未完成项
 
-- **语义拒答**：已调研检索相似度阈值、生成前充分性判断（`sufficient/partial/insufficient/conflict`）、生成后原子声明 groundedness 核验等方向，尚未形成设计文档、未改代码、未新增模型调用；下一步需先定方案并设计独立校准集与误拒率指标。
+- **语义拒答**：已完成检索阈值离线扫描（[ai-retrieval-threshold-sweep-2026-12-24.md](ai-retrieval-threshold-sweep-2026-12-24.md)）：留出不可答与可答题 top-1 分数重叠，单一阈值不足以独立承担拒答；生成前充分性判断（`sufficient/partial/insufficient/conflict`）与生成后 groundedness 核验尚未设计/实现，未改代码、未新增模型调用；下一步补独立校准集并设计充分性裁判小样本。
 - **VM 复验**：`agent` 镜像尚未重建包含危险词同分句否定修复、空壳归一化及 JSON Object/Pydantic 修复的版本。
 - **评测补全**：20 条人工语义对齐未执行；部分真实 VM 注入场景未逐条执行。
 - **暂缓项**：向量库、embedding、RRF、Cross-Encoder、`agent_review` 复核队列暂缓。
