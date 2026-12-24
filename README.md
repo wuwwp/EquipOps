@@ -4,7 +4,7 @@
 
 ## 当前状态（2026-12-24）
 
-- **第一阶段后端核心闭环已完成并验收**（#01~#25）：Java 21 / Spring Boot 4.2.1 / MySQL 8.4 / Flyway，V1～V9 共 26 张表（24 张核心表 + V7 `work_order_pause_part` + V8 `alarm_episode`；V9 仅新增遥测复合索引），OpenAPI 41 个 operation（19 个 JSON 请求体路由不变），四角色权限与工单投影、审计查询、严格请求与幂等执行器、哈希/契约校验。
+- **第一阶段后端核心闭环已完成并验收**（#01~#25）：Java 21 / Spring Boot 4.2.1 / MySQL 8.4 / Flyway，迁移 V1～V11 共 27 张表（V1 24 张核心表 + V7 `work_order_pause_part` + V8 `alarm_episode` + V10 `agent_run`；V9 仅新增遥测复合索引，V11 为 `agent_run` 增加 `sufficiency_judge` 列），OpenAPI 43 个 operation（20 个 JSON 请求体路由：19 POST + 1 PUT），四角色权限与工单投影、审计查询、严格请求与幂等执行器、哈希/契约校验。
 - **第一阶段前端 F0–F5 已完成并补充 F6 实时大屏**：Vue 3 + TypeScript + Vite + Element Plus/Vant + ECharts，覆盖电脑端（维修主管/备件员）与手机 H5（操作工/维修工）；大屏已接入实时遥测曲线、连接状态、设备告警流与工单联动。
 - **第二阶段当前步骤三项业务修正已完成**：
   1. 取消工单不再自动退库：只释放剩余预占，已发未退备件转为待退库任务（`GET /api/spare-parts/return-tasks`），由备件员退库核销；
@@ -14,9 +14,9 @@
   - Python 模拟空压机（`simulator/equipops_simulator.py`，零第三方依赖）通过 MQTT QoS1 周期上报遥测 → 后端 `MqttTelemetrySubscriber` 订阅、严格校验、幂等去重与整事务处理；
   - 阈值触发（温度高/压力低/振动异常）复用告警周期聚合与建单，滞回恢复写 recovery 事件且不自动关单、无活跃周期不写 orphan 事件；
   - `GET /api/telemetry/latest`、`GET /api/equipment/{id}/telemetry` 与 `WS /ws/telemetry?token=<JWT>` 提供快照/遥测/告警帧；前端大屏实时展示参数、ECharts 曲线、告警流，断线保留最后帧并明确提示，模拟数据统一标注“模拟设备遥测（MQTT）”。
-- **第三阶段只读 AI 辅助诊断 MVP 已实现（2026-12-23，按 [ai-assistant.md](docs/ai-assistant.md)）**：`agent/`（SQLite FTS5 本地检索 + FastAPI `/advise` + LangChain 模型客户端 + 11 文档/23 父块/67 子块/23 allowlist，in-index Recall@5 0.96、holdout 对照 1.0）、MySQL `V10__agent_run.sql`（共 27 张表）与 Java 编排/脱敏/allowlist 二次校验/90s 端到端预算/快照一致性/幂等持久化、前端 `AgentAdviceCard.vue` 只读卡片、Compose `rag-index` 与 `agent` 服务。模型默认 `qwen-flash`，Key 仅从环境变量/不提交 `.env` 读取；`review_required` 仅页面提示，不实现 `agent_review` 复核队列/通知/重开。**2026-12-24 已接入生成前充分性裁判**：主 `qwen3.8-flash`，仅调用异常（timeout/connection/429/5xx）降级一次到 `qwen3.7-flash`；校验失败 `JUDGE_INVALID` fail-closed；Python 32 单测与 Java `AgentOutputValidatorTest` 通过；尚未做真实模型运行时复验、VM 镜像重建与锁闭集评测（见 [裁判设计](docs/ai-sufficiency-judge-design-2026-12-24.md) §18）。
-- **验证基线**：第一阶段/第二阶段历史基线保持；第三阶段 Python unittest 32 项（2026-12-24）与 Java `AgentOutputValidatorTest` 通过；Java 全量 422 项为 2026-12-24 历史基线（新增 `JUDGE_INVALID` 单测尚未在 VM 全量重跑）；真实模型 50+20 题基线报告见 [ai-generation-eval-2026-12-23.md](docs/ai-generation-eval-2026-12-23.md)（索引内金标引用命中 47/50、TSR 40/50、留出不可答严格拒答 0/10）；P0 生成质量门禁未通过、已保留空壳归一化并恢复基线 Prompt，见 [P0 修订记录](docs/ai-p0-revision-2026-12-23.md)。详见 [测试设计](docs/testing.md) 与 [AI 实施设计](docs/ai-assistant.md)。
-- **Docker Compose 一键演示栈已落地并验证（2026-12-23）**：`bash scripts/compose-up.sh` 首次自动生成 `.env` 并完成构建、启动、Flyway V10、幂等种子与等待健康；第三阶段已追加 `rag-index`（一次性建索引写 `equipops-rag-data` 命名卷）与 `agent`（FastAPI，仅内网），Nginx 为 `/api/work-orders/{id}/advice` 单独配置 130s 读超时；仅发布宿主 `${HTTP_PORT:-80}`，其余服务内网可达。详见 [部署设计](docs/deployment.md)。
+- **第三阶段只读 AI 辅助诊断 MVP 已实现并验收（截至 2026-12-24，按 [ai-assistant.md](docs/ai-assistant.md)）**：`agent/`（SQLite FTS5 本地检索 + FastAPI `/advise` + LangChain 模型客户端 + 11 文档/23 父块/67 子块/23 allowlist，in-index Recall@5 0.96、holdout 对照 1.0）、MySQL `V10__agent_run.sql` + `V11__agent_run_sufficiency_judge.sql`（共 27 张表）与 Java 编排/脱敏/allowlist 二次校验/90s 端到端预算/快照一致性/幂等持久化、前端 `AgentAdviceCard.vue` 只读卡片、Compose `rag-index` 与 `agent` 服务。VM 生成模型为 `qwen-flash`（`LLM_MODEL` 无代码默认值），Key 仅从环境变量/不提交 `.env` 读取；`review_required` 仅页面提示，不实现 `agent_review` 复核队列/通知/重开。**生成前充分性裁判已接入并完成 VM 复验**：主 `qwen3.8-flash`、仅调用异常（timeout/connection/429/5xx）降级一次 `qwen3.7-flash`，校验失败 `JUDGE_INVALID` fail-closed，生成/裁判关闭 thinking 并采用独立超时（VM 45s/30s）。最终 v3 70 题评测：可答金标 **60/60**、留出不可答干净拒答 **10/10**、0 `JUDGE_INVALID`/0 降级、130 次调用、P50 5.384s/P95 8.431s；20 条人工语义对齐已完成（严格一致 12/20、可用口径 18/20，残留 Q05/H11 两条解释性扩展），见 [裁判设计](docs/ai-sufficiency-judge-design-2026-12-24.md) §33–§37 与 [语义对齐报告](docs/ai-semantic-alignment-2026-12-24.md)。
+- **验证基线（2026-12-24）**：Python unittest **44 项**通过；前端 Vitest 5 文件 **27 项**通过；后端本机全量 **434 tests / 0 failures / 0 errors / 84 skipped**（无 Docker 的 MySQL 用例跳过），VM 历史真实 MySQL 8.4 严格全量 **422/0/0/0** 及后续真实运行/故障注入复验（run #18/#22/#23 等）通过；`contract-check`（43 operations / 21 idempotent writes / 4 role projections / 27 error codes）与 `context-check` 通过。2026-12-23 `qwen-flash` 70 题基线（索引内金标 47/50、TSR 40/50、留出严格拒答 0/10）保留为历史对照，见 [ai-generation-eval-2026-12-23.md](docs/ai-generation-eval-2026-12-23.md)；当前结果见 [裁判设计](docs/ai-sufficiency-judge-design-2026-12-24.md) §35。详见 [测试设计](docs/testing.md) 与 [AI 实施设计](docs/ai-assistant.md)。
+- **Docker Compose 一键演示栈已落地并验证**：`compose.yaml` 定义 8 个服务（6 个常驻：`mysql`/`mosquitto`/`backend`/`agent`/`frontend`/`simulator`；2 个一次性：`seed`/`rag-index`，退出码 0）；`bash scripts/compose-up.sh` 首次自动生成 `.env` 并完成构建、启动、Flyway V11、幂等种子、索引构建与等待健康。Nginx 为 `/api/work-orders/{id}/advice` 单独配置 130s 读超时；仅发布宿主 `${HTTP_PORT:-80}`，其余服务内网可达。VM 实际以 `-p equipops-ai` 部署于 `/home/wwp/equipops-ai`、`HTTP_PORT=18080`。详见 [部署设计](docs/deployment.md)。
 - **后续仍保留**：报表/通知/SLA 计算、附件/转单/更正、`agent_review` 主管复核队列与重开、真实 PLC/SCADA（OPC UA、Modbus TCP）接入；演示栈的 HTTPS/WSS、MQTT 认证与 TLS、镜像 digest 固定属于后续加固项。
 
 ## 项目简介
@@ -64,7 +64,7 @@ flowchart LR
 | 工业接入与实时 | Eclipse Paho MQTT v3 1.2.5（QoS1 订阅、手动 ack）、Spring WebSocket、Mosquitto 2（演示）、Python 3 标准库模拟器（零第三方依赖） |
 | 前端 | Vue 3.5.47、Vite 7.3.8、TypeScript、Element Plus 2.14.10（电脑端）、Vant 4.10.2（H5）、ECharts 6.1.0、Axios 1.22.0 |
 | AI 助手（第三阶段） | Java 21 编排（JDK `HttpClient`、MySQL `agent_run`、幂等/脱敏/二次 allowlist 校验）；Python 3.12、FastAPI、Uvicorn、Pydantic、LangChain 1.7（`ChatOpenAI` 调 `qwen-flash`；生成前充分性裁判主 `qwen3.8-flash`、调用异常降级 `qwen3.7-flash`）、httpx、pypdf、SQLite FTS5 / BM25、版本化词典 `zh-domain-v2`；Vue 3 `AgentAdviceCard.vue` 只读卡片；MVP 不建向量库/rerank |
-| 部署（演示栈已落地） | Docker Compose、Nginx 1.27（同源静态 + `/api` / `/ws` 反向代理、安全头、无查询串访问日志）、MySQL 8.4、Mosquitto 2、Python 模拟器容器、`rag-index` 与内网 `agent` 容器；六容器运行态内存合计约 800 MiB（`agent` 90.19 MiB）；HTTPS、镜像 digest 固定为后续加固 |
+| 部署（演示栈已落地） | Docker Compose（8 服务：6 常驻 + 2 一次性）、Nginx 1.27（同源静态 + `/api` / `/ws` 反向代理、安全头、无查询串访问日志）、MySQL 8.4、Mosquitto 2、Python 模拟器容器、`rag-index` 与内网 `agent` 容器；验收时六常驻容器内存合计约 800 MiB（`agent` 90.19 MiB）；HTTPS、镜像 digest 固定为后续加固 |
 
 > 设计基线中的目标版本与放行门以 [docs/design.md](docs/design.md) §7、§9 为准。
 
@@ -75,7 +75,7 @@ equipops/
 ├─ README.md
 ├─ AGENTS.md       # 开发约定、环境与文档路由
 ├─ LICENSE / NOTICE / .env.example / .gitignore
-├─ compose.yaml    # Docker Compose 一键演示栈（Nginx/后端/MySQL/Mosquitto/模拟器/seed）
+├─ compose.yaml    # Docker Compose 一键演示栈（Nginx/后端/MySQL/Mosquitto/模拟器/seed/rag-index/agent）
 ├─ backend/        # Java 后端（Spring Boot，含 Dockerfile）
 ├─ frontend/       # Vue 3 电脑端 + H5（含 Dockerfile 与 nginx.conf）
 ├─ openapi/        # OpenAPI 3.1 机器契约
@@ -99,8 +99,13 @@ equipops/
 - [角色权限矩阵](docs/permissions.md)
 - [SLA、通知与报表口径（后置）](docs/operations-rules.md)
 - [测试设计](docs/testing.md)
-- [真实模型生成与引用评测报告（第三阶段）](docs/ai-generation-eval-2026-12-23.md)
-- [AI P0 生成质量修订记录（第三阶段）](docs/ai-p0-revision-2026-12-23.md)
+- [真实模型生成与引用评测报告（2026-12-23 基线）](docs/ai-generation-eval-2026-12-23.md)
+- [AI P0 生成质量修订记录（2026-12-23 基线）](docs/ai-p0-revision-2026-12-23.md)
+- [AI 结构化输出与格式修复方案（2026-12-24）](docs/ai-structured-output-2026-12-24.md)
+- [AI 生成前充分性裁判设计与实施（2026-12-24）](docs/ai-sufficiency-judge-design-2026-12-24.md)
+- [AI 检索阈值离线扫描（2026-12-24）](docs/ai-retrieval-threshold-sweep-2026-12-24.md)
+- [AI 20 条人工语义对齐报告（2026-12-24）](docs/ai-semantic-alignment-2026-12-24.md)
+- [AI P0 问题与修复总账（2026-12-24）](docs/ai-p0-issues-register.md)
 - [数据与许可](docs/data-license.md)
 - 冻结决策与规范化：[第一阶段冻结决策](docs/contracts/phase1-decisions.md)、[规范化与哈希](docs/contracts/canonicalization.md)
 - 历史归档：[编码前审计](docs/archive/pre-coding-audit.md)、[架构研究](docs/archive/research/core-architecture.md)、[技术栈核对记录](docs/archive/research/tech-stack-verification.md)
@@ -117,9 +122,9 @@ equipops/
 
 ## 路线图
 
-1. **已完成**：设计基线与编码前放行门；第一阶段 Java 后端核心闭环（#01~#25）；第一阶段前端 F0–F5 与真实后端 E2E；第二阶段当前步骤三项业务修正（V7/V8）；第二阶段工业数据接入与实时推送（V9：MQTT 模拟器、阈值告警/聚合/恢复、WebSocket 与实时大屏）；Docker Compose 一键演示栈（Nginx、MySQL 8.4、Mosquitto、后端、模拟器、幂等 seed）。
-2. **第二阶段后续**：报表/通知/SLA 计算、真实 PLC/SCADA（OPC UA、Modbus TCP）扩展。
-3. **第三阶段**：Python AI 只读诊断助手（本地 FTS 检索、带引用建议、评测脚本）。
+1. **已完成**：设计基线与编码前放行门；第一阶段 Java 后端核心闭环（#01~#25）；第一阶段前端 F0–F5 与真实后端 E2E；第二阶段当前步骤三项业务修正（V7/V8）；第二阶段工业数据接入与实时推送（V9：MQTT 模拟器、阈值告警/聚合/恢复、WebSocket 与实时大屏）；第三阶段只读 AI 辅助诊断（V10/V11：SQLite FTS5 检索、生成前充分性裁判、只读卡片、v3 70 题评测与 20 条人工语义对齐）；Docker Compose 一键演示栈（8 服务）。
+2. **第二阶段后续**：报表/通知/SLA 计算、附件/转单/更正、真实 PLC/SCADA（OPC UA、Modbus TCP）扩展。
+3. **第三阶段后续**：`agent_review` 主管复核队列/重开/通知；评测请求补备件清单后再验证 `part_suggestions`（当前 70 题 `part_suggestions` 均为 0）；如继续提升引用逐条严格支持度，可另建未参与设计的留出题集或强化引用约束。
 4. **持续**：HTTPS/WSS、MQTT 认证与 TLS、镜像 digest 固定、监控与负载/内存检查。
 
 ## 许可

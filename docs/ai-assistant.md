@@ -1,6 +1,6 @@
 # EquipOps AI 辅助诊断实施设计（第三阶段 MVP）
 
-> 状态：**修订稿（2026-12-23，第二轮复审修订）**；小范围收口并同步契约后冻结 M0。
+> 状态：**MVP 已实施并验收；设计基线修订记录（2026-12-23，第二轮复审修订），实现状态更新至 2026-12-24（含生成前充分性裁判）**。
 > 定位：在现有工单详情内增加只读、带引用、可降级的“AI 辅助诊断”；不改变工单、库存、安全许可和设备的任何状态。
 > 上游依据：[设计基线](design.md) §5/§10、[API 契约](api.md) §4.5/§5/§1.2、[数据与许可](data-license.md)、[测试设计](testing.md) §7/§8、[领域数据模型](domain-model.md) §2.7。
 > 范围原则：v14 全量设计中与本次演示无关的复核状态机、通知升级和版权粘贴启发式不进入 MVP；裁剪与差异见 §0、§11。
@@ -10,10 +10,10 @@
 ### 0.1 项目现状
 
 - **业务**：面向制造企业的设备智能运维与故障管理平台；一期只做空压机（10–20 台）、3 个车间、4 个角色（操作工、维修工、维修主管、备件员）。工单状态为 `pending_dispatch → assigned → accepted → in_progress → pending_acceptance → pending_close → completed`，另有 `paused/returned/cancelled`。
-- **已落地并验收**：工单状态机与四角色权限、安全许可闸门（A/B/C 类、版本与放行）、备件预占/发料/退库、幂等/并发/审计；Flyway V1–V9 共 26 张表；MQTT 模拟空压机 → 后端阈值告警/周期恢复 → WebSocket 大屏；Docker Compose 6 服务一键启动。后端 413 个自动化测试通过，前端 Vitest 27 通过，真实链路与容器化 E2E 3/3 通过。
-- **现有技术边界**：Java 21 / Spring Boot 4.2.1 + MySQL 8.4 是业务权威；Vue 3 + TypeScript 前端；Python 3.12 模拟器；目标部署为 2C4G。第三阶段已落地 Python 3.12 + FastAPI + LangChain（`ChatOpenAI` 调 `qwen-flash`）+ SQLite FTS5/BM25 的独立 `agent` 容器（`mem_limit=256m`，实测 90.19 MiB）与一次性 `rag-index` 任务，六容器合计约 800 MiB；只读业务数据。
-- **现有 AI 基线（v14 已冻结的方向）**：只在“维修中”出现；Java 组装只读上下文，Python 不直连业务库、无写接口；`POST /api/work-orders/{id}/advice`（维修工本人、幂等）、`GET /api/agent-runs/{id}`、Python 内网 `POST /advise` + `X-Internal-Token`；SQLite FTS5/BM25；`confirmed + external_ok` 才可进模型，Python 前置 allowlist 门禁 + Java 二次校验；`local_excerpts`（可含 `local_only`）与 `citations` 两区展示；危险操作词过滤；50 条索引内 RAG 题引用正确率 ≥90%。
-- **已有资料与现状**：AWS MIT-0 样例 12 份已登记 `docs/licenses/manifest.jsonl`，但其中含 `tron_*` 车辆维修/零件资料，**许可合法不等于适用于空压机**；原始 PDF 位于仓库外。自编空压机 SOP/故障案例、特种设备安全法条文当前仍为 `review_required`（补 manifest 后才能转为 `external_ok`）。鑫磊等版权手册只能 `local_only`。默认种子只有主数据，没有已完成历史工单。
+- **已落地并验收（2026-12-24 更新）**：工单状态机与四角色权限、安全许可闸门（A/B/C 类、版本与放行）、备件预占/发料/退库、幂等/并发/审计；Flyway V1–V11 共 27 张表（V10 `agent_run`，V11 增加 `sufficiency_judge` 列）；MQTT 模拟空压机 → 后端阈值告警/周期恢复 → WebSocket 大屏；Docker Compose 8 服务（6 常驻 + 一次性 `seed`/`rag-index`）一键启动。Python unittest 44 项通过、前端 Vitest 27 项通过、后端本机全量 434 tests / 0 failures / 0 errors / 84 skipped（无 Docker 的 MySQL 用例跳过）；真实链路与容器化 E2E 3/3 通过。后端 413 为第二阶段历史基线，当前见 `docs/testing.md`。
+- **现有技术边界**：Java 21 / Spring Boot 4.2.1 + MySQL 8.4 是业务权威；Vue 3 + TypeScript 前端；Python 3.12 模拟器；目标部署为 2C4G。第三阶段已落地 Python 3.12 + FastAPI + LangChain（`ChatOpenAI` 调 `qwen-flash`，VM 生成模型；`LLM_MODEL` 无代码默认值）+ SQLite FTS5/BM25 的独立 `agent` 容器（`mem_limit=256m`，验收实测 90.19 MiB）与一次性 `rag-index` 任务；已接入生成前充分性裁判（主 `qwen3.8-flash`、调用异常降级一次 `qwen3.7-flash`；校验失败 `JUDGE_INVALID` fail-closed；生成/裁判独立超时 VM 45s/30s、thinking 关闭）；六常驻容器加两个一次性任务，验收实测六常驻合计约 800 MiB；只读业务数据。
+- **现有 AI 基线（v14 已冻结的方向）**：只在“维修中”出现；Java 组装只读上下文，Python 不直连业务库、无写接口；`POST /api/work-orders/{id}/advice`（维修工本人、幂等）、`GET /api/agent-runs/{id}`、Python 内网 `POST /advise` + `X-Internal-Token`；SQLite FTS5/BM25；`confirmed + external_ok` 才可进模型，Python 前置 allowlist 门禁 + Java 二次校验；`local_excerpts`（可含 `local_only`）与 `citations` 两区展示；危险操作词过滤；最终 v3 70 题可答金标 60/60、留出不可答干净拒答 10/10、0 `JUDGE_INVALID`/0 降级、P50 5.384s/P95 8.431s（[裁判设计](ai-sufficiency-judge-design-2026-12-24.md) §33–§35）；20 条人工语义对齐严格一致 12/20、可用口径 18/20（[报告](ai-semantic-alignment-2026-12-24.md)）。
+- **已有资料与现状（2026-12-24）**：许可 manifest 共 21 条；当前入索引语料 11 篇文档（9 篇 indexed + 2 篇 holdout 不建索引）、23 父块、67 子块、23 条 allowlist（9 个 doc_id）。2 份适用 AWS MIT-0 资料已复制到 `agent/corpus/external/aws/`，7 份自编 SOP 以自有资料登记并 `confirmed + external_ok` 入索引，2 份自编 holdout SOP 不建索引；未确认许可/不适用资料未纳入，鑫磊等版权手册只可 `local_only`。详见 [data-license.md](data-license.md)。默认种子只有主数据，没有已完成历史工单。
 - **两轮评审结论**：第一轮结论为“技术路线通过，修改后再冻结”；第二轮复审确认大部分设计缺口已关闭，剩 1 项 P0（原始告警码外发边界）与若干 P1 边界需收口，修订后可冻结 M0/M1 并开始实施，不需要再扩大技术范围。两轮均未声称模型质量、真实浏览器/代理或 2C4G 性能已达标。
 
 ### 0.2 评审结论与冻结范围

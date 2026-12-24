@@ -1,6 +1,6 @@
 # 工业数据接入与实时推送（第二阶段）
 
-> 状态：已实施并通过本地 / VM 真实 MySQL 与 Mosquitto 真实链路验证（2026-12-23）；实施记录见文末。
+> 状态：已实施并通过本地 / VM 真实 MySQL 与 Mosquitto 真实链路验证（2026-12-23）；实施记录见文末（文中 41 operations / 413 tests 等为第二阶段历史快照；当前机器契约为 43 operations / 20 个 JSON 请求体路由，迁移 V1–V11 共 27 张表，当前测试基线见 [testing.md](testing.md) 与 [README](../README.md)）。
 > 范围：模拟空压机 MQTT 遥测、后端阈值判定与告警联动、WebSocket 实时推送、前端实时监控大屏。真实 PLC/SCADA、OPC UA、Modbus TCP 不在本阶段，所有模拟数据在接口与界面明确标注为“模拟遥测”。
 
 ## 1. 整体链路

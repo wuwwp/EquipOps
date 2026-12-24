@@ -1,6 +1,6 @@
 # EquipOps AI P0 生成质量修订记录（2026-12-23）
 
-> 状态：语义门禁未通过（暂停扩量）。2026-12-24 已修复 Java/Python 危险词否定判断不一致并补测试；候选 Prompt A 批 10 题实测失败（5/10 `MODEL_UNPARSEABLE`）并已回退基线；启用 JSON Object + Pydantic + 最多 1 次格式修复后，A 批 10 题 10/10 succeeded、0 `INVALID_ITEM`，但语义拒答仍未通过（留出不可答严格拒答 0/5、误答 5/5），已停止扩量。基线报告见 [ai-generation-eval-2026-12-23.md](ai-generation-eval-2026-12-23.md)（70 题：索引内金标引用命中 47/50、TSR 40/50、引用精确率 28.0%，留出不可答严格 `no_evidence` 拒答 0/10）；集中台账见 [ai-p0-issues-register.md](ai-p0-issues-register.md)。
+> 状态（历史基线记录）：语义门禁未通过（暂停扩量）。2026-12-24 已修复 Java/Python 危险词否定判断不一致并补测试；候选 Prompt A 批 10 题实测失败（5/10 `MODEL_UNPARSEABLE`）并已回退基线；启用 JSON Object + Pydantic + 最多 1 次格式修复后，A 批 10 题 10/10 succeeded、0 `INVALID_ITEM`，但该基线实验语义拒答仍未通过（留出不可答严格拒答 0/5、误答 5/5），已停止扩量。**后续（2026-12-24）已通过生成前充分性裁判 + 强模型完成改进：v3 70 题可答金标 60/60、留出不可答干净拒答 10/10，见 [ai-sufficiency-judge-design-2026-12-24.md](ai-sufficiency-judge-design-2026-12-24.md) §33–§35 与 [ai-p0-issues-register.md](ai-p0-issues-register.md)。** 基线报告见 [ai-generation-eval-2026-12-23.md](ai-generation-eval-2026-12-23.md)（70 题：索引内金标引用命中 47/50、TSR 40/50、引用精确率 28.0%，留出不可答严格 `no_evidence` 拒答 0/10）；集中台账见 [ai-p0-issues-register.md](ai-p0-issues-register.md)。
 
 ## 1. 基线问题
 
@@ -51,7 +51,7 @@
 
 ## 5. 当前生效 Prompt 与状态（2026-12-24）
 
-- **状态**：工作区 Prompt 保持基线；代码保留后校验空壳归一化、`eval_generation.py --ids` 子集评测以及 JSON Object + Pydantic 严格结构校验与最多 1 次格式修复重问。VM `agent` 镜像尚未重建包含危险词同分句否定修复、后校验改动和结构化输出改动的版本。
+- **状态**：工作区 Prompt 保持基线；代码保留后校验空壳归一化、`eval_generation.py --ids` 子集评测以及 JSON Object + Pydantic 严格结构校验与最多 1 次格式修复重问。截至 2026-12-23 基线实验结束时 VM `agent` 镜像尚未重建包含危险词同分句否定修复、后校验改动和结构化输出改动的版本；**2026-12-24 后续已重建 VM 镜像并接入生成前充分性裁判，最终 v3 结果见 [ai-sufficiency-judge-design-2026-12-24.md](ai-sufficiency-judge-design-2026-12-24.md) §33–§37。**
 - **组装顺序**：`SYSTEM_PROMPT + "\n" + PLAYBOOKS[fault_type_code]`，再拼 User Prompt：`【业务上下文】\n{已脱敏 JSON}\n\n【可引用资料】\n[C1] 《标题》 第页 | 章节\n父块正文\n\n请严格按系统提示的 JSON 结构输出。`
 - **模型参数**：`qwen-flash`、`temperature=0`、`LLM_TIMEOUT_SECONDS=30`、`LLM_MAX_CONCURRENCY=2`；`PLAYBOOKS` 见 [service.py](../agent/app/service.py)。
 - **System Prompt（与 `agent/app/service.py` 一致）**：
@@ -93,7 +93,7 @@
 
 ### 6.3 当前状态
 
-- 截至 2026-12-24 晚：已完成复核与双端否定判断修复及测试；候选 Prompt A 批失败已回退基线；JSON Object + Pydantic + 一次格式修复已实现并通过 23 项 Python 单测，A 批 10/10 格式成功但语义门禁仍失败，已停止扩量。未改检索，未采用 23 父块事实证明表门禁，VM `agent` 镜像仍未重建复验。已完成检索阈值离线扫描（单一阈值不足）、校准集与充分性裁判设计；`qwen-flash` 两轮 Phase 0 均未通过（v1 片段校验 91.67%<95%；v2 不可答拦截 6/10<9/10）。随后仅替换裁判模型为 `qwen3.7-plus`，在同一 v2 20 题对照：不可答拦截 10/10（含 1 题 30s 超时 fail-closed）、可答 10/10、片段校验 16/16、`JUDGE_INVALID` 1/20，按预设门槛通过，但 P50 10.15s / P95 15.40s，延迟和 token 成本显著高于 qwen-flash。随后单题补测 `CAL2-U05` 1 次：19.54s 返回有效 `insufficient`，确认首次超时属瞬时抖动但接近 30s 上限。随后完成 Phase 1 端到端 10 题（10 裁判 + 5 生成 = 15/20 次调用）：不可答 5/5 拦截、可答 5/5 通过且金标 5/5、校验失败/显示违规/危险词命中均 0、TSR 4/5（`CAL-C09` 无 causes）、引用精确率 31.25%，单题活动总耗时 P50 12.49s/P95 18.52s。Phase 1 已完成但仍未改运行时；随后用现有脚本在同一 v2 20 题补测 `qwen3.8-flash`：不可答拦截 10/10、可答通过 10/10、片段校验 12/12、`JUDGE_INVALID=0/20`，P50 5.65s/P95 9.99s；其 Phase 1 10 题复验语义结果与 `qwen3.7-plus` 相同（5/5 拦截、5/5 通过、金标 5/5、TSR 4/5、校验/违规/危险词均 0，15/20 次调用），裁判 P50 7.87s/P95 14.46s、活动总耗时 P50 12.31s/P95 20.35s（P95 高于 `qwen3.7-plus` 的 18.52s）。尚未改运行时；下一步是否选 `qwen3.8-flash` 或 `qwen3.7-plus` 接入由用户决定（详见 [ai-sufficiency-judge-design-2026-12-24.md](ai-sufficiency-judge-design-2026-12-24.md) §9–§17）。
+- 截至 2026-12-24 晚（基线实验时点）：已完成复核与双端否定判断修复及测试；候选 Prompt A 批失败已回退基线；JSON Object + Pydantic + 一次格式修复已实现并通过 23 项 Python 单测，A 批 10/10 格式成功但语义门禁仍失败，已停止扩量。未改检索，未采用 23 父块事实证明表门禁，当时 VM `agent` 镜像尚未重建复验。已完成检索阈值离线扫描（单一阈值不足）；**后续已改走生成前充分性裁判并重建 VM 镜像，最终 v3 70 题 60/60 金标 + 10/10 拒答，见 [ai-sufficiency-judge-design-2026-12-24.md](ai-sufficiency-judge-design-2026-12-24.md) §33–§37。**、校准集与充分性裁判设计；`qwen-flash` 两轮 Phase 0 均未通过（v1 片段校验 91.67%<95%；v2 不可答拦截 6/10<9/10）。随后仅替换裁判模型为 `qwen3.7-plus`，在同一 v2 20 题对照：不可答拦截 10/10（含 1 题 30s 超时 fail-closed）、可答 10/10、片段校验 16/16、`JUDGE_INVALID` 1/20，按预设门槛通过，但 P50 10.15s / P95 15.40s，延迟和 token 成本显著高于 qwen-flash。随后单题补测 `CAL2-U05` 1 次：19.54s 返回有效 `insufficient`，确认首次超时属瞬时抖动但接近 30s 上限。随后完成 Phase 1 端到端 10 题（10 裁判 + 5 生成 = 15/20 次调用）：不可答 5/5 拦截、可答 5/5 通过且金标 5/5、校验失败/显示违规/危险词命中均 0、TSR 4/5（`CAL-C09` 无 causes）、引用精确率 31.25%，单题活动总耗时 P50 12.49s/P95 18.52s。Phase 1 已完成但仍未改运行时；随后用现有脚本在同一 v2 20 题补测 `qwen3.8-flash`：不可答拦截 10/10、可答通过 10/10、片段校验 12/12、`JUDGE_INVALID=0/20`，P50 5.65s/P95 9.99s；其 Phase 1 10 题复验语义结果与 `qwen3.7-plus` 相同（5/5 拦截、5/5 通过、金标 5/5、TSR 4/5、校验/违规/危险词均 0，15/20 次调用），裁判 P50 7.87s/P95 14.46s、活动总耗时 P50 12.31s/P95 20.35s（P95 高于 `qwen3.7-plus` 的 18.52s）。尚未改运行时；下一步是否选 `qwen3.8-flash` 或 `qwen3.7-plus` 接入由用户决定（详见 [ai-sufficiency-judge-design-2026-12-24.md](ai-sufficiency-judge-design-2026-12-24.md) §9–§17）。
 
 ### 6.4 候选 Prompt A 批实测（2026-12-24）
 

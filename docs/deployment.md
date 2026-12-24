@@ -1,7 +1,7 @@
 # EquipOps 部署设计（Docker Compose 一键演示栈）
 
-> 状态：已实施并通过 VM 真实 Docker Compose 验收（2026-12-23）；第三阶段新增只读 AI 服务 `rag-index`（一次性建库，写命名卷 `equipops-rag-data`）与 `agent`（FastAPI :8000，仅内网，读同一卷的 SQLite 与 allowlist），backend 只读挂载 allowlist，Nginx 为 `/api/work-orders/{id}/advice` 单独配置 130s 读超时。实施记录见文末（含第三阶段注记）。
-> 范围：单机 Docker Compose 一键启动完整演示栈：Nginx 前端、Java 后端、MySQL 8.4、Mosquitto、模拟空压机与幂等种子。
+> 状态：已实施并通过 VM 真实 Docker Compose 验收（2026-12-23）；第三阶段新增只读 AI 服务 `rag-index`（一次性建库，写命名卷 `equipops-rag-data`）与 `agent`（FastAPI :8000，仅内网，读同一卷的 SQLite 与 allowlist），backend 只读挂载 allowlist，Nginx 为 `/api/work-orders/{id}/advice` 单独配置 130s 读超时。**当前 VM 实际部署（2026-12-24 更新）**：`/home/wwp/equipops-ai`、项目名 `equipops-ai`、`HTTP_PORT=18080`，Flyway 已迁移至 V11；V10/V11 与生成前充分性裁判已部署并完成真实复验（详见 §11、[裁判设计](ai-sufficiency-judge-design-2026-12-24.md) §33–§37）。
+> 范围：单机 Docker Compose 一键启动完整演示栈：Nginx 前端、Java 后端、MySQL 8.4、Mosquitto、模拟空压机、幂等种子（一次性），以及第三阶段 `rag-index`（一次性）与 `agent`（只读 AI 服务）。
 > 非范围：生产 HTTPS 证书签发、跨主机高可用、多实例 WebSocket、Kubernetes、真实 PLC/SCADA；本栈定位本地 / 内网演示与面试现场演示。
 
 ## 1. 目标与边界
@@ -26,7 +26,7 @@
                 ▼
 ┌──────────────────────────────┐        ┌──────────────────────────────┐
 │ backend（Java 21 / Spring）   │◀──────▶│ mysql（MySQL 8.4）           │
-│ Flyway V1–V9 / MQTT / WS      │        │ 命名卷 equipops-mysql-data   │
+│ Flyway V1–V11 / MQTT / WS     │        │ 命名卷 equipops-mysql-data   │
 └───────────────┬──────────────┘        └──────────────────────────────┘
                 │ MQTT tcp://mosquitto:1883
                 ▼
@@ -35,6 +35,8 @@
         │ 内网 1883，匿名演示 │        │ 模拟空压机 MQTT QoS1 周期上报  │
         └──────────────────┘        └──────────────────────────────┘
 ```
+
+> 第三阶段增量：`rag-index`（一次性，写 `equipops-rag-data` 命名卷）→ `agent`（内网 :8000，读 SQLite/allowlist）；`backend` 只读挂载 allowlist，Nginx 为 advice 单独配置 130s 读超时。详见 §11。
 
 ## 3. 容器清单与职责
 
@@ -46,16 +48,18 @@
 | `mysql` | `mysql:8.4` | 仅内网 3306 | 业务数据库；命名卷持久化；不发布宿主端口 | `mysqladmin ping` | 768 MB |
 | `mosquitto` | `eclipse-mosquitto:2` | 仅内网 1883 | MQTT broker，匿名明文演示配置；不持久化消息 | `mosquitto_pub` 发布探针 | 64 MB |
 | `simulator` | `python:3.12-alpine` | 无 | 运行 `equipops_simulator.py`，默认 `normal` 场景周期上报 | 无 | 64 MB |
+| `rag-index` | 复用 `equipops-agent:local`（`agent/Dockerfile`） | 无 | 一次性构建 SQLite 索引与 allowlist 到 `equipops-rag-data`，`chmod 0644`；退出码 0 | 退出码 0 | 256 MB（短暂） |
+| `agent` | 构建 `python:3.12-alpine` | 仅内网 8000 | FastAPI `/health` 与内部 `POST /advise`；只读挂载 `equipops-rag-data`；生成前充分性裁判 | 请求 `/health` | 256 MB |
 
-运行态主力服务合计内存上限 1600 MB，加短暂 `seed` 仍不超过设计约束 2 GB。
+六常驻服务（不含两个一次性任务）合计内存上限 1856 MB，一次性 `seed`/`rag-index` 各 256 MB 上限且退出后释放；部署验收实测六常驻合计约 800 MiB，仍在 2 GB 设计约束内（见 §11）。
 
 ## 4. 启动顺序与初始化
 
-1. `mysql`、`mosquitto` 各自健康后，`backend` 启动；等待期间不对外提供前端服务。
-2. `backend` 启动时执行 Flyway `V1–V9`，并连接 `tcp://mosquitto:1883` 订阅 `equipops/telemetry/+`。
-3. `backend` 健康后：`seed` 执行幂等种子；`frontend` 与 `simulator` 等待 `seed` 成功退出（`service_completed_successfully`）后启动，避免种子完成前登录失败或首条遥测因“设备不存在”被拒；随后 `simulator` 开始按 `SIMULATOR_INTERVAL_SECONDS` 上报模拟遥测。
+1. `mysql`、`mosquitto` 各自健康后，`backend` 启动；`backend` 不依赖 `rag-index` 成功（allowlist 缺失时 AI 调用 fail-closed，核心业务不受影响；若 backend 早于 allowlist 启动可按需重启一次以加载 allowlist）。等待期间不对外提供前端服务。
+2. `backend` 启动时执行 Flyway `V1–V11`，并连接 `tcp://mosquitto:1883` 订阅 `equipops/telemetry/+`。
+3. `rag-index` 作为一次性任务构建索引，退出码 0 后 `agent` 启动（`depends_on: service_completed_successfully`）；`backend` 健康后 `seed` 执行幂等种子，`frontend` 与 `simulator` 等待 `seed` 成功退出后启动，避免种子完成前登录失败或首条遥测因“设备不存在”被拒；随后 `simulator` 开始按 `SIMULATOR_INTERVAL_SECONDS` 上报模拟遥测。
 4. `seed` 使用与后端相同的数据库账号，密码来自 `.env`；重复执行不会更新已有用户密码，不重复写入业务基础数据。
-5. `seed` 失败时 `frontend` / `simulator` 不会启动，`compose-up.sh` 检测到非零退出码后打印日志并返回失败。
+5. `seed` 或 `rag-index` 失败时：`frontend`/`simulator` 或 `agent` 不会启动；`compose-up.sh` 检测到非零退出码后打印日志并返回失败。核心工单功能在 `rag-index` 失败时仍可通过 backend 使用。
 
 ## 5. 配置矩阵
 
@@ -69,19 +73,23 @@
 | `JWT_SECRET` | 脚本生成 ≥ 32 字节 | JWT HS256 签名 |
 | `DEMO_PASSWORD` | 脚本生成（含字母与数字） | 四个演示账号初始密码 |
 | `ALARM_API_KEY` | 脚本生成 | 告警接入 `X-Alarm-Key` |
-| `AGENT_INTERNAL_TOKEN` | 脚本生成 | 预留内部认证（当前后端启动校验非空） |
+| `AGENT_INTERNAL_TOKEN` | 脚本生成 | Java 调用 Python `/advise` 的 `X-Internal-Token` 共享密钥（≥32 字节） |
 | `MQTT_ENABLED` / `MQTT_BROKER_URL` | Compose 固定 `true` / `tcp://mosquitto:1883` | Compose 内开启 MQTT 订阅；`.env.example` 保留本地非 Compose 默认 `false` / `tcp://127.0.0.1:1883` |
 | `MQTT_CLIENT_ID` | `equipops-backend` | MQTT 客户端 ID |
 | `TELEMETRY_*` | 与 `application.yml` 默认值一致 | 阈值、滞回与离线判定 |
 | `SIMULATOR_SCENARIO` | `normal` | 模拟器场景：`normal` / `cycle` / `overheat` 等 |
 | `SIMULATOR_INTERVAL_SECONDS` | `3` | 模拟遥测上报间隔 |
+| `LLM_API_BASE` / `LLM_API_KEY` / `LLM_MODEL` | 留空；VM `.env` 配置（`LLM_MODEL=qwen-flash`，Key 不入库） | 生成模型调用；`LLM_MODEL` 无代码默认值 |
+| `LLM_JUDGE_MODEL` / `LLM_JUDGE_FALLBACK_MODEL` | `qwen3.8-flash` / `qwen3.7-flash` | 生成前充分性裁判主/降级模型；`LLM_JUDGE_MODEL` 留空关闭裁判 |
+| `LLM_GENERATION_ENABLE_THINKING` / `LLM_JUDGE_ENABLE_THINKING` | `false` / `false` | 生成/裁判关闭 thinking |
+| `LLM_TIMEOUT_SECONDS` / `LLM_GENERATION_TIMEOUT_SECONDS` / `LLM_JUDGE_TIMEOUT_SECONDS` | `30` / 空（VM `45`）/ 空（VM `30`） | 单次超时；生成/裁判留空继承旧 `LLM_TIMEOUT_SECONDS` |
 
 - 后端在 Compose 内额外设置 `SERVER_FORWARD_HEADERS_STRATEGY=native`，只信任 Compose 内网 Nginx 覆写后的 `X-Forwarded-For`，让登录限流与审计获取真实客户端 IP；本地不经 Nginx 的开发模式保持默认不信任转发头。
 - 不把任何密钥写入镜像、仓库或前端构建产物。
 
 ## 6. 网络、反向代理与安全边界
 
-- 仅 `frontend` 发布宿主端口；`backend`、`mysql`、`mosquitto`、`simulator` 不发布宿主端口，外部无法直连数据库、MQTT 或后端。
+- 仅 `frontend` 发布宿主端口；`backend`、`mysql`、`mosquitto`、`simulator`、`rag-index`、`agent` 不发布宿主端口（`agent` 仅内网 `agent:8000`），外部无法直连数据库、MQTT、后端或 AI 服务。
 - Nginx 同源提供静态资源与 `/api`、`/ws`，满足后端同源约束；`X-Forwarded-For` 用 `$remote_addr` 覆盖而非追加，后端只信任该内网代理。
 - Nginx 访问日志使用不含查询串的格式，避免 WebSocket 握手 URL 中的 JWT 落入日志；`/actuator/**` 不对外暴露。
 - 静态资源设置长缓存；`index.html` 不缓存；添加 `X-Content-Type-Options: nosniff`、`X-Frame-Options: DENY`、`Referrer-Policy: no-referrer` 与 CSP（允许同源脚本、样式、连接与 `ws/wss`）。
@@ -90,6 +98,7 @@
 ## 7. 数据卷与持久化
 
 - `equipops-mysql-data`：命名卷挂载 MySQL 数据目录；`docker compose down` 保留，`docker compose down -v` 清空（文档明确警告会删除数据）。
+- `equipops-rag-data`：命名卷由 `rag-index` 一次性构建 SQLite 索引与 allowlist；`agent` 只读挂载、`backend` 只读挂载 allowlist；`down` 保留，`down -v` 清空后需重跑 `rag-index`。
 - Mosquitto 使用 `simulator/mosquitto.conf`（`persistence false`），不落盘；模拟器数据由后端幂等落库。
 - 只读挂载 `simulator/mosquitto.conf` 到 broker 配置目录；模拟器代码打入自建镜像。
 
@@ -162,7 +171,7 @@ docker compose down -v      # 同时删除数据卷（谨慎）
 - **2026-12-24 真实 VM 注入验证与索引不可用修复**：使用真实 Compose 栈、真实 HTTP 与临时 override 完成 5 个注入场景（白名单缺失、模型未配置、索引不可用、Python 不可用、并发暂停/恢复快照过期）；公开行为全部符合预期（并发快照过期首次因 agent 重启后瞬时 `ConnectException` 失败，重试返回 `STALE_SNAPSHOT` 通过）。注入中发现 `index_unavailable` 触发 Java `NullPointerException` 并被兜底为 `PYTHON_UNAVAILABLE`；已修复 `AgentOutputValidator` 的 `errorCode` 空值判断并让 `serviceUnavailable` 保留 `INDEX_UNAVAILABLE`，新增单测。仅同步该 Java 文件并执行 `docker compose -p equipops-ai up -d --build backend` 重建 backend 后，重跑索引不可用注入 run #17/#18 通过（run #18：HTTP 200、0.062s、`SERVICE_UNAVAILABLE`、审计 `skip_reason=INDEX_UNAVAILABLE`、0 模型调用、日志无 NPE）；验证后已恢复 `compose.yaml` 配置并清理 VM `/tmp` 临时文件，六容器 healthy/running。详见 [ai-sufficiency-judge-design-2026-12-24.md](ai-sufficiency-judge-design-2026-12-24.md) §36。
 - **2026-12-24 生成 thinking 开关部署**：VM `.env` 追加 `LLM_GENERATION_ENABLE_THINKING=false`，同步代码与 `compose.yaml` 后重建 `equipops-agent:local` 并重启 agent；容器内 `Settings.from_env` 验证生成/裁判 thinking 均为 false、生成超时 45s、裁判超时 30s，`agent` healthy；真实 HTTP run #9 返回 200、13.862s、`succeeded/sufficient/OK`、attempt 1、无降级，详见设计文档 §29。**2026-12-24 裁判 v3 与 Q40 等价金标部署**：同步 `agent/app/sufficiency.py`、评测脚本/数据与文档，重建 `equipops-agent:local` 并重启 agent；容器内 `prompt_version=judge-v3-2026-12-24`、双端 thinking=false、生成超时 45s、裁判超时 30s、生成模型 `qwen-flash`、裁判模型 `qwen3.8-flash`，`/health` ok；真实 HTTP run #10 返回 200、12.077s、`succeeded/sufficient/OK`、attempt 1、无降级，`sufficiency_judge` 有效且 `fallback_used=false`，详见设计文档 §34。
 
-**VM 实际部署**：目录 `/home/wwp/equipops-ai`，Compose 项目名 `equipops-ai`，`HTTP_PORT=18080`；旧栈 `equipops-compose` 已 `docker compose down --remove-orphans`（保留数据卷）后切换到新栈。`rag-index` 退出码 0，`agent /health` 返回 `status=ok, model_configured=true, index_ready=true, allowlist_ready=true`，`index_version=31d9cbd31e18780c32348dbac0852df52a107a938b1c44bbc795a93af70be043`；`mysql`、`mosquitto`、`backend`、`frontend` 均 healthy，`seed` 退出 0，`simulator` 运行中。
+**VM 实际部署**：目录 `/home/wwp/equipops-ai`，Compose 项目名 `equipops-ai`，`HTTP_PORT=18080`，Flyway 已迁移至 V11；旧栈 `equipops-compose` 已 `docker compose down --remove-orphans`（保留数据卷）后切换到新栈。`rag-index` 退出码 0，`agent /health` 返回 `status=ok, model_configured=true, sufficiency_judge_configured=true, index_ready=true, allowlist_ready=true`，`index_version=31d9cbd31e18780c32348dbac0852df52a107a938b1c44bbc795a93af70be043`；`mysql`、`mosquitto`、`backend`、`frontend`、`agent` 均 healthy，`seed` 退出 0，`simulator` 运行中。
 
 **真实链路验收**：
 - API 冒烟（VM 脚本）：维修工 `POST /api/work-orders/1/advice` 返回 200（约 5.8–7.1s），`status=succeeded`、`evidence_label=sufficient`、`display_reason=OK`、`snapshot_stale=false`，返回 causes、steps、part_suggestions、citations、local_excerpts，响应不含手机号/邮箱；主管调用 advice 返回 403 `FORBIDDEN`；同键重放返回相同 `agent_run_id` 且 `Idempotent-Replay: true`；维修工 `GET /api/agent-runs/{id}` 为 `view=full`，主管为 `view=audit`；`query>500` 返回 400 `VALIDATION_ERROR`；暂停后同键重放拒绝 409 `INVALID_TRANSITION`、GET 降级为 `view=summary`；满足缺料明细并恢复维修后，旧键返回原结果与 replay 头。
@@ -170,6 +179,6 @@ docker compose down -v      # 同时删除数据卷（谨慎）
 - Chrome 页面验证：本机真实 Chrome 经 Playwright 登录 `technician1`，打开 `/m/work-orders/1`，仅被指派维修工且 `in_progress` 时显示只读 AI 卡片；点击“发起 AI 诊断”返回 `succeeded`（运行 #4），展示依据标签、上下文摘要、手册原文与引用，无 console error、无错误告警。
 - 资源实测（`docker stats --no-stream`）：backend 227.3 MiB、mysql 463.7 MiB、agent 90.19 MiB、simulator 9.24 MiB、frontend 5.83 MiB、mosquitto 4.74 MiB，六容器合计约 800 MiB（各容器均低于自身限额，整栈低于 2 GB）。
 
-**未执行/边界**：真实模型 50+20 题生成式评测已于 2026-12-23 独立运行，报告见 [ai-generation-eval-2026-12-23.md](ai-generation-eval-2026-12-23.md)（结论：金标引用命中 47/50、展示违规 0/212，但 TSR 40/50、留出不可答 `no_evidence` 拒答 0/10）；P0 门禁未通过、已恢复基线 Prompt 并保留 `sufficient` 空壳归一化，见 [ai-p0-revision-2026-12-23.md](ai-p0-revision-2026-12-23.md)；离线检索评测索引内 50 题 Recall@5=0.96、evidence_coverage@5=0.96，holdout 对照 Recall@5=1.0；VM 部署端到端 API 冒烟此前已通过。HTTPS/WSS、MQTT 认证、镜像 digest 固定等边界同 §10。
+**当前评测结论与边界（2026-12-24 更新）**：第三阶段最终 v3 70 题（`in_index_50` + `holdout_20`，生成 `qwen-flash`、生成/裁判均 `qwen3.8-flash`、双端 thinking 关闭）为可答金标 **60/60**、留出不可答干净拒答 **10/10**、0 运行错误、0 `JUDGE_INVALID`、0 裁判降级，130 次调用，P50 **5.384s** / P95 **8.431s**（详见 [ai-sufficiency-judge-design-2026-12-24.md](ai-sufficiency-judge-design-2026-12-24.md) §33–§35）；20 条人工语义对齐严格一致 12/20、可用口径 18/20（[报告](ai-semantic-alignment-2026-12-24.md)）。2026-12-23 的 `qwen-flash` 基线（金标引用命中 47/50、TSR 40/50、留出拒答 0/10）保留为历史对照，见 [ai-generation-eval-2026-12-23.md](ai-generation-eval-2026-12-23.md)。离线检索评测索引内 50 题 Recall@5=0.96、evidence_coverage@5=0.96，holdout 对照 Recall@5=1.0。残留：70 题评测请求未带备件清单，`part_suggestions` 均为 0；`agent_review` 复核队列/重开/通知未实现；HTTPS/WSS、MQTT 认证、镜像 digest 固定等边界同 §10。
 
 **2026-12-24 agent 重启连接失败修复与演示库清理**：新增 `backend/java.security.properties`（`networkaddress.cache.ttl=0`、`networkaddress.cache.negative.ttl=0`），`backend/Dockerfile` 复制该文件并在 ENTRYPOINT 传入 `-Djava.security.properties=/app/java.security.properties`；`HttpPythonAgentClient` 仅对 `ConnectException`/`NoRouteToHostException` 重试 1 次（250ms 退避），并将连接建立超时 `HttpConnectTimeoutException` 归类为 `UNREACHABLE`（审计 `PYTHON_UNAVAILABLE`）。同步源码后执行 `docker compose -p equipops-ai build backend && docker compose -p equipops-ai up -d --no-build backend`，容器命令行确认含 `-Djava.security.properties=/app/java.security.properties`、属性文件可读、backend healthy、六容器 healthy/running。VM 复验：`model_not_configured` run #19/#21 通过（0.355s/0.119s，0 模型调用）；`python_unavailable` run #23 通过（HTTP 200、8.208s、`SERVICE_UNAVAILABLE`、审计 `skip_reason=PYTHON_UNAVAILABLE`）；正常诊断 run #22 通过（HTTP 200、11.589s、`succeeded/sufficient/OK`、裁判 v3 有效、1 次生成）。清理前完整备份至 `/home/wwp/equipops-ai/backups/equipops-pre-demo-cleanup-20261224.sql`（14MiB，600）；清理后 `agent_run` 最新 id 10、工单 1 仍 `in_progress`、库存/暂停/幂等记录恢复注入前计数；VM `/tmp` 临时脚本、token 缓存与证据文件已清理。详见设计文档 §37。

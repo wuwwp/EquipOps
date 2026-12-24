@@ -1,6 +1,6 @@
 # AI 结构化输出与格式修复方案（2026-12-24）
 
-> 状态：已实施并完成真实 A 批 10 题验证；格式层全部成功，但语义门禁未通过，停止扩量。
+> 状态：已实施并完成真实 A 批 10 题验证；格式层全部成功，但该阶段语义门禁未通过，停止扩量。后续语义拒答已由生成前充分性裁判路线解决（2026-12-24 v3 70 题可答金标 60/60、留出不可答拒答 10/10），见 [ai-sufficiency-judge-design-2026-12-24.md](ai-sufficiency-judge-design-2026-12-24.md) §33–§35。
 > 目标：解决候选 Prompt 10 题中 5 次 `MODEL_UNPARSEABLE / INVALID_ITEM`，不改变基线 Prompt 的业务约束，不把事实证明表做成硬编码门禁。
 
 ## 1. 问题与证据
@@ -68,7 +68,7 @@ https://python.useinstructor.com/concepts/retrying/
 
 1. 保留 JSON Object + Pydantic + 一次修复重问作为格式层加固；它不改变既有业务契约，且离线测试覆盖异常路径。
 2. 语义拒答/误答仍未解决；下一步若继续，应仅在完成新的 Prompt/证据策略设计后另开小样本验证，不要直接扩大到 30 题或 70 题。
-3. VM `agent` 镜像仍未重建复验，Java 侧无需改动。
+3. 截至本节验证时 VM `agent` 镜像尚未重建复验，Java 侧无需改动；后续 2026-12-24 已重建并接入生成前充分性裁判（见 [ai-sufficiency-judge-design-2026-12-24.md](ai-sufficiency-judge-design-2026-12-24.md) §33–§37）。
 
 ## 5. 边界与后续
 
