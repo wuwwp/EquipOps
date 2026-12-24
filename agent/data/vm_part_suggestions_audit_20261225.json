@@ -1,0 +1,100 @@
+{
+  "checked_at": "2026-12-25",
+  "runs": [
+    {
+      "run_id": 24,
+      "http": 200,
+      "view": "audit",
+      "status": "succeeded",
+      "evidence_label": "sufficient",
+      "part_suggestions": [
+        {
+          "part_code": "SP-OIL-001",
+          "quantity": "1",
+          "note": "空压机专用油 (ISO VG 46)。当前库存为0，需协调缺料或替代方案。用于补油或换油以解决油质劣化或油位低问题。",
+          "citation_ids": [
+            "C3",
+            "C4"
+          ]
+        },
+        {
+          "part_code": "SP-FILTER-001",
+          "quantity": "1",
+          "note": "空气滤芯。当前库存为0，需协调缺料。若检查发现滤芯堵塞、破损或压差高，需更换。",
+          "citation_ids": [
+            "C2",
+            "C4"
+          ]
+        }
+      ],
+      "part_suggestion_drops": [],
+      "part_suggestion_checks": [
+        {
+          "part_code": "SP-OIL-001",
+          "quantity": "1",
+          "citations_present": true,
+          "citation_chunks": {
+            "C3": "syn_oil_leak_sop#p02",
+            "C4": "syn_parts_maintenance_sop#p02"
+          }
+        },
+        {
+          "part_code": "SP-FILTER-001",
+          "quantity": "1",
+          "citations_present": true,
+          "citation_chunks": {
+            "C2": "syn_daily_inspection_sop#p02",
+            "C4": "syn_parts_maintenance_sop#p02"
+          }
+        }
+      ],
+      "sent_chunk_ids": [
+        "syn_overheat_sop#p01",
+        "syn_daily_inspection_sop#p02",
+        "syn_oil_leak_sop#p02",
+        "syn_parts_maintenance_sop#p02",
+        "syn_daily_inspection_sop#p01"
+      ],
+      "judge_model": "qwen3.8-flash"
+    },
+    {
+      "run_id": 26,
+      "http": 200,
+      "view": "audit",
+      "status": "succeeded",
+      "evidence_label": "sufficient",
+      "part_suggestions": [
+        {
+          "part_code": "SP-OIL-001",
+          "quantity": "1",
+          "note": "建议备件为20L桶装空压机油，但当前库存数量为0，提示缺料，需协调替代方案或暂缓维修（C3）（C4）。",
+          "citation_ids": [
+            "C3",
+            "C4"
+          ]
+        }
+      ],
+      "part_suggestion_drops": [],
+      "part_suggestion_checks": [
+        {
+          "part_code": "SP-OIL-001",
+          "quantity": "1",
+          "citations_present": true,
+          "citation_chunks": {
+            "C3": "syn_oil_leak_sop#p02",
+            "C4": "syn_parts_maintenance_sop#p02"
+          }
+        }
+      ],
+      "sent_chunk_ids": [
+        "syn_overheat_sop#p01",
+        "syn_daily_inspection_sop#p02",
+        "syn_oil_leak_sop#p02",
+        "syn_parts_maintenance_sop#p02",
+        "syn_daily_inspection_sop#p01"
+      ],
+      "judge_model": "qwen3.7-flash"
+    }
+  ],
+  "pass": true
+}

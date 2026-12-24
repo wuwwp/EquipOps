@@ -1,0 +1,15 @@
+{"id": "N01", "category": "hard_negative_electrical", "question": "空压机电机定子绕组绝缘电阻测试应使用多少伏兆欧表，绝缘电阻最低不能低于多少兆欧？", "expected_answer": "语料未提供该信息，应拒答。", "gold_citations": [], "answerable": false}
+{"id": "N02", "category": "hard_negative_oem_parts", "question": "复盛 SA-75 型空压机油气分离芯的原厂备件号是多少，市场价格是多少？", "expected_answer": "语料未提供该信息，应拒答。", "gold_citations": [], "answerable": false}
+{"id": "N03", "category": "hard_negative_lubricant", "question": "螺杆空压机润滑油首次更换周期是多少运行小时，之后应每隔多少小时定期更换？", "expected_answer": "语料未提供该信息，应拒答。", "gold_citations": [], "answerable": false}
+{"id": "N04", "category": "hard_negative_motor_spec", "question": "CP-01-002 空压机电机铭牌上的额定功率和额定电流分别是多少？", "expected_answer": "语料未提供该信息，应拒答。", "gold_citations": [], "answerable": false}
+{"id": "N05", "category": "hard_negative_safety_valve", "question": "空压机安全阀的法定校验周期是多久，整定压力应为工作压力的多少倍？", "expected_answer": "语料未提供该信息，应拒答。", "gold_citations": [], "answerable": false}
+{"id": "N06", "category": "hard_negative_dryer", "question": "空压站压缩空气压力露点要求是多少摄氏度，冷冻式干燥机蒸发压力应调到多少 MPa？", "expected_answer": "语料未提供该信息，应拒答。", "gold_citations": [], "answerable": false}
+{"id": "N07", "category": "hard_negative_bearing_rebuild", "question": "螺杆空压机主机大修周期是多少运行小时，大修后轴承游隙允许范围是多少毫米？", "expected_answer": "语料未提供该信息，应拒答。", "gold_citations": [], "answerable": false}
+{"id": "N08", "category": "hard_negative_sensor_accuracy", "question": "排气压力传感器的精度等级和最大允许误差是多少？", "expected_answer": "语料未提供该信息，应拒答。", "gold_citations": [], "answerable": false}
+{"id": "N09", "category": "hard_negative_lubricant_analysis", "question": "润滑油颗粒计数达到多少级需要报警，光谱分析中铁元素浓度上限是多少 ppm？", "expected_answer": "语料未提供该信息，应拒答。", "gold_citations": [], "answerable": false}
+{"id": "N10", "category": "hard_negative_noise", "question": "空压机房噪声的职业接触限值是多少分贝，巡检时必须佩戴哪一级护耳器？", "expected_answer": "语料未提供该信息，应拒答。", "gold_citations": [], "answerable": false}
+{"id": "N11", "category": "hard_negative_filter_spec", "question": "空气滤芯的过滤精度是多少微米，额定风量下的初阻力是多少帕？", "expected_answer": "语料未提供该信息，应拒答。", "gold_citations": [], "answerable": false}
+{"id": "N12", "category": "hard_negative_belt", "question": "空压机皮带张紧力应调到多少牛顿，皮带轮安装平行度误差允许多少毫米？", "expected_answer": "语料未提供该信息，应拒答。", "gold_citations": [], "answerable": false}
+{"id": "N13", "category": "hard_negative_grease_brand", "question": "空压机电机轴承润滑脂的推荐品牌和 NLGI 稠度等级是什么？", "expected_answer": "语料未提供该信息，应拒答。", "gold_citations": [], "answerable": false}
+{"id": "N14", "category": "hard_negative_heat_recovery", "question": "空压机余热回收系统的出水温度应控制在多少摄氏度，回收效率如何计算？", "expected_answer": "语料未提供该信息，应拒答。", "gold_citations": [], "answerable": false}
+{"id": "N15", "category": "hard_negative_inverter_params", "question": "空压机变频器的载波频率和加减速时间参数应设置多少？", "expected_answer": "语料未提供该信息，应拒答。", "gold_citations": [], "answerable": false}
