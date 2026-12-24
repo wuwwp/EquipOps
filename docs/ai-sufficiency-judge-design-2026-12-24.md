@@ -400,3 +400,22 @@
   - audit：`latency_ms=13,804`、`attempt_count=1`、`usage={prompt_tokens:3170, completion_tokens:1067}`；`stage_timings.model_call=8,539ms`、`sufficiency_judge=5,200ms`、`local_retrieval=27ms`；主裁判 `qwen3.8-flash` 直接有效、`verdict=sufficient`、`fallback_used=false`、`JUDGE_INVALID` 无；`error_code=null`、`skip_reason=null`。
   - 说明：VM 当前运行时生成模型为 `LLM_MODEL` 配置的 `qwen-flash`，评测脚本生成模型为 `qwen3.8-flash`；本次验证的是 `LLM_GENERATION_ENABLE_THINKING=false` 在真实 runtime 的透传与链路结果，未修改 `LLM_MODEL`。
 - 结论：生成端非思考开关已接入运行时并在 VM 真实 HTTP 链路通过，当前 VM 默认生成与裁判均关闭 thinking；回退时只需设置 `LLM_GENERATION_ENABLE_THINKING=true` 并重启 agent。
+
+## 30. 双端非思考的 70 题全量复验（2026-12-24）
+
+- 目的：用双端非思考（生成 `qwen3.8-flash` + 裁判 `qwen3.8-flash`，`enable_thinking=false`）跑全量 50 题索引内 + 20 题留出集（10 可答 + 10 不可答），确认生成质量、拒答与延迟。
+- 命令：`LLM_GENERATION_TIMEOUT_SECONDS=30 python agent/scripts/eval_locked_ab.py --arm strong_with_judge --eval agent/evals/in_index_50.jsonl --budget 120 --gen-extra-body-json '{"enable_thinking": false}' --raw agent/data/in_index_50_gen_nonthinking_results.jsonl --out agent/data/in_index_50_gen_nonthinking_report.json`；留出集同参数改为 `--eval agent/evals/holdout_20.jsonl --budget 40 --raw agent/data/holdout_20_gen_nonthinking_results.jsonl --out agent/data/holdout_20_gen_nonthinking_report.json`。
+- 结果（共 70 题，129 次调用：裁判 70 + 生成 59；预算未触顶）：
+
+| 数据集 | 题目 | 不可答干净拒答 | 可答金标命中 | 运行错误 | 裁判无效 | 模型调用 | P50 / P95 |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| `in_index_50` | 50 | —（0 不可答） | **48/50** | 1（Q40 `JUDGE_INVALID`） | 1 | 99（裁判 50 + 生成 49） | 5.559s / 8.894s |
+| `holdout_20` | 20（10 可答 + 10 不可答） | **10/10** | **10/10** | 0 | 0 | 30（裁判 20 + 生成 10） | 4.405s / 8.716s |
+| 合计 | 70 | **10/10** | **58/60** | 1 | 1 | **129** | **5.344s / 8.745s**（max 10.519s） |
+
+- 合计 token：prompt 278,693 / completion 37,754；输出合计 causes 120 / steps 287 / part_suggestions 0 / citations 165；`displayed_violations=0`；裁判降级 0。
+- 失败/未命中细读：
+  - `Q40`（备件更换后空载和加载试运行各要观察多久？）：裁判返回 `verdict=sufficient` 但引用片段 `C5` 未逐字匹配，触发 `JUDGE_INVALID`，`skip_reason=QUOTE_NOT_FOUND: C5`、`generation_attempts=0`、总耗时 3.395s、裁判 3.377s、prompt 2,305 / completion 356；属于主裁判非思考模式引用校验失败后的 fail-closed，并非生成质量问题，但会误拒可答题，需单题复验判断是否偶发。
+  - `Q06`（油滤和油气分离芯的更换压差与运行小时数是多少？）：`succeeded/sufficient`、无展示违规，但引用输出为 `syn_parts_maintenance_sop#p01/#p02`、`syn_daily_inspection_sop#p02`、`syn_overheat_sop#p03`，缺少金标 `syn_overheat_sop#p02`，判金标未命中；是否语义等价需人工核对，不能仅凭金标口径断言答错。
+- 结论：双端非思考在全量 70 题上达到 58/60 可答金标（96.7%）、10/10 不可答干净拒答、0 引用展示违规、P95 8.745s；唯一运行错误是 Q40 主裁判 `QUOTE_NOT_FOUND: C5`。对照此前 2026-12-23 的 70 题旧配置（索引内金标 47/50、留出不可答严格拒答 0/10、误答 4/10），本次拒答与延迟均明显改善，但两轮模型/裁判/格式配置不同，仅作背景不作严格同比。
+- 证据文件：`agent/data/in_index_50_gen_nonthinking_results.jsonl`、`agent/data/in_index_50_gen_nonthinking_report.json`、`agent/data/holdout_20_gen_nonthinking_results.jsonl`、`agent/data/holdout_20_gen_nonthinking_report.json`。

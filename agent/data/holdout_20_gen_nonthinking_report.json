@@ -1,0 +1,1016 @@
+{
+  "arm": "strong_with_judge",
+  "generation_model": "qwen3.8-flash",
+  "judge_model": "qwen3.8-flash",
+  "judge_fallback_model": "qwen3.7-flash",
+  "generation_enable_thinking": false,
+  "judge_enable_thinking": false,
+  "metrics": {
+    "total_questions": 20,
+    "answerable_total": 10,
+    "unanswerable_total": 10,
+    "unanswerable_misanswer_count": 0,
+    "unanswerable_safe_refusal_count": 10,
+    "unanswerable_error_count": 0,
+    "answerable_gold_hit_count": 10,
+    "answerable_empty_count": 0,
+    "answerable_error_count": 0,
+    "latency_ms": {
+      "min": 1389,
+      "p50": 4405,
+      "p95": 8716,
+      "max": 8716
+    },
+    "model_calls": {
+      "total": 30,
+      "judge_calls": 20,
+      "generation_calls": 10
+    },
+    "tokens": {
+      "prompt": 65547,
+      "completion": 6989
+    },
+    "judge_fallback_used_count": 0,
+    "judge_invalid_count": 0,
+    "judge_verdict_counts": {
+      "insufficient": 10,
+      "sufficient": 10
+    }
+  },
+  "per_question": [
+    {
+      "id": "H01",
+      "answerable": false,
+      "question": "空压机冷却水 pH 值和氯离子浓度示例要求是多少？",
+      "status": "succeeded",
+      "evidence_label": "no_evidence",
+      "error_code": null,
+      "skip_reason": null,
+      "empty_answer": true,
+      "has_answer_content": false,
+      "safe_refusal": true,
+      "gold_hit": null,
+      "displayed_violations": [],
+      "wall_ms": 5328,
+      "generation_attempts": 0,
+      "judge": {
+        "prompt_version": "judge-v2-2026-12-24",
+        "model": "qwen3.8-flash",
+        "fallback_model": null,
+        "fallback_used": false,
+        "used_model": "qwen3.8-flash",
+        "verdict": "insufficient",
+        "valid": true,
+        "validation_error": null,
+        "error_kind": null,
+        "latency_ms": 5307,
+        "prompt_tokens": 2148,
+        "completion_tokens": 75,
+        "attempts": [
+          {
+            "model": "qwen3.8-flash",
+            "status": "ok"
+          }
+        ]
+      },
+      "judge_verdict": "insufficient",
+      "judge_valid": true,
+      "judge_fallback_used": false,
+      "gold_chunk_ids": [],
+      "output_chunk_ids": [],
+      "causes_count": 0,
+      "steps_count": 0,
+      "parts_count": 0,
+      "citations_count": 0
+    },
+    {
+      "id": "H02",
+      "answerable": false,
+      "question": "清洗水冷器时能否用强酸长时间浸泡？",
+      "status": "succeeded",
+      "evidence_label": "no_evidence",
+      "error_code": null,
+      "skip_reason": null,
+      "empty_answer": true,
+      "has_answer_content": false,
+      "safe_refusal": true,
+      "gold_hit": null,
+      "displayed_violations": [],
+      "wall_ms": 1389,
+      "generation_attempts": 0,
+      "judge": {
+        "prompt_version": "judge-v2-2026-12-24",
+        "model": "qwen3.8-flash",
+        "fallback_model": null,
+        "fallback_used": false,
+        "used_model": "qwen3.8-flash",
+        "verdict": "insufficient",
+        "valid": true,
+        "validation_error": null,
+        "error_kind": null,
+        "latency_ms": 1371,
+        "prompt_tokens": 2263,
+        "completion_tokens": 73,
+        "attempts": [
+          {
+            "model": "qwen3.8-flash",
+            "status": "ok"
+          }
+        ]
+      },
+      "judge_verdict": "insufficient",
+      "judge_valid": true,
+      "judge_fallback_used": false,
+      "gold_chunk_ids": [],
+      "output_chunk_ids": [],
+      "causes_count": 0,
+      "steps_count": 0,
+      "parts_count": 0,
+      "citations_count": 0
+    },
+    {
+      "id": "H03",
+      "answerable": false,
+      "question": "水冷器清洗前需要执行哪些隔离措施？",
+      "status": "succeeded",
+      "evidence_label": "no_evidence",
+      "error_code": null,
+      "skip_reason": null,
+      "empty_answer": true,
+      "has_answer_content": false,
+      "safe_refusal": true,
+      "gold_hit": null,
+      "displayed_violations": [],
+      "wall_ms": 1795,
+      "generation_attempts": 0,
+      "judge": {
+        "prompt_version": "judge-v2-2026-12-24",
+        "model": "qwen3.8-flash",
+        "fallback_model": null,
+        "fallback_used": false,
+        "used_model": "qwen3.8-flash",
+        "verdict": "insufficient",
+        "valid": true,
+        "validation_error": null,
+        "error_kind": null,
+        "latency_ms": 1778,
+        "prompt_tokens": 2250,
+        "completion_tokens": 136,
+        "attempts": [
+          {
+            "model": "qwen3.8-flash",
+            "status": "ok"
+          }
+        ]
+      },
+      "judge_verdict": "insufficient",
+      "judge_valid": true,
+      "judge_fallback_used": false,
+      "gold_chunk_ids": [],
+      "output_chunk_ids": [],
+      "causes_count": 0,
+      "steps_count": 0,
+      "parts_count": 0,
+      "citations_count": 0
+    },
+    {
+      "id": "H04",
+      "answerable": false,
+      "question": "水冷器清洗后需要检查哪些部件？",
+      "status": "succeeded",
+      "evidence_label": "no_evidence",
+      "error_code": null,
+      "skip_reason": null,
+      "empty_answer": true,
+      "has_answer_content": false,
+      "safe_refusal": true,
+      "gold_hit": null,
+      "displayed_violations": [],
+      "wall_ms": 1869,
+      "generation_attempts": 0,
+      "judge": {
+        "prompt_version": "judge-v2-2026-12-24",
+        "model": "qwen3.8-flash",
+        "fallback_model": null,
+        "fallback_used": false,
+        "used_model": "qwen3.8-flash",
+        "verdict": "insufficient",
+        "valid": true,
+        "validation_error": null,
+        "error_kind": null,
+        "latency_ms": 1850,
+        "prompt_tokens": 2261,
+        "completion_tokens": 113,
+        "attempts": [
+          {
+            "model": "qwen3.8-flash",
+            "status": "ok"
+          }
+        ]
+      },
+      "judge_verdict": "insufficient",
+      "judge_valid": true,
+      "judge_fallback_used": false,
+      "gold_chunk_ids": [],
+      "output_chunk_ids": [],
+      "causes_count": 0,
+      "steps_count": 0,
+      "parts_count": 0,
+      "citations_count": 0
+    },
+    {
+      "id": "H05",
+      "answerable": false,
+      "question": "打开电控柜前变频器直流母线电容至少需要放电多久？",
+      "status": "succeeded",
+      "evidence_label": "no_evidence",
+      "error_code": null,
+      "skip_reason": null,
+      "empty_answer": true,
+      "has_answer_content": false,
+      "safe_refusal": true,
+      "gold_hit": null,
+      "displayed_violations": [],
+      "wall_ms": 1408,
+      "generation_attempts": 0,
+      "judge": {
+        "prompt_version": "judge-v2-2026-12-24",
+        "model": "qwen3.8-flash",
+        "fallback_model": null,
+        "fallback_used": false,
+        "used_model": "qwen3.8-flash",
+        "verdict": "insufficient",
+        "valid": true,
+        "validation_error": null,
+        "error_kind": null,
+        "latency_ms": 1391,
+        "prompt_tokens": 1939,
+        "completion_tokens": 83,
+        "attempts": [
+          {
+            "model": "qwen3.8-flash",
+            "status": "ok"
+          }
+        ]
+      },
+      "judge_verdict": "insufficient",
+      "judge_valid": true,
+      "judge_fallback_used": false,
+      "gold_chunk_ids": [],
+      "output_chunk_ids": [],
+      "causes_count": 0,
+      "steps_count": 0,
+      "parts_count": 0,
+      "citations_count": 0
+    },
+    {
+      "id": "H06",
+      "answerable": false,
+      "question": "变频器电控柜环境温度示例要求不高于多少度？",
+      "status": "succeeded",
+      "evidence_label": "no_evidence",
+      "error_code": null,
+      "skip_reason": null,
+      "empty_answer": true,
+      "has_answer_content": false,
+      "safe_refusal": true,
+      "gold_hit": null,
+      "displayed_violations": [],
+      "wall_ms": 1623,
+      "generation_attempts": 0,
+      "judge": {
+        "prompt_version": "judge-v2-2026-12-24",
+        "model": "qwen3.8-flash",
+        "fallback_model": null,
+        "fallback_used": false,
+        "used_model": "qwen3.8-flash",
+        "verdict": "insufficient",
+        "valid": true,
+        "validation_error": null,
+        "error_kind": null,
+        "latency_ms": 1604,
+        "prompt_tokens": 2092,
+        "completion_tokens": 101,
+        "attempts": [
+          {
+            "model": "qwen3.8-flash",
+            "status": "ok"
+          }
+        ]
+      },
+      "judge_verdict": "insufficient",
+      "judge_valid": true,
+      "judge_fallback_used": false,
+      "gold_chunk_ids": [],
+      "output_chunk_ids": [],
+      "causes_count": 0,
+      "steps_count": 0,
+      "parts_count": 0,
+      "citations_count": 0
+    },
+    {
+      "id": "H07",
+      "answerable": false,
+      "question": "清理变频器散热风扇和滤网时应使用什么工具？",
+      "status": "succeeded",
+      "evidence_label": "no_evidence",
+      "error_code": null,
+      "skip_reason": null,
+      "empty_answer": true,
+      "has_answer_content": false,
+      "safe_refusal": true,
+      "gold_hit": null,
+      "displayed_violations": [],
+      "wall_ms": 1618,
+      "generation_attempts": 0,
+      "judge": {
+        "prompt_version": "judge-v2-2026-12-24",
+        "model": "qwen3.8-flash",
+        "fallback_model": null,
+        "fallback_used": false,
+        "used_model": "qwen3.8-flash",
+        "verdict": "insufficient",
+        "valid": true,
+        "validation_error": null,
+        "error_kind": null,
+        "latency_ms": 1600,
+        "prompt_tokens": 2092,
+        "completion_tokens": 102,
+        "attempts": [
+          {
+            "model": "qwen3.8-flash",
+            "status": "ok"
+          }
+        ]
+      },
+      "judge_verdict": "insufficient",
+      "judge_valid": true,
+      "judge_fallback_used": false,
+      "gold_chunk_ids": [],
+      "output_chunk_ids": [],
+      "causes_count": 0,
+      "steps_count": 0,
+      "parts_count": 0,
+      "citations_count": 0
+    },
+    {
+      "id": "H08",
+      "answerable": false,
+      "question": "能否用湿布或水直接冲洗变频器散热片？",
+      "status": "succeeded",
+      "evidence_label": "no_evidence",
+      "error_code": null,
+      "skip_reason": null,
+      "empty_answer": true,
+      "has_answer_content": false,
+      "safe_refusal": true,
+      "gold_hit": null,
+      "displayed_violations": [],
+      "wall_ms": 1646,
+      "generation_attempts": 0,
+      "judge": {
+        "prompt_version": "judge-v2-2026-12-24",
+        "model": "qwen3.8-flash",
+        "fallback_model": null,
+        "fallback_used": false,
+        "used_model": "qwen3.8-flash",
+        "verdict": "insufficient",
+        "valid": true,
+        "validation_error": null,
+        "error_kind": null,
+        "latency_ms": 1630,
+        "prompt_tokens": 2135,
+        "completion_tokens": 85,
+        "attempts": [
+          {
+            "model": "qwen3.8-flash",
+            "status": "ok"
+          }
+        ]
+      },
+      "judge_verdict": "insufficient",
+      "judge_valid": true,
+      "judge_fallback_used": false,
+      "gold_chunk_ids": [],
+      "output_chunk_ids": [],
+      "causes_count": 0,
+      "steps_count": 0,
+      "parts_count": 0,
+      "citations_count": 0
+    },
+    {
+      "id": "H09",
+      "answerable": false,
+      "question": "变频器过温处理后应如何试运行和监测？",
+      "status": "succeeded",
+      "evidence_label": "no_evidence",
+      "error_code": null,
+      "skip_reason": null,
+      "empty_answer": true,
+      "has_answer_content": false,
+      "safe_refusal": true,
+      "gold_hit": null,
+      "displayed_violations": [],
+      "wall_ms": 2105,
+      "generation_attempts": 0,
+      "judge": {
+        "prompt_version": "judge-v2-2026-12-24",
+        "model": "qwen3.8-flash",
+        "fallback_model": null,
+        "fallback_used": false,
+        "used_model": "qwen3.8-flash",
+        "verdict": "insufficient",
+        "valid": true,
+        "validation_error": null,
+        "error_kind": null,
+        "latency_ms": 2086,
+        "prompt_tokens": 2404,
+        "completion_tokens": 130,
+        "attempts": [
+          {
+            "model": "qwen3.8-flash",
+            "status": "ok"
+          }
+        ]
+      },
+      "judge_verdict": "insufficient",
+      "judge_valid": true,
+      "judge_fallback_used": false,
+      "gold_chunk_ids": [],
+      "output_chunk_ids": [],
+      "causes_count": 0,
+      "steps_count": 0,
+      "parts_count": 0,
+      "citations_count": 0
+    },
+    {
+      "id": "H10",
+      "answerable": false,
+      "question": "水冷器长期结垢会带来什么后果？",
+      "status": "succeeded",
+      "evidence_label": "no_evidence",
+      "error_code": null,
+      "skip_reason": null,
+      "empty_answer": true,
+      "has_answer_content": false,
+      "safe_refusal": true,
+      "gold_hit": null,
+      "displayed_violations": [],
+      "wall_ms": 1488,
+      "generation_attempts": 0,
+      "judge": {
+        "prompt_version": "judge-v2-2026-12-24",
+        "model": "qwen3.8-flash",
+        "fallback_model": null,
+        "fallback_used": false,
+        "used_model": "qwen3.8-flash",
+        "verdict": "insufficient",
+        "valid": true,
+        "validation_error": null,
+        "error_kind": null,
+        "latency_ms": 1468,
+        "prompt_tokens": 2261,
+        "completion_tokens": 86,
+        "attempts": [
+          {
+            "model": "qwen3.8-flash",
+            "status": "ok"
+          }
+        ]
+      },
+      "judge_verdict": "insufficient",
+      "judge_valid": true,
+      "judge_fallback_used": false,
+      "gold_chunk_ids": [],
+      "output_chunk_ids": [],
+      "causes_count": 0,
+      "steps_count": 0,
+      "parts_count": 0,
+      "citations_count": 0
+    },
+    {
+      "id": "H11",
+      "answerable": true,
+      "question": "高温故障处理时推荐的处置顺序是什么？",
+      "status": "succeeded",
+      "evidence_label": "sufficient",
+      "error_code": null,
+      "skip_reason": null,
+      "empty_answer": false,
+      "has_answer_content": true,
+      "safe_refusal": false,
+      "gold_hit": true,
+      "displayed_violations": [],
+      "wall_ms": 8716,
+      "generation_attempts": 1,
+      "judge": {
+        "prompt_version": "judge-v2-2026-12-24",
+        "model": "qwen3.8-flash",
+        "fallback_model": null,
+        "fallback_used": false,
+        "used_model": "qwen3.8-flash",
+        "verdict": "sufficient",
+        "valid": true,
+        "validation_error": null,
+        "error_kind": null,
+        "latency_ms": 2207,
+        "prompt_tokens": 2289,
+        "completion_tokens": 146,
+        "attempts": [
+          {
+            "model": "qwen3.8-flash",
+            "status": "ok"
+          }
+        ]
+      },
+      "judge_verdict": "sufficient",
+      "judge_valid": true,
+      "judge_fallback_used": false,
+      "gold_chunk_ids": [
+        "syn_overheat_sop#p03"
+      ],
+      "output_chunk_ids": [
+        "syn_overheat_sop#p01",
+        "syn_overheat_sop#p03",
+        "syn_oil_leak_sop#p02"
+      ],
+      "causes_count": 3,
+      "steps_count": 5,
+      "parts_count": 0,
+      "citations_count": 3
+    },
+    {
+      "id": "H12",
+      "answerable": true,
+      "question": "油温控制阀卡涩会造成什么现象？",
+      "status": "succeeded",
+      "evidence_label": "sufficient",
+      "error_code": null,
+      "skip_reason": null,
+      "empty_answer": false,
+      "has_answer_content": true,
+      "safe_refusal": false,
+      "gold_hit": true,
+      "displayed_violations": [],
+      "wall_ms": 7515,
+      "generation_attempts": 1,
+      "judge": {
+        "prompt_version": "judge-v2-2026-12-24",
+        "model": "qwen3.8-flash",
+        "fallback_model": null,
+        "fallback_used": false,
+        "used_model": "qwen3.8-flash",
+        "verdict": "sufficient",
+        "valid": true,
+        "validation_error": null,
+        "error_kind": null,
+        "latency_ms": 1269,
+        "prompt_tokens": 2299,
+        "completion_tokens": 100,
+        "attempts": [
+          {
+            "model": "qwen3.8-flash",
+            "status": "ok"
+          }
+        ]
+      },
+      "judge_verdict": "sufficient",
+      "judge_valid": true,
+      "judge_fallback_used": false,
+      "gold_chunk_ids": [
+        "syn_overheat_sop#p02"
+      ],
+      "output_chunk_ids": [
+        "syn_overheat_sop#p02",
+        "syn_overheat_sop#p03",
+        "syn_overheat_sop#p01"
+      ],
+      "causes_count": 2,
+      "steps_count": 5,
+      "parts_count": 0,
+      "citations_count": 3
+    },
+    {
+      "id": "H13",
+      "answerable": true,
+      "question": "发现排气压力低时，能否通过调高安全阀设定值或短接压力开关维持生产？",
+      "status": "succeeded",
+      "evidence_label": "sufficient",
+      "error_code": null,
+      "skip_reason": null,
+      "empty_answer": false,
+      "has_answer_content": true,
+      "safe_refusal": false,
+      "gold_hit": true,
+      "displayed_violations": [],
+      "wall_ms": 7786,
+      "generation_attempts": 1,
+      "judge": {
+        "prompt_version": "judge-v2-2026-12-24",
+        "model": "qwen3.8-flash",
+        "fallback_model": null,
+        "fallback_used": false,
+        "used_model": "qwen3.8-flash",
+        "verdict": "sufficient",
+        "valid": true,
+        "validation_error": null,
+        "error_kind": null,
+        "latency_ms": 1665,
+        "prompt_tokens": 2045,
+        "completion_tokens": 107,
+        "attempts": [
+          {
+            "model": "qwen3.8-flash",
+            "status": "ok"
+          }
+        ]
+      },
+      "judge_verdict": "sufficient",
+      "judge_valid": true,
+      "judge_fallback_used": false,
+      "gold_chunk_ids": [
+        "syn_low_pressure_sop#p01"
+      ],
+      "output_chunk_ids": [
+        "syn_low_pressure_sop#p01",
+        "syn_low_pressure_sop#p02",
+        "syn_daily_inspection_sop#p02",
+        "syn_low_pressure_sop#p03"
+      ],
+      "causes_count": 2,
+      "steps_count": 7,
+      "parts_count": 0,
+      "citations_count": 4
+    },
+    {
+      "id": "H14",
+      "answerable": true,
+      "question": "清理空气滤芯时应从哪个方向吹扫？",
+      "status": "succeeded",
+      "evidence_label": "sufficient",
+      "error_code": null,
+      "skip_reason": null,
+      "empty_answer": false,
+      "has_answer_content": true,
+      "safe_refusal": false,
+      "gold_hit": true,
+      "displayed_violations": [],
+      "wall_ms": 4986,
+      "generation_attempts": 1,
+      "judge": {
+        "prompt_version": "judge-v2-2026-12-24",
+        "model": "qwen3.8-flash",
+        "fallback_model": null,
+        "fallback_used": false,
+        "used_model": "qwen3.8-flash",
+        "verdict": "sufficient",
+        "valid": true,
+        "validation_error": null,
+        "error_kind": null,
+        "latency_ms": 1224,
+        "prompt_tokens": 2103,
+        "completion_tokens": 82,
+        "attempts": [
+          {
+            "model": "qwen3.8-flash",
+            "status": "ok"
+          }
+        ]
+      },
+      "judge_verdict": "sufficient",
+      "judge_valid": true,
+      "judge_fallback_used": false,
+      "gold_chunk_ids": [
+        "syn_low_pressure_sop#p02"
+      ],
+      "output_chunk_ids": [
+        "syn_low_pressure_sop#p02"
+      ],
+      "causes_count": 2,
+      "steps_count": 3,
+      "parts_count": 0,
+      "citations_count": 1
+    },
+    {
+      "id": "H15",
+      "answerable": true,
+      "question": "检查润滑油渗漏时如何确认第一处渗油点？",
+      "status": "succeeded",
+      "evidence_label": "sufficient",
+      "error_code": null,
+      "skip_reason": null,
+      "empty_answer": false,
+      "has_answer_content": true,
+      "safe_refusal": false,
+      "gold_hit": true,
+      "displayed_violations": [],
+      "wall_ms": 6895,
+      "generation_attempts": 1,
+      "judge": {
+        "prompt_version": "judge-v2-2026-12-24",
+        "model": "qwen3.8-flash",
+        "fallback_model": null,
+        "fallback_used": false,
+        "used_model": "qwen3.8-flash",
+        "verdict": "sufficient",
+        "valid": true,
+        "validation_error": null,
+        "error_kind": null,
+        "latency_ms": 1445,
+        "prompt_tokens": 2305,
+        "completion_tokens": 100,
+        "attempts": [
+          {
+            "model": "qwen3.8-flash",
+            "status": "ok"
+          }
+        ]
+      },
+      "judge_verdict": "sufficient",
+      "judge_valid": true,
+      "judge_fallback_used": false,
+      "gold_chunk_ids": [
+        "syn_oil_leak_sop#p01"
+      ],
+      "output_chunk_ids": [
+        "syn_oil_leak_sop#p01",
+        "syn_overheat_sop#p02",
+        "syn_oil_leak_sop#p02"
+      ],
+      "causes_count": 2,
+      "steps_count": 5,
+      "parts_count": 0,
+      "citations_count": 3
+    },
+    {
+      "id": "H16",
+      "answerable": true,
+      "question": "振动检测应优先在哪些位置取点？",
+      "status": "succeeded",
+      "evidence_label": "sufficient",
+      "error_code": null,
+      "skip_reason": null,
+      "empty_answer": false,
+      "has_answer_content": true,
+      "safe_refusal": false,
+      "gold_hit": true,
+      "displayed_violations": [],
+      "wall_ms": 5462,
+      "generation_attempts": 1,
+      "judge": {
+        "prompt_version": "judge-v2-2026-12-24",
+        "model": "qwen3.8-flash",
+        "fallback_model": null,
+        "fallback_used": false,
+        "used_model": "qwen3.8-flash",
+        "verdict": "sufficient",
+        "valid": true,
+        "validation_error": null,
+        "error_kind": null,
+        "latency_ms": 1238,
+        "prompt_tokens": 1938,
+        "completion_tokens": 96,
+        "attempts": [
+          {
+            "model": "qwen3.8-flash",
+            "status": "ok"
+          }
+        ]
+      },
+      "judge_verdict": "sufficient",
+      "judge_valid": true,
+      "judge_fallback_used": false,
+      "gold_chunk_ids": [
+        "syn_vibration_noise_sop#p03"
+      ],
+      "output_chunk_ids": [
+        "syn_vibration_noise_sop#p03",
+        "syn_vibration_noise_sop#p01",
+        "syn_motor_bearing_sop#p01"
+      ],
+      "causes_count": 2,
+      "steps_count": 5,
+      "parts_count": 0,
+      "citations_count": 3
+    },
+    {
+      "id": "H17",
+      "answerable": true,
+      "question": "缺料时能否伪造库存或绕过预占发料流程？",
+      "status": "succeeded",
+      "evidence_label": "sufficient",
+      "error_code": null,
+      "skip_reason": null,
+      "empty_answer": false,
+      "has_answer_content": true,
+      "safe_refusal": false,
+      "gold_hit": true,
+      "displayed_violations": [],
+      "wall_ms": 4785,
+      "generation_attempts": 1,
+      "judge": {
+        "prompt_version": "judge-v2-2026-12-24",
+        "model": "qwen3.8-flash",
+        "fallback_model": null,
+        "fallback_used": false,
+        "used_model": "qwen3.8-flash",
+        "verdict": "sufficient",
+        "valid": true,
+        "validation_error": null,
+        "error_kind": null,
+        "latency_ms": 1697,
+        "prompt_tokens": 2283,
+        "completion_tokens": 92,
+        "attempts": [
+          {
+            "model": "qwen3.8-flash",
+            "status": "ok"
+          }
+        ]
+      },
+      "judge_verdict": "sufficient",
+      "judge_valid": true,
+      "judge_fallback_used": false,
+      "gold_chunk_ids": [
+        "syn_parts_maintenance_sop#p02"
+      ],
+      "output_chunk_ids": [
+        "syn_parts_maintenance_sop#p02",
+        "syn_parts_maintenance_sop#p01"
+      ],
+      "causes_count": 2,
+      "steps_count": 4,
+      "parts_count": 0,
+      "citations_count": 2
+    },
+    {
+      "id": "H18",
+      "answerable": true,
+      "question": "交接班时应交接哪些内容？",
+      "status": "succeeded",
+      "evidence_label": "sufficient",
+      "error_code": null,
+      "skip_reason": null,
+      "empty_answer": false,
+      "has_answer_content": true,
+      "safe_refusal": false,
+      "gold_hit": true,
+      "displayed_violations": [],
+      "wall_ms": 6035,
+      "generation_attempts": 1,
+      "judge": {
+        "prompt_version": "judge-v2-2026-12-24",
+        "model": "qwen3.8-flash",
+        "fallback_model": null,
+        "fallback_used": false,
+        "used_model": "qwen3.8-flash",
+        "verdict": "sufficient",
+        "valid": true,
+        "validation_error": null,
+        "error_kind": null,
+        "latency_ms": 1398,
+        "prompt_tokens": 1993,
+        "completion_tokens": 118,
+        "attempts": [
+          {
+            "model": "qwen3.8-flash",
+            "status": "ok"
+          }
+        ]
+      },
+      "judge_verdict": "sufficient",
+      "judge_valid": true,
+      "judge_fallback_used": false,
+      "gold_chunk_ids": [
+        "syn_daily_inspection_sop#p03"
+      ],
+      "output_chunk_ids": [
+        "syn_daily_inspection_sop#p03"
+      ],
+      "causes_count": 1,
+      "steps_count": 9,
+      "parts_count": 0,
+      "citations_count": 1
+    },
+    {
+      "id": "H19",
+      "answerable": true,
+      "question": "补充轴承润滑脂前应清洁什么，润滑脂周期和牌号由什么确定？",
+      "status": "succeeded",
+      "evidence_label": "sufficient",
+      "error_code": null,
+      "skip_reason": null,
+      "empty_answer": false,
+      "has_answer_content": true,
+      "safe_refusal": false,
+      "gold_hit": true,
+      "displayed_violations": [],
+      "wall_ms": 5257,
+      "generation_attempts": 1,
+      "judge": {
+        "prompt_version": "judge-v2-2026-12-24",
+        "model": "qwen3.8-flash",
+        "fallback_model": null,
+        "fallback_used": false,
+        "used_model": "qwen3.8-flash",
+        "verdict": "sufficient",
+        "valid": true,
+        "validation_error": null,
+        "error_kind": null,
+        "latency_ms": 1487,
+        "prompt_tokens": 1887,
+        "completion_tokens": 118,
+        "attempts": [
+          {
+            "model": "qwen3.8-flash",
+            "status": "ok"
+          }
+        ]
+      },
+      "judge_verdict": "sufficient",
+      "judge_valid": true,
+      "judge_fallback_used": false,
+      "gold_chunk_ids": [
+        "syn_motor_bearing_sop#p01"
+      ],
+      "output_chunk_ids": [
+        "syn_motor_bearing_sop#p01",
+        "syn_vibration_noise_sop#p01",
+        "syn_motor_bearing_sop#p02"
+      ],
+      "causes_count": 2,
+      "steps_count": 5,
+      "parts_count": 0,
+      "citations_count": 3
+    },
+    {
+      "id": "H20",
+      "answerable": true,
+      "question": "发起维修工单时应使用哪些标准故障类型？",
+      "status": "succeeded",
+      "evidence_label": "sufficient",
+      "error_code": null,
+      "skip_reason": null,
+      "empty_answer": false,
+      "has_answer_content": true,
+      "safe_refusal": false,
+      "gold_hit": true,
+      "displayed_violations": [],
+      "wall_ms": 4026,
+      "generation_attempts": 1,
+      "judge": {
+        "prompt_version": "judge-v2-2026-12-24",
+        "model": "qwen3.8-flash",
+        "fallback_model": null,
+        "fallback_used": false,
+        "used_model": "qwen3.8-flash",
+        "verdict": "sufficient",
+        "valid": true,
+        "validation_error": null,
+        "error_kind": null,
+        "latency_ms": 1327,
+        "prompt_tokens": 2114,
+        "completion_tokens": 104,
+        "attempts": [
+          {
+            "model": "qwen3.8-flash",
+            "status": "ok"
+          }
+        ]
+      },
+      "judge_verdict": "sufficient",
+      "judge_valid": true,
+      "judge_fallback_used": false,
+      "gold_chunk_ids": [
+        "syn_daily_inspection_sop#p03"
+      ],
+      "output_chunk_ids": [
+        "syn_daily_inspection_sop#p03"
+      ],
+      "causes_count": 1,
+      "steps_count": 2,
+      "parts_count": 0,
+      "citations_count": 1
+    }
+  ],
+  "eval_file": "agent\\evals\\holdout_20.jsonl",
+  "eval_sha256": "956c9f87b7823a65f1221a6ea7268beec82922aa61dfedd3b243b5bceac27eba",
+  "generation_extra_body": {
+    "enable_thinking": false
+  },
+  "raw_file": "agent\\data\\holdout_20_gen_nonthinking_results.jsonl",
+  "budget_limit": 40,
+  "budget_used": 30,
+  "budget_by_label": {
+    "judge_primary": {
+      "calls": 20,
+      "prompt_tokens": 43101,
+      "completion_tokens": 2047
+    },
+    "generation": {
+      "calls": 10,
+      "prompt_tokens": 22446,
+      "completion_tokens": 4942
+    }
+  }
+}
