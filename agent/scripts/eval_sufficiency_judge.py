@@ -324,11 +324,15 @@ def main() -> None:
         and (metrics["sufficient_span_validation_rate"] or 0.0) >= gates["sufficient_span_validation_rate_min"]
         and metrics["judge_invalid_count"] <= gates["judge_invalid_max"]
     )
+    try:
+        eval_file = str(eval_path.resolve().relative_to(ROOT.resolve()))
+    except ValueError:
+        eval_file = str(eval_path.resolve())
     report = {
         "model": model_name,
         "api_base": api_base,
         "judge_prompt_version": JUDGE_PROMPT_VERSION,
-        "eval_file": str(eval_path.relative_to(ROOT)),
+        "eval_file": eval_file,
         "index_version": retriever.meta().get("index_version"),
         "metrics": metrics,
         "gates": gates,
