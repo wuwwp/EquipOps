@@ -266,6 +266,51 @@ class AgentOutputValidatorTest {
     }
 
     @Test
+    void indexUnavailablePreservesAuditSkipReasonAndClearsOutput() {
+        Map<String, Object> payload = new LinkedHashMap<>();
+        payload.put("status", "failed");
+        payload.put("evidence_label", "manual_review_required");
+        payload.put("evidence_conflict", false);
+        payload.put("input_redacted", false);
+        payload.put("redacted_fields", List.of());
+        payload.put("redaction_methods", List.of());
+        payload.put("causes", List.of());
+        payload.put("steps", List.of());
+        payload.put("part_suggestions", List.of());
+        payload.put("part_suggestion_drops", List.of());
+        payload.put("citations", List.of());
+        payload.put("local_excerpts", List.of());
+        payload.put("model", Map.of("name", "qwen-flash", "version", "qwen-flash"));
+        payload.put("temperature", 0);
+        payload.put("index_version", null);
+        payload.put("prompt_hash", null);
+        payload.put("sent_chunk_ids", List.of());
+        payload.put("sent_chunks", List.of());
+        payload.put("error_code", null);
+        payload.put("skip_reason", "INDEX_UNAVAILABLE");
+        payload.put("license_validation", null);
+        payload.put("usage", null);
+        payload.put("attempt_count", 0);
+        payload.put("stage_timings", Map.of("local_retrieval", 3));
+        payload.put("raw_response_sha256", null);
+        payload.put("model_citation_stats", Map.of("raw_total", 0, "invalid", 0));
+        payload.put("sufficiency_judge", null);
+        payload.put("context_version", "ai-context-v1");
+
+        AgentOutcome outcome = new AgentOutputValidator(store("idx-test")).validate(input(body(payload)));
+
+        assertThat(outcome.status()).isEqualTo("failed");
+        assertThat(outcome.displayReason()).isEqualTo("SERVICE_UNAVAILABLE");
+        assertThat(outcome.skipReason()).isEqualTo("INDEX_UNAVAILABLE");
+        assertThat(outcome.reviewRequired()).isTrue();
+        assertThat(outcome.causes()).isEmpty();
+        assertThat(outcome.steps()).isEmpty();
+        assertThat(outcome.partSuggestions()).isEmpty();
+        assertThat(outcome.citations()).isEmpty();
+        assertThat(outcome.localExcerpts()).isEmpty();
+    }
+
+    @Test
     void responseReplayDeserializesDecimalStringQuantity() {
         AgentAdviceResponse.PartSuggestion part = MAPPER.readValue(
                 "{\"part_code\":\"SP-OIL-001\",\"quantity\":\"1.50\",\"note\":null,\"citation_ids\":[\"C1\"]}",

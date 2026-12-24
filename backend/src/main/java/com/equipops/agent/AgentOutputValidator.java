@@ -143,7 +143,8 @@ public class AgentOutputValidator {
 
         // 1) License / validation failure from Python or independent allowlist check.
         boolean pythonLicenseFailure = "failed".equals(status)
-                && ("failed".equals(licenseValidation) || LICENSE_ERROR_CODES.contains(errorCode));
+                && ("failed".equals(licenseValidation)
+                        || (errorCode != null && LICENSE_ERROR_CODES.contains(errorCode)));
         if (pythonLicenseFailure) {
             return validationFailure(input, status, errorCode, skipReason, licenseValidation,
                     evidenceLabel, evidenceConflict, sentChunkIds, sentChunks, droppedChunkIds,
@@ -182,8 +183,8 @@ public class AgentOutputValidator {
                     usageJson, stageTimingsJson, sufficiencyJudgeJson, modelStatsJson, partDrops, input.trimmedSectionsJson());
         }
         if ("INDEX_UNAVAILABLE".equals(skipReason)) {
-            return serviceUnavailable(input, modelName, modelVersion, indexVersion, promptHash, latencyMs,
-                    attemptCount, usageJson, stageTimingsJson, sufficiencyJudgeJson, modelStatsJson,
+            return serviceUnavailable(input, "INDEX_UNAVAILABLE", modelName, modelVersion, indexVersion, promptHash,
+                    latencyMs, attemptCount, usageJson, stageTimingsJson, sufficiencyJudgeJson, modelStatsJson,
                     sentChunkIds, sentChunks, droppedChunkIds);
         }
         if ("DEADLINE_EXCEEDED".equals(skipReason) || "QUEUE_TIMEOUT".equals(skipReason)
@@ -198,8 +199,8 @@ public class AgentOutputValidator {
         }
         if (!"succeeded".equals(status)) {
             // Unexpected degraded/failed without a controlled reason: treat as service unavailable.
-            return serviceUnavailable(input, modelName, modelVersion, indexVersion, promptHash, latencyMs,
-                    attemptCount, usageJson, stageTimingsJson, sufficiencyJudgeJson, modelStatsJson,
+            return serviceUnavailable(input, "PYTHON_UNAVAILABLE", modelName, modelVersion, indexVersion, promptHash,
+                    latencyMs, attemptCount, usageJson, stageTimingsJson, sufficiencyJudgeJson, modelStatsJson,
                     sentChunkIds, sentChunks, droppedChunkIds);
         }
 
@@ -384,14 +385,14 @@ public class AgentOutputValidator {
                 null, null, null, null, List.of(), null);
     }
 
-    private AgentOutcome serviceUnavailable(ValidationInput input, String modelName, String modelVersion,
-                                            String indexVersion, String promptHash, Integer latencyMs,
-                                            int attemptCount, String usageJson, String stageTimingsJson,
-                                            String sufficiencyJudgeJson, String modelStatsJson,
-                                            List<String> sentChunkIds, List<SentChunk> sentChunks,
-                                            List<String> droppedChunkIds) {
+    private AgentOutcome serviceUnavailable(ValidationInput input, String skipReason, String modelName,
+                                            String modelVersion, String indexVersion, String promptHash,
+                                            Integer latencyMs, int attemptCount, String usageJson,
+                                            String stageTimingsJson, String sufficiencyJudgeJson,
+                                            String modelStatsJson, List<String> sentChunkIds,
+                                            List<SentChunk> sentChunks, List<String> droppedChunkIds) {
         return new AgentOutcome("failed", "manual_review_required", false, "SERVICE_UNAVAILABLE",
-                null, "PYTHON_UNAVAILABLE", null, false, input.redactedFields(), null,
+                null, skipReason, null, false, input.redactedFields(), null,
                 List.of(), List.of(), List.of(), List.of(), List.of(),
                 sentChunkIds, sentChunks, droppedChunkIds, modelName, modelVersion, indexVersion,
                 promptHash, null, BigDecimal.ZERO, latencyMs, attemptCount, input.contextVersion(),

@@ -475,3 +475,22 @@
   - 合并延迟 P50 **5.384s** / P95 **8.431s** / max 10.111s。
 - 结论：裁判 v3 与等价金标修正在 70 题上全部通过，未观察到可答题误拒或不可答放行回归；VM 已部署 v3（§34）。
 - 证据文件：`agent/data/holdout_20_v3_judge_results.jsonl`、`agent/data/holdout_20_v3_judge_report.json`。
+
+## 36. 真实 VM 注入验证与索引不可用 NPE 修复（2026-12-24）
+
+- 验证方式：在 VM 真实 Compose 栈（backend/agent/mysql/frontend/mosquitto/simulator）上，通过真实 HTTP `POST /api/work-orders/1/advice` 与演示账号逐场景注入故障；临时 Compose override 仅覆盖 agent 环境变量，执行后恢复 `compose.yaml` 并清理 `/tmp` 临时脚本、override、token 缓存与结果文件。
+- 五个场景结果（证据：`.scratch/vm_injection_results.jsonl`）：
+  - 许可白名单缺失（run #11）：HTTP 200、0.083s、`failed/manual_review_required/VALIDATION_FAILED`；审计 `error_code=LICENSE_ALLOWLIST_GATE_FAILED`、`skip_reason=ALLOWLIST_GATE_FAILED`、`license_validation=failed`、`attempt_count=0`、`usage=null`、`model_call=0`；通过。
+  - 模型未配置（run #12）：HTTP 200、0.091s、`degraded/manual_review_required/MODEL_NOT_CONFIGURED`；保留 5 条 `local_excerpts`，`skip_reason=MODEL_NOT_CONFIGURED`、`model_call=0`；通过。
+  - 索引不可用（run #13）：公开响应符合预期（`failed/manual_review_required/SERVICE_UNAVAILABLE`、数组全空），但后端日志出现 `Python agent call failed unexpectedly [type=NullPointerException]`，审计被兜底为 `skip_reason=PYTHON_UNAVAILABLE`；暴露实现缺陷。
+  - Python 不可用（run #14）：`docker compose stop agent` 后调用，HTTP 200、4.061s、`failed/manual_review_required/SERVICE_UNAVAILABLE`；审计 `skip_reason=PYTHON_UNAVAILABLE`、`attempt_count=0`；通过。
+  - 并发暂停/恢复导致快照过期：首次（run #15）agent 重新拉起后首次请求偶发 `ConnectException`，返回 `SERVICE_UNAVAILABLE`；重试（run #16）通过：HTTP 200、11.247s、`succeeded/STALE_SNAPSHOT/snapshot_stale=true`，公开响应数组与 `context_summary` 清空，维修工 `GET /api/agent-runs/16` 为 `view=summary` 且无 causes；审计保留 `part_suggestions=2`、`citations=4`、`local_excerpts=5`，`stage_timings.sufficiency_judge=4,296ms`、`model_call=6,859ms`。
+- 索引不可用 NPE 根因与修复：
+  - 根因：`AgentOutputValidator.validate` 在 `status=failed`、`errorCode=null`、`licenseValidation=null` 时直接执行 `LICENSE_ERROR_CODES.contains(errorCode)`；该类是不可变 `Set.of(...)`，`contains(null)` 抛 NPE，导致 `INDEX_UNAVAILABLE` 分支未执行，异常被 `AgentAdviceService` 兜底为 `PYTHON_UNAVAILABLE`。
+  - 修复：`LICENSE_ERROR_CODES.contains(errorCode)` 前增加 `errorCode != null` 判断；`serviceUnavailable(...)` 增加 `skipReason` 参数，`INDEX_UNAVAILABLE` 分支传入 `"INDEX_UNAVAILABLE"`，未知失败兜底仍保留 `"PYTHON_UNAVAILABLE"`；公开响应契约不变。
+  - 单测：`AgentOutputValidatorTest.indexUnavailablePreservesAuditSkipReasonAndClearsOutput` 构造与 Python `_base_result` 同形的 `INDEX_UNAVAILABLE` 响应，断言 `SERVICE_UNAVAILABLE`、`skipReason=INDEX_UNAVAILABLE`、AI 数组全空；修复前稳定复现 NPE，修复后通过。本地 `mvnw test`：**428 tests / 0 failures / 0 errors / 84 skipped**（跳过项为无本机 Docker 的 MySQL 用例）。
+- VM 重新部署与复验：
+  - 仅同步 `AgentOutputValidator.java` 并执行 `docker compose -p equipops-ai up -d --build backend`；backend healthy，Flyway 无新增迁移。
+  - 重跑索引不可用注入（run #17、run #18）：均 `INJECTION_PASS`。run #18：HTTP 200、**0.062s**、`failed/manual_review_required/SERVICE_UNAVAILABLE`、`snapshot_stale=false`、`review_required=true`；causes/steps/part_suggestions/citations/local_excerpts 全 0、`context_summary=null`；审计 `view=audit`、`error_code=null`、`skip_reason=INDEX_UNAVAILABLE`、`license_validation=null`、`attempt_count=0`、`usage=null`、`stage_timings` 各阶段均为 0、`has_prompt_hash=false`、`has_sufficiency_judge=false`。本轮注入后端日志无 `NullPointerException` / `Python agent call failed` / `ERROR`。
+  - 复验后已恢复 agent 正常配置（`judge-v3-2026-12-24`、`qwen-flash`、`qwen3.8-flash`），`/health` 返回 `status=ok`、`model_configured=true`、`sufficiency_judge_configured=true`、`index_ready=true`、`allowlist_ready=true`；六容器 healthy/running。复验证据：`.scratch/vm_injection_index_rerun.jsonl`。
+- 结论与边界：`index_unavailable` 的 NPE 与审计原因误归类已修复并在真实 VM 复验通过；**agent 重启后首次 advice 偶发 `ConnectException` 仍未加代码修复**，属瞬时连接失效，重试可恢复并保留已知边界记录。本轮仅修改后端校验逻辑与单测，未改 Python/检索/数据库与 API 契约；原 5 场景注入结果与复验记录已在文档中留痕。
