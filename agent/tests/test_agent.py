@@ -106,7 +106,7 @@ def entry_for(chunk: RetrievedChunk, equipment="air_compressor"):
     }
 
 
-def make_settings(tmp: Path, allowlist_path: Path, **kwargs):
+def make_settings(tmp: Path, allowlist_path: Path, *, llm_model="qwen-flash", **kwargs):
     return Settings(
         agent_root=ROOT,
         db_path=ROOT / "data" / "rag.sqlite3",
@@ -114,7 +114,7 @@ def make_settings(tmp: Path, allowlist_path: Path, **kwargs):
         internal_token="t" * 32,
         llm_api_base="http://example.invalid/v1",
         llm_api_key="test-key",
-        llm_model="qwen-flash",
+        llm_model=llm_model,
         **kwargs,
     )
 
@@ -207,6 +207,20 @@ class ServiceTests(unittest.TestCase):
             model_client=model,
             judge_client=judge,
             judge_fallback_client=fallback,
+            retriever=FakeRetriever(self.local, [self.chunk]),
+        )
+
+    def generation_fallback_service(self, primary, fallback, settings=None):
+        settings = settings or make_settings(
+            self.tmp_path,
+            self.allowlist,
+            llm_model="qwen3.8-flash",
+            llm_generation_fallback_model="qwen3.7-flash",
+        )
+        return AgentService(
+            settings,
+            model_client=primary,
+            generation_fallback_client=fallback,
             retriever=FakeRetriever(self.local, [self.chunk]),
         )
 
@@ -432,6 +446,52 @@ class ServiceTests(unittest.TestCase):
             self.assertIsNone(settings.llm_judge_fallback_model)
             self.assertTrue(settings.llm_judge_enable_thinking)
 
+    def test_settings_from_env_generation_fallback_override_and_blank_disable(self):
+        from unittest.mock import patch
+
+        with patch.dict(os.environ, {}, clear=True):
+            settings = Settings.from_env(ROOT)
+            self.assertIsNone(settings.llm_generation_fallback_model)
+            self.assertFalse(settings.generation_fallback_configured)
+        with patch.dict(
+            os.environ,
+            {
+                "LLM_API_BASE": "http://example.invalid/v1",
+                "LLM_API_KEY": "test-key",
+                "LLM_MODEL": "qwen3.8-flash",
+                "LLM_GENERATION_FALLBACK_MODEL": "qwen3.7-flash",
+            },
+            clear=True,
+        ):
+            settings = Settings.from_env(ROOT)
+            self.assertEqual(settings.llm_generation_fallback_model, "qwen3.7-flash")
+            self.assertTrue(settings.generation_fallback_configured)
+        with patch.dict(
+            os.environ,
+            {
+                "LLM_API_BASE": "http://example.invalid/v1",
+                "LLM_API_KEY": "test-key",
+                "LLM_MODEL": "qwen3.8-flash",
+                "LLM_GENERATION_FALLBACK_MODEL": " ",
+            },
+            clear=True,
+        ):
+            settings = Settings.from_env(ROOT)
+            self.assertIsNone(settings.llm_generation_fallback_model)
+            self.assertFalse(settings.generation_fallback_configured)
+        with patch.dict(
+            os.environ,
+            {
+                "LLM_API_BASE": "http://example.invalid/v1",
+                "LLM_API_KEY": "test-key",
+                "LLM_MODEL": "qwen3.8-flash",
+                "LLM_GENERATION_FALLBACK_MODEL": "qwen3.8-flash",
+            },
+            clear=True,
+        ):
+            settings = Settings.from_env(ROOT)
+            self.assertFalse(settings.generation_fallback_configured)
+
     def test_settings_from_env_generation_thinking_default_and_override(self):
         from unittest.mock import patch
 
@@ -655,6 +715,109 @@ class ServiceTests(unittest.TestCase):
         # Negation outside the 24-code-point lookback is not assumed to cover the clause.
         self.assertTrue(is_dangerous_text("严禁" + "检查" * 12 + "短接联锁"))
 
+    def test_generation_falls_back_once_on_transport_errors(self):
+        for kind in ("timeout", "connection", "rate_limited", "server_error"):
+            with self.subTest(kind=kind):
+                primary = FakeModel(error=ModelCallError(kind))
+                fallback = FakeModel(generation_response())
+                out = self.generation_fallback_service(primary, fallback).advise(request())
+                self.assertEqual(out["status"], "succeeded")
+                self.assertEqual(out["evidence_label"], "sufficient")
+                self.assertEqual(primary.calls, 1)
+                self.assertEqual(fallback.calls, 1)
+                self.assertEqual(out["attempt_count"], 2)
+                self.assertEqual(out["model"]["name"], "qwen3.7-flash")
+                self.assertIsNone(out["skip_reason"])
+                self.assertGreater(fallback.prompts[0][2], 0)
+
+    def test_generation_bad_request_does_not_fall_back(self):
+        primary = FakeModel(error=ModelCallError("bad_request"))
+        fallback = FakeModel(generation_response())
+        out = self.generation_fallback_service(primary, fallback).advise(request())
+        self.assertEqual(out["status"], "degraded")
+        self.assertEqual(out["evidence_label"], "manual_review_required")
+        self.assertEqual(out["error_code"], "MODEL_BAD_REQUEST")
+        self.assertEqual(out["skip_reason"], "BAD_REQUEST")
+        self.assertEqual(out["attempt_count"], 1)
+        self.assertEqual(out["model"]["name"], "qwen3.8-flash")
+        self.assertEqual(primary.calls, 1)
+        self.assertEqual(fallback.calls, 0)
+
+    def test_generation_fallback_failure_fails_closed_without_retry(self):
+        primary = FakeModel(error=ModelCallError("timeout"))
+        fallback = FakeModel(error=ModelCallError("server_error"))
+        out = self.generation_fallback_service(primary, fallback).advise(request())
+        self.assertEqual(out["status"], "degraded")
+        self.assertEqual(out["evidence_label"], "manual_review_required")
+        self.assertEqual(out["error_code"], "MODEL_5XX")
+        self.assertEqual(out["skip_reason"], "GENERATION_FALLBACK_FAILED")
+        self.assertEqual(out["attempt_count"], 2)
+        self.assertEqual(out["model"]["name"], "qwen3.8-flash")
+        self.assertEqual(len(out["local_excerpts"]), 1)
+        self.assertEqual(primary.calls, 1)
+        self.assertEqual(fallback.calls, 1)
+
+    def test_generation_invalid_outputs_do_not_fall_back(self):
+        bad_schema = json_response({
+            "evidence_label": "sufficient", "evidence_conflict": False,
+            "causes": ["排气温度过高"],
+            "steps": [{"text": "停止加载并停机检查。", "citation_ids": ["C1"]}],
+            "part_suggestions": [],
+        })
+        cases = [
+            ("malformed", ModelResponse(content="not json", prompt_tokens=5, completion_tokens=2), "OUTPUT_UNPARSEABLE"),
+            ("schema", bad_schema, "INVALID_ITEM"),
+        ]
+        for name, bad_reply, expected_skip in cases:
+            with self.subTest(case=name):
+                primary = SequenceModel([bad_reply, bad_reply])
+                fallback = FakeModel(generation_response())
+                out = self.generation_fallback_service(primary, fallback).advise(request())
+                self.assertEqual(out["status"], "degraded")
+                self.assertEqual(out["evidence_label"], "manual_review_required")
+                self.assertEqual(out["error_code"], "MODEL_UNPARSEABLE")
+                self.assertEqual(out["skip_reason"], expected_skip)
+                self.assertEqual(out["attempt_count"], 2)
+                self.assertEqual(primary.calls, 2)
+                self.assertEqual(fallback.calls, 0)
+
+    def test_generation_repair_call_transport_error_can_fall_back_once(self):
+        bad_schema = json_response({
+            "evidence_label": "sufficient", "evidence_conflict": False,
+            "causes": ["排气温度过高"],
+            "steps": [{"text": "停止加载并停机检查。", "citation_ids": ["C1"]}],
+            "part_suggestions": [],
+        })
+        primary = SequenceModel([bad_schema, ModelCallError("timeout")])
+        fallback = FakeModel(generation_response())
+        out = self.generation_fallback_service(primary, fallback).advise(request())
+        self.assertEqual(out["status"], "succeeded")
+        self.assertEqual(out["evidence_label"], "sufficient")
+        self.assertEqual(out["attempt_count"], 3)
+        self.assertEqual(out["model"]["name"], "qwen3.7-flash")
+        self.assertEqual(primary.calls, 2)
+        self.assertEqual(fallback.calls, 1)
+        self.assertIn("格式修复", fallback.prompts[0][1])
+
+    def test_generation_fallback_same_as_primary_is_disabled(self):
+        settings = make_settings(
+            self.tmp_path,
+            self.allowlist,
+            llm_model="qwen3.7-flash",
+            llm_generation_fallback_model="qwen3.7-flash",
+        )
+        primary = FakeModel(error=ModelCallError("timeout"))
+        service = AgentService(
+            settings,
+            model_client=primary,
+            retriever=FakeRetriever(self.local, [self.chunk]),
+        )
+        out = service.advise(request())
+        self.assertEqual(out["status"], "degraded")
+        self.assertEqual(out["error_code"], "MODEL_TIMEOUT")
+        self.assertEqual(out["attempt_count"], 2)
+        self.assertEqual(primary.calls, 2)  # existing timeout retry path, no same-model fallback
+
     def test_model_failure_maps_error_and_keeps_local(self):
         model = FakeModel(error=ModelCallError("timeout"))
         out = self.service(model=model).advise(request())
@@ -752,6 +915,8 @@ class ServiceTests(unittest.TestCase):
         settings = make_settings(
             self.tmp_path,
             self.allowlist,
+            llm_model="qwen3.8-flash",
+            llm_generation_fallback_model="qwen3.7-flash",
             llm_judge_model="qwen3.8-flash",
             llm_judge_fallback_model="qwen3.7-flash",
         )
@@ -764,12 +929,19 @@ class ServiceTests(unittest.TestCase):
             judge_kwargs = chat_cls.call_args.kwargs
             service._get_model_client()
             generation_kwargs = chat_cls.call_args.kwargs
+            service._resolve_generation_fallback_client(settings.llm_model)
+            fallback_kwargs = chat_cls.call_args.kwargs
+            fallback_model_arg = chat_cls.call_args.args[2]
         self.assertEqual(judge_kwargs["extra_body"], {"enable_thinking": False})
         self.assertEqual(generation_kwargs["extra_body"], {"enable_thinking": False})
+        self.assertEqual(fallback_kwargs["extra_body"], {"enable_thinking": False})
+        self.assertEqual(fallback_model_arg, "qwen3.7-flash")
 
         settings_generation_on = make_settings(
             self.tmp_path,
             self.allowlist,
+            llm_model="qwen3.8-flash",
+            llm_generation_fallback_model="qwen3.7-flash",
             llm_generation_enable_thinking=True,
         )
         service_generation_on = AgentService(
@@ -779,7 +951,10 @@ class ServiceTests(unittest.TestCase):
         with patch("app.model_client.LangChainModelClient") as chat_cls:
             service_generation_on._get_model_client()
             generation_on_kwargs = chat_cls.call_args.kwargs
+            service_generation_on._resolve_generation_fallback_client(settings_generation_on.llm_model)
+            fallback_on_kwargs = chat_cls.call_args.kwargs
         self.assertEqual(generation_on_kwargs["extra_body"], {"enable_thinking": True})
+        self.assertEqual(fallback_on_kwargs["extra_body"], {"enable_thinking": True})
 
 
 if __name__ == "__main__":

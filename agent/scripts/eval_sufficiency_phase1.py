@@ -619,6 +619,7 @@ def main() -> None:
         llm_api_base=api_base,
         llm_api_key=api_key or "dry-run-no-key",
         llm_model=args.gen_model,
+        llm_generation_fallback_model=None,
         # This script runs the judge itself before calling AgentService for generation.
         llm_judge_model=None,
         llm_judge_fallback_model=None,

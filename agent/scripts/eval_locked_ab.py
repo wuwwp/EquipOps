@@ -68,6 +68,7 @@ def build_settings(arm: str, base: Settings) -> Settings:
         return replace(
             base,
             llm_model=STRONG_MODEL,
+            llm_generation_fallback_model=None,
             llm_judge_model=None,
             llm_judge_fallback_model=None,
         )
@@ -75,6 +76,7 @@ def build_settings(arm: str, base: Settings) -> Settings:
         return replace(
             base,
             llm_model=STRONG_MODEL,
+            llm_generation_fallback_model=None,
             llm_judge_model=STRONG_MODEL,
             llm_judge_fallback_model=JUDGE_FALLBACK_MODEL,
         )

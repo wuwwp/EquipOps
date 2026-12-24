@@ -187,15 +187,18 @@ class AgentService:
         semaphore: threading.BoundedSemaphore | None = None,
         judge_client: ModelClient | None = None,
         judge_fallback_client: ModelClient | None = None,
+        generation_fallback_client: ModelClient | None = None,
     ):
         self.settings = settings
         self.retriever = retriever or Retriever(settings.db_path)
         self.model_client = model_client
         self.judge_client = judge_client
         self.judge_fallback_client = judge_fallback_client
+        self.generation_fallback_client = generation_fallback_client
         self._semaphore = semaphore or threading.BoundedSemaphore(settings.llm_max_concurrency)
         self._lock = threading.Lock()
         self._cached_model_client: ModelClient | None = None
+        self._cached_generation_fallback_client: ModelClient | None = None
         self._cached_judge_clients: dict[str, ModelClient] = {}
 
     def _get_model_client(self) -> ModelClient | None:
@@ -214,6 +217,27 @@ class AgentService:
                     extra_body={"enable_thinking": self.settings.llm_generation_enable_thinking},
                 )
             return self._cached_model_client
+
+    def _resolve_generation_fallback_client(self, primary_model: str | None = None) -> ModelClient | None:
+        if self.generation_fallback_client is not None:
+            return self.generation_fallback_client
+        fallback_model = (self.settings.llm_generation_fallback_model or "").strip()
+        if not fallback_model or not self.settings.model_configured:
+            return None
+        primary_name = (primary_model or self.settings.llm_model or "").strip()
+        if fallback_model == primary_name:
+            return None
+        with self._lock:
+            if self._cached_generation_fallback_client is None:
+                from .model_client import LangChainModelClient
+
+                self._cached_generation_fallback_client = LangChainModelClient(
+                    self.settings.llm_api_base or "",
+                    self.settings.llm_api_key or "",
+                    fallback_model,
+                    extra_body={"enable_thinking": self.settings.llm_generation_enable_thinking},
+                )
+            return self._cached_generation_fallback_client
 
     def _resolve_judge_client(self, injected: ModelClient | None, model_name: str) -> ModelClient | None:
         if injected is not None:
@@ -248,6 +272,7 @@ class AgentService:
         return {
             "status": "ok" if index_ready and allowlist_ready else "degraded",
             "model_configured": self.settings.model_configured,
+            "generation_fallback_configured": self.settings.generation_fallback_configured,
             "sufficiency_judge_configured": self.settings.sufficiency_judge_configured,
             "index_ready": index_ready and allowlist_ready,
             "index_version": index_version,
@@ -768,6 +793,16 @@ class AgentService:
 
         # 5. Model call with Python-owned retry budget and at most one format-repair reask.
         t0 = time.monotonic()
+        primary_model_name = (self.settings.llm_model or "").strip() or "primary"
+        generation_fallback_client = self._resolve_generation_fallback_client(primary_model_name)
+        generation_fallback_name = ""
+        if generation_fallback_client is not None:
+            generation_fallback_name = (
+                (self.settings.llm_generation_fallback_model or "").strip() or "injected-fallback"
+            )
+        active_client = model_client
+        active_model_name = primary_model_name
+        generation_fallback_used = False
         attempt_count = 0
         timeout_retries_left = 1
         rate_limit_retries_left = 2
@@ -828,7 +863,7 @@ class AgentService:
                         break
                     attempt_count += 1
                     try:
-                        model_response = model_client.invoke(
+                        model_response = active_client.invoke(
                             system_prompt, current_user_prompt, timeout_seconds=per_attempt_timeout
                         )
                         if model_response.prompt_tokens is not None and model_response.completion_tokens is not None:
@@ -836,10 +871,23 @@ class AgentService:
                             total_completion_tokens += model_response.completion_tokens
                             usage_seen = True
                         raw_response_sha = sha256_text(model_response.content)
+                        result["model"] = {"name": active_model_name, "version": active_model_name}
                         last_error = None
                         break
                     except ModelCallError as exc:
                         last_error = exc
+                        if (
+                            exc.kind in {"timeout", "connection", "rate_limited", "server_error"}
+                            and not generation_fallback_used
+                            and generation_fallback_client is not None
+                            and deadline - time.monotonic() - finish_reserve > 0.5
+                        ):
+                            generation_fallback_used = True
+                            active_client = generation_fallback_client
+                            active_model_name = generation_fallback_name or "fallback"
+                            continue
+                        if generation_fallback_used:
+                            break
                         if exc.kind == "rate_limited" and rate_limit_retries_left > 0:
                             rate_limit_retries_left -= 1
                             wait_for = exc.retry_after if exc.retry_after is not None else 1.0
@@ -862,7 +910,10 @@ class AgentService:
                     result["status"] = "degraded" if result["local_excerpts"] else "failed"
                     result["evidence_label"] = "manual_review_required"
                     result["error_code"] = error_code
-                    result["skip_reason"] = (last_error.kind.upper() if last_error else "DEADLINE_EXCEEDED")
+                    if generation_fallback_used:
+                        result["skip_reason"] = "GENERATION_FALLBACK_FAILED"
+                    else:
+                        result["skip_reason"] = (last_error.kind.upper() if last_error else "DEADLINE_EXCEEDED")
                     timings["model_call"] = int((time.monotonic() - t0) * 1000)
                     apply_usage_metadata()
                     return result

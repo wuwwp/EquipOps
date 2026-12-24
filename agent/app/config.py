@@ -53,6 +53,7 @@ class Settings:
     llm_api_base: str | None
     llm_api_key: str | None
     llm_model: str | None
+    llm_generation_fallback_model: str | None = None
     llm_judge_model: str | None = None
     llm_judge_fallback_model: str | None = None
     llm_timeout_seconds: float = 30.0
@@ -82,6 +83,15 @@ class Settings:
     @property
     def sufficiency_judge_configured(self) -> bool:
         return bool(self.model_configured and (self.llm_judge_model or "").strip())
+
+    @property
+    def generation_fallback_configured(self) -> bool:
+        fallback = (self.llm_generation_fallback_model or "").strip()
+        return bool(
+            self.model_configured
+            and fallback
+            and fallback != (self.llm_model or "").strip()
+        )
 
     @property
     def generation_timeout_seconds(self) -> float:
@@ -121,6 +131,7 @@ class Settings:
             llm_api_base=os.getenv("LLM_API_BASE") or None,
             llm_api_key=os.getenv("LLM_API_KEY") or None,
             llm_model=os.getenv("LLM_MODEL") or None,
+            llm_generation_fallback_model=_optional_env("LLM_GENERATION_FALLBACK_MODEL", None),
             llm_judge_model=_optional_env("LLM_JUDGE_MODEL", "qwen3.8-flash"),
             llm_judge_fallback_model=_optional_env("LLM_JUDGE_FALLBACK_MODEL", "qwen3.7-flash"),
             llm_timeout_seconds=_float_env("LLM_TIMEOUT_SECONDS", 30.0),

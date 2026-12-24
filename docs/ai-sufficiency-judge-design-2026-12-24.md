@@ -1,6 +1,6 @@
 # AI 生成前充分性裁判设计（2026-12-24）
 
-> 状态（2026-12-24 更新）：已接入运行时并完成 VM 部署与真实复验。主裁判 `qwen3.8-flash`、仅调用异常（timeout/connection/429/5xx）降级一次 `qwen3.7-flash`；JSON/schema/quote 校验失败按 `JUDGE_INVALID` fail-closed；生成/裁判独立超时（VM 45s/30s）且关闭 thinking。最终 v3 评测 70 题：可答金标 **60/60**、留出不可答干净拒答 **10/10**、0 `JUDGE_INVALID`/0 降级、130 次调用、P50 5.384s/P95 8.431s（§33–§35）；真实 VM 故障注入、连接失败修复、DNS 缓存配置与演示库清理见 §36–§37。当前测试基线 Python **44**、后端本机 **434 tests / 0 failures / 0 errors / 84 skipped**。Phase 0 早期 `qwen-flash` / `qwen3.7-plus` 校准、锁闭集与历史迭代详见 §1–§32。
+> 状态（2026-12-25 更新）：已接入运行时并完成 VM 部署与真实复验。生成模型 `qwen3.8-flash`（调用异常降级一次 `qwen3.7-flash`），裁判主 `qwen3.8-flash`、调用异常降级一次 `qwen3.7-flash`；JSON/schema/quote 校验失败按 `JUDGE_INVALID` fail-closed；生成/裁判独立超时（VM 45s/30s）且关闭 thinking。最终 v3 评测 70 题：可答金标 **60/60**、留出不可答干净拒答 **10/10**、0 `JUDGE_INVALID`/0 降级、130 次调用、P50 5.384s/P95 8.431s（§33–§35）；VM 生成模型切换与生成端降级见 §38；真实 VM 故障注入、连接失败修复、DNS 缓存配置与演示库清理见 §36–§37。当前测试基线 Python **51**、后端本机 **434 tests / 0 failures / 0 errors / 84 skipped**。Phase 0 早期 `qwen-flash` / `qwen3.7-plus` 校准、锁闭集与历史迭代详见 §1–§32。
 
 ## 1. 背景
 
@@ -460,7 +460,7 @@
 - 部署：将 `agent/app/sufficiency.py`、评测脚本/数据与文档同步到 VM `/home/wwp/equipops-ai`；执行 `docker compose -p equipops-ai build rag-index` 重建 `equipops-agent:local`，再 `docker compose -p equipops-ai up -d --no-build agent`；`rag-index` 退出码 0，`agent` healthy，其余常驻容器均 healthy。
 - 容器内验证：`JUDGE_PROMPT_VERSION=judge-v3-2026-12-24`；`generation_enable_thinking=false`、`judge_enable_thinking=false`；`generation_timeout_seconds=45.0`、`judge_timeout_seconds=30.0`；`llm_model=qwen-flash`、`judge_model=qwen3.8-flash`；`/health` 返回 `status=ok`、`model_configured=true`、`sufficiency_judge_configured=true`、`index_ready=true`、`index_version=31d9cbd31e18780c32348dbac0852df52a107a938b1c44bbc795a93af70be043`、`allowlist_ready=true`。
 - 真实 HTTP 复验（run #10，`POST /api/work-orders/1/advice`）：HTTP 200、**12.077s**、`status=succeeded`、`evidence_label=sufficient`、`display_reason=OK`、`attempt_count=1`、无降级；causes 5 / steps 8 / part_suggestions 2 / citations 4 / local_excerpts 5；`sufficiency_judge` 审计：`prompt_version=judge-v3-2026-12-24`、`model=qwen3.8-flash`、`valid=true`、`verdict=sufficient`、`fallback_used=false`、`quote_repaired=false`、`latency_ms=4124`、`prompt_tokens=2413`、`completion_tokens=256`；`stage_timings.sufficiency_judge=4,124ms`、`model_call=7,856ms`、`error_code=null`、`skip_reason=null`。
-- 结论：裁判 v3 与 Q40 等价金标已部署到 VM 并通过真实 HTTP 链路验证；运行态继续使用生成 `qwen-flash`、裁判 `qwen3.8-flash`；留出 20 题未按 v3 重跑，仍沿用 §30 结果。
+- 结论：裁判 v3 与 Q40 等价金标已部署到 VM 并通过真实 HTTP 链路验证；运行态继续使用生成 `qwen-flash`、裁判 `qwen3.8-flash`；留出 20 题未按 v3 重跑，仍沿用 §30 结果。（2026-12-25 已切换生成模型为 `qwen3.8-flash`，见 §38。）
 
 ## 35. 裁判 v3 留出集 20 题复验与 70 题汇总（2026-12-24）
 
@@ -509,3 +509,21 @@
   - 正常回归：`.scratch/vm_normal_advice_probe.py`（run #22）通过，HTTP 200、**11.589s**、`succeeded/sufficient/OK`、`snapshot_stale=false`、`review_required=false`；causes 5 / steps 10 / part_suggestions 1 / citations 4 / local_excerpts 5；审计 `attempt_count=1`、usage prompt 3,170 / completion 863、`stage_timings.model_call=7,739ms`、`sufficiency_judge=3,718ms`；裁判 `qwen3.8-flash`、`judge-v3-2026-12-24`、`valid=true`、`verdict=sufficient`、`fallback_used=false`、`quote_repaired=false`、prompt 2,413 / completion 258。本轮仅此一次正常生成+裁判模型调用。
   - 演示数据清理：清理前完整备份数据库到 VM `/home/wwp/equipops-ai/backups/equipops-pre-demo-cleanup-20261224.sql`（14MiB，权限 600，MySQL 8.4.13 dump）；事务内删除故障注入残留：`work_order_pause` id 4,5；`work_order_pause_part` id 4,5；`spare_part_reservation` id 4,5；`stock_movement` id 5–8；`work_order_status_history` id 11–14（恢复 id 10 `left_at=NULL`）；`idempotency_record` id 35–56（复验产生的 id 57 亦已删除）；`agent_run` id 11–22（复验产生的 id 23 亦已删除）；按 issue 流水重算 `spare_part` id 1 `issued_quantity=3.00` 并置 `reserved_quantity=0`。清理后核验：工单 1 `WO-20261223-0001` 仍 `in_progress`、assigned_to=2；`work_order_pause=3`、`work_order_pause_part=3`、`spare_part_reservation=3`、`stock_movement=4`、`idempotency_record=32`；`repair_cycle` id 1 `pause_seconds=58`；`work_order_status_history` 最新 id 10 为 `paused -> in_progress`；`agent_run` 最新 id 10 且 `succeeded/sufficient/OK`；`audit_log` 注入时段记录保留。证据文件：`.scratch/vm_normal_regression_20261224.json`、`.scratch/vm_connect_retry_probe.jsonl`、`.scratch/vm_python_unavailable_retry_20261224.jsonl`。
 - 结论与边界：瞬时 `ConnectException` 已用安全单次重试兜底，连接建立超时归类与旧注入探针契约一致；agent 重启后首请求与正常 AI 诊断回归均通过，演示库恢复到注入前业务基线并保留完整备份。生产若后续无法接受停服时约 8s DNS 解析，可改用静态服务地址/独立 DNS 策略；本轮未改 Python、检索、模型与 API 契约。
+
+## 38. 生成端切换 `qwen3.8-flash`、异常降级与 VM 部署（2026-12-25）
+
+- 背景：2026-12-24 核查确认 VM `.env` 与 `agent` 容器生成模型仍是 `LLM_MODEL=qwen-flash`，而 v3 70 题评测报告 `generation_model=qwen3.8-flash`；裁判端已有主/降级模型，但生成端没有 `LLM_GENERATION_FALLBACK_MODEL` 或降级逻辑。此前 v3 60/60 与 10/10 属评测配置成绩，不能冒充当时 VM 线上配置成绩。
+- 生成端降级实现：
+  - `Settings` 新增 `llm_generation_fallback_model`（环境变量 `LLM_GENERATION_FALLBACK_MODEL`；代码默认空=关闭，`.env.example` 与 `compose.yaml` 推荐默认 `qwen3.7-flash`，VM `.env` 显式配置）；`generation_fallback_configured` 要求主模型已配置且 fallback 非空、且不与主模型相同；`/health` 新增 `generation_fallback_configured`。
+  - `AgentService` 初始使用 `LLM_MODEL`；当生成调用出现 `timeout` / `connection` / `rate_limited`(429) / `server_error`(5xx) 且 fallback 已配置、尚未降级、预算足够时，切换 `qwen3.7-flash` 调用一次（沿用同一 90s 总预算与 45s 单次生成超时上限）；`bad_request`/其他错误不降级。配置 fallback 时主模型首次调用异常直接切换，不再先消耗一次主模型重试；fallback 自身失败后不再重试或二次切换，fail-closed 并写 `skip_reason=GENERATION_FALLBACK_FAILED`。
+  - JSON/schema/quote 校验失败不降级；最多一次格式修复重问沿用当前活跃模型（若已切换到 fallback，修复调用也使用 fallback，但不会再次切换主备）；半成品输出仍按现有 fail-closed/局部摘录逻辑处理。
+  - 响应 `model.name/version` 记录实际产出回答的模型（降级成功时为 `qwen3.7-flash`），`attempt_count` 统计总模型调用次数；生成/裁判 thinking 仍独立关闭，fallback 客户端透传生成 thinking 设置。
+  - 评测脚本 `eval_generation.py`、`eval_locked_ab.py`、`eval_sufficiency_phase1.py` 显式设置 `llm_generation_fallback_model=None`，避免评测 arm 隐式降级改变固定口径。
+  - 单测：新增/扩展生成降级测试 7 项（配置默认/覆盖/留空/同模型禁用；4 类可降级异常各一次；bad_request 不降级；fallback 失败 fail-closed；非法 JSON/schema 不降级；格式修复调用异常可降级；生成 fallback thinking 透传），Python `unittest discover -s tests` **51 tests OK**（原 44 项）。
+- VM 部署与配置核验：
+  - 2026-12-25 备份 VM `/home/wwp/equipops-ai/.env` 为 `.env.bak-20261225-model-switch`（600），并在 `.env` 写入 `LLM_MODEL=qwen3.8-flash`、`LLM_GENERATION_FALLBACK_MODEL=qwen3.7-flash`；同步 `agent/app/config.py`、`agent/app/service.py`、`compose.yaml` 后执行 `docker compose -p equipops-ai build rag-index agent && up -d --no-build agent`；`rag-index` 退出 0，`agent` healthy。
+  - 容器内 `Settings.from_env` 与安全 env 核验：`llm_model=qwen3.8-flash`、`llm_generation_fallback_model=qwen3.7-flash`、`generation_fallback_configured=true`、`llm_judge_model=qwen3.8-flash`、`judge_configured=true`、`generation_timeout_seconds=45.0`、`judge_timeout_seconds=30.0`，双端 thinking=false；`/health` 返回 `status=ok`、`model_configured=true`、`generation_fallback_configured=true`、`sufficiency_judge_configured=true`、`index_ready=true`、`allowlist_ready=true`、`index_version=31d9cbd31e18780c32348dbac0852df52a107a938b1c44bbc795a93af70be043`。
+- 真实 HTTP 冒烟（run #24，1 次生成 + 1 次裁判调用）：
+  - 工单 1 维修工 `POST /api/work-orders/1/advice` 返回 HTTP 200、**13.368s**、`succeeded/sufficient/OK`、`snapshot_stale=false`、`review_required=false`；causes 4 / steps 5 / part_suggestions 2 / citations 4 / local_excerpts 5；`attempt_count=1`；usage prompt 2,913 / completion 929；`stage_timings.model_call=8,727ms`、`sufficiency_judge=4,386ms`。
+  - 主管审计视图 `GET /api/agent-runs/24` 返回 `model={"name":"qwen3.8-flash","version":"qwen3.8-flash"}`；裁判诊断 `used_model=qwen3.8-flash`、`fallback_used=false`、`valid=true`、`verdict=sufficient`、`prompt_version=judge-v3-2026-12-24`、`quote_repaired=false`。证据文件：`.scratch/vm_normal_regression_20261225.json`（本地未跟踪）。
+- 结论与边界：VM 运行态生成/裁判模型已与 v3 评测报告的主/降级模型配置对齐（评测脚本自身仍为 `llm_generation_fallback_model=None`、生成 30s 超时；VM 生成超时 45s，且真实生成降级只在单测中强制触发），v3 70 题结论仍按“评测脚本配置”引用，不宣称已在切换后重跑 70 题线上配置；生成端真实故障注入（如强制 primary 5xx 后由 fallback 完成）尚未做，留作后续可选验证。

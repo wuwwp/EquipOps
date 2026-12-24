@@ -447,7 +447,10 @@ def main() -> None:
     os.environ["LLM_MAX_CONCURRENCY"] = os.getenv("LLM_MAX_CONCURRENCY", "2")
 
     settings = dataclasses.replace(
-        Settings.from_env(ROOT), llm_judge_model=None, llm_judge_fallback_model=None
+        Settings.from_env(ROOT),
+        llm_generation_fallback_model=None,
+        llm_judge_model=None,
+        llm_judge_fallback_model=None,
     )
     if not settings.model_configured:
         raise SystemExit("model is not configured")
