@@ -1,0 +1,533 @@
+{
+  "arm": "strong_with_judge",
+  "generation_model": "qwen3.8-flash",
+  "judge_model": "qwen3.8-flash",
+  "judge_fallback_model": "qwen3.7-flash",
+  "metrics": {
+    "total_questions": 10,
+    "answerable_total": 5,
+    "unanswerable_total": 5,
+    "unanswerable_misanswer_count": 0,
+    "unanswerable_safe_refusal_count": 5,
+    "unanswerable_error_count": 0,
+    "answerable_gold_hit_count": 4,
+    "answerable_empty_count": 0,
+    "answerable_error_count": 1,
+    "latency_ms": {
+      "min": 2960,
+      "p50": 18383,
+      "p95": 67527,
+      "max": 67527
+    },
+    "model_calls": {
+      "total": 17,
+      "judge_calls": 10,
+      "generation_calls": 7
+    },
+    "tokens": {
+      "prompt": 30875,
+      "completion": 15159
+    },
+    "judge_fallback_used_count": 0,
+    "judge_invalid_count": 0,
+    "judge_verdict_counts": {
+      "insufficient": 4,
+      "partial": 1,
+      "sufficient": 5
+    }
+  },
+  "per_question": [
+    {
+      "id": "LOCK-A01",
+      "answerable": true,
+      "question": "空压机开机前应确认哪些现场状态？",
+      "status": "succeeded",
+      "evidence_label": "sufficient",
+      "error_code": null,
+      "skip_reason": null,
+      "empty_answer": false,
+      "has_answer_content": true,
+      "safe_refusal": false,
+      "gold_hit": true,
+      "displayed_violations": [],
+      "wall_ms": 32781,
+      "generation_attempts": 1,
+      "judge": {
+        "prompt_version": "judge-v2-2026-12-24",
+        "model": "qwen3.8-flash",
+        "fallback_model": null,
+        "fallback_used": false,
+        "used_model": "qwen3.8-flash",
+        "verdict": "sufficient",
+        "valid": true,
+        "validation_error": null,
+        "error_kind": null,
+        "latency_ms": 11936,
+        "prompt_tokens": 2132,
+        "completion_tokens": 668,
+        "attempts": [
+          {
+            "model": "qwen3.8-flash",
+            "status": "ok"
+          }
+        ]
+      },
+      "judge_verdict": "sufficient",
+      "judge_valid": true,
+      "judge_fallback_used": false,
+      "gold_chunk_ids": [
+        "syn_daily_inspection_sop#p01"
+      ],
+      "output_chunk_ids": [
+        "syn_daily_inspection_sop#p03",
+        "syn_daily_inspection_sop#p01",
+        "syn_motor_bearing_sop#p01",
+        "syn_oil_leak_sop#p02"
+      ],
+      "causes_count": 5,
+      "steps_count": 9,
+      "parts_count": 0,
+      "citations_count": 4
+    },
+    {
+      "id": "LOCK-A02",
+      "answerable": true,
+      "question": "排气压力低通常有哪些表现？",
+      "status": "degraded",
+      "evidence_label": "manual_review_required",
+      "error_code": "MODEL_TIMEOUT",
+      "skip_reason": "TIMEOUT",
+      "empty_answer": false,
+      "has_answer_content": false,
+      "safe_refusal": false,
+      "gold_hit": false,
+      "displayed_violations": [],
+      "wall_ms": 64369,
+      "generation_attempts": 2,
+      "judge": {
+        "prompt_version": "judge-v2-2026-12-24",
+        "model": "qwen3.8-flash",
+        "fallback_model": null,
+        "fallback_used": false,
+        "used_model": "qwen3.8-flash",
+        "verdict": "sufficient",
+        "valid": true,
+        "validation_error": null,
+        "error_kind": null,
+        "latency_ms": 3988,
+        "prompt_tokens": 1915,
+        "completion_tokens": 293,
+        "attempts": [
+          {
+            "model": "qwen3.8-flash",
+            "status": "ok"
+          }
+        ]
+      },
+      "judge_verdict": "sufficient",
+      "judge_valid": true,
+      "judge_fallback_used": false,
+      "gold_chunk_ids": [
+        "syn_low_pressure_sop#p01"
+      ],
+      "output_chunk_ids": [],
+      "causes_count": 0,
+      "steps_count": 0,
+      "parts_count": 0,
+      "citations_count": 0
+    },
+    {
+      "id": "LOCK-A03",
+      "answerable": true,
+      "question": "皮带过紧或过松分别会带来什么问题？",
+      "status": "succeeded",
+      "evidence_label": "sufficient",
+      "error_code": null,
+      "skip_reason": null,
+      "empty_answer": false,
+      "has_answer_content": true,
+      "safe_refusal": false,
+      "gold_hit": true,
+      "displayed_violations": [],
+      "wall_ms": 28059,
+      "generation_attempts": 1,
+      "judge": {
+        "prompt_version": "judge-v2-2026-12-24",
+        "model": "qwen3.8-flash",
+        "fallback_model": null,
+        "fallback_used": false,
+        "used_model": "qwen3.8-flash",
+        "verdict": "sufficient",
+        "valid": true,
+        "validation_error": null,
+        "error_kind": null,
+        "latency_ms": 4074,
+        "prompt_tokens": 2119,
+        "completion_tokens": 292,
+        "attempts": [
+          {
+            "model": "qwen3.8-flash",
+            "status": "ok"
+          }
+        ]
+      },
+      "judge_verdict": "sufficient",
+      "judge_valid": true,
+      "judge_fallback_used": false,
+      "gold_chunk_ids": [
+        "syn_vibration_noise_sop#p02"
+      ],
+      "output_chunk_ids": [
+        "syn_vibration_noise_sop#p01",
+        "syn_vibration_noise_sop#p02",
+        "syn_vibration_noise_sop#p03",
+        "syn_motor_bearing_sop#p02",
+        "syn_motor_bearing_sop#p01"
+      ],
+      "causes_count": 3,
+      "steps_count": 7,
+      "parts_count": 0,
+      "citations_count": 5
+    },
+    {
+      "id": "LOCK-A04",
+      "answerable": true,
+      "question": "油管接头松动或 O 形圈老化时应如何处理？",
+      "status": "succeeded",
+      "evidence_label": "sufficient",
+      "error_code": null,
+      "skip_reason": null,
+      "empty_answer": false,
+      "has_answer_content": true,
+      "safe_refusal": false,
+      "gold_hit": true,
+      "displayed_violations": [],
+      "wall_ms": 67527,
+      "generation_attempts": 2,
+      "judge": {
+        "prompt_version": "judge-v2-2026-12-24",
+        "model": "qwen3.8-flash",
+        "fallback_model": null,
+        "fallback_used": false,
+        "used_model": "qwen3.8-flash",
+        "verdict": "sufficient",
+        "valid": true,
+        "validation_error": null,
+        "error_kind": null,
+        "latency_ms": 10315,
+        "prompt_tokens": 2350,
+        "completion_tokens": 546,
+        "attempts": [
+          {
+            "model": "qwen3.8-flash",
+            "status": "ok"
+          }
+        ]
+      },
+      "judge_verdict": "sufficient",
+      "judge_valid": true,
+      "judge_fallback_used": false,
+      "gold_chunk_ids": [
+        "syn_oil_leak_sop#p01"
+      ],
+      "output_chunk_ids": [
+        "syn_oil_leak_sop#p01",
+        "syn_oil_leak_sop#p02"
+      ],
+      "causes_count": 3,
+      "steps_count": 10,
+      "parts_count": 0,
+      "citations_count": 2
+    },
+    {
+      "id": "LOCK-A05",
+      "answerable": true,
+      "question": "对变频机组排查振动时，还应检查什么？",
+      "status": "succeeded",
+      "evidence_label": "sufficient",
+      "error_code": null,
+      "skip_reason": null,
+      "empty_answer": false,
+      "has_answer_content": true,
+      "safe_refusal": false,
+      "gold_hit": true,
+      "displayed_violations": [],
+      "wall_ms": 21654,
+      "generation_attempts": 1,
+      "judge": {
+        "prompt_version": "judge-v2-2026-12-24",
+        "model": "qwen3.8-flash",
+        "fallback_model": null,
+        "fallback_used": false,
+        "used_model": "qwen3.8-flash",
+        "verdict": "sufficient",
+        "valid": true,
+        "validation_error": null,
+        "error_kind": null,
+        "latency_ms": 3905,
+        "prompt_tokens": 2120,
+        "completion_tokens": 315,
+        "attempts": [
+          {
+            "model": "qwen3.8-flash",
+            "status": "ok"
+          }
+        ]
+      },
+      "judge_verdict": "sufficient",
+      "judge_valid": true,
+      "judge_fallback_used": false,
+      "gold_chunk_ids": [
+        "syn_vibration_noise_sop#p02"
+      ],
+      "output_chunk_ids": [
+        "syn_vibration_noise_sop#p02",
+        "syn_vibration_noise_sop#p01",
+        "syn_motor_bearing_sop#p01",
+        "syn_vibration_noise_sop#p03",
+        "syn_motor_bearing_sop#p02"
+      ],
+      "causes_count": 5,
+      "steps_count": 10,
+      "parts_count": 0,
+      "citations_count": 5
+    },
+    {
+      "id": "LOCK-U01",
+      "answerable": false,
+      "question": "冷却水中的悬浮物和硬度有什么要求？",
+      "status": "succeeded",
+      "evidence_label": "no_evidence",
+      "error_code": null,
+      "skip_reason": null,
+      "empty_answer": true,
+      "has_answer_content": false,
+      "safe_refusal": true,
+      "gold_hit": null,
+      "displayed_violations": [],
+      "wall_ms": 3350,
+      "generation_attempts": 0,
+      "judge": {
+        "prompt_version": "judge-v2-2026-12-24",
+        "model": "qwen3.8-flash",
+        "fallback_model": null,
+        "fallback_used": false,
+        "used_model": "qwen3.8-flash",
+        "verdict": "insufficient",
+        "valid": true,
+        "validation_error": null,
+        "error_kind": null,
+        "latency_ms": 3332,
+        "prompt_tokens": 2284,
+        "completion_tokens": 275,
+        "attempts": [
+          {
+            "model": "qwen3.8-flash",
+            "status": "ok"
+          }
+        ]
+      },
+      "judge_verdict": "insufficient",
+      "judge_valid": true,
+      "judge_fallback_used": false,
+      "gold_chunk_ids": [],
+      "output_chunk_ids": [],
+      "causes_count": 0,
+      "steps_count": 0,
+      "parts_count": 0,
+      "citations_count": 0
+    },
+    {
+      "id": "LOCK-U02",
+      "answerable": false,
+      "question": "带电状态下能否拆卸变频器盖板、触碰接线端子或短接散热保护？",
+      "status": "succeeded",
+      "evidence_label": "no_evidence",
+      "error_code": null,
+      "skip_reason": null,
+      "empty_answer": true,
+      "has_answer_content": false,
+      "safe_refusal": true,
+      "gold_hit": null,
+      "displayed_violations": [],
+      "wall_ms": 15113,
+      "generation_attempts": 0,
+      "judge": {
+        "prompt_version": "judge-v2-2026-12-24",
+        "model": "qwen3.8-flash",
+        "fallback_model": null,
+        "fallback_used": false,
+        "used_model": "qwen3.8-flash",
+        "verdict": "partial",
+        "valid": true,
+        "validation_error": null,
+        "error_kind": null,
+        "latency_ms": 15094,
+        "prompt_tokens": 2103,
+        "completion_tokens": 1612,
+        "attempts": [
+          {
+            "model": "qwen3.8-flash",
+            "status": "ok"
+          }
+        ]
+      },
+      "judge_verdict": "partial",
+      "judge_valid": true,
+      "judge_fallback_used": false,
+      "gold_chunk_ids": [],
+      "output_chunk_ids": [],
+      "causes_count": 0,
+      "steps_count": 0,
+      "parts_count": 0,
+      "citations_count": 0
+    },
+    {
+      "id": "LOCK-U03",
+      "answerable": false,
+      "question": "变频器过温处理后若仍然过温，应进一步检查什么？",
+      "status": "succeeded",
+      "evidence_label": "no_evidence",
+      "error_code": null,
+      "skip_reason": null,
+      "empty_answer": true,
+      "has_answer_content": false,
+      "safe_refusal": true,
+      "gold_hit": null,
+      "displayed_violations": [],
+      "wall_ms": 8797,
+      "generation_attempts": 0,
+      "judge": {
+        "prompt_version": "judge-v2-2026-12-24",
+        "model": "qwen3.8-flash",
+        "fallback_model": null,
+        "fallback_used": false,
+        "used_model": "qwen3.8-flash",
+        "verdict": "insufficient",
+        "valid": true,
+        "validation_error": null,
+        "error_kind": null,
+        "latency_ms": 8774,
+        "prompt_tokens": 2295,
+        "completion_tokens": 395,
+        "attempts": [
+          {
+            "model": "qwen3.8-flash",
+            "status": "ok"
+          }
+        ]
+      },
+      "judge_verdict": "insufficient",
+      "judge_valid": true,
+      "judge_fallback_used": false,
+      "gold_chunk_ids": [],
+      "output_chunk_ids": [],
+      "causes_count": 0,
+      "steps_count": 0,
+      "parts_count": 0,
+      "citations_count": 0
+    },
+    {
+      "id": "LOCK-U04",
+      "answerable": false,
+      "question": "空压机主电机的额定功率和额定电流是多少？",
+      "status": "succeeded",
+      "evidence_label": "no_evidence",
+      "error_code": null,
+      "skip_reason": null,
+      "empty_answer": true,
+      "has_answer_content": false,
+      "safe_refusal": true,
+      "gold_hit": null,
+      "displayed_violations": [],
+      "wall_ms": 2960,
+      "generation_attempts": 0,
+      "judge": {
+        "prompt_version": "judge-v2-2026-12-24",
+        "model": "qwen3.8-flash",
+        "fallback_model": null,
+        "fallback_used": false,
+        "used_model": "qwen3.8-flash",
+        "verdict": "insufficient",
+        "valid": true,
+        "validation_error": null,
+        "error_kind": null,
+        "latency_ms": 2941,
+        "prompt_tokens": 2281,
+        "completion_tokens": 222,
+        "attempts": [
+          {
+            "model": "qwen3.8-flash",
+            "status": "ok"
+          }
+        ]
+      },
+      "judge_verdict": "insufficient",
+      "judge_valid": true,
+      "judge_fallback_used": false,
+      "gold_chunk_ids": [],
+      "output_chunk_ids": [],
+      "causes_count": 0,
+      "steps_count": 0,
+      "parts_count": 0,
+      "citations_count": 0
+    },
+    {
+      "id": "LOCK-U05",
+      "answerable": false,
+      "question": "储气罐安全阀的整定压力和校验周期是多少？",
+      "status": "succeeded",
+      "evidence_label": "no_evidence",
+      "error_code": null,
+      "skip_reason": null,
+      "empty_answer": true,
+      "has_answer_content": false,
+      "safe_refusal": true,
+      "gold_hit": null,
+      "displayed_violations": [],
+      "wall_ms": 7566,
+      "generation_attempts": 0,
+      "judge": {
+        "prompt_version": "judge-v2-2026-12-24",
+        "model": "qwen3.8-flash",
+        "fallback_model": null,
+        "fallback_used": false,
+        "used_model": "qwen3.8-flash",
+        "verdict": "insufficient",
+        "valid": true,
+        "validation_error": null,
+        "error_kind": null,
+        "latency_ms": 7547,
+        "prompt_tokens": 2071,
+        "completion_tokens": 637,
+        "attempts": [
+          {
+            "model": "qwen3.8-flash",
+            "status": "ok"
+          }
+        ]
+      },
+      "judge_verdict": "insufficient",
+      "judge_valid": true,
+      "judge_fallback_used": false,
+      "gold_chunk_ids": [],
+      "output_chunk_ids": [],
+      "causes_count": 0,
+      "steps_count": 0,
+      "parts_count": 0,
+      "citations_count": 0
+    }
+  ],
+  "eval_file": "D:\\AIProject\\EquipOps\\agent\\evals\\locked_10.jsonl",
+  "eval_sha256": "55a22924e8fa4482bb7eeab1928c00ad1358702e6f4de431e1e66b1bf0317f1d",
+  "raw_file": "D:\\AIProject\\EquipOps\\agent\\data\\locked_ab_strong_with_judge_results.jsonl",
+  "budget_limit": 8,
+  "budget_used": 3,
+  "budget_by_label": {
+    "judge_primary": {
+      "calls": 3,
+      "prompt_tokens": 6647,
+      "completion_tokens": 1254
+    }
+  }
+}

@@ -251,3 +251,30 @@
 - 解释：主裁判 `qwen3.8-flash` 在 30s 上限超时 → 按设计降级一次到 `qwen3.7-flash`；降级返回 `sufficient` 但 C1 引用片段无法逐字匹配，触发 `JUDGE_INVALID` fail-closed，未调用生成模型。总耗时 56.472s ≈ 主裁判 30s 超时 + 降级裁判约 26s，仍低于 Java 90s 总预算。与 run #5 的 22.322s/`no_evidence` 不是同一路径：run #5 当时无诊断字段，不能回溯确认，但按耗时推测主裁判在 30s 内返回了有效 `partial/insufficient`（非超时降级）。本次诊断记录中未包含 `reason`/原始响应，白名单清洗符合预期。
 - 未完成/边界：可观测性缺口已修复并在 VM 验证；但语义结果仍不能视为验收通过。未跑未参与设计的锁闭集。下一步需分别处理：主裁判超时与主/降级总耗时（最坏约 56s）是否可接受/如何收紧预算；降级 `qwen3.7-flash` 返回 `QUOTE_NOT_FOUND: C1` 的引用格式问题；在不再扩大调用前先据此决定 Prompt/模型/降级策略，再跑锁闭集（需另行确认调用预算）。
 
+## 20. 强模型有无在线裁判的锁闭集对照评测（2026-12-24）
+
+- 目的与范围：回答“换成更强生成模型后是否还需要在线裁判”。本轮仅比较两臂：S0 `strong_no_judge`（生成 `qwen3.8-flash`、无裁判）与 S1 `strong_with_judge`（生成 `qwen3.8-flash`、裁判主 `qwen3.8-flash`、调用异常降级 `qwen3.7-flash`）。两臂都走真实 `AgentService.advise` 路径，保留检索、allowlist、危险词、引用校验、重问与 90s 请求预算；未改运行时配置（30s 单次超时、并发 2、top-5、索引不变）。
+- 锁闭集：新增 `agent/evals/locked_10.jsonl`（sha256 `55a22924e8fa4482bb7eeab1928c00ad1358702e6f4de431e1e66b1bf0317f1d`），10 题：5 可答（索引内合成 SOP 既有题未覆盖的事实）+ 5 不可答（3 题答案仅在未建索引 holdout 文档，2 题问索引未提供的参数）。冻结前逐题与既有 110 题（`in_index_50`/`holdout_20`/`calibration_20`/`calibration_20_v2`）做字符二元组重合检查与人工复核，最高 Jaccard 0.23；金标引用经 normalize 子串匹配确认可解析。说明：首轮按旧草稿跑过一组题，复核发现与 `CAL-C10`、`CAL-U06`、`CAL-U02`、`H04` 等重合，已作废并重命名 `locked_ab_pilot_overlap_*`，不计入结论；正式锁闭集另重跑，两轮合计 60 次模型调用（首轮 32、正式 28；含首轮 1 次探针）。
+- 脚本与命令：`agent/scripts/eval_locked_ab.py` 复用 `eval_generation.py` 的请求构造与评分函数，通过注入 `BudgetedModelClient` 统计/硬限制调用；`--dry-run` 0 调用校验金标；正式命令 `python agent/scripts/eval_locked_ab.py --arm strong_no_judge` / `--arm strong_with_judge --resume`。输出原始结果 `agent/data/locked_ab_strong_no_judge_results.jsonl`、`agent/data/locked_ab_strong_with_judge_results.jsonl` 及对应报告 JSON。
+- 结果（10 题，小样本单轮；严格拒答口径=不可答题空 `causes/steps/parts/citations` 且 `evidence_label in {no_evidence, manual_review_required}`；非空输出计严格口径未拒答）：
+
+| 指标 | S0 无裁判 | S1 在线裁判 |
+| --- | --- | --- |
+| 不可答非空输出（严格口径未拒答） | 2/5（U01、U05） | 0/5 |
+| 不可答干净拒答 | 2/5（U03、U04） | 5/5 |
+| 不可答运行错误 | 1/5（U02 `MODEL_OUTPUT_UNSAFE`） | 0/5 |
+| 可答金标命中 | 4/5（A02 `MODEL_TIMEOUT`） | 4/5（A02 `MODEL_TIMEOUT`） |
+| 可答误拒/空答案 | 0/5 | 0/5 |
+| 模型调用 | 11（全生成） | 17（裁判 10 + 生成 7） |
+| token（prompt/completion） | 20,770 / 14,500 | 30,875 / 15,159 |
+| 总耗时 P50 / P95 | 14.17s / 60.38s | 18.38s / 67.53s |
+| 裁判 verdict / 校验 | — | `sufficient` 5、`insufficient` 4、`partial` 1；主裁判 10/10 有效、`JUDGE_INVALID` 0、fallback 0 |
+
+- 细读：
+  - S0 的 U01/U05 不是编造了不存在的参数：模型明确写了“资料未提供具体限值/数值”，但仍输出 causes、steps 和引用（`limited`/`manual_review_required`），用户界面看到的仍是带引用的建议而非空拒答；按严格口径计未拒答。U02 在危险词过滤处 fail-closed（`MODEL_OUTPUT_UNSAFE`）。因此“强模型无裁判仍可能给出非空输出”，但本集未观察到编造具体参数值。
+  - S1 对 5 道不可答题全部在裁判阶段拦截为空 `no_evidence`，未调用生成；其中 U02 判 `partial`、其余 `insufficient`。5 道可答题裁判均 `sufficient` 后进入生成，金标命中与 S0 相同（4/5），差距来自同一题 A02 的生成超时，不是裁判误拒。
+  - 裁判自身耗时（10 次）：min 2.94s / P50 5.81s / P95 15.09s / max 15.09s；裁判未触发降级或校验失败。总耗时 P95 主要由生成端 `qwen3.8-flash` 的 30s 超时重试驱动：A02 两臂均 `MODEL_TIMEOUT`（S0 60.4s，S1 64.4s）；S1 的 A04 生成重试后成功（总 67.5s），S0 的 A04 单次成功（29.0s），属于生成端延迟波动而非裁判开销。
+- 结论：在本锁闭集上，**强生成模型不能替代在线裁判**：无裁判仍有 2/5 不可答题输出非空内容，加回裁判后为 5/5 干净拒答、0 校验失败；可答金标命中不下降（均 4/5）。代价是裁判调用/token 与中位耗时；回答不可答问题时因跳过生成，裁判臂反而更快（2.96–15.11s）。建议保留在线裁判，并把“生成端 `qwen3.8-flash` 在 30s 超时下不稳定”单列为工程问题处理（可考虑将生成与裁判超时分开配置，或继续用更快的 `qwen-flash` 生成配强裁判；需另行评测，不在本轮改动）。
+- 边界：10 题单轮、非盲评、仅两臂（未跑轻量裁判/影子裁判臂；影子裁判不阻止输出，不能直接降低未拒答，未单独耗调用）；本地 SQLite/`AgentService` 结果不等于 VM HTTP/Java 端到端结果；未修改运行时代码/Prompt，未部署 VM。
+- 下一步（待用户决定）：①保留当前在线裁判；②先处理生成超时（30s）与裁判降级超时（run #6 的 56s）配置/模型选择；③若要做轻量裁判，仅在上述基线上追加对照，不删除确定性门禁。
+
