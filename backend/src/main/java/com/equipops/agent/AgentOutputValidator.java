@@ -778,6 +778,7 @@ public class AgentOutputValidator {
         putSanitizedString(safe, value, "verdict", 32);
         putSanitizedBoolean(safe, value, "valid");
         putSanitizedString(safe, value, "validation_error", 128);
+        putSanitizedBoolean(safe, value, "quote_repaired");
         putSanitizedString(safe, value, "error_kind", 64);
         putSanitizedInteger(safe, value, "latency_ms");
         putSanitizedInteger(safe, value, "prompt_tokens");

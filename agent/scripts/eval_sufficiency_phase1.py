@@ -272,7 +272,7 @@ def run_judge(
     except Exception as exc:
         base.update({"validation_error": f"JSON_ERROR: {type(exc).__name__}"})
         return base
-    judgment, validation_error, valid = validate_judgment(payload, prep["sent_with_ids"])
+    judgment, validation_error, valid, _ = validate_judgment(payload, prep["sent_with_ids"])
     base.update({
         "valid": valid,
         "validation_error": validation_error,

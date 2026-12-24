@@ -1,6 +1,8 @@
 """Pre-generation sufficiency judge contract shared by runtime and offline evaluations."""
 from __future__ import annotations
 
+import re
+from difflib import SequenceMatcher
 from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
@@ -65,20 +67,74 @@ def build_judge_user_prompt(question: str, fault: str, sent_with_ids: list[tuple
     return "\n".join(lines)
 
 
-def validate_judgment(payload: dict[str, Any], sent_with_ids: list[tuple[str, Any]]) -> tuple[JudgeVerdict | None, str | None, bool]:
-    """Return parsed verdict, validation error, and whether schema/quote checks passed."""
+def _repair_quote(quote: str, chunk_text: str) -> str | None:
+    """Find a conservative verbatim window for a slightly altered model quote.
+
+    This is only used on the fallback judge path. A quote is accepted only when it
+    is long enough, shares a substantial contiguous anchor with the chunk, and the
+    aligned chunk window has high similarity. Small numeric or semantic rewrites
+    still fail closed.
+    """
+    normalized_quote = normalize_text(quote)
+    quote_clean = normalized_quote.strip(' "\'“”‘’「」『』')
+    if not quote_clean:
+        return None
+    if quote_clean in chunk_text:
+        return quote_clean
+    if len(quote_clean) < 6:
+        return None
+
+    matcher = SequenceMatcher(None, quote_clean, chunk_text, autojunk=False)
+    blocks = sorted(matcher.get_matching_blocks(), key=lambda block: block.size, reverse=True)
+    min_anchor = max(6, int(len(quote_clean) * 0.4))
+    for block in blocks:
+        if block.size < min_anchor:
+            continue
+        start = max(0, block.b - block.a)
+        end = min(len(chunk_text), start + len(quote_clean))
+        start = max(0, end - len(quote_clean))
+        candidate = chunk_text[start:end].strip()
+        if not candidate:
+            continue
+        if _alnum_tokens(quote_clean) != _alnum_tokens(candidate):
+            continue
+        similarity = SequenceMatcher(None, quote_clean, candidate, autojunk=False).ratio()
+        if similarity >= 0.8:
+            return candidate.strip(' "\'“”‘’「」『』,，。；;')
+    return None
+
+
+def _alnum_tokens(text: str) -> set[str]:
+    return {token.casefold() for token in re.findall(r"[A-Za-z0-9]+(?:[._-][A-Za-z0-9]+)*", text)}
+
+
+def validate_judgment(
+    payload: dict[str, Any],
+    sent_with_ids: list[tuple[str, Any]],
+    *,
+    repair_quote: bool = False,
+) -> tuple[JudgeVerdict | None, str | None, bool, bool]:
+    """Return parsed verdict, validation error, valid flag, and whether quote was repaired."""
     try:
         judgment = JudgeVerdict.model_validate(payload)
     except ValidationError as exc:
-        return None, f"SCHEMA_ERROR: {exc.errors()[0].get('msg', 'invalid')}", False
+        return None, f"SCHEMA_ERROR: {exc.errors()[0].get('msg', 'invalid')}", False, False
 
     chunk_by_id = {cid: chunk for cid, chunk in sent_with_ids}
     if judgment.verdict == "sufficient" and not judgment.supporting_spans:
-        return judgment, "SUFFICIENT_EMPTY_SPANS", False
+        return judgment, "SUFFICIENT_EMPTY_SPANS", False, False
+    repaired = False
     for span in judgment.supporting_spans:
         chunk = chunk_by_id.get(span.citation_id)
         if chunk is None:
-            return judgment, f"INVALID_CITATION_ID: {span.citation_id}", False
-        if normalize_text(span.quote) not in chunk.normalized_text:
-            return judgment, f"QUOTE_NOT_FOUND: {span.citation_id}", False
-    return judgment, None, True
+            return judgment, f"INVALID_CITATION_ID: {span.citation_id}", False, repaired
+        if normalize_text(span.quote) in chunk.normalized_text:
+            continue
+        if repair_quote:
+            fixed = _repair_quote(span.quote, chunk.normalized_text)
+            if fixed is not None:
+                span.quote = fixed
+                repaired = True
+                continue
+        return judgment, f"QUOTE_NOT_FOUND: {span.citation_id}", False, repaired
+    return judgment, None, True, repaired

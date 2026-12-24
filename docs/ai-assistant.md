@@ -244,7 +244,7 @@ Java 不传原始数据库事件流，而是组装一份有边界的诊断状态
 每个 `agent_run` 视为可回放轨迹：`claim → context_built → local_retrieval → prompt_budget → allowlist_gate → model_call → schema_validate → citation_validate → unsafe_filter → persisted`。
 
 - 记录每阶段状态、耗时、错误码、尝试次数、检索命中数、丢弃父块数、引用数、实际模型用量与 `raw_response_sha256`（无模型调用时用量与摘要为 `null`，不得填 0 假装调用）。
-- 生成前充分性裁判的诊断在审计视图以 `sufficiency_judge` 返回并持久化到 `agent_run.sufficiency_judge`（V11）；Java 只按白名单保留 `prompt_version`、`model`、`fallback_model`、`fallback_used`、`used_model`、`verdict`、`valid`、`validation_error`、`error_kind`、`latency_ms`、`prompt_tokens`、`completion_tokens`、`attempts[{model,status}]`，字符串按码点截断、尝试最多 4 条；**不保存**裁判 `reason`、模型原始响应或任何未列入白名单的字段。
+- 生成前充分性裁判的诊断在审计视图以 `sufficiency_judge` 返回并持久化到 `agent_run.sufficiency_judge`（V11）；Java 只按白名单保留 `prompt_version`、`model`、`fallback_model`、`fallback_used`、`used_model`、`verdict`、`valid`、`validation_error`、`quote_repaired`、`error_kind`、`latency_ms`、`prompt_tokens`、`completion_tokens`、`attempts[{model,status}]`，字符串按码点截断、尝试最多 4 条；**不保存**裁判 `reason`、模型原始响应或任何未列入白名单的字段。
 - **快照过期（两个时间窗口）**：快照包含 `work_order_status_history.id`、`repair_cycle_id`、`permit_version` 与工单状态；事务开始前的预检只作参考，权威检查在短事务二内每次尝试锁工单重查。首次检查后若因锁等待/死锁重试期间发生暂停又恢复（同周期、同许可版本但状态历史 ID 已变化），仍必须判为过期：`snapshot_stale=true`、`review_required=true`、`display_reason=STALE_SNAPSHOT`。此时维修工侧只返回旧状态提示并清空建议/本地摘录/上下文摘要，完整原始结果仅保存在 `agent_run` 供授权审计（主管）查看；不作为当前操作依据。
 - 日志不打印完整 Prompt、许可密钥、原文 PII 或模型原始响应；只记录哈希、长度、阶段耗时与受控摘要。
 

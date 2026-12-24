@@ -514,6 +514,7 @@ class AgentService:
             verdict: str | None = None,
             validation_error: str | None = None,
             error_kind: str | None = None,
+            quote_repaired: bool = False,
         ) -> None:
             elapsed_ms = int((time.monotonic() - judge_started) * 1000)
             result["sufficiency_judge"] = {
@@ -526,6 +527,7 @@ class AgentService:
                 "valid": valid,
                 "validation_error": validation_error,
                 "error_kind": error_kind,
+                "quote_repaired": quote_repaired,
                 "latency_ms": elapsed_ms,
                 "prompt_tokens": prompt_tokens if usage_seen else None,
                 "completion_tokens": completion_tokens if usage_seen else None,
@@ -564,6 +566,7 @@ class AgentService:
         judgment = None
         validation_error = None
         valid = False
+        quote_repaired = False
         try:
             payload = json.loads(response.content)
             if not isinstance(payload, dict):
@@ -571,7 +574,9 @@ class AgentService:
         except Exception as exc:
             validation_error = f"JSON_ERROR: {type(exc).__name__}: {str(exc)[:120]}"
         else:
-            judgment, validation_error, valid = validate_judgment(payload, sent_with_ids)
+            judgment, validation_error, valid, quote_repaired = validate_judgment(
+                payload, sent_with_ids, repair_quote=fallback_used
+            )
 
         if not valid:
             write_meta(
@@ -591,7 +596,7 @@ class AgentService:
             result["latency_ms"] = int((time.monotonic() - started) * 1000)
             return result
 
-        write_meta(valid=True, used_model=used_model_name, verdict=judgment.verdict)
+        write_meta(valid=True, used_model=used_model_name, verdict=judgment.verdict, quote_repaired=quote_repaired)
         if judgment.verdict == "sufficient":
             return None
 

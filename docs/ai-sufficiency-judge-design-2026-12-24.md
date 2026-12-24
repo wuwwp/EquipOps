@@ -289,3 +289,14 @@
 - 测试：`agent/tests/test_agent.py` 新增 `test_settings_from_env_separate_generation_and_judge_timeouts`（默认/继承/覆盖/空白或非法回退）与 `test_judge_and_generation_use_independent_timeouts`（90s 请求预算下裁判收到 18s、生成收到 45s）；`python -m unittest discover -s agent/tests -v` **34 tests OK**。
 - VM 部署与验证：已同步 `agent/app/config.py`、`agent/app/service.py`、`agent/tests/test_agent.py`、`compose.yaml`、`.env.example` 到 `/home/wwp/equipops-ai`；在 VM `.env` 设置 `LLM_GENERATION_TIMEOUT_SECONDS=45`、`LLM_JUDGE_TIMEOUT_SECONDS=30`（未打印文件内容/密钥）；重建 `equipops-agent:local` 并 `up -d --no-build agent`，`agent` healthy（`docker inspect` healthy），容器内 `Settings.from_env` 实测 `generation_timeout_seconds=45.0`、`judge_timeout_seconds=30.0`、`llm_timeout_seconds=30.0`（旧字段保留）。本轮未发起真实模型调用，未改 Prompt/检索/Java 预算；下一步如需验证 45s 是否足够，用锁闭集 A02 或一次真实诊断观察是否仍超时。
 
+
+## 22. 降级裁判引用失败修复（2026-12-24）
+
+- 背景：§19 run #6 中主裁判 `qwen3.8-flash` 30s 超时后，降级 `qwen3.7-flash` 返回 `verdict=sufficient`，但 `supporting_spans[0].quote` 不是 C1 原文的精确子串，触发 `QUOTE_NOT_FOUND: C1` → `JUDGE_INVALID`，未调用生成模型。
+- 改动：
+  - `agent/app/sufficiency.py`：`validate_judgment(..., repair_quote=False)` 返回四元组 `(judgment, validation_error, valid, quote_repaired)`；主裁判路径保持原严格逐字子串校验（`repair_quote=False`）。
+  - 仅当 `fallback_used=True` 时启用确定性引用修复：先做 NFKC/空白归一化并剥离外层引号；仍不匹配时用 `difflib.SequenceMatcher` 找最长连续锚点，要求 quote 至少 6 字、最长锚点 ≥ max(6, quote 长度 40%)、对齐后的块窗口相似度 ≥ 0.80，并且数字/英文代码 token 集合完全一致（例如 `100°C`、`LOTO`、`E057` 改写直接拒绝）。修复后的 `quote` 替换为对应父块中的原始连续子串，确保落库诊断/引用仍然是原文；找不到安全窗口时仍 fail-closed `QUOTE_NOT_FOUND`。
+  - `agent/app/service.py`：裁判诊断新增 `quote_repaired` 布尔字段；仅整体校验有效且发生过修复时为 `true`，校验失败时仍为 `false`。不新增模型调用、不改变主裁判 Prompt/模型和生成链路。
+  - `backend/.../AgentOutputValidator.java`：审计诊断白名单加入 `quote_repaired`，仍不保存 `reason` 或原始响应。
+- 设计原因：降级只在主裁判调用异常时发生一次，属于最后一层可用性兜底；弱模型复制 quote 常见外层多字、标点或轻微改写，但数值/代码改写可能改变维修语义，必须继续拒绝。用确定性引用窗口对齐代替再次调用模型，不增加 token 和时延，也不把 quote 校验放宽到主裁判路径。
+- 验证：`python -m unittest discover -s agent/tests -v` **37 tests OK**（新增 3 项：降级轻微改写 quote 被修复并进入生成、降级把 `100°C` 改成 `110°C` 仍 fail-closed、主裁判轻微改写仍保持严格校验）；后端全量 `mvnw test` **427 tests / 0 failures / 0 errors / 84 skipped**（本机无 Docker，MySQL 用例跳过），其中 `AgentOutputValidatorTest` 通过。未发起真实模型调用；待部署 VM 并另行确认是否做真实复验。

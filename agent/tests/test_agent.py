@@ -227,6 +227,7 @@ class ServiceTests(unittest.TestCase):
         meta = out["sufficiency_judge"]
         self.assertEqual(meta["verdict"], "sufficient")
         self.assertTrue(meta["valid"])
+        self.assertFalse(meta["quote_repaired"])
         self.assertFalse(meta["fallback_used"])
         self.assertEqual(meta["model"], "qwen3.8-flash")
         self.assertEqual(meta["used_model"], "qwen3.8-flash")
@@ -305,6 +306,56 @@ class ServiceTests(unittest.TestCase):
                 self.assertEqual(judge.calls, 1)
                 self.assertEqual(fallback.calls, 0)
                 self.assertEqual(model.calls, 0)
+
+    def test_judge_fallback_repairs_slightly_altered_quote(self):
+        judge = FakeModel(error=ModelCallError("timeout"))
+        fallback = FakeModel(
+            judge_response("sufficient", spans=[{"citation_id": "C1", "quote": "对主机排气温度超过100°C应重点检查"}])
+        )
+        model = FakeModel(generation_response())
+        out = self.judge_service(judge, fallback, model=model).advise(request())
+        self.assertEqual(out["status"], "succeeded")
+        self.assertEqual(out["evidence_label"], "sufficient")
+        self.assertEqual(judge.calls, 1)
+        self.assertEqual(fallback.calls, 1)
+        self.assertEqual(model.calls, 1)
+        meta = out["sufficiency_judge"]
+        self.assertTrue(meta["fallback_used"])
+        self.assertTrue(meta["valid"])
+        self.assertTrue(meta["quote_repaired"])
+        self.assertEqual(meta["validation_error"], None)
+        self.assertEqual(out["skip_reason"], None)
+
+    def test_judge_fallback_still_rejects_numeric_quote_rewrite(self):
+        judge = FakeModel(error=ModelCallError("timeout"))
+        fallback = FakeModel(
+            judge_response("sufficient", spans=[{"citation_id": "C1", "quote": "主机排气温度超过110°C应重点检查"}])
+        )
+        model = FakeModel(generation_response())
+        out = self.judge_service(judge, fallback, model=model).advise(request())
+        self.assertEqual(out["status"], "degraded")
+        self.assertEqual(out["error_code"], "JUDGE_INVALID")
+        self.assertTrue(out["skip_reason"].startswith("QUOTE_NOT_FOUND"))
+        self.assertFalse(out["sufficiency_judge"]["valid"])
+        self.assertFalse(out["sufficiency_judge"]["quote_repaired"])
+        self.assertEqual(judge.calls, 1)
+        self.assertEqual(fallback.calls, 1)
+        self.assertEqual(model.calls, 0)
+
+    def test_judge_primary_paraphrased_quote_stays_strict(self):
+        judge = FakeModel(
+            judge_response("sufficient", spans=[{"citation_id": "C1", "quote": "对主机排气温度超过100°C应重点检查"}])
+        )
+        fallback = FakeModel(judge_response("sufficient"))
+        model = FakeModel(generation_response())
+        out = self.judge_service(judge, fallback, model=model).advise(request())
+        self.assertEqual(out["status"], "degraded")
+        self.assertEqual(out["error_code"], "JUDGE_INVALID")
+        self.assertTrue(out["skip_reason"].startswith("QUOTE_NOT_FOUND"))
+        self.assertFalse(out["sufficiency_judge"]["quote_repaired"])
+        self.assertEqual(judge.calls, 1)
+        self.assertEqual(fallback.calls, 0)
+        self.assertEqual(model.calls, 0)
 
     def test_judge_falls_back_once_on_transport_errors(self):
         for kind in ("timeout", "connection", "rate_limited", "server_error"):

@@ -302,6 +302,7 @@ class AgentOutputValidatorTest {
         judge.put("reason", "模型自由文本原因不应入库");
         judge.put("valid", true);
         judge.put("validation_error", null);
+        judge.put("quote_repaired", true);
         judge.put("error_kind", null);
         judge.put("latency_ms", 1234);
         judge.put("prompt_tokens", 500);
@@ -320,6 +321,7 @@ class AgentOutputValidatorTest {
                 .contains("\"used_model\":\"qwen3.7-flash\"")
                 .contains("\"verdict\":\"partial\"")
                 .contains("\"fallback_used\":true")
+                .contains("\"quote_repaired\":true")
                 .contains("\"prompt_tokens\":500")
                 .contains("\"attempts\":[")
                 .doesNotContain("\"reason\"", "模型自由文本原因不应入库", "raw_response",

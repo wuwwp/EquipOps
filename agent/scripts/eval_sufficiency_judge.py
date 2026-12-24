@@ -168,7 +168,7 @@ def main() -> None:
                 })
                 results.append(record)
                 continue
-            judgment, validation_error, valid = validate_judgment(payload, sent_with_ids)
+            judgment, validation_error, valid, _ = validate_judgment(payload, sent_with_ids)
             record.update({
                 "valid": valid,
                 "validation_error": validation_error,
