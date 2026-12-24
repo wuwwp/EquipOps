@@ -444,3 +444,13 @@
   - Q40 单题复跑（`qwen3.8-flash` 双端非思考、`enable_thinking=false`、生成超时 30s）：**`succeeded/sufficient`**、`error_code=null`、1 次生成、输出 4 条引用、耗时 **8.889s**（prompt 2,410 / completion 564）；主裁判 v3 通过，无 `JUDGE_INVALID`。答案包含“空载运行 10 分钟、逐步加载连续运行 30 分钟”，与期望一致；但 `gold_chunk_ids=['syn_parts_maintenance_sop#p02']` 未被检索发送，`citation_gold_hit=0`、`cit_match=False`——相同事实也存在于已发送的 `syn_overheat_sop#p03`、`syn_vibration_noise_sop#p03`、`syn_motor_bearing_sop#p02`，属与 Q06 同类的多源重复事实/金标口径未覆盖，并非答错。
 - 结论：裁判 v3 单片段约束与 Q06 等价金标均已落地并通过单题/离线验证；Q40 裁判格式失败已消除（`succeeded/sufficient`，无 `JUDGE_INVALID`），但 Q40 金标仍未命中（金标块未发送且未登记等价组）。尚未重跑 70 题全量（避免额外模型调用），未重新部署 VM。下一步建议：① 确认是否也为 Q40 登记等价金标组，或按检索缺口处理；② 按预算决定是否重跑 `in_index_50` 或只抽测相邻可答题；③ 部署前同步代码并重建 VM agent 镜像。
 - 证据文件：`agent/data/q40_v3_judge_results.jsonl`、`agent/data/q40_v3_judge_report.json`。
+
+## 33. Q40 等价金标与索引内 50 题 v3 复验（2026-12-24）
+
+- Q40 金标补充：`agent/evals/in_index_50.jsonl` 的 Q40 新增 `gold_citation_groups`，登记 4 个等价金标块：原金标 `syn_parts_maintenance_sop#p02`，以及 `syn_overheat_sop#p03`、`syn_vibration_noise_sop#p03`、`syn_motor_bearing_sop#p02`；原 `gold_citations` 未改动；四段 quote 均已验证可解析到对应 chunk。
+- 索引内 50 题复验（`eval_locked_ab.py --arm strong_with_judge --eval agent/evals/in_index_50.jsonl --budget 120`，双端非思考 `qwen3.8-flash`，生成/裁判超时 30s；原始文件 `agent/data/in_index_50_v3_judge_results.jsonl`）：
+  - **50/50** `succeeded`、`sufficient`、金标命中（Q06、Q40 均命中），0 空答案、0 运行错误、0 `JUDGE_INVALID`、0 裁判降级；
+  - 100 次模型调用（裁判 50 + 生成 50），prompt 216,156 / completion 30,670 tokens；
+  - 延迟 P50 **5.675s** / P95 **8.431s** / max 10.111s；50 题均为 1 次生成，无重试。
+- 结论：裁判 v3 单片段约束在索引内 50 题上未引入误拒或格式失败；Q06 与 Q40 等价金标补齐后 `in_index_50` 金标命中 **50/50**，对比 §30 的 48/50（Q40 `JUDGE_INVALID`、Q06 金标口径未命中）已闭环。尚未重跑留出 20 题（仍沿用 §30 的 10/10 金标 + 10/10 拒答结果），也未部署 VM。
+- 证据文件：`agent/data/in_index_50_v3_judge_results.jsonl`、`agent/data/in_index_50_v3_judge_report.json`。
