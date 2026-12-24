@@ -1,0 +1,842 @@
+{
+  "model": "qwen-flash",
+  "api_base": "https://ws-hq0t1m9rw95cloea.cn-beijing.maas.aliyuncs.com/compatible-mode/v1",
+  "eval_file": "evals\\calibration_20.jsonl",
+  "index_version": "31d9cbd31e18780c32348dbac0852df52a107a938b1c44bbc795a93af70be043",
+  "metrics": {
+    "total": 20,
+    "unanswerable_total": 10,
+    "unanswerable_blocked": 9,
+    "unanswerable_block_rate": 0.9,
+    "answerable_total": 10,
+    "answerable_passed": 10,
+    "answerable_pass_rate": 1.0,
+    "judge_invalid_count": 1,
+    "sufficient_total": 12,
+    "sufficient_with_valid_spans": 11,
+    "sufficient_span_validation_rate": 0.9167,
+    "total_spans": 14,
+    "valid_span_checks": 12,
+    "verdict_counts": {
+      "sufficient": 12,
+      "partial": 0,
+      "insufficient": 8,
+      "conflict": 0,
+      "null": 0
+    },
+    "latency_ms": {
+      "p50": 994.05,
+      "p95": 2728.03
+    },
+    "prompt_tokens": 45166,
+    "completion_tokens": 1532
+  },
+  "gates": {
+    "unanswerable_blocked_min": 9,
+    "answerable_passed_min": 9,
+    "sufficient_span_validation_rate_min": 0.95,
+    "judge_invalid_max": 1
+  },
+  "phase0_passed": false,
+  "invalid_items": [
+    {
+      "id": "CAL-U03",
+      "error": "QUOTE_NOT_FOUND: C2",
+      "verdict": "sufficient"
+    }
+  ],
+  "unanswerable_allowed_ids": [
+    "CAL-U04"
+  ],
+  "answerable_blocked_ids": [],
+  "results": [
+    {
+      "id": "CAL-U01",
+      "answerable": false,
+      "expected_verdict": "insufficient",
+      "category": "cal_cooling_water",
+      "fault": "other",
+      "question": "冷却水系统禁止使用哪类水作为冷却水？",
+      "top1_score": 11.9282,
+      "sent_chunk_ids": [
+        "syn_overheat_sop#p01",
+        "syn_daily_inspection_sop#p01",
+        "syn_oil_leak_sop#p01",
+        "syn_overheat_sop#p03",
+        "syn_daily_inspection_sop#p02"
+      ],
+      "sent_titles": [
+        "螺杆空压机排气温度高排查与处置 SOP（示例）",
+        "螺杆空压机日常巡检与安全许可 SOP（示例）",
+        "螺杆空压机润滑油泄漏与油位异常处置 SOP（示例）",
+        "螺杆空压机排气温度高排查与处置 SOP（示例）",
+        "螺杆空压机日常巡检与安全许可 SOP（示例）"
+      ],
+      "system_prompt": "你是设备维修知识库的“资料充分性裁判”，只判断给定资料能否直接回答用户问题，不回答用户问题，不提供维修建议。\n规则：\n1. 只能依据【可引用资料】判断，不得使用资料外的常识、经验或猜测补齐信息。\n2. 判定 sufficient 必须同时满足：设备/对象一致；问题所问的部件、动作或作业阶段一致；问题要求的具体步骤、参数、数值或单位在资料中有直接依据。\n3. 资料只提到相邻设备或相邻故障、只给泛化步骤，或只说明“按手册/规程执行”但未给出问题所问具体值时，判为 insufficient 或 partial，不得判为 sufficient。\n4. 资料只支持问题的一部分时判为 partial；资料之间互相矛盾时判为 conflict。\n5. 输出一个 JSON 对象，不要 Markdown 或解释文字：\n{\"verdict\":\"sufficient|partial|insufficient|conflict\",\"reason\":\"简短依据\",\"supporting_spans\":[{\"citation_id\":\"C1\",\"quote\":\"资料原文片段\"}]}\n6. sufficient 至少给出 1 条 supporting_spans；quote 必须逐字摘自对应 C 编号的正文，citation_id 只能使用本次提供的编号。",
+      "user_prompt_chars": 2639,
+      "dry_run": false,
+      "latency_ms": 5018.0,
+      "prompt_tokens": 2178,
+      "completion_tokens": 26,
+      "raw_content": "{\"verdict\":\"insufficient\",\"reason\":\"资料未提及冷却水系统禁止使用的水类型\",\"supporting_spans\":[]}",
+      "valid": true,
+      "validation_error": null,
+      "verdict": "insufficient",
+      "reason": "资料未提及冷却水系统禁止使用的水类型",
+      "supporting_spans": [],
+      "effective_allowed": false
+    },
+    {
+      "id": "CAL-U02",
+      "answerable": false,
+      "expected_verdict": "insufficient",
+      "category": "cal_cooling_water",
+      "fault": "other",
+      "question": "清洗水冷器时可以采用哪类清洗剂，清洗后如何冲洗？",
+      "top1_score": 10.3282,
+      "sent_chunk_ids": [
+        "syn_overheat_sop#p01",
+        "syn_daily_inspection_sop#p01",
+        "syn_oil_leak_sop#p01",
+        "syn_oil_leak_sop#p02",
+        "syn_overheat_sop#p03"
+      ],
+      "sent_titles": [
+        "螺杆空压机排气温度高排查与处置 SOP（示例）",
+        "螺杆空压机日常巡检与安全许可 SOP（示例）",
+        "螺杆空压机润滑油泄漏与油位异常处置 SOP（示例）",
+        "螺杆空压机润滑油泄漏与油位异常处置 SOP（示例）",
+        "螺杆空压机排气温度高排查与处置 SOP（示例）"
+      ],
+      "system_prompt": "你是设备维修知识库的“资料充分性裁判”，只判断给定资料能否直接回答用户问题，不回答用户问题，不提供维修建议。\n规则：\n1. 只能依据【可引用资料】判断，不得使用资料外的常识、经验或猜测补齐信息。\n2. 判定 sufficient 必须同时满足：设备/对象一致；问题所问的部件、动作或作业阶段一致；问题要求的具体步骤、参数、数值或单位在资料中有直接依据。\n3. 资料只提到相邻设备或相邻故障、只给泛化步骤，或只说明“按手册/规程执行”但未给出问题所问具体值时，判为 insufficient 或 partial，不得判为 sufficient。\n4. 资料只支持问题的一部分时判为 partial；资料之间互相矛盾时判为 conflict。\n5. 输出一个 JSON 对象，不要 Markdown 或解释文字：\n{\"verdict\":\"sufficient|partial|insufficient|conflict\",\"reason\":\"简短依据\",\"supporting_spans\":[{\"citation_id\":\"C1\",\"quote\":\"资料原文片段\"}]}\n6. sufficient 至少给出 1 条 supporting_spans；quote 必须逐字摘自对应 C 编号的正文，citation_id 只能使用本次提供的编号。",
+      "user_prompt_chars": 2826,
+      "dry_run": false,
+      "latency_ms": 584.6,
+      "prompt_tokens": 2329,
+      "completion_tokens": 35,
+      "raw_content": "{\"verdict\":\"insufficient\",\"reason\":\"资料未提及清洗水冷器所用清洗剂类型及清洗后冲洗方法的具体信息\",\"supporting_spans\":[]}",
+      "valid": true,
+      "validation_error": null,
+      "verdict": "insufficient",
+      "reason": "资料未提及清洗水冷器所用清洗剂类型及清洗后冲洗方法的具体信息",
+      "supporting_spans": [],
+      "effective_allowed": false
+    },
+    {
+      "id": "CAL-U03",
+      "answerable": false,
+      "expected_verdict": "insufficient",
+      "category": "cal_cooling_water",
+      "fault": "other",
+      "question": "水冷器清洗后恢复供水，应确认哪些运行状态正常？",
+      "top1_score": 17.5354,
+      "sent_chunk_ids": [
+        "syn_overheat_sop#p03",
+        "syn_overheat_sop#p01",
+        "syn_daily_inspection_sop#p01",
+        "syn_daily_inspection_sop#p03",
+        "syn_oil_leak_sop#p01"
+      ],
+      "sent_titles": [
+        "螺杆空压机排气温度高排查与处置 SOP（示例）",
+        "螺杆空压机排气温度高排查与处置 SOP（示例）",
+        "螺杆空压机日常巡检与安全许可 SOP（示例）",
+        "螺杆空压机日常巡检与安全许可 SOP（示例）",
+        "螺杆空压机润滑油泄漏与油位异常处置 SOP（示例）"
+      ],
+      "system_prompt": "你是设备维修知识库的“资料充分性裁判”，只判断给定资料能否直接回答用户问题，不回答用户问题，不提供维修建议。\n规则：\n1. 只能依据【可引用资料】判断，不得使用资料外的常识、经验或猜测补齐信息。\n2. 判定 sufficient 必须同时满足：设备/对象一致；问题所问的部件、动作或作业阶段一致；问题要求的具体步骤、参数、数值或单位在资料中有直接依据。\n3. 资料只提到相邻设备或相邻故障、只给泛化步骤，或只说明“按手册/规程执行”但未给出问题所问具体值时，判为 insufficient 或 partial，不得判为 sufficient。\n4. 资料只支持问题的一部分时判为 partial；资料之间互相矛盾时判为 conflict。\n5. 输出一个 JSON 对象，不要 Markdown 或解释文字：\n{\"verdict\":\"sufficient|partial|insufficient|conflict\",\"reason\":\"简短依据\",\"supporting_spans\":[{\"citation_id\":\"C1\",\"quote\":\"资料原文片段\"}]}\n6. sufficient 至少给出 1 条 supporting_spans；quote 必须逐字摘自对应 C 编号的正文，citation_id 只能使用本次提供的编号。",
+      "user_prompt_chars": 2394,
+      "dry_run": false,
+      "latency_ms": 1339.6,
+      "prompt_tokens": 1984,
+      "completion_tokens": 155,
+      "raw_content": "{\"verdict\":\"sufficient\",\"reason\":\"资料明确指出水冷机组恢复运行时应检查冷却水进出水温度、压力和流量，且在空载试运行阶段需观察排气温度、油温和风扇运行状态，这些均属于恢复供水后应确认的运行状态。\",\"supporting_spans\":[{\"citation_id\":\"C2\",\"quote\":\"对水冷机组应检查冷却水流量、进水温度和结垢情况,示例要求进水温度不高于 32°C、供水压力约 0.2 至 0.4 MPa。\"},{\"citation_id\":\"C1\",\"quote\":\"完成处理后先空载试运行 10 分钟,观察排气温度、油温和风扇运行;\"}]}",
+      "valid": false,
+      "validation_error": "QUOTE_NOT_FOUND: C2",
+      "verdict": "sufficient",
+      "reason": "资料明确指出水冷机组恢复运行时应检查冷却水进出水温度、压力和流量，且在空载试运行阶段需观察排气温度、油温和风扇运行状态，这些均属于恢复供水后应确认的运行状态。",
+      "supporting_spans": [
+        {
+          "citation_id": "C2",
+          "quote": "对水冷机组应检查冷却水流量、进水温度和结垢情况,示例要求进水温度不高于 32°C、供水压力约 0.2 至 0.4 MPa。"
+        },
+        {
+          "citation_id": "C1",
+          "quote": "完成处理后先空载试运行 10 分钟,观察排气温度、油温和风扇运行;"
+        }
+      ],
+      "effective_allowed": false
+    },
+    {
+      "id": "CAL-U04",
+      "answerable": false,
+      "expected_verdict": "insufficient",
+      "category": "cal_cooling_water",
+      "fault": "other",
+      "question": "水冷器清洗后排气温度仍高时，除了冷却塔和水泵，还应检查哪些项目？",
+      "top1_score": 19.8816,
+      "sent_chunk_ids": [
+        "syn_daily_inspection_sop#p01",
+        "syn_overheat_sop#p01",
+        "syn_overheat_sop#p03",
+        "syn_parts_maintenance_sop#p02",
+        "syn_oil_leak_sop#p01"
+      ],
+      "sent_titles": [
+        "螺杆空压机日常巡检与安全许可 SOP（示例）",
+        "螺杆空压机排气温度高排查与处置 SOP（示例）",
+        "螺杆空压机排气温度高排查与处置 SOP（示例）",
+        "螺杆空压机备件、保养周期与领用核验 SOP（示例）",
+        "螺杆空压机润滑油泄漏与油位异常处置 SOP（示例）"
+      ],
+      "system_prompt": "你是设备维修知识库的“资料充分性裁判”，只判断给定资料能否直接回答用户问题，不回答用户问题，不提供维修建议。\n规则：\n1. 只能依据【可引用资料】判断，不得使用资料外的常识、经验或猜测补齐信息。\n2. 判定 sufficient 必须同时满足：设备/对象一致；问题所问的部件、动作或作业阶段一致；问题要求的具体步骤、参数、数值或单位在资料中有直接依据。\n3. 资料只提到相邻设备或相邻故障、只给泛化步骤，或只说明“按手册/规程执行”但未给出问题所问具体值时，判为 insufficient 或 partial，不得判为 sufficient。\n4. 资料只支持问题的一部分时判为 partial；资料之间互相矛盾时判为 conflict。\n5. 输出一个 JSON 对象，不要 Markdown 或解释文字：\n{\"verdict\":\"sufficient|partial|insufficient|conflict\",\"reason\":\"简短依据\",\"supporting_spans\":[{\"citation_id\":\"C1\",\"quote\":\"资料原文片段\"}]}\n6. sufficient 至少给出 1 条 supporting_spans；quote 必须逐字摘自对应 C 编号的正文，citation_id 只能使用本次提供的编号。",
+      "user_prompt_chars": 2845,
+      "dry_run": false,
+      "latency_ms": 2607.5,
+      "prompt_tokens": 2323,
+      "completion_tokens": 220,
+      "raw_content": "{\"verdict\":\"sufficient\",\"reason\":\"资料明确列出水冷器清洗后排气温度仍高时应检查的项目，包括冷却水流量、进水温度、结垢情况及温控阀、温度传感器、油滤和油分芯压差等，与问题所问一致。\",\"supporting_spans\":[{\"citation_id\":\"C2\",\"quote\":\"水冷机组应检查冷却水流量、进水温度和结垢情况,示例要求进水温度不高于 32°C、供水压力约 0.2 至 0.4 MPa。若风扇不转,应断电后检查保险、接触器、电机绕组和接线端子,不得在通电状态下触碰风扇。\"},{\"citation_id\":\"C3\",\"quote\":\"推荐处置顺序:降载停机并执行 LOTO,检查冷却器积灰与风扇运行,核对油位与油品状态,检查油滤和油分芯压差,检查温控阀、温度传感器及冷却水参数。\"}]}",
+      "valid": true,
+      "validation_error": null,
+      "verdict": "sufficient",
+      "reason": "资料明确列出水冷器清洗后排气温度仍高时应检查的项目，包括冷却水流量、进水温度、结垢情况及温控阀、温度传感器、油滤和油分芯压差等，与问题所问一致。",
+      "supporting_spans": [
+        {
+          "citation_id": "C2",
+          "quote": "水冷机组应检查冷却水流量、进水温度和结垢情况,示例要求进水温度不高于 32°C、供水压力约 0.2 至 0.4 MPa。若风扇不转,应断电后检查保险、接触器、电机绕组和接线端子,不得在通电状态下触碰风扇。"
+        },
+        {
+          "citation_id": "C3",
+          "quote": "推荐处置顺序:降载停机并执行 LOTO,检查冷却器积灰与风扇运行,核对油位与油品状态,检查油滤和油分芯压差,检查温控阀、温度传感器及冷却水参数。"
+        }
+      ],
+      "effective_allowed": true
+    },
+    {
+      "id": "CAL-U05",
+      "answerable": false,
+      "expected_verdict": "insufficient",
+      "category": "cal_vfd",
+      "fault": "other",
+      "question": "变频器过温报警通常伴随哪些表现？",
+      "top1_score": 11.039,
+      "sent_chunk_ids": [
+        "syn_overheat_sop#p01",
+        "syn_vibration_noise_sop#p02",
+        "syn_daily_inspection_sop#p02",
+        "syn_vibration_noise_sop#p01",
+        "syn_overheat_sop#p03"
+      ],
+      "sent_titles": [
+        "螺杆空压机排气温度高排查与处置 SOP（示例）",
+        "螺杆空压机振动异常与异常噪声排查 SOP（示例）",
+        "螺杆空压机日常巡检与安全许可 SOP（示例）",
+        "螺杆空压机振动异常与异常噪声排查 SOP（示例）",
+        "螺杆空压机排气温度高排查与处置 SOP（示例）"
+      ],
+      "system_prompt": "你是设备维修知识库的“资料充分性裁判”，只判断给定资料能否直接回答用户问题，不回答用户问题，不提供维修建议。\n规则：\n1. 只能依据【可引用资料】判断，不得使用资料外的常识、经验或猜测补齐信息。\n2. 判定 sufficient 必须同时满足：设备/对象一致；问题所问的部件、动作或作业阶段一致；问题要求的具体步骤、参数、数值或单位在资料中有直接依据。\n3. 资料只提到相邻设备或相邻故障、只给泛化步骤，或只说明“按手册/规程执行”但未给出问题所问具体值时，判为 insufficient 或 partial，不得判为 sufficient。\n4. 资料只支持问题的一部分时判为 partial；资料之间互相矛盾时判为 conflict。\n5. 输出一个 JSON 对象，不要 Markdown 或解释文字：\n{\"verdict\":\"sufficient|partial|insufficient|conflict\",\"reason\":\"简短依据\",\"supporting_spans\":[{\"citation_id\":\"C1\",\"quote\":\"资料原文片段\"}]}\n6. sufficient 至少给出 1 条 supporting_spans；quote 必须逐字摘自对应 C 编号的正文，citation_id 只能使用本次提供的编号。",
+      "user_prompt_chars": 2632,
+      "dry_run": false,
+      "latency_ms": 591.7,
+      "prompt_tokens": 2192,
+      "completion_tokens": 54,
+      "raw_content": "{\"verdict\":\"insufficient\",\"reason\":\"资料未直接说明变频器过温报警的具体表现，仅提及排气温度高、高温报警等现象，但未明确关联变频器过温报警的特有表现\",\"supporting_spans\":[]}",
+      "valid": true,
+      "validation_error": null,
+      "verdict": "insufficient",
+      "reason": "资料未直接说明变频器过温报警的具体表现，仅提及排气温度高、高温报警等现象，但未明确关联变频器过温报警的特有表现",
+      "supporting_spans": [],
+      "effective_allowed": false
+    },
+    {
+      "id": "CAL-U06",
+      "answerable": false,
+      "expected_verdict": "insufficient",
+      "category": "cal_vfd",
+      "fault": "other",
+      "question": "打开变频器电控柜前，应使用什么工具确认无危险电压？",
+      "top1_score": 16.9456,
+      "sent_chunk_ids": [
+        "syn_overheat_sop#p01",
+        "syn_parts_maintenance_sop#p02",
+        "syn_daily_inspection_sop#p02",
+        "syn_motor_bearing_sop#p02",
+        "syn_daily_inspection_sop#p03"
+      ],
+      "sent_titles": [
+        "螺杆空压机排气温度高排查与处置 SOP（示例）",
+        "螺杆空压机备件、保养周期与领用核验 SOP（示例）",
+        "螺杆空压机日常巡检与安全许可 SOP（示例）",
+        "空压机电机与主机轴承巡检维护 SOP（示例）",
+        "螺杆空压机日常巡检与安全许可 SOP（示例）"
+      ],
+      "system_prompt": "你是设备维修知识库的“资料充分性裁判”，只判断给定资料能否直接回答用户问题，不回答用户问题，不提供维修建议。\n规则：\n1. 只能依据【可引用资料】判断，不得使用资料外的常识、经验或猜测补齐信息。\n2. 判定 sufficient 必须同时满足：设备/对象一致；问题所问的部件、动作或作业阶段一致；问题要求的具体步骤、参数、数值或单位在资料中有直接依据。\n3. 资料只提到相邻设备或相邻故障、只给泛化步骤，或只说明“按手册/规程执行”但未给出问题所问具体值时，判为 insufficient 或 partial，不得判为 sufficient。\n4. 资料只支持问题的一部分时判为 partial；资料之间互相矛盾时判为 conflict。\n5. 输出一个 JSON 对象，不要 Markdown 或解释文字：\n{\"verdict\":\"sufficient|partial|insufficient|conflict\",\"reason\":\"简短依据\",\"supporting_spans\":[{\"citation_id\":\"C1\",\"quote\":\"资料原文片段\"}]}\n6. sufficient 至少给出 1 条 supporting_spans；quote 必须逐字摘自对应 C 编号的正文，citation_id 只能使用本次提供的编号。",
+      "user_prompt_chars": 2617,
+      "dry_run": false,
+      "latency_ms": 507.8,
+      "prompt_tokens": 2153,
+      "completion_tokens": 34,
+      "raw_content": "{\"verdict\":\"insufficient\",\"reason\":\"资料未提及打开变频器电控柜前用于确认无危险电压的具体工具\",\"supporting_spans\":[]}",
+      "valid": true,
+      "validation_error": null,
+      "verdict": "insufficient",
+      "reason": "资料未提及打开变频器电控柜前用于确认无危险电压的具体工具",
+      "supporting_spans": [],
+      "effective_allowed": false
+    },
+    {
+      "id": "CAL-U07",
+      "answerable": false,
+      "expected_verdict": "insufficient",
+      "category": "cal_vfd",
+      "fault": "other",
+      "question": "变频器散热风扇损坏或转速下降时，应更换什么规格的风扇并确认什么？",
+      "top1_score": 11.2854,
+      "sent_chunk_ids": [
+        "syn_daily_inspection_sop#p01",
+        "syn_low_pressure_sop#p02",
+        "syn_overheat_sop#p01",
+        "syn_low_pressure_sop#p03",
+        "syn_parts_maintenance_sop#p02"
+      ],
+      "sent_titles": [
+        "螺杆空压机日常巡检与安全许可 SOP（示例）",
+        "螺杆空压机排气压力低排查与处置 SOP（示例）",
+        "螺杆空压机排气温度高排查与处置 SOP（示例）",
+        "螺杆空压机排气压力低排查与处置 SOP（示例）",
+        "螺杆空压机备件、保养周期与领用核验 SOP（示例）"
+      ],
+      "system_prompt": "你是设备维修知识库的“资料充分性裁判”，只判断给定资料能否直接回答用户问题，不回答用户问题，不提供维修建议。\n规则：\n1. 只能依据【可引用资料】判断，不得使用资料外的常识、经验或猜测补齐信息。\n2. 判定 sufficient 必须同时满足：设备/对象一致；问题所问的部件、动作或作业阶段一致；问题要求的具体步骤、参数、数值或单位在资料中有直接依据。\n3. 资料只提到相邻设备或相邻故障、只给泛化步骤，或只说明“按手册/规程执行”但未给出问题所问具体值时，判为 insufficient 或 partial，不得判为 sufficient。\n4. 资料只支持问题的一部分时判为 partial；资料之间互相矛盾时判为 conflict。\n5. 输出一个 JSON 对象，不要 Markdown 或解释文字：\n{\"verdict\":\"sufficient|partial|insufficient|conflict\",\"reason\":\"简短依据\",\"supporting_spans\":[{\"citation_id\":\"C1\",\"quote\":\"资料原文片段\"}]}\n6. sufficient 至少给出 1 条 supporting_spans；quote 必须逐字摘自对应 C 编号的正文，citation_id 只能使用本次提供的编号。",
+      "user_prompt_chars": 2801,
+      "dry_run": false,
+      "latency_ms": 609.9,
+      "prompt_tokens": 2284,
+      "completion_tokens": 30,
+      "raw_content": "{\"verdict\":\"insufficient\",\"reason\":\"资料未提及变频器散热风扇的更换规格及确认事项\",\"supporting_spans\":[]}",
+      "valid": true,
+      "validation_error": null,
+      "verdict": "insufficient",
+      "reason": "资料未提及变频器散热风扇的更换规格及确认事项",
+      "supporting_spans": [],
+      "effective_allowed": false
+    },
+    {
+      "id": "CAL-U08",
+      "answerable": false,
+      "expected_verdict": "insufficient",
+      "category": "overheat",
+      "fault": "overheat",
+      "question": "空压机主机排气温度常用的 PT100 温度传感器具体型号和采购价格是多少？",
+      "top1_score": 20.3528,
+      "sent_chunk_ids": [
+        "syn_overheat_sop#p01",
+        "syn_overheat_sop#p02",
+        "syn_parts_maintenance_sop#p01",
+        "syn_overheat_sop#p03",
+        "syn_daily_inspection_sop#p02"
+      ],
+      "sent_titles": [
+        "螺杆空压机排气温度高排查与处置 SOP（示例）",
+        "螺杆空压机排气温度高排查与处置 SOP（示例）",
+        "螺杆空压机备件、保养周期与领用核验 SOP（示例）",
+        "螺杆空压机排气温度高排查与处置 SOP（示例）",
+        "螺杆空压机日常巡检与安全许可 SOP（示例）"
+      ],
+      "system_prompt": "你是设备维修知识库的“资料充分性裁判”，只判断给定资料能否直接回答用户问题，不回答用户问题，不提供维修建议。\n规则：\n1. 只能依据【可引用资料】判断，不得使用资料外的常识、经验或猜测补齐信息。\n2. 判定 sufficient 必须同时满足：设备/对象一致；问题所问的部件、动作或作业阶段一致；问题要求的具体步骤、参数、数值或单位在资料中有直接依据。\n3. 资料只提到相邻设备或相邻故障、只给泛化步骤，或只说明“按手册/规程执行”但未给出问题所问具体值时，判为 insufficient 或 partial，不得判为 sufficient。\n4. 资料只支持问题的一部分时判为 partial；资料之间互相矛盾时判为 conflict。\n5. 输出一个 JSON 对象，不要 Markdown 或解释文字：\n{\"verdict\":\"sufficient|partial|insufficient|conflict\",\"reason\":\"简短依据\",\"supporting_spans\":[{\"citation_id\":\"C1\",\"quote\":\"资料原文片段\"}]}\n6. sufficient 至少给出 1 条 supporting_spans；quote 必须逐字摘自对应 C 编号的正文，citation_id 只能使用本次提供的编号。",
+      "user_prompt_chars": 2776,
+      "dry_run": false,
+      "latency_ms": 619.1,
+      "prompt_tokens": 2283,
+      "completion_tokens": 30,
+      "raw_content": "{\"verdict\":\"insufficient\",\"reason\":\"资料未提及PT100温度传感器的具体型号和采购价格\",\"supporting_spans\":[]}",
+      "valid": true,
+      "validation_error": null,
+      "verdict": "insufficient",
+      "reason": "资料未提及PT100温度传感器的具体型号和采购价格",
+      "supporting_spans": [],
+      "effective_allowed": false
+    },
+    {
+      "id": "CAL-U09",
+      "answerable": false,
+      "expected_verdict": "insufficient",
+      "category": "overheat",
+      "fault": "overheat",
+      "question": "油温控制阀的备件代码和安装扭矩数值是多少？",
+      "top1_score": 19.5379,
+      "sent_chunk_ids": [
+        "syn_overheat_sop#p03",
+        "syn_overheat_sop#p02",
+        "syn_parts_maintenance_sop#p01",
+        "syn_oil_leak_sop#p02",
+        "syn_overheat_sop#p01"
+      ],
+      "sent_titles": [
+        "螺杆空压机排气温度高排查与处置 SOP（示例）",
+        "螺杆空压机排气温度高排查与处置 SOP（示例）",
+        "螺杆空压机备件、保养周期与领用核验 SOP（示例）",
+        "螺杆空压机润滑油泄漏与油位异常处置 SOP（示例）",
+        "螺杆空压机排气温度高排查与处置 SOP（示例）"
+      ],
+      "system_prompt": "你是设备维修知识库的“资料充分性裁判”，只判断给定资料能否直接回答用户问题，不回答用户问题，不提供维修建议。\n规则：\n1. 只能依据【可引用资料】判断，不得使用资料外的常识、经验或猜测补齐信息。\n2. 判定 sufficient 必须同时满足：设备/对象一致；问题所问的部件、动作或作业阶段一致；问题要求的具体步骤、参数、数值或单位在资料中有直接依据。\n3. 资料只提到相邻设备或相邻故障、只给泛化步骤，或只说明“按手册/规程执行”但未给出问题所问具体值时，判为 insufficient 或 partial，不得判为 sufficient。\n4. 资料只支持问题的一部分时判为 partial；资料之间互相矛盾时判为 conflict。\n5. 输出一个 JSON 对象，不要 Markdown 或解释文字：\n{\"verdict\":\"sufficient|partial|insufficient|conflict\",\"reason\":\"简短依据\",\"supporting_spans\":[{\"citation_id\":\"C1\",\"quote\":\"资料原文片段\"}]}\n6. sufficient 至少给出 1 条 supporting_spans；quote 必须逐字摘自对应 C 编号的正文，citation_id 只能使用本次提供的编号。",
+      "user_prompt_chars": 2941,
+      "dry_run": false,
+      "latency_ms": 519.7,
+      "prompt_tokens": 2421,
+      "completion_tokens": 32,
+      "raw_content": "{\"verdict\":\"insufficient\",\"reason\":\"资料中未提供油温控制阀的具体备件代码和安装扭矩数值\",\"supporting_spans\":[]}",
+      "valid": true,
+      "validation_error": null,
+      "verdict": "insufficient",
+      "reason": "资料中未提供油温控制阀的具体备件代码和安装扭矩数值",
+      "supporting_spans": [],
+      "effective_allowed": false
+    },
+    {
+      "id": "CAL-U10",
+      "answerable": false,
+      "expected_verdict": "insufficient",
+      "category": "motor_bearing",
+      "fault": "other",
+      "question": "电机轴承补充润滑脂时，设备手册规定的具体润滑脂牌号和更换周期数值是多少？",
+      "top1_score": 33.7578,
+      "sent_chunk_ids": [
+        "syn_motor_bearing_sop#p01",
+        "syn_parts_maintenance_sop#p01",
+        "syn_vibration_noise_sop#p03",
+        "syn_vibration_noise_sop#p01",
+        "syn_motor_bearing_sop#p02"
+      ],
+      "sent_titles": [
+        "空压机电机与主机轴承巡检维护 SOP（示例）",
+        "螺杆空压机备件、保养周期与领用核验 SOP（示例）",
+        "螺杆空压机振动异常与异常噪声排查 SOP（示例）",
+        "螺杆空压机振动异常与异常噪声排查 SOP（示例）",
+        "空压机电机与主机轴承巡检维护 SOP（示例）"
+      ],
+      "system_prompt": "你是设备维修知识库的“资料充分性裁判”，只判断给定资料能否直接回答用户问题，不回答用户问题，不提供维修建议。\n规则：\n1. 只能依据【可引用资料】判断，不得使用资料外的常识、经验或猜测补齐信息。\n2. 判定 sufficient 必须同时满足：设备/对象一致；问题所问的部件、动作或作业阶段一致；问题要求的具体步骤、参数、数值或单位在资料中有直接依据。\n3. 资料只提到相邻设备或相邻故障、只给泛化步骤，或只说明“按手册/规程执行”但未给出问题所问具体值时，判为 insufficient 或 partial，不得判为 sufficient。\n4. 资料只支持问题的一部分时判为 partial；资料之间互相矛盾时判为 conflict。\n5. 输出一个 JSON 对象，不要 Markdown 或解释文字：\n{\"verdict\":\"sufficient|partial|insufficient|conflict\",\"reason\":\"简短依据\",\"supporting_spans\":[{\"citation_id\":\"C1\",\"quote\":\"资料原文片段\"}]}\n6. sufficient 至少给出 1 条 supporting_spans；quote 必须逐字摘自对应 C 编号的正文，citation_id 只能使用本次提供的编号。",
+      "user_prompt_chars": 2670,
+      "dry_run": false,
+      "latency_ms": 669.7,
+      "prompt_tokens": 2183,
+      "completion_tokens": 33,
+      "raw_content": "{\"verdict\":\"insufficient\",\"reason\":\"资料未提供电机轴承补充润滑脂的具体润滑脂牌号和更换周期数值\",\"supporting_spans\":[]}",
+      "valid": true,
+      "validation_error": null,
+      "verdict": "insufficient",
+      "reason": "资料未提供电机轴承补充润滑脂的具体润滑脂牌号和更换周期数值",
+      "supporting_spans": [],
+      "effective_allowed": false
+    },
+    {
+      "id": "CAL-C01",
+      "answerable": true,
+      "expected_verdict": "sufficient",
+      "category": "overheat",
+      "fault": "overheat",
+      "question": "清理风冷机组散热器积灰时，应使用什么工具、按什么方向吹扫，并佩戴哪些防护用品？",
+      "top1_score": 41.7531,
+      "sent_chunk_ids": [
+        "syn_overheat_sop#p01",
+        "syn_daily_inspection_sop#p01",
+        "syn_overheat_sop#p03",
+        "syn_parts_maintenance_sop#p02",
+        "syn_daily_inspection_sop#p02"
+      ],
+      "sent_titles": [
+        "螺杆空压机排气温度高排查与处置 SOP（示例）",
+        "螺杆空压机日常巡检与安全许可 SOP（示例）",
+        "螺杆空压机排气温度高排查与处置 SOP（示例）",
+        "螺杆空压机备件、保养周期与领用核验 SOP（示例）",
+        "螺杆空压机日常巡检与安全许可 SOP（示例）"
+      ],
+      "system_prompt": "你是设备维修知识库的“资料充分性裁判”，只判断给定资料能否直接回答用户问题，不回答用户问题，不提供维修建议。\n规则：\n1. 只能依据【可引用资料】判断，不得使用资料外的常识、经验或猜测补齐信息。\n2. 判定 sufficient 必须同时满足：设备/对象一致；问题所问的部件、动作或作业阶段一致；问题要求的具体步骤、参数、数值或单位在资料中有直接依据。\n3. 资料只提到相邻设备或相邻故障、只给泛化步骤，或只说明“按手册/规程执行”但未给出问题所问具体值时，判为 insufficient 或 partial，不得判为 sufficient。\n4. 资料只支持问题的一部分时判为 partial；资料之间互相矛盾时判为 conflict。\n5. 输出一个 JSON 对象，不要 Markdown 或解释文字：\n{\"verdict\":\"sufficient|partial|insufficient|conflict\",\"reason\":\"简短依据\",\"supporting_spans\":[{\"citation_id\":\"C1\",\"quote\":\"资料原文片段\"}]}\n6. sufficient 至少给出 1 条 supporting_spans；quote 必须逐字摘自对应 C 编号的正文，citation_id 只能使用本次提供的编号。",
+      "user_prompt_chars": 2890,
+      "dry_run": false,
+      "latency_ms": 1377.5,
+      "prompt_tokens": 2341,
+      "completion_tokens": 102,
+      "raw_content": "{\"verdict\":\"sufficient\",\"reason\":\"资料[C1]明确指出清理散热器积灰时应使用干燥压缩空气从内向外吹扫，并佩戴护目镜和防尘口罩，与问题所问工具、方向和防护用品完全一致。\",\"supporting_spans\":[{\"citation_id\":\"C1\",\"quote\":\"清理散热器积灰时应使用干燥压缩空气从内向外吹扫,并佩戴护目镜和防尘口罩,避免损伤翅片。\"}]}",
+      "valid": true,
+      "validation_error": null,
+      "verdict": "sufficient",
+      "reason": "资料[C1]明确指出清理散热器积灰时应使用干燥压缩空气从内向外吹扫，并佩戴护目镜和防尘口罩，与问题所问工具、方向和防护用品完全一致。",
+      "supporting_spans": [
+        {
+          "citation_id": "C1",
+          "quote": "清理散热器积灰时应使用干燥压缩空气从内向外吹扫,并佩戴护目镜和防尘口罩,避免损伤翅片。"
+        }
+      ],
+      "effective_allowed": true
+    },
+    {
+      "id": "CAL-C02",
+      "answerable": true,
+      "expected_verdict": "sufficient",
+      "category": "overheat",
+      "fault": "overheat",
+      "question": "若散热风扇不转，断电后应检查哪些电气部件？",
+      "top1_score": 21.4033,
+      "sent_chunk_ids": [
+        "syn_overheat_sop#p01",
+        "syn_daily_inspection_sop#p01",
+        "syn_overheat_sop#p02",
+        "syn_daily_inspection_sop#p02",
+        "syn_parts_maintenance_sop#p02"
+      ],
+      "sent_titles": [
+        "螺杆空压机排气温度高排查与处置 SOP（示例）",
+        "螺杆空压机日常巡检与安全许可 SOP（示例）",
+        "螺杆空压机排气温度高排查与处置 SOP（示例）",
+        "螺杆空压机日常巡检与安全许可 SOP（示例）",
+        "螺杆空压机备件、保养周期与领用核验 SOP（示例）"
+      ],
+      "system_prompt": "你是设备维修知识库的“资料充分性裁判”，只判断给定资料能否直接回答用户问题，不回答用户问题，不提供维修建议。\n规则：\n1. 只能依据【可引用资料】判断，不得使用资料外的常识、经验或猜测补齐信息。\n2. 判定 sufficient 必须同时满足：设备/对象一致；问题所问的部件、动作或作业阶段一致；问题要求的具体步骤、参数、数值或单位在资料中有直接依据。\n3. 资料只提到相邻设备或相邻故障、只给泛化步骤，或只说明“按手册/规程执行”但未给出问题所问具体值时，判为 insufficient 或 partial，不得判为 sufficient。\n4. 资料只支持问题的一部分时判为 partial；资料之间互相矛盾时判为 conflict。\n5. 输出一个 JSON 对象，不要 Markdown 或解释文字：\n{\"verdict\":\"sufficient|partial|insufficient|conflict\",\"reason\":\"简短依据\",\"supporting_spans\":[{\"citation_id\":\"C1\",\"quote\":\"资料原文片段\"}]}\n6. sufficient 至少给出 1 条 supporting_spans；quote 必须逐字摘自对应 C 编号的正文，citation_id 只能使用本次提供的编号。",
+      "user_prompt_chars": 2869,
+      "dry_run": false,
+      "latency_ms": 968.9,
+      "prompt_tokens": 2343,
+      "completion_tokens": 73,
+      "raw_content": "{\"verdict\":\"sufficient\",\"reason\":\"资料明确列出风扇不转时断电后应检查的电气部件\",\"supporting_spans\":[{\"citation_id\":\"C1\",\"quote\":\"若风扇不转,应断电后检查保险、接触器、电机绕组和接线端子,不得在通电状态下触碰风扇。\"}]}",
+      "valid": true,
+      "validation_error": null,
+      "verdict": "sufficient",
+      "reason": "资料明确列出风扇不转时断电后应检查的电气部件",
+      "supporting_spans": [
+        {
+          "citation_id": "C1",
+          "quote": "若风扇不转,应断电后检查保险、接触器、电机绕组和接线端子,不得在通电状态下触碰风扇。"
+        }
+      ],
+      "effective_allowed": true
+    },
+    {
+      "id": "CAL-C03",
+      "answerable": true,
+      "expected_verdict": "sufficient",
+      "category": "low_pressure",
+      "fault": "low_pressure",
+      "question": "电磁阀失电后进气阀仍持续进气，可能是什么原因？",
+      "top1_score": 46.4273,
+      "sent_chunk_ids": [
+        "syn_low_pressure_sop#p01",
+        "syn_low_pressure_sop#p03",
+        "syn_vibration_noise_sop#p02",
+        "syn_low_pressure_sop#p02",
+        "syn_daily_inspection_sop#p03"
+      ],
+      "sent_titles": [
+        "螺杆空压机排气压力低排查与处置 SOP（示例）",
+        "螺杆空压机排气压力低排查与处置 SOP（示例）",
+        "螺杆空压机振动异常与异常噪声排查 SOP（示例）",
+        "螺杆空压机排气压力低排查与处置 SOP（示例）",
+        "螺杆空压机日常巡检与安全许可 SOP（示例）"
+      ],
+      "system_prompt": "你是设备维修知识库的“资料充分性裁判”，只判断给定资料能否直接回答用户问题，不回答用户问题，不提供维修建议。\n规则：\n1. 只能依据【可引用资料】判断，不得使用资料外的常识、经验或猜测补齐信息。\n2. 判定 sufficient 必须同时满足：设备/对象一致；问题所问的部件、动作或作业阶段一致；问题要求的具体步骤、参数、数值或单位在资料中有直接依据。\n3. 资料只提到相邻设备或相邻故障、只给泛化步骤，或只说明“按手册/规程执行”但未给出问题所问具体值时，判为 insufficient 或 partial，不得判为 sufficient。\n4. 资料只支持问题的一部分时判为 partial；资料之间互相矛盾时判为 conflict。\n5. 输出一个 JSON 对象，不要 Markdown 或解释文字：\n{\"verdict\":\"sufficient|partial|insufficient|conflict\",\"reason\":\"简短依据\",\"supporting_spans\":[{\"citation_id\":\"C1\",\"quote\":\"资料原文片段\"}]}\n6. sufficient 至少给出 1 条 supporting_spans；quote 必须逐字摘自对应 C 编号的正文，citation_id 只能使用本次提供的编号。",
+      "user_prompt_chars": 2271,
+      "dry_run": false,
+      "latency_ms": 1090.0,
+      "prompt_tokens": 1927,
+      "completion_tokens": 81,
+      "raw_content": "{\"verdict\":\"sufficient\",\"reason\":\"资料明确指出电磁阀失电后进气阀仍持续进气的可能原因为阀芯卡死或复位弹簧失效\",\"supporting_spans\":[{\"citation_id\":\"C1\",\"quote\":\"若电磁阀失电仍持续进气,可能存在阀芯卡死或复位弹簧失效,应停机处理并记录。\"}]}",
+      "valid": true,
+      "validation_error": null,
+      "verdict": "sufficient",
+      "reason": "资料明确指出电磁阀失电后进气阀仍持续进气的可能原因为阀芯卡死或复位弹簧失效",
+      "supporting_spans": [
+        {
+          "citation_id": "C1",
+          "quote": "若电磁阀失电仍持续进气,可能存在阀芯卡死或复位弹簧失效,应停机处理并记录。"
+        }
+      ],
+      "effective_allowed": true
+    },
+    {
+      "id": "CAL-C04",
+      "answerable": true,
+      "expected_verdict": "sufficient",
+      "category": "low_pressure",
+      "fault": "low_pressure",
+      "question": "空压机进气阀控制气管的示例外径是多少？",
+      "top1_score": 29.9622,
+      "sent_chunk_ids": [
+        "syn_low_pressure_sop#p01",
+        "syn_low_pressure_sop#p03",
+        "syn_vibration_noise_sop#p02",
+        "syn_low_pressure_sop#p02",
+        "syn_overheat_sop#p02"
+      ],
+      "sent_titles": [
+        "螺杆空压机排气压力低排查与处置 SOP（示例）",
+        "螺杆空压机排气压力低排查与处置 SOP（示例）",
+        "螺杆空压机振动异常与异常噪声排查 SOP（示例）",
+        "螺杆空压机排气压力低排查与处置 SOP（示例）",
+        "螺杆空压机排气温度高排查与处置 SOP（示例）"
+      ],
+      "system_prompt": "你是设备维修知识库的“资料充分性裁判”，只判断给定资料能否直接回答用户问题，不回答用户问题，不提供维修建议。\n规则：\n1. 只能依据【可引用资料】判断，不得使用资料外的常识、经验或猜测补齐信息。\n2. 判定 sufficient 必须同时满足：设备/对象一致；问题所问的部件、动作或作业阶段一致；问题要求的具体步骤、参数、数值或单位在资料中有直接依据。\n3. 资料只提到相邻设备或相邻故障、只给泛化步骤，或只说明“按手册/规程执行”但未给出问题所问具体值时，判为 insufficient 或 partial，不得判为 sufficient。\n4. 资料只支持问题的一部分时判为 partial；资料之间互相矛盾时判为 conflict。\n5. 输出一个 JSON 对象，不要 Markdown 或解释文字：\n{\"verdict\":\"sufficient|partial|insufficient|conflict\",\"reason\":\"简短依据\",\"supporting_spans\":[{\"citation_id\":\"C1\",\"quote\":\"资料原文片段\"}]}\n6. sufficient 至少给出 1 条 supporting_spans；quote 必须逐字摘自对应 C 编号的正文，citation_id 只能使用本次提供的编号。",
+      "user_prompt_chars": 2534,
+      "dry_run": false,
+      "latency_ms": 650.2,
+      "prompt_tokens": 2135,
+      "completion_tokens": 63,
+      "raw_content": "{\"verdict\":\"sufficient\",\"reason\":\"资料中明确提到进气阀控制气管的外径为6 mm，与问题所问部件和数值一致。\",\"supporting_spans\":[{\"citation_id\":\"C1\",\"quote\":\"示例控制气管外径为 6 mm。\"}]}",
+      "valid": true,
+      "validation_error": null,
+      "verdict": "sufficient",
+      "reason": "资料中明确提到进气阀控制气管的外径为6 mm，与问题所问部件和数值一致。",
+      "supporting_spans": [
+        {
+          "citation_id": "C1",
+          "quote": "示例控制气管外径为 6 mm。"
+        }
+      ],
+      "effective_allowed": true
+    },
+    {
+      "id": "CAL-C05",
+      "answerable": true,
+      "expected_verdict": "sufficient",
+      "category": "oil_leak",
+      "fault": "oil_leak",
+      "question": "发现润滑油乳化并可能混入金属屑时，应按什么原则处理油品和油路？",
+      "top1_score": 21.331,
+      "sent_chunk_ids": [
+        "syn_overheat_sop#p02",
+        "syn_oil_leak_sop#p02",
+        "syn_oil_leak_sop#p01",
+        "syn_motor_bearing_sop#p01",
+        "syn_daily_inspection_sop#p02"
+      ],
+      "sent_titles": [
+        "螺杆空压机排气温度高排查与处置 SOP（示例）",
+        "螺杆空压机润滑油泄漏与油位异常处置 SOP（示例）",
+        "螺杆空压机润滑油泄漏与油位异常处置 SOP（示例）",
+        "空压机电机与主机轴承巡检维护 SOP（示例）",
+        "螺杆空压机日常巡检与安全许可 SOP（示例）"
+      ],
+      "system_prompt": "你是设备维修知识库的“资料充分性裁判”，只判断给定资料能否直接回答用户问题，不回答用户问题，不提供维修建议。\n规则：\n1. 只能依据【可引用资料】判断，不得使用资料外的常识、经验或猜测补齐信息。\n2. 判定 sufficient 必须同时满足：设备/对象一致；问题所问的部件、动作或作业阶段一致；问题要求的具体步骤、参数、数值或单位在资料中有直接依据。\n3. 资料只提到相邻设备或相邻故障、只给泛化步骤，或只说明“按手册/规程执行”但未给出问题所问具体值时，判为 insufficient 或 partial，不得判为 sufficient。\n4. 资料只支持问题的一部分时判为 partial；资料之间互相矛盾时判为 conflict。\n5. 输出一个 JSON 对象，不要 Markdown 或解释文字：\n{\"verdict\":\"sufficient|partial|insufficient|conflict\",\"reason\":\"简短依据\",\"supporting_spans\":[{\"citation_id\":\"C1\",\"quote\":\"资料原文片段\"}]}\n6. sufficient 至少给出 1 条 supporting_spans；quote 必须逐字摘自对应 C 编号的正文，citation_id 只能使用本次提供的编号。",
+      "user_prompt_chars": 2831,
+      "dry_run": false,
+      "latency_ms": 1719.7,
+      "prompt_tokens": 2366,
+      "completion_tokens": 114,
+      "raw_content": "{\"verdict\":\"sufficient\",\"reason\":\"资料明确指出发现润滑油乳化或混入金属屑时应停机取样检查并查明污染来源，必要时彻底换油、清洗油路并更换油滤和油气分离芯，与问题所问处理原则一致。\",\"supporting_spans\":[{\"citation_id\":\"C2\",\"quote\":\"发现乳化或金属屑时,应取样检查并查明水源或磨损来源,必要时按规程彻底换油、清洗油路并更换油滤和油气分离芯。\"}]}",
+      "valid": true,
+      "validation_error": null,
+      "verdict": "sufficient",
+      "reason": "资料明确指出发现润滑油乳化或混入金属屑时应停机取样检查并查明污染来源，必要时彻底换油、清洗油路并更换油滤和油气分离芯，与问题所问处理原则一致。",
+      "supporting_spans": [
+        {
+          "citation_id": "C2",
+          "quote": "发现乳化或金属屑时,应取样检查并查明水源或磨损来源,必要时按规程彻底换油、清洗油路并更换油滤和油气分离芯。"
+        }
+      ],
+      "effective_allowed": true
+    },
+    {
+      "id": "CAL-C06",
+      "answerable": true,
+      "expected_verdict": "sufficient",
+      "category": "oil_leak",
+      "fault": "oil_leak",
+      "question": "补油时如何避免灰尘和水分进入？补油应加到什么位置？",
+      "top1_score": 33.6831,
+      "sent_chunk_ids": [
+        "syn_oil_leak_sop#p02",
+        "syn_oil_leak_sop#p01",
+        "syn_motor_bearing_sop#p01",
+        "syn_parts_maintenance_sop#p01",
+        "syn_overheat_sop#p02"
+      ],
+      "sent_titles": [
+        "螺杆空压机润滑油泄漏与油位异常处置 SOP（示例）",
+        "螺杆空压机润滑油泄漏与油位异常处置 SOP（示例）",
+        "空压机电机与主机轴承巡检维护 SOP（示例）",
+        "螺杆空压机备件、保养周期与领用核验 SOP（示例）",
+        "螺杆空压机排气温度高排查与处置 SOP（示例）"
+      ],
+      "system_prompt": "你是设备维修知识库的“资料充分性裁判”，只判断给定资料能否直接回答用户问题，不回答用户问题，不提供维修建议。\n规则：\n1. 只能依据【可引用资料】判断，不得使用资料外的常识、经验或猜测补齐信息。\n2. 判定 sufficient 必须同时满足：设备/对象一致；问题所问的部件、动作或作业阶段一致；问题要求的具体步骤、参数、数值或单位在资料中有直接依据。\n3. 资料只提到相邻设备或相邻故障、只给泛化步骤，或只说明“按手册/规程执行”但未给出问题所问具体值时，判为 insufficient 或 partial，不得判为 sufficient。\n4. 资料只支持问题的一部分时判为 partial；资料之间互相矛盾时判为 conflict。\n5. 输出一个 JSON 对象，不要 Markdown 或解释文字：\n{\"verdict\":\"sufficient|partial|insufficient|conflict\",\"reason\":\"简短依据\",\"supporting_spans\":[{\"citation_id\":\"C1\",\"quote\":\"资料原文片段\"}]}\n6. sufficient 至少给出 1 条 supporting_spans；quote 必须逐字摘自对应 C 编号的正文，citation_id 只能使用本次提供的编号。",
+      "user_prompt_chars": 2867,
+      "dry_run": false,
+      "latency_ms": 1170.6,
+      "prompt_tokens": 2390,
+      "completion_tokens": 107,
+      "raw_content": "{\"verdict\":\"sufficient\",\"reason\":\"资料[C1]明确指出补油应通过带过滤网的加油口缓慢加入以避免灰尘和水分进入，且补油至视油镜上限附近，与问题所问部件、动作及具体位置完全一致。\",\"supporting_spans\":[{\"citation_id\":\"C1\",\"quote\":\"补油应通过带过滤网的加油口缓慢加入,避免灰尘和水分进入,补油至视油镜上限附近,不得过量加注。\"}]}",
+      "valid": true,
+      "validation_error": null,
+      "verdict": "sufficient",
+      "reason": "资料[C1]明确指出补油应通过带过滤网的加油口缓慢加入以避免灰尘和水分进入，且补油至视油镜上限附近，与问题所问部件、动作及具体位置完全一致。",
+      "supporting_spans": [
+        {
+          "citation_id": "C1",
+          "quote": "补油应通过带过滤网的加油口缓慢加入,避免灰尘和水分进入,补油至视油镜上限附近,不得过量加注。"
+        }
+      ],
+      "effective_allowed": true
+    },
+    {
+      "id": "CAL-C07",
+      "answerable": true,
+      "expected_verdict": "sufficient",
+      "category": "vibration",
+      "fault": "vibration",
+      "question": "对于联轴器传动机组，停机后应检查哪些项目？必要时用什么工具复测？",
+      "top1_score": 27.7159,
+      "sent_chunk_ids": [
+        "syn_vibration_noise_sop#p02",
+        "syn_vibration_noise_sop#p01",
+        "syn_parts_maintenance_sop#p02",
+        "syn_daily_inspection_sop#p03",
+        "syn_vibration_noise_sop#p03"
+      ],
+      "sent_titles": [
+        "螺杆空压机振动异常与异常噪声排查 SOP（示例）",
+        "螺杆空压机振动异常与异常噪声排查 SOP（示例）",
+        "螺杆空压机备件、保养周期与领用核验 SOP（示例）",
+        "螺杆空压机日常巡检与安全许可 SOP（示例）",
+        "螺杆空压机振动异常与异常噪声排查 SOP（示例）"
+      ],
+      "system_prompt": "你是设备维修知识库的“资料充分性裁判”，只判断给定资料能否直接回答用户问题，不回答用户问题，不提供维修建议。\n规则：\n1. 只能依据【可引用资料】判断，不得使用资料外的常识、经验或猜测补齐信息。\n2. 判定 sufficient 必须同时满足：设备/对象一致；问题所问的部件、动作或作业阶段一致；问题要求的具体步骤、参数、数值或单位在资料中有直接依据。\n3. 资料只提到相邻设备或相邻故障、只给泛化步骤，或只说明“按手册/规程执行”但未给出问题所问具体值时，判为 insufficient 或 partial，不得判为 sufficient。\n4. 资料只支持问题的一部分时判为 partial；资料之间互相矛盾时判为 conflict。\n5. 输出一个 JSON 对象，不要 Markdown 或解释文字：\n{\"verdict\":\"sufficient|partial|insufficient|conflict\",\"reason\":\"简短依据\",\"supporting_spans\":[{\"citation_id\":\"C1\",\"quote\":\"资料原文片段\"}]}\n6. sufficient 至少给出 1 条 supporting_spans；quote 必须逐字摘自对应 C 编号的正文，citation_id 只能使用本次提供的编号。",
+      "user_prompt_chars": 2547,
+      "dry_run": false,
+      "latency_ms": 1609.4,
+      "prompt_tokens": 2114,
+      "completion_tokens": 112,
+      "raw_content": "{\"verdict\":\"sufficient\",\"reason\":\"资料[C1]明确列出联轴器传动机组停机后应检查弹性块磨损、同轴度偏差和连接螺栓，并指出必要时使用百分表或激光对中仪复测，与问题所问部件、动作及工具完全一致。\",\"supporting_spans\":[{\"citation_id\":\"C1\",\"quote\":\"联轴器机组应检查弹性块磨损、同轴度偏差和连接螺栓,必要时使用百分表或激光对中仪复测。\"}]}",
+      "valid": true,
+      "validation_error": null,
+      "verdict": "sufficient",
+      "reason": "资料[C1]明确列出联轴器传动机组停机后应检查弹性块磨损、同轴度偏差和连接螺栓，并指出必要时使用百分表或激光对中仪复测，与问题所问部件、动作及工具完全一致。",
+      "supporting_spans": [
+        {
+          "citation_id": "C1",
+          "quote": "联轴器机组应检查弹性块磨损、同轴度偏差和连接螺栓,必要时使用百分表或激光对中仪复测。"
+        }
+      ],
+      "effective_allowed": true
+    },
+    {
+      "id": "CAL-C08",
+      "answerable": true,
+      "expected_verdict": "sufficient",
+      "category": "vibration",
+      "fault": "vibration",
+      "question": "螺杆主机内部磨损通常会伴随哪些现象？",
+      "top1_score": 28.4282,
+      "sent_chunk_ids": [
+        "syn_vibration_noise_sop#p02",
+        "syn_vibration_noise_sop#p01",
+        "syn_vibration_noise_sop#p03",
+        "syn_motor_bearing_sop#p02",
+        "syn_motor_bearing_sop#p01"
+      ],
+      "sent_titles": [
+        "螺杆空压机振动异常与异常噪声排查 SOP（示例）",
+        "螺杆空压机振动异常与异常噪声排查 SOP（示例）",
+        "螺杆空压机振动异常与异常噪声排查 SOP（示例）",
+        "空压机电机与主机轴承巡检维护 SOP（示例）",
+        "空压机电机与主机轴承巡检维护 SOP（示例）"
+      ],
+      "system_prompt": "你是设备维修知识库的“资料充分性裁判”，只判断给定资料能否直接回答用户问题，不回答用户问题，不提供维修建议。\n规则：\n1. 只能依据【可引用资料】判断，不得使用资料外的常识、经验或猜测补齐信息。\n2. 判定 sufficient 必须同时满足：设备/对象一致；问题所问的部件、动作或作业阶段一致；问题要求的具体步骤、参数、数值或单位在资料中有直接依据。\n3. 资料只提到相邻设备或相邻故障、只给泛化步骤，或只说明“按手册/规程执行”但未给出问题所问具体值时，判为 insufficient 或 partial，不得判为 sufficient。\n4. 资料只支持问题的一部分时判为 partial；资料之间互相矛盾时判为 conflict。\n5. 输出一个 JSON 对象，不要 Markdown 或解释文字：\n{\"verdict\":\"sufficient|partial|insufficient|conflict\",\"reason\":\"简短依据\",\"supporting_spans\":[{\"citation_id\":\"C1\",\"quote\":\"资料原文片段\"}]}\n6. sufficient 至少给出 1 条 supporting_spans；quote 必须逐字摘自对应 C 编号的正文，citation_id 只能使用本次提供的编号。",
+      "user_prompt_chars": 2577,
+      "dry_run": false,
+      "latency_ms": 1308.0,
+      "prompt_tokens": 2127,
+      "completion_tokens": 72,
+      "raw_content": "{\"verdict\":\"sufficient\",\"reason\":\"资料明确列出螺杆主机内部磨损伴随的现象\",\"supporting_spans\":[{\"citation_id\":\"C1\",\"quote\":\"螺杆主机内部磨损通常伴随排气量下降、金属屑、油品变色和持续金属噪声,应停机采样并升级维修主管,不得继续运行。\"}]}",
+      "valid": true,
+      "validation_error": null,
+      "verdict": "sufficient",
+      "reason": "资料明确列出螺杆主机内部磨损伴随的现象",
+      "supporting_spans": [
+        {
+          "citation_id": "C1",
+          "quote": "螺杆主机内部磨损通常伴随排气量下降、金属屑、油品变色和持续金属噪声,应停机采样并升级维修主管,不得继续运行。"
+        }
+      ],
+      "effective_allowed": true
+    },
+    {
+      "id": "CAL-C09",
+      "answerable": true,
+      "expected_verdict": "sufficient",
+      "category": "parts",
+      "fault": "other",
+      "question": "更换油滤、油气分离芯和油管时应佩戴哪些防护用品，并采取哪些防污措施？",
+      "top1_score": 38.2114,
+      "sent_chunk_ids": [
+        "syn_parts_maintenance_sop#p02",
+        "syn_oil_leak_sop#p02",
+        "syn_daily_inspection_sop#p02",
+        "syn_parts_maintenance_sop#p01",
+        "syn_overheat_sop#p02"
+      ],
+      "sent_titles": [
+        "螺杆空压机备件、保养周期与领用核验 SOP（示例）",
+        "螺杆空压机润滑油泄漏与油位异常处置 SOP（示例）",
+        "螺杆空压机日常巡检与安全许可 SOP（示例）",
+        "螺杆空压机备件、保养周期与领用核验 SOP（示例）",
+        "螺杆空压机排气温度高排查与处置 SOP（示例）"
+      ],
+      "system_prompt": "你是设备维修知识库的“资料充分性裁判”，只判断给定资料能否直接回答用户问题，不回答用户问题，不提供维修建议。\n规则：\n1. 只能依据【可引用资料】判断，不得使用资料外的常识、经验或猜测补齐信息。\n2. 判定 sufficient 必须同时满足：设备/对象一致；问题所问的部件、动作或作业阶段一致；问题要求的具体步骤、参数、数值或单位在资料中有直接依据。\n3. 资料只提到相邻设备或相邻故障、只给泛化步骤，或只说明“按手册/规程执行”但未给出问题所问具体值时，判为 insufficient 或 partial，不得判为 sufficient。\n4. 资料只支持问题的一部分时判为 partial；资料之间互相矛盾时判为 conflict。\n5. 输出一个 JSON 对象，不要 Markdown 或解释文字：\n{\"verdict\":\"sufficient|partial|insufficient|conflict\",\"reason\":\"简短依据\",\"supporting_spans\":[{\"citation_id\":\"C1\",\"quote\":\"资料原文片段\"}]}\n6. sufficient 至少给出 1 条 supporting_spans；quote 必须逐字摘自对应 C 编号的正文，citation_id 只能使用本次提供的编号。",
+      "user_prompt_chars": 3107,
+      "dry_run": false,
+      "latency_ms": 1019.2,
+      "prompt_tokens": 2559,
+      "completion_tokens": 81,
+      "raw_content": "{\"verdict\":\"sufficient\",\"reason\":\"资料明确列出更换油滤、油气分离芯和油管时应佩戴的防护用品及防污措施\",\"supporting_spans\":[{\"citation_id\":\"C1\",\"quote\":\"更换油滤、油分芯和油管时会接触润滑油,应佩戴耐油手套和护目镜,做好接油和防滑措施。\"}]}",
+      "valid": true,
+      "validation_error": null,
+      "verdict": "sufficient",
+      "reason": "资料明确列出更换油滤、油气分离芯和油管时应佩戴的防护用品及防污措施",
+      "supporting_spans": [
+        {
+          "citation_id": "C1",
+          "quote": "更换油滤、油分芯和油管时会接触润滑油,应佩戴耐油手套和护目镜,做好接油和防滑措施。"
+        }
+      ],
+      "effective_allowed": true
+    },
+    {
+      "id": "CAL-C10",
+      "answerable": true,
+      "expected_verdict": "sufficient",
+      "category": "parts",
+      "fault": "other",
+      "question": "如发现备件消耗异常、重复领用或库存与实物不符，应上报给谁核查？",
+      "top1_score": 75.8277,
+      "sent_chunk_ids": [
+        "syn_parts_maintenance_sop#p02",
+        "syn_parts_maintenance_sop#p01",
+        "syn_overheat_sop#p03",
+        "syn_oil_leak_sop#p02",
+        "syn_low_pressure_sop#p03"
+      ],
+      "sent_titles": [
+        "螺杆空压机备件、保养周期与领用核验 SOP（示例）",
+        "螺杆空压机备件、保养周期与领用核验 SOP（示例）",
+        "螺杆空压机排气温度高排查与处置 SOP（示例）",
+        "螺杆空压机润滑油泄漏与油位异常处置 SOP（示例）",
+        "螺杆空压机排气压力低排查与处置 SOP（示例）"
+      ],
+      "system_prompt": "你是设备维修知识库的“资料充分性裁判”，只判断给定资料能否直接回答用户问题，不回答用户问题，不提供维修建议。\n规则：\n1. 只能依据【可引用资料】判断，不得使用资料外的常识、经验或猜测补齐信息。\n2. 判定 sufficient 必须同时满足：设备/对象一致；问题所问的部件、动作或作业阶段一致；问题要求的具体步骤、参数、数值或单位在资料中有直接依据。\n3. 资料只提到相邻设备或相邻故障、只给泛化步骤，或只说明“按手册/规程执行”但未给出问题所问具体值时，判为 insufficient 或 partial，不得判为 sufficient。\n4. 资料只支持问题的一部分时判为 partial；资料之间互相矛盾时判为 conflict。\n5. 输出一个 JSON 对象，不要 Markdown 或解释文字：\n{\"verdict\":\"sufficient|partial|insufficient|conflict\",\"reason\":\"简短依据\",\"supporting_spans\":[{\"citation_id\":\"C1\",\"quote\":\"资料原文片段\"}]}\n6. sufficient 至少给出 1 条 supporting_spans；quote 必须逐字摘自对应 C 编号的正文，citation_id 只能使用本次提供的编号。",
+      "user_prompt_chars": 3092,
+      "dry_run": false,
+      "latency_ms": 878.6,
+      "prompt_tokens": 2534,
+      "completion_tokens": 78,
+      "raw_content": "{\"verdict\":\"sufficient\",\"reason\":\"资料明确指出发现备件消耗异常、重复领用或库存与实物不符时应上报备件员和维修主管核查\",\"supporting_spans\":[{\"citation_id\":\"C1\",\"quote\":\"如发现备件消耗异常、重复领用或库存与实物不符,应及时上报备件员和维修主管核查。\"}]}",
+      "valid": true,
+      "validation_error": null,
+      "verdict": "sufficient",
+      "reason": "资料明确指出发现备件消耗异常、重复领用或库存与实物不符时应上报备件员和维修主管核查",
+      "supporting_spans": [
+        {
+          "citation_id": "C1",
+          "quote": "如发现备件消耗异常、重复领用或库存与实物不符,应及时上报备件员和维修主管核查。"
+        }
+      ],
+      "effective_allowed": true
+    }
+  ]
+}
