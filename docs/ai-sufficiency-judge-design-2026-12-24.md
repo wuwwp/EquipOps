@@ -1,6 +1,6 @@
 # AI 生成前充分性裁判设计（2026-12-24）
 
-> 状态：Phase 0 已完成两轮 `qwen-flash` 实测（v1 旧校准集、v2 新校准集），均未通过预设门禁；随后仅替换裁判模型为 `qwen3.7-plus`，在同一 v2 20 题、同一 Prompt、同一检索结果上做对照，按四项门槛通过（不可答拦截 10/10、可答通过 10/10、片段校验 16/16、`JUDGE_INVALID` 1/20 且为单题 30s 超时），但延迟显著升高（P50 10.15s / P95 15.4s）。随后单题补测 `CAL2-U05` 一次：19.54s 返回有效 `insufficient`，说明首次超时属瞬时超时，但耗时接近 30s 上限。Phase 1 端到端 10 题已执行（15/20 次调用）：不可答 5/5 被裁判拦截、可答 5/5 通过并进入生成、金标 5/5，无校验/引用违规/危险词回退；TSR 4/5（`CAL-C09` 无 causes）；尚未改运行时或接入线上。随后同一 v2 20 题补测 `qwen3.8-flash`（关闭“用完即停”后由现有客户端跑通）：不可答 10/10、可答 10/10、片段校验 12/12、`JUDGE_INVALID=0`，P50 5.65s / P95 9.99s；其 Phase 1 复验也达到同样 5/5 拦截、5/5 通过、金标 5/5，单题活动总耗时 P50 12.31s / P95 20.35s（见 §17），仍未改运行时。
+> 状态：Phase 0 已完成两轮 `qwen-flash` 实测（v1 旧校准集、v2 新校准集），均未通过预设门禁；随后仅替换裁判模型为 `qwen3.7-plus`，在同一 v2 20 题、同一 Prompt、同一检索结果上做对照，按四项门槛通过（不可答拦截 10/10、可答通过 10/10、片段校验 16/16、`JUDGE_INVALID` 1/20 且为单题 30s 超时），但延迟显著升高（P50 10.15s / P95 15.4s）。随后单题补测 `CAL2-U05` 一次：19.54s 返回有效 `insufficient`，说明首次超时属瞬时超时，但耗时接近 30s 上限。Phase 1 端到端 10 题已执行（15/20 次调用）：不可答 5/5 被裁判拦截、可答 5/5 通过并进入生成、金标 5/5，无校验/引用违规/危险词回退；TSR 4/5（`CAL-C09` 无 causes）。随后同一 v2 20 题补测 `qwen3.8-flash`（关闭“用完即停”后由现有客户端跑通）：不可答 10/10、可答 10/10、片段校验 12/12、`JUDGE_INVALID=0`，P50 5.65s / P95 9.99s；其 Phase 1 复验也达到同样 5/5 拦截、5/5 通过、金标 5/5，单题活动总耗时 P50 12.31s / P95 20.35s（见 §17）。**2026-12-24 已按用户确认接入运行时**：主裁判 `qwen3.8-flash`、仅调用异常降级 `qwen3.7-flash`；本地 Python 32 单测与 Java `AgentOutputValidatorTest` 通过；尚未做真实模型运行时复验、VM 镜像重建与锁闭集评测（见 §18）。
 
 ## 1. 背景
 
@@ -217,5 +217,19 @@
 - 结果：不可答 5/5 被有效拦截为 `no_evidence`（5 个 `insufficient`），可答 5/5 通过并进入生成；5/5 生成 `status=succeeded`、`evidence_label=sufficient`、金标命中 5/5；显示引用违规 0、校验失败 0、危险词命中 0；严格 TSR 4/5（`CAL-C09` 仍为 0 causes、10 steps）、引用精确率 31.25%（5/16）。语义结果与 `qwen3.7-plus` Phase 1 一致。
 - 延迟与 token：裁判 P50 **7,867.15 ms** / P95 **14,456.27 ms**；生成 wall P50 7,097 ms / P95 9,101.8 ms；单题活动总耗时 P50 **12,307.5 ms** / P95 **20,346.3 ms**；全量墙钟 124.01 s。token：裁判 22,078 prompt / 7,238 completion，生成 12,975 prompt / 4,396 completion。
 - 与 `qwen3.7-plus` Phase 1 对比：两者语义结果相同；本 10 题上 `qwen3.8-flash` 裁判 P50 略低（7.87s vs 8.46s），但 P95 更高（14.46s vs 10.12s）、总活动 P95 更高（20.35s vs 18.52s），全量墙钟几乎相同（124.01s vs 125.65s）；裁判 completion token 明显更多（7,238 vs 4,946）。小样本延迟波动大，Phase 0 的 P50 优势在 Phase 1 未稳定复现；实际费用仍取决于单价与 token 用量，未做计费验证。
-- 结论与边界：`qwen3.8-flash` 在 Phase 1 复验中达到与 `qwen3.7-plus` 相同的语义与校验结果，但延迟尾部和 token 用量没有优势证据；**未改运行时、未重建 VM 镜像**。下一步需用户在两者中选定裁判模型（或暂停接入）后再做运行时接入与锁闭集复验。
+- 结论与边界：`qwen3.8-flash` 在 Phase 1 复验中达到与 `qwen3.7-plus` 相同的语义与校验结果，但延迟尾部和 token 用量没有优势证据；**本节完成时未改运行时、未重建 VM 镜像**。随后按用户确认接入运行时（主 `qwen3.8-flash`、调用异常降级 `qwen3.7-flash`），见 §18。
+
+## 18. 运行时接入（2026-12-24）
+
+- 用户确认方案：主裁判 `qwen3.8-flash`；仅当调用异常（`timeout` / `connection` / `rate_limited` / `server_error`，对应超时、连接失败、429、5xx）时降级一次到 `qwen3.7-flash`；JSON/schema/quote 校验失败不降级，按 `JUDGE_INVALID` fail-closed。
+- 代码位置与数据流：
+  - `agent/app/sufficiency.py`：抽出共享的 `JUDGE_SYSTEM_PROMPT`（`judge-v2-2026-12-24`）、`JudgeVerdict`/`JudgeSpan`、`build_judge_user_prompt`、`validate_judgment`；离线 `eval_sufficiency_judge.py` 与 Phase 1 脚本复用同一份契约。
+  - `agent/app/service.py`：在 prompt 预算裁剪 + allowlist 门禁通过后、生成之前调用 `_run_sufficiency_judge`；输入为脱敏 query、`fault_type_code` 与本次实际发送的 `C1..Cn` 父块。当前未启用检索阈值初筛（尚无冻结阈值）。
+  - 映射：`sufficient` → 原基线生成；`partial` / `insufficient` → `status=succeeded`、`evidence_label=no_evidence`（不调用生成，保留 `local_excerpts`）；`conflict` → `status=succeeded`、`evidence_label=manual_review_required`、`evidence_conflict=true`（不调用生成）；裁判无效 → `JUDGE_INVALID` fail-closed（`degraded` 或 `failed`、`manual_review_required`、保留 `local_excerpts`）。
+  - 降级与预算：每次请求最多降级一次；主/降级调用与生成共用 `self._semaphore`（`LLM_MAX_CONCURRENCY`）、单次 `LLM_TIMEOUT_SECONDS`（裁判单次上限 30s）与请求 `budget_ms`/Java 90s 总预算；预算不足不发起调用；`bad_request` 不降级；降级失败保留受控 `MODEL_*` 错误码。
+  - 配置：`LLM_JUDGE_MODEL` 默认 `qwen3.8-flash`、`LLM_JUDGE_FALLBACK_MODEL` 默认 `qwen3.7-flash`（`compose.yaml` 与 `.env.example` 已同步；留空可关闭裁判）；`/health` 增加 `sufficiency_judge_configured`。
+  - 可观测：Python 服务响应内的 `stage_timings.sufficiency_judge` 与 `sufficiency_judge` 记录 `prompt_version`、`model`、`fallback_model`/`fallback_used`/`used_model`、`verdict`、`valid`、`validation_error`、`error_kind`、`latency_ms`、token 与 `attempts`，不暴露 `reason`/原始响应；Java 契约当前持久化 `stage_timings`、`evidence_label`、`error_code`、`skip_reason` 等已定义字段，并在 `MODEL_ERROR_CODES` 中接收 `JUDGE_INVALID`。
+- 离线脚本兼容：`eval_sufficiency_phase1.py` 与 `eval_generation.py` 显式关闭运行时裁判（由各自脚本独立控制调用预算），避免重复调用或改变历史评测口径。
+- 本地验证：Python 单测 **32/32** 通过（新增 sufficient 放行、partial/insufficient 阻断、conflict、无效 JSON/schema/quote 不降级、四类调用异常各降级一次、bad_request 不降级、降级失败、预算不足不调用、配置默认值）；Java `AgentOutputValidatorTest` 通过（新增 `JUDGE_INVALID`）。
+- 未完成/边界：**未执行真实模型运行时复验**（`qwen3.7-flash` 也尚未在本项目实测）；VM `agent`/`backend` 镜像未重建，未跑锁闭集。下一步：先做 1 次最小真实探针确认 `qwen3.7-flash` 可用，再在 VM 重建后跑 10 题 Phase 1 或未参与设计的锁闭集（需另行确认调用预算）。
 

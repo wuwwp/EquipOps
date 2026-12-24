@@ -242,6 +242,30 @@ class AgentOutputValidatorTest {
     }
 
     @Test
+    void judgeInvalidFailsClosedAsModelFailed() {
+        Map<String, Object> payload = basePayload();
+        payload.put("status", "degraded");
+        payload.put("evidence_label", "manual_review_required");
+        payload.put("error_code", "JUDGE_INVALID");
+        payload.put("skip_reason", "QUOTE_NOT_FOUND: C1");
+        payload.put("citations", List.of());
+        payload.put("causes", List.of());
+        payload.put("steps", List.of());
+        payload.put("part_suggestions", List.of());
+
+        AgentOutcome outcome = new AgentOutputValidator(store("idx-test")).validate(input(body(payload)));
+
+        assertThat(outcome.status()).isEqualTo("degraded");
+        assertThat(outcome.evidenceLabel()).isEqualTo("manual_review_required");
+        assertThat(outcome.displayReason()).isEqualTo("MODEL_FAILED");
+        assertThat(outcome.errorCode()).isEqualTo("JUDGE_INVALID");
+        assertThat(outcome.causes()).isEmpty();
+        assertThat(outcome.steps()).isEmpty();
+        assertThat(outcome.citations()).isEmpty();
+        assertThat(outcome.reviewRequired()).isTrue();
+    }
+
+    @Test
     void responseReplayDeserializesDecimalStringQuantity() {
         AgentAdviceResponse.PartSuggestion part = MAPPER.readValue(
                 "{\"part_code\":\"SP-OIL-001\",\"quantity\":\"1.50\",\"note\":null,\"citation_ids\":[\"C1\"]}",

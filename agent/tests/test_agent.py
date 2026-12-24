@@ -1,4 +1,5 @@
 import json
+import os
 import sys
 import tempfile
 import unittest
@@ -138,6 +139,24 @@ def request(query="空压机排气温度过高怎么办？"):
     }
 
 
+JUDGE_QUOTE = "主机排气温度超过100°C应重点检查"
+
+
+def generation_response():
+    return json_response({
+        "evidence_label": "sufficient", "evidence_conflict": False,
+        "causes": [{"text": "排气温度过高。", "citation_ids": ["C1"]}],
+        "steps": [{"text": "停止加载并停机检查。", "citation_ids": ["C1"]}],
+        "part_suggestions": [],
+    })
+
+
+def judge_response(verdict="sufficient", spans=None):
+    if spans is None:
+        spans = [{"citation_id": "C1", "quote": JUDGE_QUOTE}] if verdict == "sufficient" else []
+    return json_response({"verdict": verdict, "reason": "资料依据判断", "supporting_spans": spans})
+
+
 class TokenizerTests(unittest.TestCase):
     def test_controlled_query_no_syntax_error_for_special_text(self):
         for q in ["超温", "排温高", "E057", "108.5℃", '带"引号"的补充问题', "ＡＢＣ１２３", "", "超长" * 300]:
@@ -175,6 +194,190 @@ class ServiceTests(unittest.TestCase):
             model_client=model,
             retriever=FakeRetriever(local if local is not None else self.local, external),
         )
+
+    def judge_service(self, judge, fallback=None, model=None, settings=None):
+        settings = settings or make_settings(
+            self.tmp_path,
+            self.allowlist,
+            llm_judge_model="qwen3.8-flash",
+            llm_judge_fallback_model="qwen3.7-flash",
+        )
+        return AgentService(
+            settings,
+            model_client=model,
+            judge_client=judge,
+            judge_fallback_client=fallback,
+            retriever=FakeRetriever(self.local, [self.chunk]),
+        )
+
+    def test_judge_sufficient_proceeds_to_generation(self):
+        judge = FakeModel(judge_response("sufficient"))
+        model = FakeModel(generation_response())
+        out = self.judge_service(judge, model=model).advise(request())
+        self.assertEqual(out["status"], "succeeded")
+        self.assertEqual(out["evidence_label"], "sufficient")
+        self.assertEqual(judge.calls, 1)
+        self.assertEqual(model.calls, 1)
+        self.assertEqual(len(out["causes"]), 1)
+        self.assertIn(JUDGE_QUOTE, judge.prompts[0][1])
+        self.assertIn("空压机排气温度过高怎么办", judge.prompts[0][1])
+        self.assertIn("C1", judge.prompts[0][1])
+        self.assertGreater(judge.prompts[0][2], 0)
+        self.assertLessEqual(judge.prompts[0][2], 30.0)
+        meta = out["sufficiency_judge"]
+        self.assertEqual(meta["verdict"], "sufficient")
+        self.assertTrue(meta["valid"])
+        self.assertFalse(meta["fallback_used"])
+        self.assertEqual(meta["model"], "qwen3.8-flash")
+        self.assertEqual(meta["used_model"], "qwen3.8-flash")
+        self.assertGreaterEqual(out["stage_timings"]["sufficiency_judge"], 0)
+
+    def test_judge_partial_or_insufficient_blocks_generation(self):
+        for verdict in ("partial", "insufficient"):
+            with self.subTest(verdict=verdict):
+                judge = FakeModel(judge_response(verdict))
+                model = FakeModel(generation_response())
+                out = self.judge_service(judge, model=model).advise(request())
+                self.assertEqual(out["status"], "succeeded")
+                self.assertEqual(out["evidence_label"], "no_evidence")
+                self.assertFalse(out["evidence_conflict"])
+                self.assertEqual(out["causes"], [])
+                self.assertEqual(out["steps"], [])
+                self.assertEqual(out["part_suggestions"], [])
+                self.assertEqual(out["citations"], [])
+                self.assertEqual(out["license_validation"], "passed")
+                self.assertEqual(out["attempt_count"], 0)
+                self.assertEqual(len(out["local_excerpts"]), 1)
+                self.assertEqual(judge.calls, 1)
+                self.assertEqual(model.calls, 0)
+                self.assertEqual(out["sufficiency_judge"]["verdict"], verdict)
+                self.assertEqual(out["stage_timings"]["model_call"], 0)
+                self.assertGreaterEqual(out["latency_ms"], 0)
+
+    def test_judge_conflict_blocks_as_manual_review(self):
+        judge = FakeModel(judge_response("conflict"))
+        model = FakeModel(generation_response())
+        out = self.judge_service(judge, model=model).advise(request())
+        self.assertEqual(out["status"], "succeeded")
+        self.assertEqual(out["evidence_label"], "manual_review_required")
+        self.assertTrue(out["evidence_conflict"])
+        self.assertEqual(out["causes"], [])
+        self.assertEqual(out["steps"], [])
+        self.assertEqual(out["citations"], [])
+        self.assertEqual(len(out["local_excerpts"]), 1)
+        self.assertEqual(judge.calls, 1)
+        self.assertEqual(model.calls, 0)
+
+    def test_judge_invalid_outputs_fail_closed_without_repair_or_fallback(self):
+        cases = [
+            ("malformed", ModelResponse(content="not json", prompt_tokens=5, completion_tokens=2), "JSON_ERROR"),
+            (
+                "empty_spans",
+                json_response({"verdict": "sufficient", "reason": "x", "supporting_spans": []}),
+                "SUFFICIENT_EMPTY_SPANS",
+            ),
+            (
+                "extra_field",
+                json_response({"verdict": "insufficient", "reason": "x", "supporting_spans": [], "extra": 1}),
+                "SCHEMA_ERROR",
+            ),
+            (
+                "quote_not_found",
+                judge_response("sufficient", spans=[{"citation_id": "C1", "quote": "资料中不存在的句子"}]),
+                "QUOTE_NOT_FOUND",
+            ),
+        ]
+        for name, judge_reply, expected_prefix in cases:
+            with self.subTest(case=name):
+                judge = FakeModel(judge_reply)
+                fallback = FakeModel(judge_response("sufficient"))
+                model = FakeModel(generation_response())
+                out = self.judge_service(judge, fallback, model=model).advise(request())
+                self.assertEqual(out["status"], "degraded")
+                self.assertEqual(out["evidence_label"], "manual_review_required")
+                self.assertEqual(out["error_code"], "JUDGE_INVALID")
+                self.assertTrue(out["skip_reason"].startswith(expected_prefix))
+                self.assertFalse(out["sufficiency_judge"]["valid"])
+                self.assertEqual(out["causes"], [])
+                self.assertEqual(out["steps"], [])
+                self.assertEqual(out["citations"], [])
+                self.assertEqual(len(out["local_excerpts"]), 1)
+                self.assertEqual(judge.calls, 1)
+                self.assertEqual(fallback.calls, 0)
+                self.assertEqual(model.calls, 0)
+
+    def test_judge_falls_back_once_on_transport_errors(self):
+        for kind in ("timeout", "connection", "rate_limited", "server_error"):
+            with self.subTest(kind=kind):
+                judge = FakeModel(error=ModelCallError(kind))
+                fallback = FakeModel(judge_response("sufficient"))
+                model = FakeModel(generation_response())
+                out = self.judge_service(judge, fallback, model=model).advise(request())
+                self.assertEqual(out["status"], "succeeded")
+                self.assertEqual(out["evidence_label"], "sufficient")
+                self.assertEqual(judge.calls, 1)
+                self.assertEqual(fallback.calls, 1)
+                self.assertEqual(model.calls, 1)
+                meta = out["sufficiency_judge"]
+                self.assertTrue(meta["fallback_used"])
+                self.assertEqual(meta["model"], "qwen3.8-flash")
+                self.assertEqual(meta["fallback_model"], "qwen3.7-flash")
+                self.assertEqual(meta["used_model"], "qwen3.7-flash")
+                self.assertEqual([attempt["status"] for attempt in meta["attempts"]], [kind, "ok"])
+
+    def test_judge_bad_request_does_not_fall_back(self):
+        judge = FakeModel(error=ModelCallError("bad_request"))
+        fallback = FakeModel(judge_response("sufficient"))
+        model = FakeModel(generation_response())
+        out = self.judge_service(judge, fallback, model=model).advise(request())
+        self.assertEqual(out["status"], "degraded")
+        self.assertEqual(out["evidence_label"], "manual_review_required")
+        self.assertEqual(out["error_code"], "MODEL_BAD_REQUEST")
+        self.assertEqual(out["skip_reason"], "JUDGE_PRIMARY_FAILED")
+        self.assertFalse(out["sufficiency_judge"]["fallback_used"])
+        self.assertEqual(judge.calls, 1)
+        self.assertEqual(fallback.calls, 0)
+        self.assertEqual(model.calls, 0)
+
+    def test_judge_fallback_failure_fails_closed(self):
+        judge = FakeModel(error=ModelCallError("timeout"))
+        fallback = FakeModel(error=ModelCallError("server_error"))
+        model = FakeModel(generation_response())
+        out = self.judge_service(judge, fallback, model=model).advise(request())
+        self.assertEqual(out["status"], "degraded")
+        self.assertEqual(out["evidence_label"], "manual_review_required")
+        self.assertEqual(out["error_code"], "MODEL_5XX")
+        self.assertEqual(out["skip_reason"], "JUDGE_FALLBACK_FAILED")
+        self.assertTrue(out["sufficiency_judge"]["fallback_used"])
+        self.assertIsNone(out["sufficiency_judge"]["used_model"])
+        self.assertEqual([attempt["status"] for attempt in out["sufficiency_judge"]["attempts"]], ["timeout", "server_error"])
+        self.assertEqual(judge.calls, 1)
+        self.assertEqual(fallback.calls, 1)
+        self.assertEqual(model.calls, 0)
+
+    def test_judge_respects_request_budget_before_calling(self):
+        judge = FakeModel(judge_response("sufficient"))
+        model = FakeModel(generation_response())
+        req = request()
+        req["budget_ms"] = 100
+        out = self.judge_service(judge, model=model).advise(req)
+        self.assertEqual(out["status"], "degraded")
+        self.assertEqual(out["error_code"], "MODEL_TIMEOUT")
+        self.assertEqual(out["skip_reason"], "JUDGE_PRIMARY_FAILED")
+        self.assertEqual(judge.calls, 0)
+        self.assertEqual(model.calls, 0)
+
+    def test_settings_from_env_judge_defaults_and_blank_disable(self):
+        from unittest.mock import patch
+
+        with patch.dict(os.environ, {}, clear=True):
+            settings = Settings.from_env(ROOT)
+            self.assertEqual(settings.llm_judge_model, "qwen3.8-flash")
+            self.assertEqual(settings.llm_judge_fallback_model, "qwen3.7-flash")
+        with patch.dict(os.environ, {"LLM_JUDGE_MODEL": " ", "LLM_JUDGE_FALLBACK_MODEL": ""}, clear=True):
+            settings = Settings.from_env(ROOT)
+            self.assertIsNone(settings.llm_judge_model)
+            self.assertIsNone(settings.llm_judge_fallback_model)
 
     def test_empty_sufficient_output_is_normalized_to_no_evidence(self):
         model = FakeModel(json_response({

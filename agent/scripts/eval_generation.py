@@ -11,6 +11,7 @@ prints or writes it.
 from __future__ import annotations
 
 import argparse
+import dataclasses
 import hashlib
 import json
 import os
@@ -428,7 +429,9 @@ def main() -> None:
     os.environ["LLM_TIMEOUT_SECONDS"] = os.getenv("LLM_TIMEOUT_SECONDS", "30")
     os.environ["LLM_MAX_CONCURRENCY"] = os.getenv("LLM_MAX_CONCURRENCY", "2")
 
-    settings = Settings.from_env(ROOT)
+    settings = dataclasses.replace(
+        Settings.from_env(ROOT), llm_judge_model=None, llm_judge_fallback_model=None
+    )
     if not settings.model_configured:
         raise SystemExit("model is not configured")
     retriever = Retriever(settings.db_path)

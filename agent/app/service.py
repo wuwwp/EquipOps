@@ -15,6 +15,7 @@ from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_valida
 from .config import Settings
 from .model_client import ModelCallError, ModelClient, ModelResponse
 from .retrieval import RetrievedChunk, RetrievalError, Retriever
+from .sufficiency import JUDGE_PROMPT_VERSION, JUDGE_SYSTEM_PROMPT, build_judge_user_prompt, validate_judgment
 from .tokenizer import normalize_text, tokenize
 
 MODEL_SPONSORED_STATUS = {"succeeded", "degraded", "failed"}
@@ -184,13 +185,18 @@ class AgentService:
         model_client: ModelClient | None = None,
         retriever: Retriever | None = None,
         semaphore: threading.BoundedSemaphore | None = None,
+        judge_client: ModelClient | None = None,
+        judge_fallback_client: ModelClient | None = None,
     ):
         self.settings = settings
         self.retriever = retriever or Retriever(settings.db_path)
         self.model_client = model_client
+        self.judge_client = judge_client
+        self.judge_fallback_client = judge_fallback_client
         self._semaphore = semaphore or threading.BoundedSemaphore(settings.llm_max_concurrency)
         self._lock = threading.Lock()
         self._cached_model_client: ModelClient | None = None
+        self._cached_judge_clients: dict[str, ModelClient] = {}
 
     def _get_model_client(self) -> ModelClient | None:
         if self.model_client is not None:
@@ -208,6 +214,24 @@ class AgentService:
                 )
             return self._cached_model_client
 
+    def _resolve_judge_client(self, injected: ModelClient | None, model_name: str) -> ModelClient | None:
+        if injected is not None:
+            return injected
+        if not model_name or not self.settings.model_configured:
+            return None
+        with self._lock:
+            cached = self._cached_judge_clients.get(model_name)
+            if cached is None:
+                from .model_client import LangChainModelClient
+
+                cached = LangChainModelClient(
+                    self.settings.llm_api_base or "",
+                    self.settings.llm_api_key or "",
+                    model_name,
+                )
+                self._cached_judge_clients[model_name] = cached
+            return cached
+
     def health(self) -> dict[str, Any]:
         try:
             meta = self.retriever.meta()
@@ -222,6 +246,7 @@ class AgentService:
         return {
             "status": "ok" if index_ready and allowlist_ready else "degraded",
             "model_configured": self.settings.model_configured,
+            "sufficiency_judge_configured": self.settings.sufficiency_judge_configured,
             "index_ready": index_ready and allowlist_ready,
             "index_version": index_version,
             "allowlist_ready": allowlist_ready,
@@ -263,6 +288,7 @@ class AgentService:
                 "local_retrieval": 0,
                 "prompt_budget": 0,
                 "allowlist_gate": 0,
+                "sufficiency_judge": 0,
                 "model_call": 0,
                 "schema_validate": 0,
                 "citation_validate": 0,
@@ -270,6 +296,7 @@ class AgentService:
             },
             "raw_response_sha256": None,
             "model_citation_stats": {"raw_total": 0, "invalid": 0},
+            "sufficiency_judge": None,
             "context_version": request_context_version,
         }
 
@@ -414,6 +441,176 @@ class AgentService:
         )
         return system_prompt, user_prompt
 
+    def _run_sufficiency_judge(
+        self,
+        *,
+        started: float,
+        deadline: float,
+        query: str,
+        fault_type_code: str | None,
+        sent_with_ids: list[tuple[str, RetrievedChunk]],
+        result: dict[str, Any],
+        timings: dict[str, int],
+    ) -> dict[str, Any] | None:
+        primary_model = (self.settings.llm_judge_model or "").strip()
+        if self.judge_client is None and not self.settings.sufficiency_judge_configured:
+            return None
+        primary_client = self._resolve_judge_client(self.judge_client, primary_model)
+        if primary_client is None:
+            return None
+        primary_name = primary_model or "injected-judge"
+        fallback_model = (self.settings.llm_judge_fallback_model or "").strip()
+        if self.judge_fallback_client is not None:
+            fallback_client: ModelClient | None = self.judge_fallback_client
+        elif fallback_model and self.settings.model_configured:
+            fallback_client = self._resolve_judge_client(None, fallback_model)
+        else:
+            fallback_client = None
+        fallback_name = fallback_model or ("injected-fallback" if fallback_client is not None else "")
+        judge_user_prompt = build_judge_user_prompt(query, fault_type_code or "other", sent_with_ids)
+        judge_started = time.monotonic()
+        attempts: list[dict[str, Any]] = []
+        prompt_tokens = 0
+        completion_tokens = 0
+        usage_seen = False
+        fallback_used = False
+
+        def remaining_timeout() -> float:
+            remaining = deadline - time.monotonic() - 0.4
+            return min(float(self.settings.llm_timeout_seconds), 30.0, max(0.0, remaining))
+
+        def invoke(client: ModelClient, model_name: str) -> tuple[ModelResponse | None, ModelCallError | None]:
+            nonlocal prompt_tokens, completion_tokens, usage_seen
+            wait_timeout = deadline - time.monotonic() - 0.4 - 0.2
+            if wait_timeout <= 0 or not self._semaphore.acquire(timeout=wait_timeout):
+                attempts.append({"model": model_name, "status": "timeout"})
+                return None, ModelCallError("timeout", "insufficient budget for sufficiency judge")
+            try:
+                timeout_seconds = remaining_timeout()
+                if timeout_seconds <= 0.2:
+                    attempts.append({"model": model_name, "status": "timeout"})
+                    return None, ModelCallError("timeout", "insufficient budget for sufficiency judge")
+                try:
+                    response = client.invoke(JUDGE_SYSTEM_PROMPT, judge_user_prompt, timeout_seconds=timeout_seconds)
+                except ModelCallError as exc:
+                    attempts.append({"model": model_name, "status": exc.kind})
+                    return None, exc
+                except Exception:
+                    attempts.append({"model": model_name, "status": "other"})
+                    return None, ModelCallError("other", "unexpected judge error")
+                if response.prompt_tokens is not None and response.completion_tokens is not None:
+                    prompt_tokens += response.prompt_tokens
+                    completion_tokens += response.completion_tokens
+                    usage_seen = True
+                attempts.append({"model": model_name, "status": "ok"})
+                return response, None
+            finally:
+                self._semaphore.release()
+
+        def write_meta(
+            *,
+            valid: bool,
+            used_model: str | None,
+            verdict: str | None = None,
+            validation_error: str | None = None,
+            error_kind: str | None = None,
+        ) -> None:
+            elapsed_ms = int((time.monotonic() - judge_started) * 1000)
+            result["sufficiency_judge"] = {
+                "prompt_version": JUDGE_PROMPT_VERSION,
+                "model": primary_name,
+                "fallback_model": fallback_name if fallback_used else None,
+                "fallback_used": fallback_used,
+                "used_model": used_model,
+                "verdict": verdict,
+                "valid": valid,
+                "validation_error": validation_error,
+                "error_kind": error_kind,
+                "latency_ms": elapsed_ms,
+                "prompt_tokens": prompt_tokens if usage_seen else None,
+                "completion_tokens": completion_tokens if usage_seen else None,
+                "attempts": attempts,
+            }
+            timings["sufficiency_judge"] = elapsed_ms
+
+        response, primary_error = invoke(primary_client, primary_name)
+
+        fallback_error: ModelCallError | None = None
+        if (
+            response is None
+            and primary_error is not None
+            and primary_error.kind in {"timeout", "connection", "rate_limited", "server_error"}
+            and fallback_client is not None
+            and deadline - time.monotonic() - 0.4 - 0.2 > 0
+        ):
+            fallback_used = True
+            response, fallback_error = invoke(fallback_client, fallback_name or "fallback")
+
+        if response is None:
+            final_error = fallback_error if fallback_used else primary_error
+            write_meta(
+                valid=False,
+                used_model=None,
+                error_kind=final_error.kind if final_error is not None else "unknown",
+            )
+            result["status"] = "degraded" if result["local_excerpts"] else "failed"
+            result["evidence_label"] = "manual_review_required"
+            result["error_code"] = self._map_model_error(final_error)
+            result["skip_reason"] = "JUDGE_FALLBACK_FAILED" if fallback_used else "JUDGE_PRIMARY_FAILED"
+            result["latency_ms"] = int((time.monotonic() - started) * 1000)
+            return result
+
+        used_model_name = (fallback_name or "fallback") if fallback_used else primary_name
+        judgment = None
+        validation_error = None
+        valid = False
+        try:
+            payload = json.loads(response.content)
+            if not isinstance(payload, dict):
+                raise ValueError("top-level JSON must be an object")
+        except Exception as exc:
+            validation_error = f"JSON_ERROR: {type(exc).__name__}: {str(exc)[:120]}"
+        else:
+            judgment, validation_error, valid = validate_judgment(payload, sent_with_ids)
+
+        if not valid:
+            write_meta(
+                valid=False,
+                used_model=used_model_name,
+                verdict=judgment.verdict if judgment is not None else None,
+                validation_error=validation_error,
+            )
+            result["status"] = "degraded" if result["local_excerpts"] else "failed"
+            result["evidence_label"] = "manual_review_required"
+            result["error_code"] = "JUDGE_INVALID"
+            result["skip_reason"] = validation_error or "JUDGE_INVALID"
+            result["causes"] = []
+            result["steps"] = []
+            result["part_suggestions"] = []
+            result["citations"] = []
+            result["latency_ms"] = int((time.monotonic() - started) * 1000)
+            return result
+
+        write_meta(valid=True, used_model=used_model_name, verdict=judgment.verdict)
+        if judgment.verdict == "sufficient":
+            return None
+
+        # partial/insufficient -> no_evidence; conflict -> manual review; neither calls the generator.
+        result["status"] = "succeeded"
+        result["evidence_label"] = "manual_review_required" if judgment.verdict == "conflict" else "no_evidence"
+        result["evidence_conflict"] = judgment.verdict == "conflict"
+        result["license_validation"] = "passed"
+        result["error_code"] = None
+        result["skip_reason"] = None
+        result["causes"] = []
+        result["steps"] = []
+        result["part_suggestions"] = []
+        result["part_suggestion_drops"] = []
+        result["citations"] = []
+        result["attempt_count"] = 0
+        result["latency_ms"] = int((time.monotonic() - started) * 1000)
+        return result
+
     def _advise(self, request: Any) -> dict[str, Any]:
         started = time.monotonic()
         deadline = started + max(0, request.budget_ms) / 1000.0
@@ -549,7 +746,20 @@ class AgentService:
             result["skip_reason"] = "ALLOWLIST_GATE_FAILED"
             return result
 
-        # 4. Model call with Python-owned retry budget and at most one format-repair reask.
+        # 4. Pre-generation sufficiency judge: only sufficient proceeds to generation.
+        judge_result = self._run_sufficiency_judge(
+            started=started,
+            deadline=deadline,
+            query=query,
+            fault_type_code=fault_type_code,
+            sent_with_ids=sent_with_ids,
+            result=result,
+            timings=timings,
+        )
+        if judge_result is not None:
+            return judge_result
+
+        # 5. Model call with Python-owned retry budget and at most one format-repair reask.
         t0 = time.monotonic()
         attempt_count = 0
         timeout_retries_left = 1

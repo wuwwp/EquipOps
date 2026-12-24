@@ -40,7 +40,7 @@ public class AgentOutputValidator {
             "LICENSE_ALLOWLIST_GATE_FAILED", "OUTPUT_UNVERIFIED", "LICENSE_VALIDATION_FAILED");
     private static final Set<String> MODEL_ERROR_CODES = Set.of(
             "MODEL_TIMEOUT", "MODEL_RATE_LIMITED", "MODEL_5XX", "MODEL_BAD_REQUEST",
-            "MODEL_UNPARSEABLE", "MODEL_OUTPUT_UNSAFE");
+            "MODEL_UNPARSEABLE", "MODEL_OUTPUT_UNSAFE", "JUDGE_INVALID");
     private static final Pattern HASH_HEX = Pattern.compile("^[0-9a-f]{64}$");
     private static final Pattern CITATION_ID = Pattern.compile("^C[1-9][0-9]*$");
     private static final List<String> DANGEROUS_PATTERNS = List.of(

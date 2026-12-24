@@ -2,7 +2,7 @@
 
 > 面向中小制造工厂的设备运维与故障应急平台。
 
-## 当前状态（2026-12-23）
+## 当前状态（2026-12-24）
 
 - **第一阶段后端核心闭环已完成并验收**（#01~#25）：Java 21 / Spring Boot 4.2.1 / MySQL 8.4 / Flyway，V1～V9 共 26 张表（24 张核心表 + V7 `work_order_pause_part` + V8 `alarm_episode`；V9 仅新增遥测复合索引），OpenAPI 41 个 operation（19 个 JSON 请求体路由不变），四角色权限与工单投影、审计查询、严格请求与幂等执行器、哈希/契约校验。
 - **第一阶段前端 F0–F5 已完成并补充 F6 实时大屏**：Vue 3 + TypeScript + Vite + Element Plus/Vant + ECharts，覆盖电脑端（维修主管/备件员）与手机 H5（操作工/维修工）；大屏已接入实时遥测曲线、连接状态、设备告警流与工单联动。
@@ -14,8 +14,8 @@
   - Python 模拟空压机（`simulator/equipops_simulator.py`，零第三方依赖）通过 MQTT QoS1 周期上报遥测 → 后端 `MqttTelemetrySubscriber` 订阅、严格校验、幂等去重与整事务处理；
   - 阈值触发（温度高/压力低/振动异常）复用告警周期聚合与建单，滞回恢复写 recovery 事件且不自动关单、无活跃周期不写 orphan 事件；
   - `GET /api/telemetry/latest`、`GET /api/equipment/{id}/telemetry` 与 `WS /ws/telemetry?token=<JWT>` 提供快照/遥测/告警帧；前端大屏实时展示参数、ECharts 曲线、告警流，断线保留最后帧并明确提示，模拟数据统一标注“模拟设备遥测（MQTT）”。
-- **第三阶段只读 AI 辅助诊断 MVP 已实现（2026-12-23，按 [ai-assistant.md](docs/ai-assistant.md)）**：`agent/`（SQLite FTS5 本地检索 + FastAPI `/advise` + LangChain 模型客户端 + 11 文档/23 父块/67 子块/23 allowlist，in-index Recall@5 0.96、holdout 对照 1.0）、MySQL `V10__agent_run.sql`（共 27 张表）与 Java 编排/脱敏/allowlist 二次校验/90s 端到端预算/快照一致性/幂等持久化、前端 `AgentAdviceCard.vue` 只读卡片、Compose `rag-index` 与 `agent` 服务。模型默认 `qwen-flash`，Key 仅从环境变量/不提交 `.env` 读取；`review_required` 仅页面提示，不实现 `agent_review` 复核队列/通知/重开。
-- **验证基线**：第一阶段/第二阶段历史基线保持；第三阶段 Python unittest 19 项、Java AI 校验/脱敏测试与全量 422 项（VM MySQL 8.4）通过；真实模型 50+20 题基线报告见 [ai-generation-eval-2026-12-23.md](docs/ai-generation-eval-2026-12-23.md)（索引内金标引用命中 47/50、TSR 40/50、留出不可答严格拒答 0/10）；P0 生成质量门禁未通过、已保留空壳归一化并恢复基线 Prompt，见 [P0 修订记录](docs/ai-p0-revision-2026-12-23.md)。详见 [测试设计](docs/testing.md) 与 [AI 实施设计](docs/ai-assistant.md)。
+- **第三阶段只读 AI 辅助诊断 MVP 已实现（2026-12-23，按 [ai-assistant.md](docs/ai-assistant.md)）**：`agent/`（SQLite FTS5 本地检索 + FastAPI `/advise` + LangChain 模型客户端 + 11 文档/23 父块/67 子块/23 allowlist，in-index Recall@5 0.96、holdout 对照 1.0）、MySQL `V10__agent_run.sql`（共 27 张表）与 Java 编排/脱敏/allowlist 二次校验/90s 端到端预算/快照一致性/幂等持久化、前端 `AgentAdviceCard.vue` 只读卡片、Compose `rag-index` 与 `agent` 服务。模型默认 `qwen-flash`，Key 仅从环境变量/不提交 `.env` 读取；`review_required` 仅页面提示，不实现 `agent_review` 复核队列/通知/重开。**2026-12-24 已接入生成前充分性裁判**：主 `qwen3.8-flash`，仅调用异常（timeout/connection/429/5xx）降级一次到 `qwen3.7-flash`；校验失败 `JUDGE_INVALID` fail-closed；Python 32 单测与 Java `AgentOutputValidatorTest` 通过；尚未做真实模型运行时复验、VM 镜像重建与锁闭集评测（见 [裁判设计](docs/ai-sufficiency-judge-design-2026-12-24.md) §18）。
+- **验证基线**：第一阶段/第二阶段历史基线保持；第三阶段 Python unittest 32 项（2026-12-24）与 Java `AgentOutputValidatorTest` 通过；Java 全量 422 项为 2026-12-24 历史基线（新增 `JUDGE_INVALID` 单测尚未在 VM 全量重跑）；真实模型 50+20 题基线报告见 [ai-generation-eval-2026-12-23.md](docs/ai-generation-eval-2026-12-23.md)（索引内金标引用命中 47/50、TSR 40/50、留出不可答严格拒答 0/10）；P0 生成质量门禁未通过、已保留空壳归一化并恢复基线 Prompt，见 [P0 修订记录](docs/ai-p0-revision-2026-12-23.md)。详见 [测试设计](docs/testing.md) 与 [AI 实施设计](docs/ai-assistant.md)。
 - **Docker Compose 一键演示栈已落地并验证（2026-12-23）**：`bash scripts/compose-up.sh` 首次自动生成 `.env` 并完成构建、启动、Flyway V10、幂等种子与等待健康；第三阶段已追加 `rag-index`（一次性建索引写 `equipops-rag-data` 命名卷）与 `agent`（FastAPI，仅内网），Nginx 为 `/api/work-orders/{id}/advice` 单独配置 130s 读超时；仅发布宿主 `${HTTP_PORT:-80}`，其余服务内网可达。详见 [部署设计](docs/deployment.md)。
 - **后续仍保留**：报表/通知/SLA 计算、附件/转单/更正、`agent_review` 主管复核队列与重开、真实 PLC/SCADA（OPC UA、Modbus TCP）接入；演示栈的 HTTPS/WSS、MQTT 认证与 TLS、镜像 digest 固定属于后续加固项。
 
@@ -63,7 +63,7 @@ flowchart LR
 | Java 后端 | Java 21 LTS、Spring Boot 4.2.1、Spring `JdbcTemplate`（MyBatis-Plus 仅为已固定依赖，未调用 API）、Spring Security 7.2.1（JWT）、MySQL 8.4 LTS、Flyway 12.11.0、springdoc-openapi 3.3.0 |
 | 工业接入与实时 | Eclipse Paho MQTT v3 1.2.5（QoS1 订阅、手动 ack）、Spring WebSocket、Mosquitto 2（演示）、Python 3 标准库模拟器（零第三方依赖） |
 | 前端 | Vue 3.5.47、Vite 7.3.8、TypeScript、Element Plus 2.14.10（电脑端）、Vant 4.10.2（H5）、ECharts 6.1.0、Axios 1.22.0 |
-| AI 助手（第三阶段） | Java 21 编排（JDK `HttpClient`、MySQL `agent_run`、幂等/脱敏/二次 allowlist 校验）；Python 3.12、FastAPI、Uvicorn、Pydantic、LangChain 1.7（`ChatOpenAI` 调 `qwen-flash`）、httpx、pypdf、SQLite FTS5 / BM25、版本化词典 `zh-domain-v2`；Vue 3 `AgentAdviceCard.vue` 只读卡片；MVP 不建向量库/rerank |
+| AI 助手（第三阶段） | Java 21 编排（JDK `HttpClient`、MySQL `agent_run`、幂等/脱敏/二次 allowlist 校验）；Python 3.12、FastAPI、Uvicorn、Pydantic、LangChain 1.7（`ChatOpenAI` 调 `qwen-flash`；生成前充分性裁判主 `qwen3.8-flash`、调用异常降级 `qwen3.7-flash`）、httpx、pypdf、SQLite FTS5 / BM25、版本化词典 `zh-domain-v2`；Vue 3 `AgentAdviceCard.vue` 只读卡片；MVP 不建向量库/rerank |
 | 部署（演示栈已落地） | Docker Compose、Nginx 1.27（同源静态 + `/api` / `/ws` 反向代理、安全头、无查询串访问日志）、MySQL 8.4、Mosquitto 2、Python 模拟器容器、`rag-index` 与内网 `agent` 容器；六容器运行态内存合计约 800 MiB（`agent` 90.19 MiB）；HTTPS、镜像 digest 固定为后续加固 |
 
 > 设计基线中的目标版本与放行门以 [docs/design.md](docs/design.md) §7、§9 为准。

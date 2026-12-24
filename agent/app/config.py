@@ -26,6 +26,13 @@ def _bool_env(name: str, default: bool) -> bool:
     return value.strip().lower() in {"1", "true", "yes", "on"}
 
 
+def _optional_env(name: str, default: str | None) -> str | None:
+    value = os.getenv(name)
+    if value is None:
+        return default
+    return value.strip() or None
+
+
 @dataclass(frozen=True)
 class Settings:
     agent_root: Path
@@ -35,6 +42,8 @@ class Settings:
     llm_api_base: str | None
     llm_api_key: str | None
     llm_model: str | None
+    llm_judge_model: str | None = None
+    llm_judge_fallback_model: str | None = None
     llm_timeout_seconds: float = 30.0
     llm_max_concurrency: int = 2
     max_input_tokens: int = 6000
@@ -54,6 +63,10 @@ class Settings:
             and (self.llm_api_key or "").strip()
             and (self.llm_model or "").strip()
         )
+
+    @property
+    def sufficiency_judge_configured(self) -> bool:
+        return bool(self.model_configured and (self.llm_judge_model or "").strip())
 
     @property
     def hard_input_limit(self) -> int:
@@ -77,6 +90,8 @@ class Settings:
             llm_api_base=os.getenv("LLM_API_BASE") or None,
             llm_api_key=os.getenv("LLM_API_KEY") or None,
             llm_model=os.getenv("LLM_MODEL") or None,
+            llm_judge_model=_optional_env("LLM_JUDGE_MODEL", "qwen3.8-flash"),
+            llm_judge_fallback_model=_optional_env("LLM_JUDGE_FALLBACK_MODEL", "qwen3.7-flash"),
             llm_timeout_seconds=_float_env("LLM_TIMEOUT_SECONDS", 30.0),
             llm_max_concurrency=max(1, _int_env("LLM_MAX_CONCURRENCY", 2)),
             max_input_tokens=_int_env("MAX_INPUT_TOKENS", 6000),

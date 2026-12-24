@@ -483,7 +483,7 @@ SQLite 侧只由 Python 读写：`rag_document`、`rag_parent_chunk`、`rag_chil
   - 提供独立、可重复执行的演示夹具脚本/命令，生成与演示维修工权限匹配的已完成历史工单和一张 `in_progress` 超温工单；不污染默认种子，也不把隐藏的他人历史放进演示数据；
   - 返回 `context_summary` 供页面显示本次遥测与获权历史摘要（§7.1），无遥测时展示空数据说明。
 - **配置（`.env` 示例，不在仓库存密钥）**：
-  - `AGENT_INTERNAL_TOKEN`（`compose-up.sh` 首次生成 ≥32 字节随机值）、`LLM_API_BASE`、`LLM_API_KEY`、`LLM_MODEL`、可选 `LLM_TIMEOUT_SECONDS`（单次默认 30s）、`LLM_MAX_CONCURRENCY`（默认 2）、`MAX_INPUT_TOKENS`（默认 6000）、`ADVICE_TOTAL_BUDGET_MS`（默认 90000）、`JAVA_FINISH_RESERVE_MS`（默认 10000）；
+  - `AGENT_INTERNAL_TOKEN`（`compose-up.sh` 首次生成 ≥32 字节随机值）、`LLM_API_BASE`、`LLM_API_KEY`、`LLM_MODEL`、可选 `LLM_JUDGE_MODEL`（默认 `qwen3.8-flash`）、`LLM_JUDGE_FALLBACK_MODEL`（默认 `qwen3.7-flash`，仅调用异常时降级一次；留空关闭裁判）、`LLM_TIMEOUT_SECONDS`（单次默认 30s）、`LLM_MAX_CONCURRENCY`（默认 2）、`MAX_INPUT_TOKENS`（默认 6000）、`ADVICE_TOTAL_BUDGET_MS`（默认 90000）、`JAVA_FINISH_RESERVE_MS`（默认 10000）；
   - `.env.example` 只写占位符；实际值在 VM 权限 600 的 `.env`。
 - **三种启动场景验收**：
   1. 无模型密钥：`agent` 健康启动，模型请求数 0，只返回本地检索结果（`degraded`/`failed` + `skip_reason`）；

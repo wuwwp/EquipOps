@@ -454,7 +454,7 @@
 
 #### `docs/ai-sufficiency-judge-design-2026-12-24.md`
 
-全文 221 行。用途：生成前充分性裁判的设计与 Phase 0/Phase 1 实测记录，包括 v1/v2 校准集、离线预扫、裁判输出与校验、当前 v2 Prompt、小样本调用预算、两轮 `qwen-flash` 失败结果、`qwen3.7-plus` 同题对照与 `CAL2-U05` 补测、Phase 1 端到端 10 题结果、`qwen3.8-flash` 同题对照与 Phase 1 复验。何时读：评审或继续迭代语义拒答时。何时不读：只看已完成的阈值扫描时。
+全文 235 行。用途：生成前充分性裁判的设计与 Phase 0/Phase 1 实测记录，包括 v1/v2 校准集、离线预扫、裁判输出与校验、当前 v2 Prompt、小样本调用预算、两轮 `qwen-flash` 失败结果、`qwen3.7-plus` 同题对照与 `CAL2-U05` 补测、Phase 1 端到端 10 题结果、`qwen3.8-flash` 同题对照与 Phase 1 复验，以及运行时接入配置、降级规则与本地验证。何时读：评审或继续迭代语义拒答时。何时不读：只看已完成的阈值扫描时。
 
 | 标题原文 | 锚点 | 起止行 | 一句话用途 | 何时读 / 何时不读 |
 |---|---|---|---|---|
@@ -478,7 +478,8 @@
 | 14. 结论与下一步 | `docs/ai-sufficiency-judge-design-2026-12-24.md#14. 结论与下一步` | 191–194 | 换模型的收益/代价结论与是否进入 Phase 1 | 读：决定下一步时；不读：只看结果时 |
 | 15. Phase 1 端到端 10 题实测（2026-12-24） | `docs/ai-sufficiency-judge-design-2026-12-24.md#15. Phase 1 端到端 10 题实测（2026-12-24）` | 196–206 | 10 题端到端结果、调用预算、延迟与对比 | 读：评估是否接入运行时；不读：只看 Phase 0 时 |
 | 16. `qwen3.8-flash` 模型对照实测（同一 v2 校准集，2026-12-24） | `` docs/ai-sufficiency-judge-design-2026-12-24.md#16. `qwen3.8-flash` 模型对照实测（同一 v2 校准集，2026-12-24） `` | 207–213 | qwen3.8-flash 同题通过结果、延迟与下一步 | 读：比较裁判模型时；不读：只看 Phase 1 时 |
-| 17. `qwen3.8-flash` Phase 1 端到端 10 题复验（2026-12-24） | `` docs/ai-sufficiency-judge-design-2026-12-24.md#17. `qwen3.8-flash` Phase 1 端到端 10 题复验（2026-12-24） `` | 214–221 | qwen3.8-flash Phase 1 结果、延迟与 token 对比 | 读：选择裁判模型时；不读：只看 Phase 0 时 |
+| 17. `qwen3.8-flash` Phase 1 端到端 10 题复验（2026-12-24） | `` docs/ai-sufficiency-judge-design-2026-12-24.md#17. `qwen3.8-flash` Phase 1 端到端 10 题复验（2026-12-24） `` | 214–220 | qwen3.8-flash Phase 1 结果、延迟与 token 对比 | 读：选择裁判模型时；不读：只看 Phase 0 时 |
+| 18. 运行时接入（2026-12-24） | `docs/ai-sufficiency-judge-design-2026-12-24.md#18. 运行时接入（2026-12-24）` | 222–235 | 主/降级模型、映射、共享预算/并发、配置与未完成边界 | 读：接入或复验运行时裁判时；不读：只看离线结果时 |
 
 #### `docs/agents/issue-tracker.md`
 
