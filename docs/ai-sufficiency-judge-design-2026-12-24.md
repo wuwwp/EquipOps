@@ -356,3 +356,17 @@
   - 输出更短：causes 4 / steps 7 / citations 2（§25 为 5 / 10 / 4），但金标仍命中、裁判仍为 `sufficient`。
 - 结论：同一 prompt 下生成端默认模式 completion 2,345 tokens、耗时 69s，关闭 thinking 后 completion 703 tokens、6.1s 单次成功，证明 `LOCK-A02` 慢主要在生成端默认思考/长输出，而非裁判或检索。代价是输出条目减少；目前只有单题证据，不能认定质量与默认模式等价。本次仅做评测诊断，尚未修改 runtime 的生成 thinking 开关。
 - 证据文件：`agent/data/locked_a02_gen_nonthinking_results.jsonl`、`agent/data/locked_a02_gen_nonthinking_report.json`。
+
+## 27. 生成端与裁判端同时非思考的锁闭集 10 题复验（2026-12-24）
+
+- 目的：验证 §26 单题结果在 `locked_10.jsonl` 上是否复现，并评估生成输出是否明显缩水。
+- 命令：`LLM_GENERATION_TIMEOUT_SECONDS=30 python agent/scripts/eval_locked_ab.py --arm strong_with_judge --eval agent/evals/locked_10.jsonl --budget 20 --gen-extra-body-json '{"enable_thinking": false}' --raw agent/data/locked_ab_gen_nonthinking_results.jsonl --out agent/data/locked_ab_gen_nonthinking_report.json`；裁判仍 `judge_enable_thinking=false`，生成与裁判均 `qwen3.8-flash`。
+- 结果（10 题，15 次调用：裁判 10 + 生成 5，预算 20）：
+  - 不可答：干净拒答 **5/5**、非空输出 **0/5**、运行错误 **0/5**。
+  - 可答：金标命中 **5/5**、空答案 0/5、错误 0/5；其中 A02 不再超时（7.253s、1 次生成）。
+  - 裁判：`JUDGE_INVALID=0`、`fallback_used=0`；verdict 分布 `insufficient=4 / partial=1 / sufficient=5`。
+  - 耗时：min 1.000s / P50 **4.185s** / P95 **10.796s**（§24 为 P50 6.435s / P95 62.142s）。
+  - Token：prompt 32,374 / completion **4,183**（§24 为 prompt 30,515 / completion 7,097）。
+  - 输出长度：5 道可答题合计 causes 13 / steps 34 / citations 14（§24 为 12 / 37 / 16，其中 A02 当时超时为零）；对有可比输出的 A01/A03/A04/A05，causes 12→9、steps 37→28、citations 16→12，输出确实更短。
+- 结论：生成与裁判同时非思考时，锁闭集 10 题达到 5/5 不可答拦截 + 5/5 金标命中、0 降级/0 无效判定，P95 从 62.142s 降到 10.796s；但输出条目缩短，且只有 5 道可答题，尚不足以直接切换线上默认配置。本次未修改 runtime 生成 thinking 开关。
+- 证据文件：`agent/data/locked_ab_gen_nonthinking_results.jsonl`、`agent/data/locked_ab_gen_nonthinking_report.json`。
