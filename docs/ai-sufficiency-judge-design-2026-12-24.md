@@ -278,3 +278,14 @@
 - 边界：10 题单轮、非盲评、仅两臂（未跑轻量裁判/影子裁判臂；影子裁判不阻止输出，不能直接降低未拒答，未单独耗调用）；本地 SQLite/`AgentService` 结果不等于 VM HTTP/Java 端到端结果；未修改运行时代码/Prompt，未部署 VM。
 - 下一步（待用户决定）：①保留当前在线裁判；②先处理生成超时（30s）与裁判降级超时（run #6 的 56s）配置/模型选择；③若要做轻量裁判，仅在上述基线上追加对照，不删除确定性门禁。
 
+## 21. 生成与裁判独立超时配置（2026-12-24）
+
+- 背景：§20 显示两臂可答失分均来自 `qwen3.8-flash` 生成在 30s 单次超时下超时/重试；§19 run #6 显示裁判主调用 30s 超时后再降级约 26s 共 56s。生成与裁判共用 `LLM_TIMEOUT_SECONDS` 无法分别调优。
+- 配置改动：
+  - `agent/app/config.py`：保留 `LLM_TIMEOUT_SECONDS`（默认 30s）作为兼容兜底；新增可选 `LLM_GENERATION_TIMEOUT_SECONDS`、`LLM_JUDGE_TIMEOUT_SECONDS`。新变量为空、非法或非正数时回退到 `LLM_TIMEOUT_SECONDS`；通过 `generation_timeout_seconds` / `judge_timeout_seconds` 属性取值。
+  - `agent/app/service.py`：生成尝试使用 `self.settings.generation_timeout_seconds`；裁判主/降级调用使用 `self.settings.judge_timeout_seconds`（移除原先硬编码的 30s 上限，默认值仍为 30s）；两者仍受请求 `budget_ms`/deadline 与共享并发信号量约束，90s 总预算不变。
+  - `compose.yaml`：传递 `LLM_GENERATION_TIMEOUT_SECONDS`、`LLM_JUDGE_TIMEOUT_SECONDS`（默认空串，留空时由 Python 回退到 `LLM_TIMEOUT_SECONDS`）；`.env.example` 给出推荐起步值 **生成 45s / 裁判 30s**。
+  - 设计原因：生成端需要吸收偶尔 30–40s 的长 JSON 输出，裁判端保持较短单次上限减少最坏等待；旧 `LLM_TIMEOUT_SECONDS` 保留兜底，避免现有部署不配置新键时行为变化。
+- 测试：`agent/tests/test_agent.py` 新增 `test_settings_from_env_separate_generation_and_judge_timeouts`（默认/继承/覆盖/空白或非法回退）与 `test_judge_and_generation_use_independent_timeouts`（90s 请求预算下裁判收到 18s、生成收到 45s）；`python -m unittest discover -s agent/tests -v` **34 tests OK**。
+- VM 部署与验证：已同步 `agent/app/config.py`、`agent/app/service.py`、`agent/tests/test_agent.py`、`compose.yaml`、`.env.example` 到 `/home/wwp/equipops-ai`；在 VM `.env` 设置 `LLM_GENERATION_TIMEOUT_SECONDS=45`、`LLM_JUDGE_TIMEOUT_SECONDS=30`（未打印文件内容/密钥）；重建 `equipops-agent:local` 并 `up -d --no-build agent`，`agent` healthy（`docker inspect` healthy），容器内 `Settings.from_env` 实测 `generation_timeout_seconds=45.0`、`judge_timeout_seconds=30.0`、`llm_timeout_seconds=30.0`（旧字段保留）。本轮未发起真实模型调用，未改 Prompt/检索/Java 预算；下一步如需验证 45s 是否足够，用锁闭集 A02 或一次真实诊断观察是否仍超时。
+

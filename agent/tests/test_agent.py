@@ -379,6 +379,62 @@ class ServiceTests(unittest.TestCase):
             self.assertIsNone(settings.llm_judge_model)
             self.assertIsNone(settings.llm_judge_fallback_model)
 
+    def test_settings_from_env_separate_generation_and_judge_timeouts(self):
+        from unittest.mock import patch
+
+        with patch.dict(os.environ, {}, clear=True):
+            settings = Settings.from_env(ROOT)
+            self.assertEqual(settings.llm_timeout_seconds, 30.0)
+            self.assertEqual(settings.generation_timeout_seconds, 30.0)
+            self.assertEqual(settings.judge_timeout_seconds, 30.0)
+        with patch.dict(os.environ, {"LLM_TIMEOUT_SECONDS": "25"}, clear=True):
+            settings = Settings.from_env(ROOT)
+            self.assertEqual(settings.generation_timeout_seconds, 25.0)
+            self.assertEqual(settings.judge_timeout_seconds, 25.0)
+        with patch.dict(
+            os.environ,
+            {
+                "LLM_TIMEOUT_SECONDS": "25",
+                "LLM_GENERATION_TIMEOUT_SECONDS": "45",
+                "LLM_JUDGE_TIMEOUT_SECONDS": "18",
+            },
+            clear=True,
+        ):
+            settings = Settings.from_env(ROOT)
+            self.assertEqual(settings.llm_timeout_seconds, 25.0)
+            self.assertEqual(settings.generation_timeout_seconds, 45.0)
+            self.assertEqual(settings.judge_timeout_seconds, 18.0)
+        with patch.dict(
+            os.environ,
+            {
+                "LLM_TIMEOUT_SECONDS": "25",
+                "LLM_GENERATION_TIMEOUT_SECONDS": " ",
+                "LLM_JUDGE_TIMEOUT_SECONDS": "invalid",
+            },
+            clear=True,
+        ):
+            settings = Settings.from_env(ROOT)
+            self.assertEqual(settings.generation_timeout_seconds, 25.0)
+            self.assertEqual(settings.judge_timeout_seconds, 25.0)
+
+    def test_judge_and_generation_use_independent_timeouts(self):
+        judge = FakeModel(judge_response("sufficient"))
+        model = FakeModel(generation_response())
+        settings = make_settings(
+            self.tmp_path,
+            self.allowlist,
+            llm_judge_model="qwen3.8-flash",
+            llm_judge_fallback_model="qwen3.7-flash",
+            llm_generation_timeout_seconds=45.0,
+            llm_judge_timeout_seconds=18.0,
+        )
+        req = request()
+        req["budget_ms"] = 90000
+        out = self.judge_service(judge, model=model, settings=settings).advise(req)
+        self.assertEqual(out["status"], "succeeded")
+        self.assertAlmostEqual(judge.prompts[0][2], 18.0, places=3)
+        self.assertAlmostEqual(model.prompts[0][2], 45.0, places=3)
+
     def test_empty_sufficient_output_is_normalized_to_no_evidence(self):
         model = FakeModel(json_response({
             "evidence_label": "sufficient", "evidence_conflict": False,

@@ -19,6 +19,17 @@ def _float_env(name: str, default: float) -> float:
         return default
 
 
+def _optional_float_env(name: str) -> float | None:
+    raw = os.getenv(name)
+    if raw is None or not raw.strip():
+        return None
+    try:
+        value = float(raw)
+    except ValueError:
+        return None
+    return value if value > 0 else None
+
+
 def _bool_env(name: str, default: bool) -> bool:
     value = os.getenv(name)
     if value is None:
@@ -45,6 +56,8 @@ class Settings:
     llm_judge_model: str | None = None
     llm_judge_fallback_model: str | None = None
     llm_timeout_seconds: float = 30.0
+    llm_generation_timeout_seconds: float | None = None
+    llm_judge_timeout_seconds: float | None = None
     llm_max_concurrency: int = 2
     max_input_tokens: int = 6000
     context_window_tokens: int = 8000
@@ -67,6 +80,22 @@ class Settings:
     @property
     def sufficiency_judge_configured(self) -> bool:
         return bool(self.model_configured and (self.llm_judge_model or "").strip())
+
+    @property
+    def generation_timeout_seconds(self) -> float:
+        return float(
+            self.llm_generation_timeout_seconds
+            if self.llm_generation_timeout_seconds is not None
+            else self.llm_timeout_seconds
+        )
+
+    @property
+    def judge_timeout_seconds(self) -> float:
+        return float(
+            self.llm_judge_timeout_seconds
+            if self.llm_judge_timeout_seconds is not None
+            else self.llm_timeout_seconds
+        )
 
     @property
     def hard_input_limit(self) -> int:
@@ -93,6 +122,8 @@ class Settings:
             llm_judge_model=_optional_env("LLM_JUDGE_MODEL", "qwen3.8-flash"),
             llm_judge_fallback_model=_optional_env("LLM_JUDGE_FALLBACK_MODEL", "qwen3.7-flash"),
             llm_timeout_seconds=_float_env("LLM_TIMEOUT_SECONDS", 30.0),
+            llm_generation_timeout_seconds=_optional_float_env("LLM_GENERATION_TIMEOUT_SECONDS"),
+            llm_judge_timeout_seconds=_optional_float_env("LLM_JUDGE_TIMEOUT_SECONDS"),
             llm_max_concurrency=max(1, _int_env("LLM_MAX_CONCURRENCY", 2)),
             max_input_tokens=_int_env("MAX_INPUT_TOKENS", 6000),
             context_window_tokens=_int_env("CONTEXT_WINDOW_TOKENS", 8000),

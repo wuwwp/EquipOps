@@ -477,7 +477,7 @@ class AgentService:
 
         def remaining_timeout() -> float:
             remaining = deadline - time.monotonic() - 0.4
-            return min(float(self.settings.llm_timeout_seconds), 30.0, max(0.0, remaining))
+            return min(self.settings.judge_timeout_seconds, max(0.0, remaining))
 
         def invoke(client: ModelClient, model_name: str) -> tuple[ModelResponse | None, ModelCallError | None]:
             nonlocal prompt_tokens, completion_tokens, usage_seen
@@ -814,7 +814,7 @@ class AgentService:
                         if last_error is None:
                             last_error = ModelCallError("timeout", "deadline exceeded before attempt")
                         break
-                    per_attempt_timeout = min(self.settings.llm_timeout_seconds, remaining)
+                    per_attempt_timeout = min(self.settings.generation_timeout_seconds, remaining)
                     if per_attempt_timeout <= 0.5:
                         if last_error is None:
                             last_error = ModelCallError("timeout", "insufficient budget for attempt")
