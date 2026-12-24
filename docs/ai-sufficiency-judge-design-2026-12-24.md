@@ -461,3 +461,17 @@
 - 容器内验证：`JUDGE_PROMPT_VERSION=judge-v3-2026-12-24`；`generation_enable_thinking=false`、`judge_enable_thinking=false`；`generation_timeout_seconds=45.0`、`judge_timeout_seconds=30.0`；`llm_model=qwen-flash`、`judge_model=qwen3.8-flash`；`/health` 返回 `status=ok`、`model_configured=true`、`sufficiency_judge_configured=true`、`index_ready=true`、`index_version=31d9cbd31e18780c32348dbac0852df52a107a938b1c44bbc795a93af70be043`、`allowlist_ready=true`。
 - 真实 HTTP 复验（run #10，`POST /api/work-orders/1/advice`）：HTTP 200、**12.077s**、`status=succeeded`、`evidence_label=sufficient`、`display_reason=OK`、`attempt_count=1`、无降级；causes 5 / steps 8 / part_suggestions 2 / citations 4 / local_excerpts 5；`sufficiency_judge` 审计：`prompt_version=judge-v3-2026-12-24`、`model=qwen3.8-flash`、`valid=true`、`verdict=sufficient`、`fallback_used=false`、`quote_repaired=false`、`latency_ms=4124`、`prompt_tokens=2413`、`completion_tokens=256`；`stage_timings.sufficiency_judge=4,124ms`、`model_call=7,856ms`、`error_code=null`、`skip_reason=null`。
 - 结论：裁判 v3 与 Q40 等价金标已部署到 VM 并通过真实 HTTP 链路验证；运行态继续使用生成 `qwen-flash`、裁判 `qwen3.8-flash`；留出 20 题未按 v3 重跑，仍沿用 §30 结果。
+
+## 35. 裁判 v3 留出集 20 题复验与 70 题汇总（2026-12-24）
+
+- 命令：`eval_locked_ab.py --arm strong_with_judge --eval agent/evals/holdout_20.jsonl --budget 40`，双端非思考 `qwen3.8-flash`，生成/裁判超时 30s；原始文件 `agent/data/holdout_20_v3_judge_results.jsonl`。
+- 留出 20 题（10 可答 + 10 不可答）：
+  - 10/10 可答 `succeeded/sufficient` 且金标命中；10/10 不可答干净拒答（`no_evidence`，0 误答）；0 空答案、0 运行错误、0 `JUDGE_INVALID`、0 裁判降级；
+  - 30 次模型调用（裁判 20 + 生成 10），prompt 65,787 / completion 6,766 tokens；
+  - P50 3.715s / P95 8.588s / max 8.588s；10 道可答题均为 1 次生成。
+- v3 全量 70 题汇总（索引内 50 题 §33 + 留出 20 题本节）：
+  - 可答金标 **60/60**（50/50 + 10/10），不可答干净拒答 **10/10**，运行错误 0、`JUDGE_INVALID` 0、裁判降级 0；
+  - 130 次模型调用（裁判 70 + 生成 60），prompt 281,943 / completion 37,436 tokens；
+  - 合并延迟 P50 **5.384s** / P95 **8.431s** / max 10.111s。
+- 结论：裁判 v3 与等价金标修正在 70 题上全部通过，未观察到可答题误拒或不可答放行回归；VM 已部署 v3（§34）。
+- 证据文件：`agent/data/holdout_20_v3_judge_results.jsonl`、`agent/data/holdout_20_v3_judge_report.json`。
