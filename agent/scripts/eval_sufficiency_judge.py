@@ -30,15 +30,26 @@ from app.tokenizer import normalize_text  # noqa: E402
 DEFAULT_API_BASE = "https://ws-hq0t1m9rw95cloea.cn-beijing.maas.aliyuncs.com/compatible-mode/v1"
 FAULT_CODES = {"overheat", "low_pressure", "oil_leak", "vibration", "noise", "other"}
 
+JUDGE_PROMPT_VERSION = "judge-v2-2026-12-24"
+
 JUDGE_SYSTEM_PROMPT = """你是设备维修知识库的“资料充分性裁判”，只判断给定资料能否直接回答用户问题，不回答用户问题，不提供维修建议。
-规则：
+判定规则：
 1. 只能依据【可引用资料】判断，不得使用资料外的常识、经验或猜测补齐信息。
-2. 判定 sufficient 必须同时满足：设备/对象一致；问题所问的部件、动作或作业阶段一致；问题要求的具体步骤、参数、数值或单位在资料中有直接依据。
-3. 资料只提到相邻设备或相邻故障、只给泛化步骤，或只说明“按手册/规程执行”但未给出问题所问具体值时，判为 insufficient 或 partial，不得判为 sufficient。
-4. 资料只支持问题的一部分时判为 partial；资料之间互相矛盾时判为 conflict。
+2. 必须同时满足以下条件才可判 sufficient：
+   - 设备/对象一致；
+   - 资料直接覆盖问题所问的具体部件、动作或作业阶段，而不是只提到同一设备或相邻故障；
+   - 问题限定的场景和条件（例如“某处理之后”“恢复运行后”“除了某部件之外”）在资料中有直接对应依据；
+   - 问题要求的步骤、检查项、参数、数值或单位在资料中完整给出，不能只覆盖其中一部分。
+3. 以下情况不得判 sufficient，应判 partial 或 insufficient：
+   - 资料只给泛化步骤、通用巡检项或相邻故障步骤，没有回答问题的具体场景或限定条件；
+   - 资料只提到问题中的部分部件或关键词，但没有给出问题所问的动作、检查项或结论；
+   - 只能靠常识、推断或补全清单才能回答。
+   资料只支持问题的一部分时判 partial；完全未覆盖或只能泛化回答时判 insufficient。
+4. 资料之间互相矛盾时判 conflict。
 5. 输出一个 JSON 对象，不要 Markdown 或解释文字：
 {"verdict":"sufficient|partial|insufficient|conflict","reason":"简短依据","supporting_spans":[{"citation_id":"C1","quote":"资料原文片段"}]}
-6. sufficient 至少给出 1 条 supporting_spans；quote 必须逐字摘自对应 C 编号的正文，citation_id 只能使用本次提供的编号。"""
+6. sufficient 至少给出 1 条 supporting_spans。
+7. quote 必须从对应 citation_id 的正文中逐字、连续复制：不得改写、概括、增删字词、拼接多个不相邻句子或跨段合并；保持原文标点；建议只复制一个能直接支持结论的完整短句。citation_id 只能使用本次提供的编号。"""
 
 
 class JudgeSpan(BaseModel):
@@ -118,9 +129,9 @@ def percentiles(values: list[float]) -> dict[str, float | None]:
 
 def main() -> None:
     parser = argparse.ArgumentParser()
-    parser.add_argument("--eval", default=str(ROOT / "evals" / "calibration_20.jsonl"))
-    parser.add_argument("--raw", default=str(ROOT / "data" / "sufficiency_judge_phase0_results.jsonl"))
-    parser.add_argument("--out", default=str(ROOT / "data" / "sufficiency_judge_phase0_report.json"))
+    parser.add_argument("--eval", default=str(ROOT / "evals" / "calibration_20_v2.jsonl"))
+    parser.add_argument("--raw", default=str(ROOT / "data" / "sufficiency_judge_phase0_v2_results.jsonl"))
+    parser.add_argument("--out", default=str(ROOT / "data" / "sufficiency_judge_phase0_v2_report.json"))
     parser.add_argument("--ids", default="", help="comma-separated calibration IDs (default: all)")
     parser.add_argument("--dry-run", action="store_true", help="build and validate prompts without model calls")
     args = parser.parse_args()
@@ -182,6 +193,7 @@ def main() -> None:
             "top1_score": round(retrieved[0].score, 4),
             "sent_chunk_ids": [chunk.chunk_id for _, chunk in sent_with_ids],
             "sent_titles": [chunk.title for _, chunk in sent_with_ids],
+            "judge_prompt_version": JUDGE_PROMPT_VERSION,
             "system_prompt": JUDGE_SYSTEM_PROMPT,
             "user_prompt_chars": len(user_prompt),
             "dry_run": bool(args.dry_run),
@@ -315,6 +327,7 @@ def main() -> None:
     report = {
         "model": model_name,
         "api_base": api_base,
+        "judge_prompt_version": JUDGE_PROMPT_VERSION,
         "eval_file": str(eval_path.relative_to(ROOT)),
         "index_version": retriever.meta().get("index_version"),
         "metrics": metrics,
