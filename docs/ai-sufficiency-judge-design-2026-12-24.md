@@ -75,7 +75,7 @@
 - 任一校验失败视为 `JUDGE_INVALID`，按 fail-closed 处理（不进入生成）；本轮不增加裁判的格式修复重问，先把无效率先量出来。
 - `reason` 只用于诊断记录，不直接展示给用户。
 
-## 5. 当前裁判 System Prompt（`judge-v2-2026-12-24`）
+## 5. 当前裁判 System Prompt（`judge-v3-2026-12-24`）
 
 ```text
 你是设备维修知识库的“资料充分性裁判”，只判断给定资料能否直接回答用户问题，不回答用户问题，不提供维修建议。
@@ -93,12 +93,12 @@
    资料只支持问题的一部分时判 partial；完全未覆盖或只能泛化回答时判 insufficient。
 4. 资料之间互相矛盾时判 conflict。
 5. 输出一个 JSON 对象，不要 Markdown 或解释文字：
-{"verdict":"sufficient|partial|insufficient|conflict","reason":"简短依据","supporting_spans":[{"citation_id":"C1","quote":"资料原文片段"}]}
-6. sufficient 至少给出 1 条 supporting_spans。
-7. quote 必须从对应 citation_id 的正文中逐字、连续复制：不得改写、概括、增删字词、拼接多个不相邻句子或跨段合并；保持原文标点；建议只复制一个能直接支持结论的完整短句。citation_id 只能使用本次提供的编号。
+{"verdict":"sufficient|partial|insufficient|conflict","reason":"简短依据","supporting_spans":[{"citation_id":"C1","quote":"资料原文短句"}]}
+6. sufficient 必须且只能给出 1 条 supporting_spans；非 sufficient 可返回空数组。
+7. quote 必须从对应 citation_id 的正文中逐字、连续复制一个最短完整句子：不得改写、概括、增删字词、跨句拼接或使用省略号；保持原文标点；只复制直接支持结论的那一句，不要返回多条证据。citation_id 只能使用本次提供的编号。
 ```
 
-> 第一轮（v1 Prompt）未约束“改写/拼接”和“场景条件逐项对应”，实测出现 `QUOTE_NOT_FOUND` 与泛化步骤误放行，已由 v2 替换；v1 实测结果保留在 §9。
+> 第一轮（v1 Prompt）未约束“改写/拼接”和“场景条件逐项对应”，实测出现 `QUOTE_NOT_FOUND` 与泛化步骤误放行，已由 v2 替换；v2 实测结果保留在 §9、§30、§31。第三轮（v3 Prompt）进一步限制 `sufficient` 只返回 1 条最短逐字片段，减少多条/拼接引用导致的偶发 `QUOTE_NOT_FOUND`。
 
 ## 6. 小样本验证方案与调用预算
 
@@ -427,3 +427,20 @@
 - Q06 人工核对：期望答案“油滤压差超过 0.15 MPa 或 4000 小时更换；油气分离芯压差超过 0.1 MPa 或 10000 小时检查更换。”模型 causes 为“运行小时数达到4000小时，或压差超过0.15 MPa”和“运行小时数约10000小时，或压差超过0.1 MPa”，与期望答案语义一致；其引用 `syn_parts_maintenance_sop#p01`、`syn_daily_inspection_sop#p02` 的原文包含相同标准，金标 `syn_overheat_sop#p02` 也重复该标准。Q06 属多源重复事实下的金标标注口径问题，不是模型答错；`gold_hit=false` 不代表答案错误。
 - 结论与建议：70 题中 Q06 语义正确但金标漏命中，Q40 为裁判引用格式间歇性失败而非知识缺失。建议下一步评估两项小改动：① 裁判提示词要求只返回 1 条最短逐字 `supporting_span`（或限制 spans 数量）并复验 Q40；② 在评测金标中为 Q06 登记等价的备选引用（同步说明修改，不改动原锁闭/冻结记录）。本轮未改运行时代码与配置。
 - 证据文件：`agent/data/q40_retry_gen_nonthinking_results.jsonl`、`agent/data/q40_retry_gen_nonthinking_report.json`、`agent/data/q40_judge_probe_results.jsonl`、`agent/data/q40_judge_probe_report.json`。
+
+## 32. 裁判 v3 单片段约束与 Q06 等价金标（2026-12-24）
+
+- 目的：落实 §31 建议的两项小改动，解决 Q40 这类主裁判多条/拼接引用偶发 `QUOTE_NOT_FOUND`，以及 Q06 多源重复事实下仅认单一金标块的误判分。
+- 裁判改动：
+  - `agent/app/sufficiency.py`：`JUDGE_PROMPT_VERSION` 升至 `judge-v3-2026-12-24`；`sufficient` 要求 `supporting_spans` 必须且只能返回 1 条；`quote` 必须复制一个最短完整句子，禁止改写、拼接、省略号或多条证据。
+  - 主裁判校验逻辑保持 strict（`repair_quote=False`）；仅降级路径沿用引用修复，不放松主裁判校验。
+- 评测金标改动：
+  - `agent/scripts/eval_generation.py`：新增 `resolve_gold_chunk_groups`；`compact_result` 记录 `gold_chunk_groups`；`is_gold_hit` 在存在 `gold_citation_groups` 时改为每组至少命中一个引用块（any-of），否则沿用原金标全包含口径。
+  - `agent/scripts/eval_locked_ab.py`、`agent/scripts/eval_sufficiency_phase1.py`：解析并传递等价金标组，报告保留 `gold_chunk_groups`。
+  - `agent/evals/in_index_50.jsonl`：Q06 新增 `gold_citation_groups`，登记三个等价金标块：`syn_overheat_sop#p02`、`syn_parts_maintenance_sop#p01`、`syn_daily_inspection_sop#p02`，原 `gold_citations` 未改动。
+- 验证：
+  - Python 单测：新增 `agent/tests/test_eval_scoring.py`，全量 **44 tests OK**。
+  - Q06 离线重评（不调用模型）：原结果引用 `syn_parts_maintenance_sop#p01`、`syn_daily_inspection_sop#p02`，按新口径判为金标命中；旧 70 题结果按新口径重算，`in_index_50` 为 **49/50**（Q40 旧记录仍为 `JUDGE_INVALID`，未重新计入）。
+  - Q40 单题复跑（`qwen3.8-flash` 双端非思考、`enable_thinking=false`、生成超时 30s）：**`succeeded/sufficient`**、`error_code=null`、1 次生成、输出 4 条引用、耗时 **8.889s**（prompt 2,410 / completion 564）；主裁判 v3 通过，无 `JUDGE_INVALID`。答案包含“空载运行 10 分钟、逐步加载连续运行 30 分钟”，与期望一致；但 `gold_chunk_ids=['syn_parts_maintenance_sop#p02']` 未被检索发送，`citation_gold_hit=0`、`cit_match=False`——相同事实也存在于已发送的 `syn_overheat_sop#p03`、`syn_vibration_noise_sop#p03`、`syn_motor_bearing_sop#p02`，属与 Q06 同类的多源重复事实/金标口径未覆盖，并非答错。
+- 结论：裁判 v3 单片段约束与 Q06 等价金标均已落地并通过单题/离线验证；Q40 裁判格式失败已消除（`succeeded/sufficient`，无 `JUDGE_INVALID`），但 Q40 金标仍未命中（金标块未发送且未登记等价组）。尚未重跑 70 题全量（避免额外模型调用），未重新部署 VM。下一步建议：① 确认是否也为 Q40 登记等价金标组，或按检索缺口处理；② 按预算决定是否重跑 `in_index_50` 或只抽测相邻可答题；③ 部署前同步代码并重建 VM agent 镜像。
+- 证据文件：`agent/data/q40_v3_judge_results.jsonl`、`agent/data/q40_v3_judge_report.json`。

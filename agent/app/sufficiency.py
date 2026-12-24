@@ -9,7 +9,7 @@ from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
 from .tokenizer import normalize_text
 
-JUDGE_PROMPT_VERSION = "judge-v2-2026-12-24"
+JUDGE_PROMPT_VERSION = "judge-v3-2026-12-24"
 FAULT_CODES = {"overheat", "low_pressure", "oil_leak", "vibration", "noise", "other"}
 
 JUDGE_SYSTEM_PROMPT = """你是设备维修知识库的“资料充分性裁判”，只判断给定资料能否直接回答用户问题，不回答用户问题，不提供维修建议。
@@ -27,9 +27,9 @@ JUDGE_SYSTEM_PROMPT = """你是设备维修知识库的“资料充分性裁判�
    资料只支持问题的一部分时判 partial；完全未覆盖或只能泛化回答时判 insufficient。
 4. 资料之间互相矛盾时判 conflict。
 5. 输出一个 JSON 对象，不要 Markdown 或解释文字：
-{"verdict":"sufficient|partial|insufficient|conflict","reason":"简短依据","supporting_spans":[{"citation_id":"C1","quote":"资料原文片段"}]}
-6. sufficient 至少给出 1 条 supporting_spans。
-7. quote 必须从对应 citation_id 的正文中逐字、连续复制：不得改写、概括、增删字词、拼接多个不相邻句子或跨段合并；保持原文标点；建议只复制一个能直接支持结论的完整短句。citation_id 只能使用本次提供的编号。"""
+{"verdict":"sufficient|partial|insufficient|conflict","reason":"简短依据","supporting_spans":[{"citation_id":"C1","quote":"资料原文短句"}]}
+6. sufficient 必须且只能给出 1 条 supporting_spans；非 sufficient 可返回空数组。
+7. quote 必须从对应 citation_id 的正文中逐字、连续复制一个最短完整句子：不得改写、概括、增删字词、跨句拼接或使用省略号；保持原文标点；只复制直接支持结论的那一句，不要返回多条证据。citation_id 只能使用本次提供的编号。"""
 
 
 class JudgeSpan(BaseModel):

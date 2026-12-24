@@ -42,6 +42,7 @@ from eval_generation import (  # noqa: E402
     is_gold_hit,
     load_jsonl,
     map_fault,
+    resolve_gold_chunk_groups,
 )
 from eval_sufficiency_phase1 import BudgetedModelClient, CallBudget  # noqa: E402
 
@@ -215,6 +216,7 @@ def summarize(records: list[dict[str, Any]], rows_by_id: dict[str, dict[str, Any
             "judge_valid": (judge_summary(rec) or {}).get("valid"),
             "judge_fallback_used": (judge_summary(rec) or {}).get("fallback_used"),
             "gold_chunk_ids": rec.get("gold_chunk_ids") or [],
+            "gold_chunk_groups": rec.get("gold_chunk_groups") or [],
             "output_chunk_ids": rec.get("output_chunk_ids") or [],
             "causes_count": len(rec.get("causes") or []),
             "steps_count": len(rec.get("steps") or []),
@@ -335,11 +337,15 @@ def main() -> None:
     if args.dry_run:
         for row in rows:
             gold_ids = retriever.resolve_stable_citations(row["gold_citations"])
+            gold_groups = resolve_gold_chunk_groups(retriever, row)
+            groups_ok = all(bool(group) for group in gold_groups) if gold_groups else True
+            gold_ok = (groups_ok if gold_groups else bool(gold_ids)) if row["answerable"] else True
             print(json.dumps({
                 "id": row["id"],
                 "answerable": row["answerable"],
                 "gold_ids": gold_ids,
-                "gold_ok": bool(gold_ids) if row["answerable"] else True,
+                "gold_groups": gold_groups,
+                "gold_ok": gold_ok,
             }, ensure_ascii=False))
         return
 
@@ -380,8 +386,9 @@ def main() -> None:
         result = service.advise(request)
         wall_ms = int((time.perf_counter() - started) * 1000)
         gold_ids = retriever.resolve_stable_citations(row["gold_citations"])
+        gold_groups = resolve_gold_chunk_groups(retriever, row)
         violations = displayed_violations(result, allowlist_entries)
-        rec = compact_result(row, "locked", gold_ids, result, wall_ms, violations)
+        rec = compact_result(row, "locked", gold_ids, result, wall_ms, violations, gold_chunk_groups=gold_groups)
         rec["answerable"] = bool(row["answerable"])
         rec["sufficiency_judge"] = result.get("sufficiency_judge")
         records.append(rec)

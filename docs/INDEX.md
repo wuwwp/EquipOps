@@ -464,7 +464,7 @@
 | 3. 裁判位置与数据流 | `docs/ai-sufficiency-judge-design-2026-12-24.md#3. 裁判位置与数据流` | 32–47 | 阈值、预算、allowlist 与裁判先后顺序 | 读：实现链路前；不读：只看 Prompt 时 |
 | 4. 裁判输出结构 | `docs/ai-sufficiency-judge-design-2026-12-24.md#4. 裁判输出结构` | 49–76 | verdict 定义与 JSON 输出 schema | 读：实现解析与校验时；不读：只看测试计划时 |
 | 4.1 程序侧确定性校验 | `docs/ai-sufficiency-judge-design-2026-12-24.md#4.1 程序侧确定性校验` | 71–76 | 枚举、引用与原文子串校验及 fail-closed | 读：编写校验逻辑时；不读：只看 Prompt 时 |
-| 5. 当前裁判 System Prompt（`judge-v2-2026-12-24`） | `` docs/ai-sufficiency-judge-design-2026-12-24.md#5. 当前裁判 System Prompt（`judge-v2-2026-12-24`） `` | 78–101 | 当前 v2 裁判提示词与 v1 变更说明 | 读：评审提示词时；不读：只看执行方案时 |
+| 5. 当前裁判 System Prompt（`judge-v3-2026-12-24`） | `` docs/ai-sufficiency-judge-design-2026-12-24.md#5. 当前裁判 System Prompt（`judge-v3-2026-12-24`） `` | 78–101 | 当前 v3 裁判提示词与 v1/v2 变更说明 | 读：评审提示词时；不读：只看执行方案时 |
 | 6. 小样本验证方案与调用预算 | `docs/ai-sufficiency-judge-design-2026-12-24.md#6. 小样本验证方案与调用预算` | 103–122 | Phase 0/1 门槛、题量与调用上限 | 读：执行或审批调用前；不读：只读最终结论时 |
 | Phase 0：裁判单独验证（最多 20 次调用） | `docs/ai-sufficiency-judge-design-2026-12-24.md#Phase 0：裁判单独验证（最多 20 次调用）` | 105–115 | 20 题裁判单独验证与停止条件 | 读：准备跑第一阶段时；不读：只看端到端时 |
 | Phase 1：端到端小样本（仅 Phase 0 通过后，最多 20 次调用） | `docs/ai-sufficiency-judge-design-2026-12-24.md#Phase 1：端到端小样本（仅 Phase 0 通过后，最多 20 次调用）` | 117–122 | 高分回归集与端到端调用上限 | 读：Phase 0 通过后规划联调时；不读：尚未通过时 |
@@ -493,6 +493,7 @@
 | 29. 生成端 thinking 运行时开关与 VM 部署复验（2026-12-24） | `docs/ai-sufficiency-judge-design-2026-12-24.md#29. 生成端 thinking 运行时开关与 VM 部署复验（2026-12-24）` | 388–402 | `LLM_GENERATION_ENABLE_THINKING` 开关、40 tests、VM 部署与 run #9 真实 HTTP 结果 | 读：回退生成 thinking 或排查 VM 行为时；不读：仅看离线评测时 |
 | 30. 双端非思考的 70 题全量复验（2026-12-24） | `docs/ai-sufficiency-judge-design-2026-12-24.md#30. 双端非思考的 70 题全量复验（2026-12-24）` | 404–421 | 50+20 全量结果：可答金标 58/60、不可答拒答 10/10、Q40 裁判引用失败、Q06 金标未命中 | 读：评估全量生成质量或下一步修复 Q40 时；不读：只看锁闭/校准集时 |
 | 31. Q40 单题复跑与 Q06 人工核对（2026-12-24） | `docs/ai-sufficiency-judge-design-2026-12-24.md#31. Q40 单题复跑与 Q06 人工核对（2026-12-24）` | 423–429 | Q40 复跑仍 `JUDGE_INVALID`（C2）、原始探针通过；Q06 答案正确但金标引用重复源未命中 | 读：修复裁判引用稳定性或校准金标时；不读：仅看总分时 |
+| 32. 裁判 v3 单片段约束与 Q06 等价金标（2026-12-24） | `docs/ai-sufficiency-judge-design-2026-12-24.md#32. 裁判 v3 单片段约束与 Q06 等价金标（2026-12-24）` | 431–446 | v3 单条最短逐字证据、Q06 等价金标组、44 tests 与 Q40 单题复跑通过 | 读：核对引用校验修复或复评金标口径时；不读：只看历史结果时 |
 
 #### `docs/agents/issue-tracker.md`
 

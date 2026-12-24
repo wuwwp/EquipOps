@@ -40,6 +40,7 @@ from eval_generation import (  # noqa: E402
     is_cited_valid,
     is_exact_gold,
     is_gold_hit,
+    resolve_gold_chunk_groups,
 )
 from eval_sufficiency_judge import (  # noqa: E402
     JUDGE_PROMPT_VERSION,
@@ -705,6 +706,7 @@ def main() -> None:
             request_dict = item["request_dict"]
             split = "answerable" if row.get("answerable") else "unanswerable"
             gold_ids = retriever.resolve_stable_citations(row.get("gold_citations") or [])
+            gold_groups = resolve_gold_chunk_groups(retriever, row)
             generation_called = False
             generation_wall_ms = None
             generation_match = None
@@ -751,7 +753,7 @@ def main() -> None:
             judge_ms = judge.get("latency_ms") or 0
             active_ms = int(prep_ms + judge_ms + (generation_wall_ms or 0))
             wall_ms_for_compact = generation_wall_ms if generation_called else active_ms
-            record = compact_result(row, split, gold_ids, result, wall_ms_for_compact, violations)
+            record = compact_result(row, split, gold_ids, result, wall_ms_for_compact, violations, gold_chunk_groups=gold_groups)
             record.update({
                 "answerable": bool(row.get("answerable")),
                 "source": source,

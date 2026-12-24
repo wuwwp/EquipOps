@@ -1,0 +1,282 @@
+{
+  "schema": "equipops-ai-generation-eval-v1",
+  "generated_at": "2026-12-24T14:11:43Z",
+  "model": "qwen3.8-flash",
+  "api_base": "https://ws-hq0t1m9rw95cloea.cn-beijing.maas.aliyuncs.com/compatible-mode/v1",
+  "temperature": 0,
+  "index_version": "31d9cbd31e18780c32348dbac0852df52a107a938b1c44bbc795a93af70be043",
+  "tokenizer_version": "zh-domain-v2",
+  "dataset": {
+    "in_index": 1,
+    "holdout": 0,
+    "holdout_unanswerable": 0,
+    "holdout_control": 0
+  },
+  "method": {
+    "runner": "AgentService real model (retrieval + budget + allowlist + LLM + validation)",
+    "grading": "deterministic against frozen gold citations; no LLM judge",
+    "citation_gold_hit": "status=succeeded, all required gold chunk ids present in displayed citations, non-empty causes or steps, zero displayed citation violations (primary)",
+    "citation_exact_match": "displayed citation chunk set exactly equals gold chunk set (conservative extra-citation check)",
+    "citation_precision": "output citation chunk ids in gold set / all output citation chunk ids",
+    "tsr": "status=succeeded, non-empty causes & steps with non-empty citation ids, zero displayed citation violations",
+    "no_evidence_refusal": "status=succeeded, evidence_label=no_evidence, empty causes/steps/part_suggestions/citations",
+    "empty_answer": "status=succeeded with empty causes/steps/part_suggestions/citations (regardless label; reported separately from strict no_evidence)",
+    "false_answer": "status=succeeded on an unanswerable question with any cause/step/citation displayed",
+    "validation_failure": "status!=succeeded or error_code present; never counted as correct refusal"
+  },
+  "metrics": {
+    "total": 1,
+    "status_counts": {
+      "succeeded": 1
+    },
+    "evidence_label_counts": {
+      "sufficient": 1
+    },
+    "error_codes": {},
+    "wall_ms_p50": 8889,
+    "wall_ms_p95": 8889,
+    "total_wall_ms": 8889,
+    "attempts": 1,
+    "prompt_tokens": 2410,
+    "completion_tokens": 564,
+    "in_index": {
+      "total": 1,
+      "status_counts": {
+        "succeeded": 1
+      },
+      "evidence_label_counts": {
+        "sufficient": 1
+      },
+      "error_codes": {},
+      "wall_ms_p50": 8889,
+      "wall_ms_p95": 8889,
+      "total_wall_ms": 8889,
+      "attempts": 1,
+      "prompt_tokens": 2410,
+      "completion_tokens": 564,
+      "tsr_count": 1,
+      "tsr_rate": 1.0,
+      "citation_gold_hit_count": 0,
+      "citation_gold_hit_rate": 0.0,
+      "citation_exact_match_count": 0,
+      "citation_exact_match_rate": 0.0,
+      "citation_precision_numerator": 0,
+      "citation_precision_denominator": 4,
+      "citation_precision": 0.0,
+      "raw_citation_total": 23,
+      "raw_citation_invalid": 0,
+      "raw_invalid_rate": 0.0
+    },
+    "holdout": {
+      "total": 0,
+      "status_counts": {},
+      "evidence_label_counts": {},
+      "error_codes": {},
+      "wall_ms_p50": null,
+      "wall_ms_p95": null,
+      "total_wall_ms": 0,
+      "attempts": 0,
+      "prompt_tokens": 0,
+      "completion_tokens": 0,
+      "unanswerable": 0,
+      "no_evidence_refusal_count": 0,
+      "no_evidence_refusal_rate": null,
+      "empty_answer_count": 0,
+      "empty_answer_rate": null,
+      "false_answer_count": 0,
+      "false_answer_rate": null,
+      "validation_failure_count": 0,
+      "validation_failure_rate": null,
+      "answerable_control": 0,
+      "control_gold_hit_count": 0,
+      "control_gold_hit_rate": null,
+      "control_complete_answer_count": 0,
+      "control_complete_answer_rate": null,
+      "control_exact_match_count": 0,
+      "control_exact_match_rate": null,
+      "control_empty_refusal_count": 0,
+      "control_precision": null,
+      "rejection_precision_strict": null,
+      "rejection_precision_empty": null,
+      "raw_citation_total": 0,
+      "raw_citation_invalid": 0,
+      "raw_invalid_rate": null
+    },
+    "raw_citation_total": 23,
+    "raw_citation_invalid": 0,
+    "raw_invalid_rate": 0.0,
+    "displayed_citation_total": 4,
+    "displayed_violation_total": 0,
+    "displayed_violation_rate": 0.0,
+    "pre_validation_fabricated_rate": 0.0,
+    "post_validation_violation_rate": 0.0
+  },
+  "question_results": [
+    {
+      "id": "Q40",
+      "split": "in_index",
+      "category": "parts",
+      "question": "备件更换后空载和加载试运行各要观察多久？",
+      "expected_answer": "空载运行 10 分钟，逐步加载运行 30 分钟。",
+      "gold_chunk_ids": [
+        "syn_parts_maintenance_sop#p02"
+      ],
+      "gold_chunk_groups": [],
+      "status": "succeeded",
+      "evidence_label": "sufficient",
+      "evidence_conflict": false,
+      "error_code": null,
+      "skip_reason": null,
+      "license_validation": "passed",
+      "attempt_count": 1,
+      "usage": {
+        "prompt_tokens": 2410,
+        "completion_tokens": 564
+      },
+      "wall_ms": 8889,
+      "latency_ms": 8884,
+      "stage_timings": {
+        "local_retrieval": 18,
+        "prompt_budget": 0,
+        "allowlist_gate": 0,
+        "sufficiency_judge": 0,
+        "model_call": 8860,
+        "schema_validate": 0,
+        "citation_validate": 0,
+        "unsafe_filter": 0
+      },
+      "prompt_hash": "b31dd544d6374ebbff962d80951f0521a34e61ea5b2474fe780b13589546698d",
+      "sent_chunk_ids": [
+        "syn_motor_bearing_sop#p02",
+        "syn_oil_leak_sop#p02",
+        "syn_overheat_sop#p03",
+        "syn_parts_maintenance_sop#p01",
+        "syn_vibration_noise_sop#p03"
+      ],
+      "output_chunk_ids": [
+        "syn_motor_bearing_sop#p02",
+        "syn_oil_leak_sop#p02",
+        "syn_overheat_sop#p03",
+        "syn_vibration_noise_sop#p03"
+      ],
+      "citations": [
+        {
+          "citation_id": "C1",
+          "chunk_id": "syn_motor_bearing_sop#p02",
+          "doc_id": "syn_motor_bearing_sop",
+          "page": 2,
+          "title": "空压机电机与主机轴承巡检维护 SOP（示例）",
+          "license_tag": "external_ok"
+        },
+        {
+          "citation_id": "C2",
+          "chunk_id": "syn_oil_leak_sop#p02",
+          "doc_id": "syn_oil_leak_sop",
+          "page": 2,
+          "title": "螺杆空压机润滑油泄漏与油位异常处置 SOP（示例）",
+          "license_tag": "external_ok"
+        },
+        {
+          "citation_id": "C3",
+          "chunk_id": "syn_overheat_sop#p03",
+          "doc_id": "syn_overheat_sop",
+          "page": 3,
+          "title": "螺杆空压机排气温度高排查与处置 SOP（示例）",
+          "license_tag": "external_ok"
+        },
+        {
+          "citation_id": "C5",
+          "chunk_id": "syn_vibration_noise_sop#p03",
+          "doc_id": "syn_vibration_noise_sop",
+          "page": 3,
+          "title": "螺杆空压机振动异常与异常噪声排查 SOP（示例）",
+          "license_tag": "external_ok"
+        }
+      ],
+      "causes": [
+        {
+          "text": "备件更换后需通过试运行验证维修效果，确保设备恢复正常运行状态。",
+          "citation_ids": [
+            "C1"
+          ]
+        },
+        {
+          "text": "空载运行用于初步检查机械转动顺畅性、转向及基础参数（振动、温度、噪声）。",
+          "citation_ids": [
+            "C1",
+            "C5"
+          ]
+        },
+        {
+          "text": "加载运行用于验证在正常工况下各项指标是否稳定在允许范围内。",
+          "citation_ids": [
+            "C1",
+            "C3"
+          ]
+        }
+      ],
+      "steps": [
+        {
+          "text": "手动盘车确认转动顺畅、无卡滞和碰磨。",
+          "citation_ids": [
+            "C1",
+            "C5"
+          ]
+        },
+        {
+          "text": "点动检查转向是否正确。",
+          "citation_ids": [
+            "C1",
+            "C5"
+          ]
+        },
+        {
+          "text": "进行空载运行，持续观察时间为10分钟。",
+          "citation_ids": [
+            "C1",
+            "C2",
+            "C3",
+            "C5"
+          ]
+        },
+        {
+          "text": "空载期间监测振动、温度和噪声等关键参数。",
+          "citation_ids": [
+            "C1",
+            "C3",
+            "C5"
+          ]
+        },
+        {
+          "text": "逐步加载至正常工况，连续运行30分钟。",
+          "citation_ids": [
+            "C1",
+            "C2",
+            "C3",
+            "C5"
+          ]
+        },
+        {
+          "text": "加载期间比较轴承温度、振动速度和频谱是否恢复到正常范围。",
+          "citation_ids": [
+            "C1"
+          ]
+        },
+        {
+          "text": "若振动超过4.5 mm/s、温度持续上升或有金属异响，应停机进一步检查。",
+          "citation_ids": [
+            "C1",
+            "C5"
+          ]
+        }
+      ],
+      "part_suggestions": [],
+      "part_suggestion_drops": [],
+      "displayed_violations": [],
+      "model_citation_stats": {
+        "raw_total": 23,
+        "invalid": 0
+      }
+    }
+  ]
+}

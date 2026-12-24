@@ -121,15 +121,31 @@ def is_cited_valid(record: dict[str, Any]) -> bool:
     )
 
 
+def resolve_gold_chunk_groups(retriever: Retriever, row: dict[str, Any]) -> list[list[str]]:
+    """Resolve optional equivalent-gold groups; each group needs one cited chunk."""
+    resolved: list[list[str]] = []
+    for group in row.get("gold_citation_groups") or []:
+        resolved.append(retriever.resolve_stable_citations(group))
+    return resolved
+
+
 def is_gold_hit(record: dict[str, Any]) -> bool:
-    """Primary citation metric: all required gold citations displayed, no violations,
-    with at least one non-empty cause or step."""
-    gold = set(record.get("gold_chunk_ids") or [])
+    """Primary citation metric: required gold citations displayed, no violations,
+    with at least one non-empty cause or step.
+
+    When `gold_chunk_groups` is present, each group is an any-of set and at least
+    one chunk from every group must be displayed.
+    """
     out = set(record.get("output_chunk_ids") or [])
+    groups = [set(group) for group in (record.get("gold_chunk_groups") or []) if group]
+    if groups:
+        gold_satisfied = all(bool(group & out) for group in groups)
+    else:
+        gold = set(record.get("gold_chunk_ids") or [])
+        gold_satisfied = bool(gold) and gold <= out
     return bool(
         record.get("status") == "succeeded"
-        and gold
-        and gold <= out
+        and gold_satisfied
         and (record.get("causes") or record.get("steps"))
         and not record.get("displayed_violations")
     )
@@ -159,7 +175,7 @@ def is_empty_answer(record: dict[str, Any]) -> bool:
 
 def compact_result(
     row: dict[str, Any], split: str, gold_ids: list[str], result: dict[str, Any],
-    wall_ms: int, violations: list[str],
+    wall_ms: int, violations: list[str], gold_chunk_groups: list[list[str]] | None = None,
 ) -> dict[str, Any]:
     citations = [
         {
@@ -183,6 +199,7 @@ def compact_result(
         "question": row["question"],
         "expected_answer": row.get("expected_answer"),
         "gold_chunk_ids": gold_ids,
+        "gold_chunk_groups": gold_chunk_groups or [],
         "status": result.get("status"),
         "evidence_label": result.get("evidence_label"),
         "evidence_conflict": bool(result.get("evidence_conflict")),
@@ -476,6 +493,7 @@ def main() -> None:
             if row["id"] in done_ids:
                 continue
             gold_ids = retriever.resolve_stable_citations(row.get("gold_citations") or [])
+            gold_groups = resolve_gold_chunk_groups(retriever, row)
             fault = map_fault(row["category"])
             request = build_request(row, fault)
             started = time.perf_counter()
@@ -499,7 +517,7 @@ def main() -> None:
                 }
             wall_ms = int((time.perf_counter() - started) * 1000)
             violations = displayed_violations(result, allowlist_entries)
-            record = compact_result(row, split, gold_ids, result, wall_ms, violations)
+            record = compact_result(row, split, gold_ids, result, wall_ms, violations, gold_chunk_groups=gold_groups)
             raw_file.write(json.dumps(record, ensure_ascii=False) + "\n")
             raw_file.flush()
             records.append(record)
