@@ -33,6 +33,9 @@ public interface PythonAgentClient {
         }
     }
 
-    /** Performs one bounded POST /advise. No hidden retries. */
+    /**
+     * Performs a bounded POST /advise. Only a failed TCP connect (request never delivered)
+     * is retried once; timeouts and other I/O errors are not retried.
+     */
     PythonResponse advise(String requestJson, String internalToken, long timeoutMillis);
 }
