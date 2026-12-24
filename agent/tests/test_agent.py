@@ -432,6 +432,18 @@ class ServiceTests(unittest.TestCase):
             self.assertIsNone(settings.llm_judge_fallback_model)
             self.assertTrue(settings.llm_judge_enable_thinking)
 
+    def test_settings_from_env_generation_thinking_default_and_override(self):
+        from unittest.mock import patch
+
+        with patch.dict(os.environ, {}, clear=True):
+            settings = Settings.from_env(ROOT)
+            self.assertFalse(settings.llm_generation_enable_thinking)
+            self.assertFalse(settings.llm_judge_enable_thinking)
+        with patch.dict(os.environ, {"LLM_GENERATION_ENABLE_THINKING": "true"}, clear=True):
+            settings = Settings.from_env(ROOT)
+            self.assertTrue(settings.llm_generation_enable_thinking)
+            self.assertFalse(settings.llm_judge_enable_thinking)
+
     def test_settings_from_env_separate_generation_and_judge_timeouts(self):
         from unittest.mock import patch
 
@@ -734,7 +746,7 @@ class ServiceTests(unittest.TestCase):
         kwargs = chat_cls.call_args.kwargs
         self.assertEqual(kwargs["extra_body"], {"enable_thinking": False})
 
-    def test_judge_clients_disable_thinking_without_changing_generation_client(self):
+    def test_generation_and_judge_clients_pass_independent_thinking_flags(self):
         from unittest.mock import patch
 
         settings = make_settings(
@@ -753,7 +765,21 @@ class ServiceTests(unittest.TestCase):
             service._get_model_client()
             generation_kwargs = chat_cls.call_args.kwargs
         self.assertEqual(judge_kwargs["extra_body"], {"enable_thinking": False})
-        self.assertNotIn("extra_body", generation_kwargs)
+        self.assertEqual(generation_kwargs["extra_body"], {"enable_thinking": False})
+
+        settings_generation_on = make_settings(
+            self.tmp_path,
+            self.allowlist,
+            llm_generation_enable_thinking=True,
+        )
+        service_generation_on = AgentService(
+            settings_generation_on,
+            retriever=FakeRetriever(self.local, [self.chunk]),
+        )
+        with patch("app.model_client.LangChainModelClient") as chat_cls:
+            service_generation_on._get_model_client()
+            generation_on_kwargs = chat_cls.call_args.kwargs
+        self.assertEqual(generation_on_kwargs["extra_body"], {"enable_thinking": True})
 
 
 if __name__ == "__main__":

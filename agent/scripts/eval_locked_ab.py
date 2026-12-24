@@ -89,6 +89,8 @@ def make_service(
     generation_extra_body: dict[str, Any] | None = None,
 ) -> tuple[AgentService, CallBudget]:
     budget = CallBudget(budget_limit)
+    if generation_extra_body is None:
+        generation_extra_body = {"enable_thinking": settings.llm_generation_enable_thinking}
     gen_client = BudgetedModelClient(
         LangChainModelClient(api_base, api_key, STRONG_MODEL, extra_body=generation_extra_body), "generation", budget
     )
@@ -281,6 +283,7 @@ def summarize(records: list[dict[str, Any]], rows_by_id: dict[str, dict[str, Any
         "generation_model": settings.llm_model,
         "judge_model": settings.llm_judge_model,
         "judge_fallback_model": settings.llm_judge_fallback_model,
+        "generation_enable_thinking": settings.llm_generation_enable_thinking,
         "judge_enable_thinking": settings.llm_judge_enable_thinking,
         "metrics": metrics,
         "per_question": rows,
@@ -325,6 +328,8 @@ def main() -> None:
     api_key = resolve_api_key(base)
     api_base = (base.llm_api_base or DEFAULT_API_BASE).strip()
     settings = build_settings(args.arm, base)
+    if generation_extra_body is None:
+        generation_extra_body = {"enable_thinking": settings.llm_generation_enable_thinking}
 
     retriever = Retriever(settings.db_path)
     if args.dry_run:
@@ -354,6 +359,7 @@ def main() -> None:
         "generation_model": settings.llm_model,
         "judge_model": settings.llm_judge_model,
         "judge_fallback_model": settings.llm_judge_fallback_model,
+        "generation_enable_thinking": settings.llm_generation_enable_thinking,
         "judge_enable_thinking": settings.llm_judge_enable_thinking,
         "generation_extra_body": generation_extra_body,
         "budget_limit": args.budget,

@@ -58,6 +58,7 @@ class Settings:
     llm_timeout_seconds: float = 30.0
     llm_generation_timeout_seconds: float | None = None
     llm_judge_timeout_seconds: float | None = None
+    llm_generation_enable_thinking: bool = False
     llm_judge_enable_thinking: bool = False
     llm_max_concurrency: int = 2
     max_input_tokens: int = 6000
@@ -125,6 +126,7 @@ class Settings:
             llm_timeout_seconds=_float_env("LLM_TIMEOUT_SECONDS", 30.0),
             llm_generation_timeout_seconds=_optional_float_env("LLM_GENERATION_TIMEOUT_SECONDS"),
             llm_judge_timeout_seconds=_optional_float_env("LLM_JUDGE_TIMEOUT_SECONDS"),
+            llm_generation_enable_thinking=_bool_env("LLM_GENERATION_ENABLE_THINKING", False),
             llm_judge_enable_thinking=_bool_env("LLM_JUDGE_ENABLE_THINKING", False),
             llm_max_concurrency=max(1, _int_env("LLM_MAX_CONCURRENCY", 2)),
             max_input_tokens=_int_env("MAX_INPUT_TOKENS", 6000),

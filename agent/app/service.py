@@ -211,6 +211,7 @@ class AgentService:
                     self.settings.llm_api_base or "",
                     self.settings.llm_api_key or "",
                     self.settings.llm_model or "",
+                    extra_body={"enable_thinking": self.settings.llm_generation_enable_thinking},
                 )
             return self._cached_model_client
 
