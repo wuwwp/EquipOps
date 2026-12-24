@@ -1,6 +1,6 @@
 # EquipOps AI P0 生成质量修订记录（2026-12-23）
 
-> 状态：未通过门禁（暂停扩量）；2026-12-24 已修复 Java/Python 危险词否定判断不一致并补测试；基线为 [真实模型生成与引用评测报告](ai-generation-eval-2026-12-23.md)（70 题：索引内金标引用命中 47/50、TSR 40/50、引用精确率 28.0%，留出不可答严格 `no_evidence` 拒答 0/10）。
+> 状态：未通过门禁（暂停扩量）；2026-12-24 已修复 Java/Python 危险词否定判断不一致并补测试，候选 Prompt A 批 10 题实测失败（5 题 `MODEL_UNPARSEABLE`）并已回退基线；基线为 [真实模型生成与引用评测报告](ai-generation-eval-2026-12-23.md)（70 题：索引内金标引用命中 47/50、TSR 40/50、引用精确率 28.0%，留出不可答严格 `no_evidence` 拒答 0/10）。
 
 ## 1. 基线问题
 
@@ -94,3 +94,10 @@
 ### 6.3 当前状态
 
 - 已完成复核与双端否定判断修复及测试；尚未改动 Prompt、检索或增加模型调用，未重建 VM `agent` 镜像；下一步重建镜像复验或先决定是否实施事实表门禁与候选 Prompt 实测。
+
+### 6.4 候选 Prompt A 批实测（2026-12-24）
+
+- 使用外部复核给出的候选 System Prompt 替换基线，仅测 A 批 10 题（H03/H04/H06/H09/H10/H13/H17/H19/Q37/Q48），实际模型调用 10 次、无重试，未超过 10 次上限。
+- 结果：**5/10 succeeded、5/10 degraded `MODEL_UNPARSEABLE`**（`skip_reason=INVALID_ITEM`，Q37/Q48/H06/H10/H13）；不可答 5 题严格拒答 **0/5**、误答 **3/5**（H03/H04/H09）、校验失败 **2/5**；对照 H13 degraded，H17/H19 succeeded 但均无 `causes`，Q37/Q48 均 degraded。
+- 按 GPT 报告 A 批止损规则（至少 4/5 严格拒答、误答 ≤1、降级 0、H13/H17/Q37/Q48 正确）立即停止，未跑 B/C 批，未再调用模型。
+- 处理：已恢复基线 Prompt，候选 Prompt 不提交；失败原始结果与报告保留在 `agent/data/generation_eval_candidate_prompt_a_results.jsonl`、`generation_eval_candidate_prompt_a_report.json`。后续如再试，需先修正候选 Prompt 的 JSON 结构指令并做离线解析验证，不能直接上线。
