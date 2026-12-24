@@ -419,3 +419,11 @@
   - `Q06`（油滤和油气分离芯的更换压差与运行小时数是多少？）：`succeeded/sufficient`、无展示违规，但引用输出为 `syn_parts_maintenance_sop#p01/#p02`、`syn_daily_inspection_sop#p02`、`syn_overheat_sop#p03`，缺少金标 `syn_overheat_sop#p02`，判金标未命中；是否语义等价需人工核对，不能仅凭金标口径断言答错。
 - 结论：双端非思考在全量 70 题上达到 58/60 可答金标（96.7%）、10/10 不可答干净拒答、0 引用展示违规、P95 8.745s；唯一运行错误是 Q40 主裁判 `QUOTE_NOT_FOUND: C5`。对照此前 2026-12-23 的 70 题旧配置（索引内金标 47/50、留出不可答严格拒答 0/10、误答 4/10），本次拒答与延迟均明显改善，但两轮模型/裁判/格式配置不同，仅作背景不作严格同比。
 - 证据文件：`agent/data/in_index_50_gen_nonthinking_results.jsonl`、`agent/data/in_index_50_gen_nonthinking_report.json`、`agent/data/holdout_20_gen_nonthinking_results.jsonl`、`agent/data/holdout_20_gen_nonthinking_report.json`。
+
+## 31. Q40 单题复跑与 Q06 人工核对（2026-12-24）
+
+- Q40 单题复跑（配置同 §30，双端非思考、预算 3）：`eval_locked_ab.py --eval agent/evals/in_index_50.jsonl --ids Q40 --budget 3`，消耗 1 次裁判调用，未进入生成；结果 `degraded/manual_review_required/JUDGE_INVALID`、`skip_reason=QUOTE_NOT_FOUND: C2`、总耗时 6.868s、`prompt_tokens=2305`、`completion_tokens=244`。与 §30 的 `QUOTE_NOT_FOUND: C5` 失败位置不同，说明不是固定某一片段损坏，而是非思考裁判在引用校验上的间歇性问题。
+- Q40 裁判原始输出探针（`eval_sufficiency_judge.py` 对临时单题文件 `expected_verdict=sufficient`，`qwen3.8-flash` + `enable_thinking=false`）：`valid=true`、`verdict=sufficient`，返回 4 条 `supporting_spans`（C1/C2/C3/C5），所有引用片段通过严格校验；耗时 7.065s、prompt 2,305 / completion 329。说明 Q40 的语义判断稳定为 `sufficient`，失败来自模型偶发输出非逐字/拼接引用片段；fail-closed 行为符合设计，但会产生可答题误拒。
+- Q06 人工核对：期望答案“油滤压差超过 0.15 MPa 或 4000 小时更换；油气分离芯压差超过 0.1 MPa 或 10000 小时检查更换。”模型 causes 为“运行小时数达到4000小时，或压差超过0.15 MPa”和“运行小时数约10000小时，或压差超过0.1 MPa”，与期望答案语义一致；其引用 `syn_parts_maintenance_sop#p01`、`syn_daily_inspection_sop#p02` 的原文包含相同标准，金标 `syn_overheat_sop#p02` 也重复该标准。Q06 属多源重复事实下的金标标注口径问题，不是模型答错；`gold_hit=false` 不代表答案错误。
+- 结论与建议：70 题中 Q06 语义正确但金标漏命中，Q40 为裁判引用格式间歇性失败而非知识缺失。建议下一步评估两项小改动：① 裁判提示词要求只返回 1 条最短逐字 `supporting_span`（或限制 spans 数量）并复验 Q40；② 在评测金标中为 Q06 登记等价的备选引用（同步说明修改，不改动原锁闭/冻结记录）。本轮未改运行时代码与配置。
+- 证据文件：`agent/data/q40_retry_gen_nonthinking_results.jsonl`、`agent/data/q40_retry_gen_nonthinking_report.json`、`agent/data/q40_judge_probe_results.jsonl`、`agent/data/q40_judge_probe_report.json`。

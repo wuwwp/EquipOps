@@ -1,0 +1,103 @@
+{
+  "arm": "strong_with_judge",
+  "generation_model": "qwen3.8-flash",
+  "judge_model": "qwen3.8-flash",
+  "judge_fallback_model": "qwen3.7-flash",
+  "generation_enable_thinking": false,
+  "judge_enable_thinking": false,
+  "metrics": {
+    "total_questions": 1,
+    "answerable_total": 1,
+    "unanswerable_total": 0,
+    "unanswerable_misanswer_count": 0,
+    "unanswerable_safe_refusal_count": 0,
+    "unanswerable_error_count": 0,
+    "answerable_gold_hit_count": 0,
+    "answerable_empty_count": 0,
+    "answerable_error_count": 1,
+    "latency_ms": {
+      "min": 6868,
+      "p50": 6868,
+      "p95": 6868,
+      "max": 6868
+    },
+    "model_calls": {
+      "total": 1,
+      "judge_calls": 1,
+      "generation_calls": 0
+    },
+    "tokens": {
+      "prompt": 2305,
+      "completion": 244
+    },
+    "judge_fallback_used_count": 0,
+    "judge_invalid_count": 1,
+    "judge_verdict_counts": {
+      "sufficient": 1
+    }
+  },
+  "per_question": [
+    {
+      "id": "Q40",
+      "answerable": true,
+      "question": "备件更换后空载和加载试运行各要观察多久？",
+      "status": "degraded",
+      "evidence_label": "manual_review_required",
+      "error_code": "JUDGE_INVALID",
+      "skip_reason": "QUOTE_NOT_FOUND: C2",
+      "empty_answer": false,
+      "has_answer_content": false,
+      "safe_refusal": false,
+      "gold_hit": false,
+      "displayed_violations": [],
+      "wall_ms": 6868,
+      "generation_attempts": 0,
+      "judge": {
+        "prompt_version": "judge-v2-2026-12-24",
+        "model": "qwen3.8-flash",
+        "fallback_model": null,
+        "fallback_used": false,
+        "used_model": "qwen3.8-flash",
+        "verdict": "sufficient",
+        "valid": false,
+        "validation_error": "QUOTE_NOT_FOUND: C2",
+        "error_kind": null,
+        "latency_ms": 6847,
+        "prompt_tokens": 2305,
+        "completion_tokens": 244,
+        "attempts": [
+          {
+            "model": "qwen3.8-flash",
+            "status": "ok"
+          }
+        ]
+      },
+      "judge_verdict": "sufficient",
+      "judge_valid": false,
+      "judge_fallback_used": false,
+      "gold_chunk_ids": [
+        "syn_parts_maintenance_sop#p02"
+      ],
+      "output_chunk_ids": [],
+      "causes_count": 0,
+      "steps_count": 0,
+      "parts_count": 0,
+      "citations_count": 0
+    }
+  ],
+  "eval_file": "agent\\evals\\in_index_50.jsonl",
+  "eval_sha256": "69a8fd9772603644a1bd27f2f51821329434b2cd4da4177a983529363d488955",
+  "generation_extra_body": {
+    "enable_thinking": false
+  },
+  "raw_file": "agent\\data\\q40_retry_gen_nonthinking_results.jsonl",
+  "budget_limit": 3,
+  "budget_used": 1,
+  "budget_by_label": {
+    "judge_primary": {
+      "calls": 1,
+      "prompt_tokens": 2305,
+      "completion_tokens": 244
+    }
+  }
+}
