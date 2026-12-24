@@ -1,6 +1,6 @@
 # EquipOps AI P0 生成质量修订记录（2026-12-23）
 
-> 状态：未通过门禁（暂停扩量）；2026-12-24 已修复 Java/Python 危险词否定判断不一致并补测试，候选 Prompt A 批 10 题实测失败（5 题 `MODEL_UNPARSEABLE`）并已回退基线；基线为 [真实模型生成与引用评测报告](ai-generation-eval-2026-12-23.md)（70 题：索引内金标引用命中 47/50、TSR 40/50、引用精确率 28.0%，留出不可答严格 `no_evidence` 拒答 0/10）。
+> 状态：语义门禁未通过（暂停扩量）。2026-12-24 已修复 Java/Python 危险词否定判断不一致并补测试；候选 Prompt A 批 10 题实测失败（5/10 `MODEL_UNPARSEABLE`）并已回退基线；启用 JSON Object + Pydantic + 最多 1 次格式修复后，A 批 10 题 10/10 succeeded、0 `INVALID_ITEM`，但语义拒答仍未通过（留出不可答严格拒答 0/5、误答 5/5），已停止扩量。基线报告见 [ai-generation-eval-2026-12-23.md](ai-generation-eval-2026-12-23.md)（70 题：索引内金标引用命中 47/50、TSR 40/50、引用精确率 28.0%，留出不可答严格 `no_evidence` 拒答 0/10）；集中台账见 [ai-p0-issues-register.md](ai-p0-issues-register.md)。
 
 ## 1. 基线问题
 
@@ -51,7 +51,7 @@
 
 ## 5. 当前生效 Prompt 与状态（2026-12-24）
 
-- **状态**：工作区保持基线 System Prompt；仅保留后校验空壳归一化与 `eval_generation.py --ids` 子集评测；VM `agent` 镜像尚未重建包含危险词同分句否定修复和后校验改动的版本。
+- **状态**：工作区 Prompt 保持基线；代码保留后校验空壳归一化、`eval_generation.py --ids` 子集评测以及 JSON Object + Pydantic 严格结构校验与最多 1 次格式修复重问。VM `agent` 镜像尚未重建包含危险词同分句否定修复、后校验改动和结构化输出改动的版本。
 - **组装顺序**：`SYSTEM_PROMPT + "\n" + PLAYBOOKS[fault_type_code]`，再拼 User Prompt：`【业务上下文】\n{已脱敏 JSON}\n\n【可引用资料】\n[C1] 《标题》 第页 | 章节\n父块正文\n\n请严格按系统提示的 JSON 结构输出。`
 - **模型参数**：`qwen-flash`、`temperature=0`、`LLM_TIMEOUT_SECONDS=30`、`LLM_MAX_CONCURRENCY=2`；`PLAYBOOKS` 见 [service.py](../agent/app/service.py)。
 - **System Prompt（与 `agent/app/service.py` 一致）**：
@@ -93,7 +93,7 @@
 
 ### 6.3 当前状态
 
-- 已完成复核与双端否定判断修复及测试；尚未改动 Prompt、检索或增加模型调用，未重建 VM `agent` 镜像；下一步重建镜像复验或先决定是否实施事实表门禁与候选 Prompt 实测。
+- 截至 2026-12-24 晚：已完成复核与双端否定判断修复及测试；候选 Prompt A 批失败已回退基线；JSON Object + Pydantic + 一次格式修复已实现并通过 23 项 Python 单测，A 批 10/10 格式成功但语义门禁仍失败，已停止扩量。未改检索，未采用 23 父块事实证明表门禁，VM `agent` 镜像仍未重建复验；下一步先确定语义拒答方案（检索阈值、生成前充分性裁判、生成后 groundedness 核验等）并设计小样本验证。
 
 ### 6.4 候选 Prompt A 批实测（2026-12-24）
 
