@@ -302,3 +302,22 @@
 - 验证：`python -m unittest discover -s agent/tests -v` **37 tests OK**（新增 3 项：降级轻微改写 quote 被修复并进入生成、降级把 `100°C` 改成 `110°C` 仍 fail-closed、主裁判轻微改写仍保持严格校验）；后端全量 `mvnw test` **427 tests / 0 failures / 0 errors / 84 skipped**（本机无 Docker，MySQL 用例跳过），其中 `AgentOutputValidatorTest` 通过。未发起真实模型调用；待部署 VM 并另行确认是否做真实复验。
 - VM 部署：修改文件已同步至 `/home/wwp/equipops-ai`；`agent` 镜像通过 `rag-index` 构建服务重建（`agent` 复用 `equipops-agent:local`）、`backend` 重新构建；`agent`/`backend`/`frontend`/`mysql`/`mosquitto` 均 healthy，`agent /health` 正常；容器内 `validate_judgment` 签名为四参数且实测轻微改写被修复原文、`110°C` 改写被拒绝。未发起真实模型调用；是否做真实复验待确认。
 - 真实复验（2026-12-24，run #7）：工单 1 同查询 1 次 `POST /api/work-orders/1/advice`，HTTP 200、67.543s、`agent_run_id=7`、`status=succeeded`、`evidence_label=sufficient`、`display_reason=OK`；输出 `causes=5`、`steps=10`、`part_suggestions=1`、`citations=4`、`local_excerpts=5`。`stage_timings`：`sufficiency_judge=59,701ms`、`model_call=7,489ms`。审计 `sufficiency_judge`：主 `qwen3.8-flash` 再次 30s 超时 → 降级 `qwen3.7-flash` 返回 `verdict=sufficient`、`valid=true`、`quote_repaired=false`、`validation_error=null`，`fallback_used=true`；说明本次降级 quote 本身逐字合法，未触发修复分支，最终成功进入生成且 `quote_repaired` 字段已通过 Java 白名单持久化。残留风险：主裁判连续两次（run #6/#7）30s 超时，降级裁判本身耗时约 29.7s，单裁判阶段接近 60s；若生成端再遇长输出或重试，90s 总预算余量不足。
+
+## 23. 裁判关闭 thinking 修复超时与高延迟（2026-12-24）
+
+- 背景：§22 run #7 主裁判 `qwen3.8-flash` 连续 30s 超时、降级 `qwen3.7-flash` 后裁判阶段仍 59.7s，且降级 completion 3,163 tokens，明显高于一个小 JSON 判决所需。怀疑裁判默认进入 thinking/reasoning。
+- 非思考探针（5 个父块、约 2,400 prompt tokens、`enable_thinking=false`）：
+  - `qwen3.8-flash`：2.734s、completion 210 tokens、JSON 合法、`verdict=sufficient`、严格引用校验通过（2 个 span）。
+  - `qwen3.7-flash`：2.042s、completion 188 tokens、JSON 合法、`verdict=sufficient`，但严格校验 `QUOTE_NOT_FOUND: C1`（运行时降级路径有 §22 的确定性引用修复；本次探针按主裁判严格口径未启用修复）。
+  - 说明：首轮探针脚本误按旧三元组解包，未取得 verdict 后修正并重跑；探针合计 4 次小调用，其中后 2 次有效。
+- 20 题校准集（`calibration_20_v2.jsonl`）非思考复验：`--model qwen3.8-flash --extra-body-json '{"enable_thinking": false}'`
+  - 不可答拦截 **10/10**，可答通过 **10/10**，`JUDGE_INVALID=0/20`，sufficient 片段校验 **12/12=100%**（10 题 sufficient 均有合法 span；verdict 分布 sufficient 10、partial 1、insufficient 9、conflict 0）。
+  - P50 **1,320.95ms** / P95 **3,334.54ms**，prompt/completion tokens **43,590 / 2,122**；对比此前 thinking 模式下 `qwen3.8-flash` 的 P50 5.65s / P95 9.99s、completion 10,666 tokens，延迟和生成 token 显著下降且门槛通过（`agent/data/sufficiency_judge_phase0_v2_nonthinking_report.json`）。
+- 代码改动：
+  - `agent/app/model_client.py`：`LangChainModelClient` 支持可选 `extra_body`，仅配置后传入 `ChatOpenAI`；默认不改变原调用。
+  - `agent/app/config.py`：新增 `llm_judge_enable_thinking`（env `LLM_JUDGE_ENABLE_THINKING`，默认 `False`）。
+  - `agent/app/service.py`：仅 `_resolve_judge_client` 为裁判客户端传 `extra_body={"enable_thinking": self.settings.llm_judge_enable_thinking}`；生成客户端不传，保持原行为。
+  - `compose.yaml`、`.env.example`：传递并说明 `LLM_JUDGE_ENABLE_THINKING`（默认 false）；`agent/scripts/eval_sufficiency_judge.py` 新增 `--model` 与 `--extra-body-json` 以便复现。
+- 测试：Python `unittest discover -s agent/tests -v` **39 tests OK**（新增 extra_body 透传、默认判官关闭 thinking/生成不变、env 开关 3 项断言）；未改 Java，无需重跑后端。
+- VM 部署与真实复验（run #8）：重建 `agent` 镜像并重启后容器 healthy，容器内 `llm_judge_enable_thinking=False`、`judge_timeout=30.0`、`generation_timeout=45.0`；工单 1 同查询 1 次 advice：HTTP 200、**12.166s**、`agent_run_id=8`、`status=succeeded`、`evidence_label=sufficient`、`display_reason=OK`；causes 5/steps 10/parts 2/citations 4/local_excerpts 5；`sufficiency_judge=3,917ms`、`model_call=8,128ms`，主 `qwen3.8-flash` 直接 `status=ok`、`fallback_used=false`、`valid=true`、`quote_repaired=false`、completion 211 tokens。对比 run #7：总耗时 67.543s→12.166s，裁判阶段 59,701ms→3,917ms，不再触发降级。
+- 边界：只验证了 `calibration_20_v2`（开发校准集）与工单 1 同查询 1 次；未重跑锁闭集/VM 注入场景，也未重新跑 70 题全量；`enable_thinking` 是当前 Qwen MaaS 兼容参数，换供应商或模型若不支持需调整配置或移除 `extra_body`。

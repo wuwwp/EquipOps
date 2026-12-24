@@ -425,10 +425,12 @@ class ServiceTests(unittest.TestCase):
             settings = Settings.from_env(ROOT)
             self.assertEqual(settings.llm_judge_model, "qwen3.8-flash")
             self.assertEqual(settings.llm_judge_fallback_model, "qwen3.7-flash")
-        with patch.dict(os.environ, {"LLM_JUDGE_MODEL": " ", "LLM_JUDGE_FALLBACK_MODEL": ""}, clear=True):
+            self.assertFalse(settings.llm_judge_enable_thinking)
+        with patch.dict(os.environ, {"LLM_JUDGE_MODEL": " ", "LLM_JUDGE_FALLBACK_MODEL": "", "LLM_JUDGE_ENABLE_THINKING": "true"}, clear=True):
             settings = Settings.from_env(ROOT)
             self.assertIsNone(settings.llm_judge_model)
             self.assertIsNone(settings.llm_judge_fallback_model)
+            self.assertTrue(settings.llm_judge_enable_thinking)
 
     def test_settings_from_env_separate_generation_and_judge_timeouts(self):
         from unittest.mock import patch
@@ -709,7 +711,49 @@ class ServiceTests(unittest.TestCase):
         kwargs = chat_cls.call_args.kwargs
         self.assertEqual(kwargs["model_kwargs"], {"response_format": {"type": "json_object"}})
         self.assertEqual(kwargs["temperature"], 0)
+        self.assertNotIn("extra_body", kwargs)
         self.assertEqual(response.content, '{"evidence_label":"no_evidence"}')
+
+    def test_model_client_passes_extra_body_when_configured(self):
+        from unittest.mock import patch
+        from app.model_client import LangChainModelClient
+
+        class DummyResponse:
+            content = '{"verdict":"sufficient"}'
+            usage_metadata = {"input_tokens": 3, "output_tokens": 2}
+
+        with patch("langchain_openai.ChatOpenAI") as chat_cls:
+            chat_cls.return_value.invoke.return_value = DummyResponse()
+            client = LangChainModelClient(
+                "http://example.invalid/v1",
+                "test-key",
+                "qwen3.8-flash",
+                extra_body={"enable_thinking": False},
+            )
+            client.invoke("system", "user", timeout_seconds=5)
+        kwargs = chat_cls.call_args.kwargs
+        self.assertEqual(kwargs["extra_body"], {"enable_thinking": False})
+
+    def test_judge_clients_disable_thinking_without_changing_generation_client(self):
+        from unittest.mock import patch
+
+        settings = make_settings(
+            self.tmp_path,
+            self.allowlist,
+            llm_judge_model="qwen3.8-flash",
+            llm_judge_fallback_model="qwen3.7-flash",
+        )
+        service = AgentService(
+            settings,
+            retriever=FakeRetriever(self.local, [self.chunk]),
+        )
+        with patch("app.model_client.LangChainModelClient") as chat_cls:
+            service._resolve_judge_client(None, "qwen3.8-flash")
+            judge_kwargs = chat_cls.call_args.kwargs
+            service._get_model_client()
+            generation_kwargs = chat_cls.call_args.kwargs
+        self.assertEqual(judge_kwargs["extra_body"], {"enable_thinking": False})
+        self.assertNotIn("extra_body", generation_kwargs)
 
 
 if __name__ == "__main__":

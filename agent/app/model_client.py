@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import Protocol
+from typing import Any, Protocol
 
 
 @dataclass(frozen=True)
@@ -38,10 +38,18 @@ class LangChainModelClient:
     visible in attempt_count and bounded by the Java-supplied budget_ms.
     """
 
-    def __init__(self, api_base: str, api_key: str, model: str):
+    def __init__(
+        self,
+        api_base: str,
+        api_key: str,
+        model: str,
+        *,
+        extra_body: dict[str, Any] | None = None,
+    ):
         self.api_base = api_base
         self.api_key = api_key
         self.model = model
+        self.extra_body = extra_body
 
     def invoke(self, system_prompt: str, user_prompt: str, *, timeout_seconds: float) -> ModelResponse:
         try:
@@ -51,17 +59,20 @@ class LangChainModelClient:
             raise ModelCallError("other", f"langchain unavailable: {exc}") from exc
 
         try:
-            llm = ChatOpenAI(
-                model=self.model,
-                base_url=self.api_base,
-                api_key=self.api_key,
-                temperature=0,
-                timeout=timeout_seconds,
-                max_retries=0,
+            llm_kwargs = {
+                "model": self.model,
+                "base_url": self.api_base,
+                "api_key": self.api_key,
+                "temperature": 0,
+                "timeout": timeout_seconds,
+                "max_retries": 0,
                 # qwen-flash supports JSON Object mode, not strict json_schema.
                 # Pydantic validation + one repair reask remains the schema guard.
-                model_kwargs={"response_format": {"type": "json_object"}},
-            )
+                "model_kwargs": {"response_format": {"type": "json_object"}},
+            }
+            if self.extra_body is not None:
+                llm_kwargs["extra_body"] = self.extra_body
+            llm = ChatOpenAI(**llm_kwargs)
             response = llm.invoke(
                 [SystemMessage(content=system_prompt), HumanMessage(content=user_prompt)]
             )

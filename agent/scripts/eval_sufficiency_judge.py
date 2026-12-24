@@ -64,6 +64,8 @@ def main() -> None:
     parser.add_argument("--raw", default=str(ROOT / "data" / "sufficiency_judge_phase0_v2_results.jsonl"))
     parser.add_argument("--out", default=str(ROOT / "data" / "sufficiency_judge_phase0_v2_report.json"))
     parser.add_argument("--ids", default="", help="comma-separated calibration IDs (default: all)")
+    parser.add_argument("--model", default=os.getenv("LLM_MODEL") or "qwen-flash")
+    parser.add_argument("--extra-body-json", default="", help="optional JSON object passed as extra_body, e.g. enable_thinking=false")
     parser.add_argument("--dry-run", action="store_true", help="build and validate prompts without model calls")
     args = parser.parse_args()
 
@@ -84,12 +86,25 @@ def main() -> None:
 
     api_key = os.getenv("LLM_API_KEY") or os.getenv("Qwen") or ""
     api_base = os.getenv("LLM_API_BASE") or DEFAULT_API_BASE
-    model_name = os.getenv("LLM_MODEL") or "qwen-flash"
+    model_name = args.model
+    extra_body = None
+    if args.extra_body_json:
+        try:
+            extra_body = json.loads(args.extra_body_json)
+        except json.JSONDecodeError as exc:
+            raise SystemExit(f"invalid --extra-body-json: {exc}") from exc
+        if not isinstance(extra_body, dict):
+            raise SystemExit("--extra-body-json must be a JSON object")
     client = None
     if not args.dry_run:
         if not api_key:
             raise SystemExit("missing LLM_API_KEY/Qwen")
-        client = LangChainModelClient(api_base=api_base, api_key=api_key, model=model_name)
+        client = LangChainModelClient(
+            api_base=api_base,
+            api_key=api_key,
+            model=model_name,
+            extra_body=extra_body,
+        )
 
     results: list[dict[str, Any]] = []
     for row in rows:
@@ -261,6 +276,7 @@ def main() -> None:
         eval_file = str(eval_path.resolve())
     report = {
         "model": model_name,
+        "extra_body": extra_body,
         "api_base": api_base,
         "judge_prompt_version": JUDGE_PROMPT_VERSION,
         "eval_file": eval_file,

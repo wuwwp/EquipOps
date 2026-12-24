@@ -228,6 +228,7 @@ class AgentService:
                     self.settings.llm_api_base or "",
                     self.settings.llm_api_key or "",
                     model_name,
+                    extra_body={"enable_thinking": self.settings.llm_judge_enable_thinking},
                 )
                 self._cached_judge_clients[model_name] = cached
             return cached
