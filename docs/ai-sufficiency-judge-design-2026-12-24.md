@@ -333,3 +333,14 @@
   - 总耗时 P50 **6.435s** / P95 **62.142s**（基线 P50 18.383s / P95 67.527s）；P95 仍由 `LOCK-A02` 生成端超时主导，不是裁判耗时。
 - 结论：非思考裁判在锁闭集上语义结果与基线一致（5/5 不可答拦截、0 `JUDGE_INVALID`），同时消除了裁判层超时和降级，并显著降低裁判耗时/token；`LOCK-A02` 的生成超时仍是独立问题（本次本地复验未注入 VM 的 45s 生成超时配置）。
 - 证据文件：`agent/data/locked_ab_strong_with_judge_nonthinking_results.jsonl`、`agent/data/locked_ab_strong_with_judge_nonthinking_report.json`。
+
+## 25. LOCK-A02 45 秒生成超时单独复验（2026-12-24）
+
+- 目的：验证 `LOCK-A02` 在 VM 已配置的 `LLM_GENERATION_TIMEOUT_SECONDS=45` 下是否仍会生成超时。
+- 命令：`LLM_GENERATION_TIMEOUT_SECONDS=45 python agent/scripts/eval_locked_ab.py --arm strong_with_judge --eval agent/evals/locked_10.jsonl --ids LOCK-A02 --budget 5 --raw agent/data/locked_a02_timeout45_results.jsonl --out agent/data/locked_a02_timeout45_report.json`；非思考裁判、主/降级裁判 `qwen3.8-flash`/`qwen3.7-flash`、生成 `qwen3.8-flash`。
+- 结果（1 题，3 次模型调用：裁判 1 + 生成 2，预算 5）：
+  - `status=succeeded`、`evidence_label=sufficient`、`gold_hit=true`、`displayed_violations=[]`；causes 5、steps 10、citations 4。
+  - 总耗时 **74.099s**：`sufficiency_judge=5.056s`、`model_call=69.018s`；生成 2 次尝试，最终成功；裁判主 `qwen3.8-flash` 直接有效，`JUDGE_INVALID=0`、`fallback_used=0`。
+  - token：prompt 3,918（生成 2,039 + 裁判 1,879），completion 2,453（生成 2,345 + 裁判 108）。
+- 结论：把生成超时从 30s 放宽到 45s 后 `LOCK-A02` 可成功并命中金标，说明此前失分确属生成端预算不足；但端到端 74.1s 仍过慢，且依赖第二次生成尝试，45s 只是兜底而非性能治理完成。锁闭集可答金标在 45s 配置下达到 5/5（其余 9 题未以 45s 重跑但此前均已成功）。
+- 证据文件：`agent/data/locked_a02_timeout45_results.jsonl`、`agent/data/locked_a02_timeout45_report.json`。
