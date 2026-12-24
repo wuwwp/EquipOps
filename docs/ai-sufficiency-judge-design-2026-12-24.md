@@ -454,3 +454,10 @@
   - 延迟 P50 **5.675s** / P95 **8.431s** / max 10.111s；50 题均为 1 次生成，无重试。
 - 结论：裁判 v3 单片段约束在索引内 50 题上未引入误拒或格式失败；Q06 与 Q40 等价金标补齐后 `in_index_50` 金标命中 **50/50**，对比 §30 的 48/50（Q40 `JUDGE_INVALID`、Q06 金标口径未命中）已闭环。尚未重跑留出 20 题（仍沿用 §30 的 10/10 金标 + 10/10 拒答结果），也未部署 VM。
 - 证据文件：`agent/data/in_index_50_v3_judge_results.jsonl`、`agent/data/in_index_50_v3_judge_report.json`。
+
+## 34. 裁判 v3 与 Q40 等价金标部署 VM 复验（2026-12-24）
+
+- 部署：将 `agent/app/sufficiency.py`、评测脚本/数据与文档同步到 VM `/home/wwp/equipops-ai`；执行 `docker compose -p equipops-ai build rag-index` 重建 `equipops-agent:local`，再 `docker compose -p equipops-ai up -d --no-build agent`；`rag-index` 退出码 0，`agent` healthy，其余常驻容器均 healthy。
+- 容器内验证：`JUDGE_PROMPT_VERSION=judge-v3-2026-12-24`；`generation_enable_thinking=false`、`judge_enable_thinking=false`；`generation_timeout_seconds=45.0`、`judge_timeout_seconds=30.0`；`llm_model=qwen-flash`、`judge_model=qwen3.8-flash`；`/health` 返回 `status=ok`、`model_configured=true`、`sufficiency_judge_configured=true`、`index_ready=true`、`index_version=31d9cbd31e18780c32348dbac0852df52a107a938b1c44bbc795a93af70be043`、`allowlist_ready=true`。
+- 真实 HTTP 复验（run #10，`POST /api/work-orders/1/advice`）：HTTP 200、**12.077s**、`status=succeeded`、`evidence_label=sufficient`、`display_reason=OK`、`attempt_count=1`、无降级；causes 5 / steps 8 / part_suggestions 2 / citations 4 / local_excerpts 5；`sufficiency_judge` 审计：`prompt_version=judge-v3-2026-12-24`、`model=qwen3.8-flash`、`valid=true`、`verdict=sufficient`、`fallback_used=false`、`quote_repaired=false`、`latency_ms=4124`、`prompt_tokens=2413`、`completion_tokens=256`；`stage_timings.sufficiency_judge=4,124ms`、`model_call=7,856ms`、`error_code=null`、`skip_reason=null`。
+- 结论：裁判 v3 与 Q40 等价金标已部署到 VM 并通过真实 HTTP 链路验证；运行态继续使用生成 `qwen-flash`、裁判 `qwen3.8-flash`；留出 20 题未按 v3 重跑，仍沿用 §30 结果。
