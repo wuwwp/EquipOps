@@ -384,3 +384,19 @@
   - 10 道可答题输出合计 causes 20 / steps 45 / part_suggestions 0 / citations 22。
 - 结论：结合 §27 锁闭集 10 题（5/5 金标 + 5/5 拒答），双端非思考两套评测合计可答金标 15/15、不可答拒答 15/15、`JUDGE_INVALID=0`、降级 0，P95 均低于 11s；支持把 runtime 生成默认改为 `enable_thinking=false`，但需保留开关并在 VM 上用真实 HTTP 请求复验。本次仍未修改 runtime 或部署 VM。
 - 证据文件：`agent/data/calibration_20_v2_gen_nonthinking_results.jsonl`、`agent/data/calibration_20_v2_gen_nonthinking_report.json`。
+
+## 29. 生成端 thinking 运行时开关与 VM 部署复验（2026-12-24）
+
+- 代码改动（提交 `4adfe98`）：
+  - `agent/app/config.py`：新增 `llm_generation_enable_thinking: bool = False`，读取环境变量 `LLM_GENERATION_ENABLE_THINKING`（默认 false）；与裁判的 `LLM_JUDGE_ENABLE_THINKING` 独立。
+  - `agent/app/service.py`：`_get_model_client()` 构造生成客户端时传 `extra_body={"enable_thinking": self.settings.llm_generation_enable_thinking}`。
+  - `agent/scripts/eval_locked_ab.py`：评测生成客户端未显式指定 `--gen-extra-body-json` 时跟随 `settings.llm_generation_enable_thinking`，报告增加 `generation_enable_thinking`。
+  - `compose.yaml` / `.env.example`：增加 `LLM_GENERATION_ENABLE_THINKING`（Compose 默认 `${LLM_GENERATION_ENABLE_THINKING:-false}`），并更新说明为生成与裁判默认均关闭 thinking。
+  - 测试更新：`agent/tests/test_agent.py` 覆盖环境变量默认 false / true 覆盖，以及生成与裁判各自独立传入 `extra_body`；本地 `python -m unittest discover -s agent/tests -v` 共 **40 tests OK**。
+- VM 部署（2026-12-24）：
+  - 同步代码与 `compose.yaml` 到 `/home/wwp/equipops-ai`，在 VM `.env` 追加 `LLM_GENERATION_ENABLE_THINKING=false`；执行 `docker compose -p equipops-ai build rag-index` 重建 `equipops-agent:local`，再 `docker compose -p equipops-ai up -d --no-build agent`，agent healthy。
+  - 容器内 `Settings.from_env` 验证：`generation_enable_thinking=false`、`judge_enable_thinking=false`、`generation_timeout_seconds=45.0`、`judge_timeout_seconds=30.0`；`/health` 返回 `status=ok`、`model_configured=true`、`sufficiency_judge_configured=true`、`index_ready=true`、`allowlist_ready=true`。
+- 真实 HTTP 复验（run #9，`POST /api/work-orders/1/advice` 同查询脚本）：HTTP 200、**13.862s**、`status=succeeded`、`evidence_label=sufficient`、`display_reason=OK`、`snapshot_stale=false`；causes 5 / steps 10 / part_suggestions 2 / citations 4 / local_excerpts 5。
+  - audit：`latency_ms=13,804`、`attempt_count=1`、`usage={prompt_tokens:3170, completion_tokens:1067}`；`stage_timings.model_call=8,539ms`、`sufficiency_judge=5,200ms`、`local_retrieval=27ms`；主裁判 `qwen3.8-flash` 直接有效、`verdict=sufficient`、`fallback_used=false`、`JUDGE_INVALID` 无；`error_code=null`、`skip_reason=null`。
+  - 说明：VM 当前运行时生成模型为 `LLM_MODEL` 配置的 `qwen-flash`，评测脚本生成模型为 `qwen3.8-flash`；本次验证的是 `LLM_GENERATION_ENABLE_THINKING=false` 在真实 runtime 的透传与链路结果，未修改 `LLM_MODEL`。
+- 结论：生成端非思考开关已接入运行时并在 VM 真实 HTTP 链路通过，当前 VM 默认生成与裁判均关闭 thinking；回退时只需设置 `LLM_GENERATION_ENABLE_THINKING=true` 并重启 agent。
