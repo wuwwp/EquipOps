@@ -290,6 +290,57 @@ class AgentOutputValidatorTest {
     }
 
     @Test
+    void sufficiencyJudgeDiagnosticIsWhitelistedAndReasonDropped() {
+        Map<String, Object> payload = basePayload();
+        Map<String, Object> judge = new LinkedHashMap<>();
+        judge.put("prompt_version", "judge-v2-2026-12-24");
+        judge.put("model", "qwen3.8-flash");
+        judge.put("fallback_model", null);
+        judge.put("fallback_used", true);
+        judge.put("used_model", "qwen3.7-flash");
+        judge.put("verdict", "partial");
+        judge.put("reason", "模型自由文本原因不应入库");
+        judge.put("valid", true);
+        judge.put("validation_error", null);
+        judge.put("error_kind", null);
+        judge.put("latency_ms", 1234);
+        judge.put("prompt_tokens", 500);
+        judge.put("completion_tokens", 200);
+        judge.put("attempts", List.of(
+                Map.of("model", "qwen3.8-flash", "status", "timeout", "raw", "secret-a"),
+                Map.of("model", "qwen3.7-flash", "status", "ok", "reason", "secret-b")));
+        judge.put("raw_response", "must-not-persist");
+        judge.put("extra_secret", "must-not-persist");
+        payload.put("sufficiency_judge", judge);
+
+        AgentOutcome outcome = new AgentOutputValidator(store("idx-test")).validate(input(body(payload)));
+
+        assertThat(outcome.status()).isEqualTo("succeeded");
+        assertThat(outcome.sufficiencyJudgeJson())
+                .contains("\"used_model\":\"qwen3.7-flash\"")
+                .contains("\"verdict\":\"partial\"")
+                .contains("\"fallback_used\":true")
+                .contains("\"prompt_tokens\":500")
+                .contains("\"attempts\":[")
+                .doesNotContain("\"reason\"", "模型自由文本原因不应入库", "raw_response",
+                        "extra_secret", "must-not-persist", "secret-a", "secret-b");
+    }
+
+    @Test
+    void missingOrMalformedSufficiencyJudgeDiagnosticIsIgnored() {
+        Map<String, Object> missing = basePayload();
+        AgentOutcome missingOutcome = new AgentOutputValidator(store("idx-test")).validate(input(body(missing)));
+        assertThat(missingOutcome.status()).isEqualTo("succeeded");
+        assertThat(missingOutcome.sufficiencyJudgeJson()).isNull();
+
+        Map<String, Object> malformed = basePayload();
+        malformed.put("sufficiency_judge", "not-an-object");
+        AgentOutcome malformedOutcome = new AgentOutputValidator(store("idx-test")).validate(input(body(malformed)));
+        assertThat(malformedOutcome.status()).isEqualTo("succeeded");
+        assertThat(malformedOutcome.sufficiencyJudgeJson()).isNull();
+    }
+
+    @Test
     void sanitizerTruncatesByCodePointWithoutSplittingSurrogate() {
         SensitiveDataSanitizer sanitizer = new SensitiveDataSanitizer();
         String value = "A\uD83D\uDE00B"; // A + emoji + B

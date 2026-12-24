@@ -4743,6 +4743,12 @@ components:
         stage_timings:
           type: object
           additionalProperties: true
+        sufficiency_judge:
+          description: 生成前充分性裁判诊断，仅审计视图返回；白名单字段不含模型自由文本 reason。
+          oneOf:
+            - type: object
+              additionalProperties: true
+            - type: "null"
         model_citation_stats:
           type: object
           additionalProperties: true

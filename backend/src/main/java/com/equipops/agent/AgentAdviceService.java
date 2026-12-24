@@ -349,6 +349,7 @@ public class AgentAdviceService {
         values.put("usage_json", outcome.usageJson());
         values.put("attempt_count", outcome.attemptCount() == null ? 0 : outcome.attemptCount());
         values.put("stage_timings", outcome.stageTimingsJson());
+        values.put("sufficiency_judge", outcome.sufficiencyJudgeJson());
         values.put("trimmed_sections", jsonOrNull(built.trimmedSections()));
         values.put("dropped_chunk_ids", json(outcome.droppedChunkIds() == null ? List.of() : outcome.droppedChunkIds()));
         values.put("raw_response_sha256", outcome.rawResponseSha256());
@@ -463,6 +464,7 @@ public class AgentAdviceService {
             result.put("attempt_count", row.get("attempt_count"));
             result.put("usage", parseJson(asString(row.get("usage_json")), Object.class));
             result.put("stage_timings", parseJson(asString(row.get("stage_timings")), Object.class));
+            result.put("sufficiency_judge", parseJson(asString(row.get("sufficiency_judge")), Object.class));
             result.put("model_citation_stats", parseJson(asString(row.get("model_citation_stats")), Object.class));
             result.put("part_suggestion_drops", parseJson(asString(row.get("part_suggestion_drops")), Object.class));
             result.put("dropped_chunk_ids", parseJson(asString(row.get("dropped_chunk_ids")), Object.class));
@@ -530,7 +532,7 @@ public class AgentAdviceService {
                 null, List.of(), List.of(), List.of(), List.of(), List.of(),
                 List.of(), List.of(), List.of(),
                 null, null, null, null, null, BigDecimal.ZERO, latencyMs, 0,
-                adviceProperties.contextVersion(), null, null, null,
+                adviceProperties.contextVersion(), null, null, null, null,
                 List.of(), jsonOrNull(built.trimmedSections()));
     }
 

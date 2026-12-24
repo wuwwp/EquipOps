@@ -105,6 +105,7 @@ public class AgentOutputValidator {
         int attemptCount = intNullable(root, "attempt_count") == null ? 0 : intNullable(root, "attempt_count");
         String usageJson = jsonField(root, "usage");
         String stageTimingsJson = jsonField(root, "stage_timings");
+        String sufficiencyJudgeJson = sufficiencyJudgeJson(root);
         String modelStatsJson = jsonField(root, "model_citation_stats");
         List<String> droppedChunkIds = stringList(child(root, "dropped_chunk_ids"));
         List<String> sentChunkIds = stringList(child(root, "sent_chunk_ids"));
@@ -147,7 +148,7 @@ public class AgentOutputValidator {
             return validationFailure(input, status, errorCode, skipReason, licenseValidation,
                     evidenceLabel, evidenceConflict, sentChunkIds, sentChunks, droppedChunkIds,
                     modelName, modelVersion, indexVersion, promptHash, rawResponseSha256, temperature,
-                    latencyMs, attemptCount, usageJson, stageTimingsJson, modelStatsJson, partDrops);
+                    latencyMs, attemptCount, usageJson, stageTimingsJson, sufficiencyJudgeJson, modelStatsJson, partDrops);
         }
 
         AllowlistStore.Allowlist allowlist = allowlistStore.current();
@@ -159,7 +160,7 @@ public class AgentOutputValidator {
             return validationFailure(input, "failed", code, skipReason, "failed",
                     "manual_review_required", false, sentChunkIds, sentChunks, droppedChunkIds,
                     modelName, modelVersion, indexVersion, promptHash, rawResponseSha256, temperature,
-                    latencyMs, attemptCount, usageJson, stageTimingsJson, modelStatsJson, partDrops);
+                    latencyMs, attemptCount, usageJson, stageTimingsJson, sufficiencyJudgeJson, modelStatsJson, partDrops);
         }
 
         // 2) Known non-model or no-evidence outcomes.
@@ -170,7 +171,7 @@ public class AgentOutputValidator {
                     List.of(), List.of(), List.of(), List.of(), localExcerpts,
                     sentChunkIds, sentChunks, droppedChunkIds, modelName, modelVersion, indexVersion,
                     promptHash, rawResponseSha256, temperature, latencyMs, attemptCount, input.contextVersion(),
-                    usageJson, stageTimingsJson, modelStatsJson, partDrops, input.trimmedSectionsJson());
+                    usageJson, stageTimingsJson, sufficiencyJudgeJson, modelStatsJson, partDrops, input.trimmedSectionsJson());
         }
         if ("MODEL_NOT_CONFIGURED".equals(skipReason)) {
             return new AgentOutcome(status, "manual_review_required", false, "MODEL_NOT_CONFIGURED",
@@ -178,11 +179,12 @@ public class AgentOutputValidator {
                     List.of(), List.of(), List.of(), List.of(), localExcerpts,
                     sentChunkIds, sentChunks, droppedChunkIds, modelName, modelVersion, indexVersion,
                     promptHash, rawResponseSha256, temperature, latencyMs, attemptCount, input.contextVersion(),
-                    usageJson, stageTimingsJson, modelStatsJson, partDrops, input.trimmedSectionsJson());
+                    usageJson, stageTimingsJson, sufficiencyJudgeJson, modelStatsJson, partDrops, input.trimmedSectionsJson());
         }
         if ("INDEX_UNAVAILABLE".equals(skipReason)) {
             return serviceUnavailable(input, modelName, modelVersion, indexVersion, promptHash, latencyMs,
-                    attemptCount, usageJson, stageTimingsJson, modelStatsJson, sentChunkIds, sentChunks, droppedChunkIds);
+                    attemptCount, usageJson, stageTimingsJson, sufficiencyJudgeJson, modelStatsJson,
+                    sentChunkIds, sentChunks, droppedChunkIds);
         }
         if ("DEADLINE_EXCEEDED".equals(skipReason) || "QUEUE_TIMEOUT".equals(skipReason)
                 || (errorCode != null && MODEL_ERROR_CODES.contains(errorCode))) {
@@ -192,33 +194,34 @@ public class AgentOutputValidator {
                     List.of(), List.of(), List.of(), List.of(), localExcerpts,
                     sentChunkIds, sentChunks, droppedChunkIds, modelName, modelVersion, indexVersion,
                     promptHash, rawResponseSha256, temperature, latencyMs, attemptCount, input.contextVersion(),
-                    usageJson, stageTimingsJson, modelStatsJson, partDrops, input.trimmedSectionsJson());
+                    usageJson, stageTimingsJson, sufficiencyJudgeJson, modelStatsJson, partDrops, input.trimmedSectionsJson());
         }
         if (!"succeeded".equals(status)) {
             // Unexpected degraded/failed without a controlled reason: treat as service unavailable.
             return serviceUnavailable(input, modelName, modelVersion, indexVersion, promptHash, latencyMs,
-                    attemptCount, usageJson, stageTimingsJson, modelStatsJson, sentChunkIds, sentChunks, droppedChunkIds);
+                    attemptCount, usageJson, stageTimingsJson, sufficiencyJudgeJson, modelStatsJson,
+                    sentChunkIds, sentChunks, droppedChunkIds);
         }
 
         // 3) Structural + citation binding validation for succeeded outcomes.
         if (citations.size() > 20) {
             return modelUnparseable(input, localExcerpts, sentChunkIds, sentChunks, droppedChunkIds,
                     modelName, modelVersion, indexVersion, promptHash, rawResponseSha256, temperature,
-                    latencyMs, attemptCount, usageJson, stageTimingsJson, modelStatsJson, partDrops);
+                    latencyMs, attemptCount, usageJson, stageTimingsJson, sufficiencyJudgeJson, modelStatsJson, partDrops);
         }
         Map<String, Citation> citationById = new LinkedHashMap<>();
         for (Citation citation : citations) {
             if (!CITATION_ID.matcher(citation.citation_id()).matches() || citationById.put(citation.citation_id(), citation) != null) {
                 return modelUnparseable(input, localExcerpts, sentChunkIds, sentChunks, droppedChunkIds,
                         modelName, modelVersion, indexVersion, promptHash, rawResponseSha256, temperature,
-                        latencyMs, attemptCount, usageJson, stageTimingsJson, modelStatsJson, partDrops);
+                        latencyMs, attemptCount, usageJson, stageTimingsJson, sufficiencyJudgeJson, modelStatsJson, partDrops);
             }
         }
         String structural = validateStructure(causes, steps, citationById, sentChunks);
         if (structural != null) {
             return modelUnparseable(input, localExcerpts, sentChunkIds, sentChunks, droppedChunkIds,
                     modelName, modelVersion, indexVersion, promptHash, rawResponseSha256, temperature,
-                    latencyMs, attemptCount, usageJson, stageTimingsJson, modelStatsJson, partDrops);
+                    latencyMs, attemptCount, usageJson, stageTimingsJson, sufficiencyJudgeJson, modelStatsJson, partDrops);
         }
 
         Set<String> requestPartCodes = new HashSet<>();
@@ -279,7 +282,7 @@ public class AgentOutputValidator {
                     List.of(), List.of(), List.of(), List.of(), localExcerpts,
                     sentChunkIds, sentChunks, droppedChunkIds, modelName, modelVersion, indexVersion,
                     promptHash, rawResponseSha256, temperature, latencyMs, attemptCount, input.contextVersion(),
-                    usageJson, stageTimingsJson, modelStatsJson, partDrops, input.trimmedSectionsJson());
+                    usageJson, stageTimingsJson, sufficiencyJudgeJson, modelStatsJson, partDrops, input.trimmedSectionsJson());
         }
 
         // 5) Conflict / no-evidence / manual-review presentation rules.
@@ -334,7 +337,7 @@ public class AgentOutputValidator {
                 displayCauses, displaySteps, displayParts, displayCitations, localExcerpts,
                 sentChunkIds, sentChunks, droppedChunkIds, modelName, modelVersion, indexVersion,
                 promptHash, rawResponseSha256, temperature, latencyMs, attemptCount, input.contextVersion(),
-                usageJson, stageTimingsJson, modelStatsJson, partDrops, input.trimmedSectionsJson());
+                usageJson, stageTimingsJson, sufficiencyJudgeJson, modelStatsJson, partDrops, input.trimmedSectionsJson());
     }
 
     private AgentOutcome validationFailure(ValidationInput input, String status, String errorCode, String skipReason,
@@ -343,7 +346,7 @@ public class AgentOutputValidator {
                                            String modelName, String modelVersion, String indexVersion, String promptHash,
                                            String rawResponseSha256, BigDecimal temperature, Integer latencyMs,
                                            int attemptCount, String usageJson, String stageTimingsJson,
-                                           String modelStatsJson, List<PartDrop> partDrops) {
+                                           String sufficiencyJudgeJson, String modelStatsJson, List<PartDrop> partDrops) {
         String code = errorCode != null && LICENSE_ERROR_CODES.contains(errorCode)
                 ? errorCode : (errorCode == null ? "LICENSE_VALIDATION_FAILED" : errorCode);
         return new AgentOutcome("failed", "manual_review_required", false, "VALIDATION_FAILED",
@@ -351,7 +354,7 @@ public class AgentOutputValidator {
                 List.of(), List.of(), List.of(), List.of(), List.of(),
                 sentChunkIds, sentChunks, droppedChunkIds, modelName, modelVersion, indexVersion,
                 promptHash, rawResponseSha256, temperature, latencyMs, attemptCount, input.contextVersion(),
-                usageJson, stageTimingsJson, modelStatsJson, partDrops, input.trimmedSectionsJson());
+                usageJson, stageTimingsJson, sufficiencyJudgeJson, modelStatsJson, partDrops, input.trimmedSectionsJson());
     }
 
     private AgentOutcome modelUnparseable(ValidationInput input, List<LocalExcerpt> localExcerpts,
@@ -359,14 +362,14 @@ public class AgentOutputValidator {
                                           String modelName, String modelVersion, String indexVersion, String promptHash,
                                           String rawResponseSha256, BigDecimal temperature, Integer latencyMs,
                                           int attemptCount, String usageJson, String stageTimingsJson,
-                                          String modelStatsJson, List<PartDrop> partDrops) {
+                                          String sufficiencyJudgeJson, String modelStatsJson, List<PartDrop> partDrops) {
         return new AgentOutcome(localExcerpts.isEmpty() ? "failed" : "degraded",
                 "manual_review_required", false, "MODEL_FAILED", "MODEL_UNPARSEABLE", "OUTPUT_UNPARSEABLE",
                 null, false, input.redactedFields(), input.context(),
                 List.of(), List.of(), List.of(), List.of(), localExcerpts,
                 sentChunkIds, sentChunks, droppedChunkIds, modelName, modelVersion, indexVersion,
                 promptHash, rawResponseSha256, temperature, latencyMs, attemptCount, input.contextVersion(),
-                usageJson, stageTimingsJson, modelStatsJson, partDrops, input.trimmedSectionsJson());
+                usageJson, stageTimingsJson, sufficiencyJudgeJson, modelStatsJson, partDrops, input.trimmedSectionsJson());
     }
 
     public AgentOutcome serviceUnavailableOutcome(String contextVersion, List<String> redactedFields) {
@@ -378,20 +381,21 @@ public class AgentOutputValidator {
                 List.of(), List.of(), List.of(),
                 null, null, null, null, null, BigDecimal.ZERO, null, 0,
                 contextVersion == null ? "ai-context-v1" : contextVersion,
-                null, null, null, List.of(), null);
+                null, null, null, null, List.of(), null);
     }
 
     private AgentOutcome serviceUnavailable(ValidationInput input, String modelName, String modelVersion,
                                             String indexVersion, String promptHash, Integer latencyMs,
                                             int attemptCount, String usageJson, String stageTimingsJson,
-                                            String modelStatsJson, List<String> sentChunkIds,
-                                            List<SentChunk> sentChunks, List<String> droppedChunkIds) {
+                                            String sufficiencyJudgeJson, String modelStatsJson,
+                                            List<String> sentChunkIds, List<SentChunk> sentChunks,
+                                            List<String> droppedChunkIds) {
         return new AgentOutcome("failed", "manual_review_required", false, "SERVICE_UNAVAILABLE",
                 null, "PYTHON_UNAVAILABLE", null, false, input.redactedFields(), null,
                 List.of(), List.of(), List.of(), List.of(), List.of(),
                 sentChunkIds, sentChunks, droppedChunkIds, modelName, modelVersion, indexVersion,
                 promptHash, null, BigDecimal.ZERO, latencyMs, attemptCount, input.contextVersion(),
-                usageJson, stageTimingsJson, modelStatsJson, List.of(), input.trimmedSectionsJson());
+                usageJson, stageTimingsJson, sufficiencyJudgeJson, modelStatsJson, List.of(), input.trimmedSectionsJson());
     }
 
     private String verifySentAndCitations(String equipmentType, String indexVersion, List<String> sentChunkIds,
@@ -754,6 +758,88 @@ public class AgentOutputValidator {
             result.add(item.stringValue());
         }
         return result;
+    }
+
+    /**
+     * Whitelist-sanitizes the sufficiency judge diagnostic. The judge's free-text reason and raw
+     * model response are intentionally never persisted; only controlled, bounded audit fields are kept.
+     */
+    private static String sufficiencyJudgeJson(JsonNode root) {
+        JsonNode value = child(root, "sufficiency_judge");
+        if (value == null || value.isNull() || !value.isObject()) {
+            return null;
+        }
+        Map<String, Object> safe = new LinkedHashMap<>();
+        putSanitizedString(safe, value, "prompt_version", 64);
+        putSanitizedString(safe, value, "model", 128);
+        putSanitizedString(safe, value, "fallback_model", 128);
+        putSanitizedBoolean(safe, value, "fallback_used");
+        putSanitizedString(safe, value, "used_model", 128);
+        putSanitizedString(safe, value, "verdict", 32);
+        putSanitizedBoolean(safe, value, "valid");
+        putSanitizedString(safe, value, "validation_error", 128);
+        putSanitizedString(safe, value, "error_kind", 64);
+        putSanitizedInteger(safe, value, "latency_ms");
+        putSanitizedInteger(safe, value, "prompt_tokens");
+        putSanitizedInteger(safe, value, "completion_tokens");
+        JsonNode attempts = value.get("attempts");
+        if (attempts != null && attempts.isArray()) {
+            List<Map<String, Object>> safeAttempts = new ArrayList<>();
+            for (JsonNode attempt : attempts) {
+                if (safeAttempts.size() >= 4) {
+                    break;
+                }
+                if (attempt == null || !attempt.isObject()) {
+                    continue;
+                }
+                Map<String, Object> safeAttempt = new LinkedHashMap<>();
+                putSanitizedString(safeAttempt, attempt, "model", 128);
+                putSanitizedString(safeAttempt, attempt, "status", 32);
+                if (!safeAttempt.isEmpty()) {
+                    safeAttempts.add(safeAttempt);
+                }
+            }
+            if (!safeAttempts.isEmpty()) {
+                safe.put("attempts", safeAttempts);
+            }
+        }
+        return safe.isEmpty() ? null : PLAIN_MAPPER.writeValueAsString(safe);
+    }
+
+    private static void putSanitizedString(Map<String, Object> target, JsonNode node, String field, int maxCodePoints) {
+        JsonNode value = node.get(field);
+        if (value == null) {
+            return;
+        }
+        if (value.isNull()) {
+            target.put(field, null);
+        } else if (value.isString()) {
+            target.put(field, SensitiveDataSanitizer.truncateCodePoints(value.stringValue(), maxCodePoints));
+        }
+    }
+
+    private static void putSanitizedBoolean(Map<String, Object> target, JsonNode node, String field) {
+        JsonNode value = node.get(field);
+        if (value == null) {
+            return;
+        }
+        if (value.isNull()) {
+            target.put(field, null);
+        } else if (value.isBoolean()) {
+            target.put(field, value.booleanValue());
+        }
+    }
+
+    private static void putSanitizedInteger(Map<String, Object> target, JsonNode node, String field) {
+        JsonNode value = node.get(field);
+        if (value == null) {
+            return;
+        }
+        if (value.isNull()) {
+            target.put(field, null);
+        } else if (value.isNumber()) {
+            target.put(field, value.intValue());
+        }
     }
 
     private static String jsonField(JsonNode node, String field) {

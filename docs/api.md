@@ -1,7 +1,7 @@
 # EquipOps API 契约（v14）
 
 > 配套：[设计基线](design.md)、[领域数据模型](domain-model.md)、[角色权限矩阵](permissions.md)、[SLA、通知与报表口径](operations-rules.md)、[测试设计](testing.md)。
-> 一期后端：Java（Spring Boot 4.2.1）+ 独立 Python Agent 服务。所有业务接口在 Java；Python 只暴露内部 `/advise`。**当前实现状态（2026-12-23，含第三阶段只读 AI MVP）**：Java 核心闭环、第二阶段业务修正与工业数据接入/实时推送已落地；第三阶段只读 AI 辅助诊断 MVP 已按 [ai-assistant.md](ai-assistant.md) 实现并与 OpenAPI 同步。机器契约与实现为 `openapi/equipops-v1.yaml` 的 **43 个 operation**（含 `/api/work-orders/{id}/advice` 与 `/api/agent-runs/{id}`；**20 个 JSON 请求体路由**），迁移至 **V10**（新增 `agent_run`，共 27 张表）。本文保留 v14 全量设计清单；未出现在 OpenAPI 中的接口（设备履历、转单、附件、更正、通知标记、报表、主管 AI 复核队列 `agent_review`、转单队列读取等）及通知写入、SLA 计算、`overdue` 过滤仍属后续阶段。第三阶段与 v14 的差异（权限优先重放、暂停/完成不回放全文、无 `agent_review`、`display_reason`/`context_summary`/`snapshot_stale`、`CONTEXT_OVERFLOW`、原告警码默认不外发）以 [ai-assistant.md](ai-assistant.md) 与 OpenAPI 为准。
+> 一期后端：Java（Spring Boot 4.2.1）+ 独立 Python Agent 服务。所有业务接口在 Java；Python 只暴露内部 `/advise`。**当前实现状态（2026-12-23，含第三阶段只读 AI MVP）**：Java 核心闭环、第二阶段业务修正与工业数据接入/实时推送已落地；第三阶段只读 AI 辅助诊断 MVP 已按 [ai-assistant.md](ai-assistant.md) 实现并与 OpenAPI 同步。机器契约与实现为 `openapi/equipops-v1.yaml` 的 **43 个 operation**（含 `/api/work-orders/{id}/advice` 与 `/api/agent-runs/{id}`；**20 个 JSON 请求体路由**），迁移至 **V11**（V10 新增 `agent_run`，V11 为 `agent_run` 增加 `sufficiency_judge`，共 27 张表）。本文保留 v14 全量设计清单；未出现在 OpenAPI 中的接口（设备履历、转单、附件、更正、通知标记、报表、主管 AI 复核队列 `agent_review`、转单队列读取等）及通知写入、SLA 计算、`overdue` 过滤仍属后续阶段。第三阶段与 v14 的差异（权限优先重放、暂停/完成不回放全文、无 `agent_review`、`display_reason`/`context_summary`/`snapshot_stale`、`CONTEXT_OVERFLOW`、原告警码默认不外发）以 [ai-assistant.md](ai-assistant.md) 与 OpenAPI 为准。
 
 ## 1. 通用约定
 
@@ -176,8 +176,8 @@
 > - `POST` 仅当前被指派维修工本人且工单 `in_progress` 可调用；要求 `Idempotency-Key`；body 可选 `{query}`（≤500 字）；权限/当前状态校验先于同键回放，暂停/完成/转派后不回放完整正文（409 `INVALID_TRANSITION`，数据范围外 404）。
 > - 请求响应新增 `display_reason`（`OK|REVIEW_REQUIRED|NO_EVIDENCE|EVIDENCE_CONFLICT|VALIDATION_FAILED|MODEL_NOT_CONFIGURED|MODEL_FAILED|SERVICE_UNAVAILABLE|STALE_SNAPSHOT`）、`context_summary`、`snapshot_stale`；失败/降级 HTTP 200 仍完成幂等记录。
 > - 90 秒端到端预算由 Java 入口计算，向 Python 传 `budget_ms` 并预留 `JAVA_FINISH_RESERVE_MS`（默认 10s）；模型重试仅由 Python 在预算内执行。
-> - `agent_run` 是唯一新增表（V10）；原始 `alarm_code`/`source_fault_code` 默认不外发，只传标准 `fault_type_code` 与白名单字段；人员/联系方式等经 `ai-redact-v1` 脱敏。
-> - `GET /api/agent-runs/{id}`：维修主管返回 `view=audit` 完整落库结果（含轨迹，不含密钥/完整 Prompt/原始响应）；发起维修工仅当前被指派、`in_progress` 且快照一致时返回 `view=full`，其他仍有权查看时返回 `view=summary` 只读摘要，否则 404。
+> - `agent_run` 是唯一新增表（V10；V11 增加 `sufficiency_judge json null` 裁判诊断列）；原始 `alarm_code`/`source_fault_code` 默认不外发，只传标准 `fault_type_code` 与白名单字段；人员/联系方式等经 `ai-redact-v1` 脱敏。
+> - `GET /api/agent-runs/{id}`：维修主管返回 `view=audit` 完整落库结果（含轨迹与白名单化的 `sufficiency_judge` 裁判诊断，不含密钥/完整 Prompt/原始响应/裁判自由文本 `reason`）；发起维修工仅当前被指派、`in_progress` 且快照一致时返回 `view=full`，其他仍有权查看时返回 `view=summary` 只读摘要，否则 404。
 
 | 方法 | 路径 | 谁 | 幂等 | 说明 |
 |---|---|---|---|---|

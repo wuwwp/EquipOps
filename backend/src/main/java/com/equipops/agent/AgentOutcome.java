@@ -44,6 +44,7 @@ public record AgentOutcome(
         String contextVersion,
         String usageJson,
         String stageTimingsJson,
+        String sufficiencyJudgeJson,
         String modelCitationStatsJson,
         List<PartDrop> partDrops,
         String trimmedSectionsJson) {
