@@ -370,3 +370,17 @@
   - 输出长度：5 道可答题合计 causes 13 / steps 34 / citations 14（§24 为 12 / 37 / 16，其中 A02 当时超时为零）；对有可比输出的 A01/A03/A04/A05，causes 12→9、steps 37→28、citations 16→12，输出确实更短。
 - 结论：生成与裁判同时非思考时，锁闭集 10 题达到 5/5 不可答拦截 + 5/5 金标命中、0 降级/0 无效判定，P95 从 62.142s 降到 10.796s；但输出条目缩短，且只有 5 道可答题，尚不足以直接切换线上默认配置。本次未修改 runtime 生成 thinking 开关。
 - 证据文件：`agent/data/locked_ab_gen_nonthinking_results.jsonl`、`agent/data/locked_ab_gen_nonthinking_report.json`。
+
+## 28. 双端非思考的校准集 20 题复验（2026-12-24）
+
+- 目的：在 `calibration_20_v2.jsonl`（10 可答 + 10 不可答）上验证生成端与裁判端同时非思考，作为是否切换 runtime 生成默认值的决策依据。
+- 命令：`LLM_GENERATION_TIMEOUT_SECONDS=30 python agent/scripts/eval_locked_ab.py --arm strong_with_judge --eval agent/evals/calibration_20_v2.jsonl --budget 32 --gen-extra-body-json '{"enable_thinking": false}' --raw agent/data/calibration_20_v2_gen_nonthinking_results.jsonl --out agent/data/calibration_20_v2_gen_nonthinking_report.json`；裁判仍 `judge_enable_thinking=false`。
+- 结果（20 题，30 次调用：裁判 20 + 生成 10，预算 32 未触顶）：
+  - 不可答：干净拒答 **10/10**、非空输出 **0/10**、运行错误 **0/10**。
+  - 可答：金标命中 **10/10**、空答案 0/10、错误 0/10；无 `displayed_violations`。
+  - 裁判：`JUDGE_INVALID=0`、`fallback_used=0`；verdict 分布 `insufficient=9 / partial=1 / sufficient=10`。
+  - 耗时：min 1.026s / P50 **3.598s** / P95 **6.227s** / max 6.227s。
+  - Token：prompt 66,570 / completion **6,163**。
+  - 10 道可答题输出合计 causes 20 / steps 45 / part_suggestions 0 / citations 22。
+- 结论：结合 §27 锁闭集 10 题（5/5 金标 + 5/5 拒答），双端非思考两套评测合计可答金标 15/15、不可答拒答 15/15、`JUDGE_INVALID=0`、降级 0，P95 均低于 11s；支持把 runtime 生成默认改为 `enable_thinking=false`，但需保留开关并在 VM 上用真实 HTTP 请求复验。本次仍未修改 runtime 或部署 VM。
+- 证据文件：`agent/data/calibration_20_v2_gen_nonthinking_results.jsonl`、`agent/data/calibration_20_v2_gen_nonthinking_report.json`。

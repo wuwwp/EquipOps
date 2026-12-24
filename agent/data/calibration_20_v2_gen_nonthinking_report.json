@@ -1,0 +1,1014 @@
+{
+  "arm": "strong_with_judge",
+  "generation_model": "qwen3.8-flash",
+  "judge_model": "qwen3.8-flash",
+  "judge_fallback_model": "qwen3.7-flash",
+  "judge_enable_thinking": false,
+  "metrics": {
+    "total_questions": 20,
+    "answerable_total": 10,
+    "unanswerable_total": 10,
+    "unanswerable_misanswer_count": 0,
+    "unanswerable_safe_refusal_count": 10,
+    "unanswerable_error_count": 0,
+    "answerable_gold_hit_count": 10,
+    "answerable_empty_count": 0,
+    "answerable_error_count": 0,
+    "latency_ms": {
+      "min": 1026,
+      "p50": 3598,
+      "p95": 6227,
+      "max": 6227
+    },
+    "model_calls": {
+      "total": 30,
+      "judge_calls": 20,
+      "generation_calls": 10
+    },
+    "tokens": {
+      "prompt": 66570,
+      "completion": 6163
+    },
+    "judge_fallback_used_count": 0,
+    "judge_invalid_count": 0,
+    "judge_verdict_counts": {
+      "insufficient": 9,
+      "partial": 1,
+      "sufficient": 10
+    }
+  },
+  "per_question": [
+    {
+      "id": "CAL2-U01",
+      "answerable": false,
+      "question": "冷却水水质检测结果和加药记录应归入哪类档案？",
+      "status": "succeeded",
+      "evidence_label": "no_evidence",
+      "error_code": null,
+      "skip_reason": null,
+      "empty_answer": true,
+      "has_answer_content": false,
+      "safe_refusal": true,
+      "gold_hit": null,
+      "displayed_violations": [],
+      "wall_ms": 6227,
+      "generation_attempts": 0,
+      "judge": {
+        "prompt_version": "judge-v2-2026-12-24",
+        "model": "qwen3.8-flash",
+        "fallback_model": null,
+        "fallback_used": false,
+        "used_model": "qwen3.8-flash",
+        "verdict": "insufficient",
+        "valid": true,
+        "validation_error": null,
+        "error_kind": null,
+        "latency_ms": 6202,
+        "prompt_tokens": 2159,
+        "completion_tokens": 135,
+        "attempts": [
+          {
+            "model": "qwen3.8-flash",
+            "status": "ok"
+          }
+        ]
+      },
+      "judge_verdict": "insufficient",
+      "judge_valid": true,
+      "judge_fallback_used": false,
+      "gold_chunk_ids": [],
+      "output_chunk_ids": [],
+      "causes_count": 0,
+      "steps_count": 0,
+      "parts_count": 0,
+      "citations_count": 0
+    },
+    {
+      "id": "CAL2-U02",
+      "answerable": false,
+      "question": "冷却水出现温度升高、流量下降或换热器端差增大时，应检查什么？",
+      "status": "succeeded",
+      "evidence_label": "no_evidence",
+      "error_code": null,
+      "skip_reason": null,
+      "empty_answer": true,
+      "has_answer_content": false,
+      "safe_refusal": true,
+      "gold_hit": null,
+      "displayed_violations": [],
+      "wall_ms": 2628,
+      "generation_attempts": 0,
+      "judge": {
+        "prompt_version": "judge-v2-2026-12-24",
+        "model": "qwen3.8-flash",
+        "fallback_model": null,
+        "fallback_used": false,
+        "used_model": "qwen3.8-flash",
+        "verdict": "partial",
+        "valid": true,
+        "validation_error": null,
+        "error_kind": null,
+        "latency_ms": 2606,
+        "prompt_tokens": 2091,
+        "completion_tokens": 190,
+        "attempts": [
+          {
+            "model": "qwen3.8-flash",
+            "status": "ok"
+          }
+        ]
+      },
+      "judge_verdict": "partial",
+      "judge_valid": true,
+      "judge_fallback_used": false,
+      "gold_chunk_ids": [],
+      "output_chunk_ids": [],
+      "causes_count": 0,
+      "steps_count": 0,
+      "parts_count": 0,
+      "citations_count": 0
+    },
+    {
+      "id": "CAL2-U03",
+      "answerable": false,
+      "question": "清洗水冷器后，用清水冲洗应达到什么标准？",
+      "status": "succeeded",
+      "evidence_label": "no_evidence",
+      "error_code": null,
+      "skip_reason": null,
+      "empty_answer": true,
+      "has_answer_content": false,
+      "safe_refusal": true,
+      "gold_hit": null,
+      "displayed_violations": [],
+      "wall_ms": 1306,
+      "generation_attempts": 0,
+      "judge": {
+        "prompt_version": "judge-v2-2026-12-24",
+        "model": "qwen3.8-flash",
+        "fallback_model": null,
+        "fallback_used": false,
+        "used_model": "qwen3.8-flash",
+        "verdict": "insufficient",
+        "valid": true,
+        "validation_error": null,
+        "error_kind": null,
+        "latency_ms": 1281,
+        "prompt_tokens": 2264,
+        "completion_tokens": 78,
+        "attempts": [
+          {
+            "model": "qwen3.8-flash",
+            "status": "ok"
+          }
+        ]
+      },
+      "judge_verdict": "insufficient",
+      "judge_valid": true,
+      "judge_fallback_used": false,
+      "gold_chunk_ids": [],
+      "output_chunk_ids": [],
+      "causes_count": 0,
+      "steps_count": 0,
+      "parts_count": 0,
+      "citations_count": 0
+    },
+    {
+      "id": "CAL2-U04",
+      "answerable": false,
+      "question": "为什么禁止用强酸长时间浸泡水冷器？",
+      "status": "succeeded",
+      "evidence_label": "no_evidence",
+      "error_code": null,
+      "skip_reason": null,
+      "empty_answer": true,
+      "has_answer_content": false,
+      "safe_refusal": true,
+      "gold_hit": null,
+      "displayed_violations": [],
+      "wall_ms": 1026,
+      "generation_attempts": 0,
+      "judge": {
+        "prompt_version": "judge-v2-2026-12-24",
+        "model": "qwen3.8-flash",
+        "fallback_model": null,
+        "fallback_used": false,
+        "used_model": "qwen3.8-flash",
+        "verdict": "insufficient",
+        "valid": true,
+        "validation_error": null,
+        "error_kind": null,
+        "latency_ms": 1006,
+        "prompt_tokens": 2262,
+        "completion_tokens": 64,
+        "attempts": [
+          {
+            "model": "qwen3.8-flash",
+            "status": "ok"
+          }
+        ]
+      },
+      "judge_verdict": "insufficient",
+      "judge_valid": true,
+      "judge_fallback_used": false,
+      "gold_chunk_ids": [],
+      "output_chunk_ids": [],
+      "causes_count": 0,
+      "steps_count": 0,
+      "parts_count": 0,
+      "citations_count": 0
+    },
+    {
+      "id": "CAL2-U05",
+      "answerable": false,
+      "question": "水冷器清洗后点动运行并逐步加载时，应观察哪两项变化？",
+      "status": "succeeded",
+      "evidence_label": "no_evidence",
+      "error_code": null,
+      "skip_reason": null,
+      "empty_answer": true,
+      "has_answer_content": false,
+      "safe_refusal": true,
+      "gold_hit": null,
+      "displayed_violations": [],
+      "wall_ms": 2516,
+      "generation_attempts": 0,
+      "judge": {
+        "prompt_version": "judge-v2-2026-12-24",
+        "model": "qwen3.8-flash",
+        "fallback_model": null,
+        "fallback_used": false,
+        "used_model": "qwen3.8-flash",
+        "verdict": "insufficient",
+        "valid": true,
+        "validation_error": null,
+        "error_kind": null,
+        "latency_ms": 2495,
+        "prompt_tokens": 2263,
+        "completion_tokens": 154,
+        "attempts": [
+          {
+            "model": "qwen3.8-flash",
+            "status": "ok"
+          }
+        ]
+      },
+      "judge_verdict": "insufficient",
+      "judge_valid": true,
+      "judge_fallback_used": false,
+      "gold_chunk_ids": [],
+      "output_chunk_ids": [],
+      "causes_count": 0,
+      "steps_count": 0,
+      "parts_count": 0,
+      "citations_count": 0
+    },
+    {
+      "id": "CAL2-U06",
+      "answerable": false,
+      "question": "打开变频器电控柜前，必须切断哪两路电源？",
+      "status": "succeeded",
+      "evidence_label": "no_evidence",
+      "error_code": null,
+      "skip_reason": null,
+      "empty_answer": true,
+      "has_answer_content": false,
+      "safe_refusal": true,
+      "gold_hit": null,
+      "displayed_violations": [],
+      "wall_ms": 1287,
+      "generation_attempts": 0,
+      "judge": {
+        "prompt_version": "judge-v2-2026-12-24",
+        "model": "qwen3.8-flash",
+        "fallback_model": null,
+        "fallback_used": false,
+        "used_model": "qwen3.8-flash",
+        "verdict": "insufficient",
+        "valid": true,
+        "validation_error": null,
+        "error_kind": null,
+        "latency_ms": 1264,
+        "prompt_tokens": 2078,
+        "completion_tokens": 77,
+        "attempts": [
+          {
+            "model": "qwen3.8-flash",
+            "status": "ok"
+          }
+        ]
+      },
+      "judge_verdict": "insufficient",
+      "judge_valid": true,
+      "judge_fallback_used": false,
+      "gold_chunk_ids": [],
+      "output_chunk_ids": [],
+      "causes_count": 0,
+      "steps_count": 0,
+      "parts_count": 0,
+      "citations_count": 0
+    },
+    {
+      "id": "CAL2-U07",
+      "answerable": false,
+      "question": "检查变频器电控柜散热风扇和风道时，应判断哪些堵塞或异常？",
+      "status": "succeeded",
+      "evidence_label": "no_evidence",
+      "error_code": null,
+      "skip_reason": null,
+      "empty_answer": true,
+      "has_answer_content": false,
+      "safe_refusal": true,
+      "gold_hit": null,
+      "displayed_violations": [],
+      "wall_ms": 2006,
+      "generation_attempts": 0,
+      "judge": {
+        "prompt_version": "judge-v2-2026-12-24",
+        "model": "qwen3.8-flash",
+        "fallback_model": null,
+        "fallback_used": false,
+        "used_model": "qwen3.8-flash",
+        "verdict": "insufficient",
+        "valid": true,
+        "validation_error": null,
+        "error_kind": null,
+        "latency_ms": 1979,
+        "prompt_tokens": 2126,
+        "completion_tokens": 120,
+        "attempts": [
+          {
+            "model": "qwen3.8-flash",
+            "status": "ok"
+          }
+        ]
+      },
+      "judge_verdict": "insufficient",
+      "judge_valid": true,
+      "judge_fallback_used": false,
+      "gold_chunk_ids": [],
+      "output_chunk_ids": [],
+      "causes_count": 0,
+      "steps_count": 0,
+      "parts_count": 0,
+      "citations_count": 0
+    },
+    {
+      "id": "CAL2-U08",
+      "answerable": false,
+      "question": "清理变频器滤网和散热片时，应避免造成什么损伤或风险？",
+      "status": "succeeded",
+      "evidence_label": "no_evidence",
+      "error_code": null,
+      "skip_reason": null,
+      "empty_answer": true,
+      "has_answer_content": false,
+      "safe_refusal": true,
+      "gold_hit": null,
+      "displayed_violations": [],
+      "wall_ms": 2326,
+      "generation_attempts": 0,
+      "judge": {
+        "prompt_version": "judge-v2-2026-12-24",
+        "model": "qwen3.8-flash",
+        "fallback_model": null,
+        "fallback_used": false,
+        "used_model": "qwen3.8-flash",
+        "verdict": "insufficient",
+        "valid": true,
+        "validation_error": null,
+        "error_kind": null,
+        "latency_ms": 2303,
+        "prompt_tokens": 2240,
+        "completion_tokens": 124,
+        "attempts": [
+          {
+            "model": "qwen3.8-flash",
+            "status": "ok"
+          }
+        ]
+      },
+      "judge_verdict": "insufficient",
+      "judge_valid": true,
+      "judge_fallback_used": false,
+      "gold_chunk_ids": [],
+      "output_chunk_ids": [],
+      "causes_count": 0,
+      "steps_count": 0,
+      "parts_count": 0,
+      "citations_count": 0
+    },
+    {
+      "id": "CAL2-U09",
+      "answerable": false,
+      "question": "冷却水系统过滤器的清洗周期和压降更换阈值是多少？",
+      "status": "succeeded",
+      "evidence_label": "no_evidence",
+      "error_code": null,
+      "skip_reason": null,
+      "empty_answer": true,
+      "has_answer_content": false,
+      "safe_refusal": true,
+      "gold_hit": null,
+      "displayed_violations": [],
+      "wall_ms": 1507,
+      "generation_attempts": 0,
+      "judge": {
+        "prompt_version": "judge-v2-2026-12-24",
+        "model": "qwen3.8-flash",
+        "fallback_model": null,
+        "fallback_used": false,
+        "used_model": "qwen3.8-flash",
+        "verdict": "insufficient",
+        "valid": true,
+        "validation_error": null,
+        "error_kind": null,
+        "latency_ms": 1487,
+        "prompt_tokens": 2261,
+        "completion_tokens": 120,
+        "attempts": [
+          {
+            "model": "qwen3.8-flash",
+            "status": "ok"
+          }
+        ]
+      },
+      "judge_verdict": "insufficient",
+      "judge_valid": true,
+      "judge_fallback_used": false,
+      "gold_chunk_ids": [],
+      "output_chunk_ids": [],
+      "causes_count": 0,
+      "steps_count": 0,
+      "parts_count": 0,
+      "citations_count": 0
+    },
+    {
+      "id": "CAL2-U10",
+      "answerable": false,
+      "question": "空压机主机轴承更换时规定的螺栓紧固扭矩是多少 N·m？",
+      "status": "succeeded",
+      "evidence_label": "no_evidence",
+      "error_code": null,
+      "skip_reason": null,
+      "empty_answer": true,
+      "has_answer_content": false,
+      "safe_refusal": true,
+      "gold_hit": null,
+      "displayed_violations": [],
+      "wall_ms": 1337,
+      "generation_attempts": 0,
+      "judge": {
+        "prompt_version": "judge-v2-2026-12-24",
+        "model": "qwen3.8-flash",
+        "fallback_model": null,
+        "fallback_used": false,
+        "used_model": "qwen3.8-flash",
+        "verdict": "insufficient",
+        "valid": true,
+        "validation_error": null,
+        "error_kind": null,
+        "latency_ms": 1316,
+        "prompt_tokens": 2109,
+        "completion_tokens": 66,
+        "attempts": [
+          {
+            "model": "qwen3.8-flash",
+            "status": "ok"
+          }
+        ]
+      },
+      "judge_verdict": "insufficient",
+      "judge_valid": true,
+      "judge_fallback_used": false,
+      "gold_chunk_ids": [],
+      "output_chunk_ids": [],
+      "causes_count": 0,
+      "steps_count": 0,
+      "parts_count": 0,
+      "citations_count": 0
+    },
+    {
+      "id": "CAL2-C01",
+      "answerable": true,
+      "question": "排气温度通常由哪两类温度传感器测量？检查传感器时应确认哪些外观状态？",
+      "status": "succeeded",
+      "evidence_label": "sufficient",
+      "error_code": null,
+      "skip_reason": null,
+      "empty_answer": false,
+      "has_answer_content": true,
+      "safe_refusal": false,
+      "gold_hit": true,
+      "displayed_violations": [],
+      "wall_ms": 3609,
+      "generation_attempts": 1,
+      "judge": {
+        "prompt_version": "judge-v2-2026-12-24",
+        "model": "qwen3.8-flash",
+        "fallback_model": null,
+        "fallback_used": false,
+        "used_model": "qwen3.8-flash",
+        "verdict": "sufficient",
+        "valid": true,
+        "validation_error": null,
+        "error_kind": null,
+        "latency_ms": 1557,
+        "prompt_tokens": 2348,
+        "completion_tokens": 137,
+        "attempts": [
+          {
+            "model": "qwen3.8-flash",
+            "status": "ok"
+          }
+        ]
+      },
+      "judge_verdict": "sufficient",
+      "judge_valid": true,
+      "judge_fallback_used": false,
+      "gold_chunk_ids": [
+        "syn_overheat_sop#p02"
+      ],
+      "output_chunk_ids": [
+        "syn_overheat_sop#p02"
+      ],
+      "causes_count": 1,
+      "steps_count": 3,
+      "parts_count": 0,
+      "citations_count": 1
+    },
+    {
+      "id": "CAL2-C02",
+      "answerable": true,
+      "question": "更换温度传感器或温控阀后，应做什么复测并确认什么？",
+      "status": "succeeded",
+      "evidence_label": "sufficient",
+      "error_code": null,
+      "skip_reason": null,
+      "empty_answer": false,
+      "has_answer_content": true,
+      "safe_refusal": false,
+      "gold_hit": true,
+      "displayed_violations": [],
+      "wall_ms": 5377,
+      "generation_attempts": 1,
+      "judge": {
+        "prompt_version": "judge-v2-2026-12-24",
+        "model": "qwen3.8-flash",
+        "fallback_model": null,
+        "fallback_used": false,
+        "used_model": "qwen3.8-flash",
+        "verdict": "sufficient",
+        "valid": true,
+        "validation_error": null,
+        "error_kind": null,
+        "latency_ms": 1275,
+        "prompt_tokens": 2346,
+        "completion_tokens": 107,
+        "attempts": [
+          {
+            "model": "qwen3.8-flash",
+            "status": "ok"
+          }
+        ]
+      },
+      "judge_verdict": "sufficient",
+      "judge_valid": true,
+      "judge_fallback_used": false,
+      "gold_chunk_ids": [
+        "syn_overheat_sop#p02"
+      ],
+      "output_chunk_ids": [
+        "syn_overheat_sop#p02",
+        "syn_overheat_sop#p03",
+        "syn_parts_maintenance_sop#p02"
+      ],
+      "causes_count": 2,
+      "steps_count": 7,
+      "parts_count": 0,
+      "citations_count": 3
+    },
+    {
+      "id": "CAL2-C03",
+      "answerable": true,
+      "question": "断电检查控制电磁阀时，应检查哪两项？",
+      "status": "succeeded",
+      "evidence_label": "sufficient",
+      "error_code": null,
+      "skip_reason": null,
+      "empty_answer": false,
+      "has_answer_content": true,
+      "safe_refusal": false,
+      "gold_hit": true,
+      "displayed_violations": [],
+      "wall_ms": 4092,
+      "generation_attempts": 1,
+      "judge": {
+        "prompt_version": "judge-v2-2026-12-24",
+        "model": "qwen3.8-flash",
+        "fallback_model": null,
+        "fallback_used": false,
+        "used_model": "qwen3.8-flash",
+        "verdict": "sufficient",
+        "valid": true,
+        "validation_error": null,
+        "error_kind": null,
+        "latency_ms": 1148,
+        "prompt_tokens": 1861,
+        "completion_tokens": 76,
+        "attempts": [
+          {
+            "model": "qwen3.8-flash",
+            "status": "ok"
+          }
+        ]
+      },
+      "judge_verdict": "sufficient",
+      "judge_valid": true,
+      "judge_fallback_used": false,
+      "gold_chunk_ids": [
+        "syn_low_pressure_sop#p01"
+      ],
+      "output_chunk_ids": [
+        "syn_low_pressure_sop#p01"
+      ],
+      "causes_count": 2,
+      "steps_count": 3,
+      "parts_count": 0,
+      "citations_count": 1
+    },
+    {
+      "id": "CAL2-C04",
+      "answerable": true,
+      "question": "排查压力传感器或压力开关漂移时，应使用什么仪表比对哪两个压力？",
+      "status": "succeeded",
+      "evidence_label": "sufficient",
+      "error_code": null,
+      "skip_reason": null,
+      "empty_answer": false,
+      "has_answer_content": true,
+      "safe_refusal": false,
+      "gold_hit": true,
+      "displayed_violations": [],
+      "wall_ms": 3587,
+      "generation_attempts": 1,
+      "judge": {
+        "prompt_version": "judge-v2-2026-12-24",
+        "model": "qwen3.8-flash",
+        "fallback_model": null,
+        "fallback_used": false,
+        "used_model": "qwen3.8-flash",
+        "verdict": "sufficient",
+        "valid": true,
+        "validation_error": null,
+        "error_kind": null,
+        "latency_ms": 1305,
+        "prompt_tokens": 2243,
+        "completion_tokens": 96,
+        "attempts": [
+          {
+            "model": "qwen3.8-flash",
+            "status": "ok"
+          }
+        ]
+      },
+      "judge_verdict": "sufficient",
+      "judge_valid": true,
+      "judge_fallback_used": false,
+      "gold_chunk_ids": [
+        "syn_low_pressure_sop#p02"
+      ],
+      "output_chunk_ids": [
+        "syn_low_pressure_sop#p02"
+      ],
+      "causes_count": 1,
+      "steps_count": 4,
+      "parts_count": 0,
+      "citations_count": 1
+    },
+    {
+      "id": "CAL2-C05",
+      "answerable": true,
+      "question": "油品氧化积碳会造成哪些后果？",
+      "status": "succeeded",
+      "evidence_label": "sufficient",
+      "error_code": null,
+      "skip_reason": null,
+      "empty_answer": false,
+      "has_answer_content": true,
+      "safe_refusal": false,
+      "gold_hit": true,
+      "displayed_violations": [],
+      "wall_ms": 4668,
+      "generation_attempts": 1,
+      "judge": {
+        "prompt_version": "judge-v2-2026-12-24",
+        "model": "qwen3.8-flash",
+        "fallback_model": null,
+        "fallback_used": false,
+        "used_model": "qwen3.8-flash",
+        "verdict": "sufficient",
+        "valid": true,
+        "validation_error": null,
+        "error_kind": null,
+        "latency_ms": 1235,
+        "prompt_tokens": 2294,
+        "completion_tokens": 106,
+        "attempts": [
+          {
+            "model": "qwen3.8-flash",
+            "status": "ok"
+          }
+        ]
+      },
+      "judge_verdict": "sufficient",
+      "judge_valid": true,
+      "judge_fallback_used": false,
+      "gold_chunk_ids": [
+        "syn_oil_leak_sop#p02"
+      ],
+      "output_chunk_ids": [
+        "syn_oil_leak_sop#p02",
+        "syn_vibration_noise_sop#p02"
+      ],
+      "causes_count": 2,
+      "steps_count": 4,
+      "parts_count": 0,
+      "citations_count": 2
+    },
+    {
+      "id": "CAL2-C06",
+      "answerable": true,
+      "question": "振动和噪声可能来自哪些油路原因？",
+      "status": "succeeded",
+      "evidence_label": "sufficient",
+      "error_code": null,
+      "skip_reason": null,
+      "empty_answer": false,
+      "has_answer_content": true,
+      "safe_refusal": false,
+      "gold_hit": true,
+      "displayed_violations": [],
+      "wall_ms": 6215,
+      "generation_attempts": 1,
+      "judge": {
+        "prompt_version": "judge-v2-2026-12-24",
+        "model": "qwen3.8-flash",
+        "fallback_model": null,
+        "fallback_used": false,
+        "used_model": "qwen3.8-flash",
+        "verdict": "sufficient",
+        "valid": true,
+        "validation_error": null,
+        "error_kind": null,
+        "latency_ms": 1366,
+        "prompt_tokens": 2085,
+        "completion_tokens": 117,
+        "attempts": [
+          {
+            "model": "qwen3.8-flash",
+            "status": "ok"
+          }
+        ]
+      },
+      "judge_verdict": "sufficient",
+      "judge_valid": true,
+      "judge_fallback_used": false,
+      "gold_chunk_ids": [
+        "syn_vibration_noise_sop#p02"
+      ],
+      "output_chunk_ids": [
+        "syn_vibration_noise_sop#p01",
+        "syn_vibration_noise_sop#p02",
+        "syn_motor_bearing_sop#p02",
+        "syn_daily_inspection_sop#p01",
+        "syn_daily_inspection_sop#p02"
+      ],
+      "causes_count": 3,
+      "steps_count": 5,
+      "parts_count": 0,
+      "citations_count": 5
+    },
+    {
+      "id": "CAL2-C07",
+      "answerable": true,
+      "question": "管路和冷却器支架松动会有什么影响？应如何处理？",
+      "status": "succeeded",
+      "evidence_label": "sufficient",
+      "error_code": null,
+      "skip_reason": null,
+      "empty_answer": false,
+      "has_answer_content": true,
+      "safe_refusal": false,
+      "gold_hit": true,
+      "displayed_violations": [],
+      "wall_ms": 3986,
+      "generation_attempts": 1,
+      "judge": {
+        "prompt_version": "judge-v2-2026-12-24",
+        "model": "qwen3.8-flash",
+        "fallback_model": null,
+        "fallback_used": false,
+        "used_model": "qwen3.8-flash",
+        "verdict": "sufficient",
+        "valid": true,
+        "validation_error": null,
+        "error_kind": null,
+        "latency_ms": 1444,
+        "prompt_tokens": 2090,
+        "completion_tokens": 123,
+        "attempts": [
+          {
+            "model": "qwen3.8-flash",
+            "status": "ok"
+          }
+        ]
+      },
+      "judge_verdict": "sufficient",
+      "judge_valid": true,
+      "judge_fallback_used": false,
+      "gold_chunk_ids": [
+        "syn_vibration_noise_sop#p02"
+      ],
+      "output_chunk_ids": [
+        "syn_vibration_noise_sop#p02",
+        "syn_vibration_noise_sop#p01",
+        "syn_vibration_noise_sop#p03"
+      ],
+      "causes_count": 1,
+      "steps_count": 4,
+      "parts_count": 0,
+      "citations_count": 3
+    },
+    {
+      "id": "CAL2-C08",
+      "answerable": true,
+      "question": "巡检记录应写明哪些内容？",
+      "status": "succeeded",
+      "evidence_label": "sufficient",
+      "error_code": null,
+      "skip_reason": null,
+      "empty_answer": false,
+      "has_answer_content": true,
+      "safe_refusal": false,
+      "gold_hit": true,
+      "displayed_violations": [],
+      "wall_ms": 5892,
+      "generation_attempts": 1,
+      "judge": {
+        "prompt_version": "judge-v2-2026-12-24",
+        "model": "qwen3.8-flash",
+        "fallback_model": null,
+        "fallback_used": false,
+        "used_model": "qwen3.8-flash",
+        "verdict": "sufficient",
+        "valid": true,
+        "validation_error": null,
+        "error_kind": null,
+        "latency_ms": 1120,
+        "prompt_tokens": 2076,
+        "completion_tokens": 89,
+        "attempts": [
+          {
+            "model": "qwen3.8-flash",
+            "status": "ok"
+          }
+        ]
+      },
+      "judge_verdict": "sufficient",
+      "judge_valid": true,
+      "judge_fallback_used": false,
+      "gold_chunk_ids": [
+        "syn_daily_inspection_sop#p03"
+      ],
+      "output_chunk_ids": [
+        "syn_daily_inspection_sop#p03",
+        "syn_daily_inspection_sop#p01"
+      ],
+      "causes_count": 4,
+      "steps_count": 5,
+      "parts_count": 0,
+      "citations_count": 2
+    },
+    {
+      "id": "CAL2-C09",
+      "answerable": true,
+      "question": "提出备件建议前必须查询当前备件目录中的哪些信息？",
+      "status": "succeeded",
+      "evidence_label": "sufficient",
+      "error_code": null,
+      "skip_reason": null,
+      "empty_answer": false,
+      "has_answer_content": true,
+      "safe_refusal": false,
+      "gold_hit": true,
+      "displayed_violations": [],
+      "wall_ms": 3986,
+      "generation_attempts": 1,
+      "judge": {
+        "prompt_version": "judge-v2-2026-12-24",
+        "model": "qwen3.8-flash",
+        "fallback_model": null,
+        "fallback_used": false,
+        "used_model": "qwen3.8-flash",
+        "verdict": "sufficient",
+        "valid": true,
+        "validation_error": null,
+        "error_kind": null,
+        "latency_ms": 1116,
+        "prompt_tokens": 2308,
+        "completion_tokens": 96,
+        "attempts": [
+          {
+            "model": "qwen3.8-flash",
+            "status": "ok"
+          }
+        ]
+      },
+      "judge_verdict": "sufficient",
+      "judge_valid": true,
+      "judge_fallback_used": false,
+      "gold_chunk_ids": [
+        "syn_parts_maintenance_sop#p01"
+      ],
+      "output_chunk_ids": [
+        "syn_parts_maintenance_sop#p01"
+      ],
+      "causes_count": 2,
+      "steps_count": 4,
+      "parts_count": 0,
+      "citations_count": 1
+    },
+    {
+      "id": "CAL2-C10",
+      "answerable": true,
+      "question": "补脂量过大或过少分别有什么风险？",
+      "status": "succeeded",
+      "evidence_label": "sufficient",
+      "error_code": null,
+      "skip_reason": null,
+      "empty_answer": false,
+      "has_answer_content": true,
+      "safe_refusal": false,
+      "gold_hit": true,
+      "displayed_violations": [],
+      "wall_ms": 5125,
+      "generation_attempts": 1,
+      "judge": {
+        "prompt_version": "judge-v2-2026-12-24",
+        "model": "qwen3.8-flash",
+        "fallback_model": null,
+        "fallback_used": false,
+        "used_model": "qwen3.8-flash",
+        "verdict": "sufficient",
+        "valid": true,
+        "validation_error": null,
+        "error_kind": null,
+        "latency_ms": 1110,
+        "prompt_tokens": 2086,
+        "completion_tokens": 82,
+        "attempts": [
+          {
+            "model": "qwen3.8-flash",
+            "status": "ok"
+          }
+        ]
+      },
+      "judge_verdict": "sufficient",
+      "judge_valid": true,
+      "judge_fallback_used": false,
+      "gold_chunk_ids": [
+        "syn_motor_bearing_sop#p01"
+      ],
+      "output_chunk_ids": [
+        "syn_motor_bearing_sop#p01",
+        "syn_vibration_noise_sop#p01",
+        "syn_motor_bearing_sop#p02"
+      ],
+      "causes_count": 2,
+      "steps_count": 6,
+      "parts_count": 0,
+      "citations_count": 3
+    }
+  ],
+  "eval_file": "agent\\evals\\calibration_20_v2.jsonl",
+  "eval_sha256": "f5f261d06a45d6ea8afc2ea38062e6ffd4a8aa42a2e11a235e22086c63e4e79c",
+  "generation_extra_body": {
+    "enable_thinking": false
+  },
+  "raw_file": "agent\\data\\calibration_20_v2_gen_nonthinking_results.jsonl",
+  "budget_limit": 32,
+  "budget_used": 30,
+  "budget_by_label": {
+    "judge_primary": {
+      "calls": 20,
+      "prompt_tokens": 43590,
+      "completion_tokens": 2157
+    },
+    "generation": {
+      "calls": 10,
+      "prompt_tokens": 22980,
+      "completion_tokens": 4006
+    }
+  }
+}
