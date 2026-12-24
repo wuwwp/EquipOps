@@ -88,11 +88,12 @@ def make_service(settings: Settings, arm: str, api_base: str, api_key: str, budg
     judge_client = None
     fallback_client = None
     if arm == "strong_with_judge":
+        judge_extra_body = {"enable_thinking": settings.llm_judge_enable_thinking}
         judge_client = BudgetedModelClient(
-            LangChainModelClient(api_base, api_key, STRONG_MODEL), "judge_primary", budget
+            LangChainModelClient(api_base, api_key, STRONG_MODEL, extra_body=judge_extra_body), "judge_primary", budget
         )
         fallback_client = BudgetedModelClient(
-            LangChainModelClient(api_base, api_key, JUDGE_FALLBACK_MODEL), "judge_fallback", budget
+            LangChainModelClient(api_base, api_key, JUDGE_FALLBACK_MODEL, extra_body=judge_extra_body), "judge_fallback", budget
         )
     service = AgentService(
         settings,
@@ -273,6 +274,7 @@ def summarize(records: list[dict[str, Any]], rows_by_id: dict[str, dict[str, Any
         "generation_model": settings.llm_model,
         "judge_model": settings.llm_judge_model,
         "judge_fallback_model": settings.llm_judge_fallback_model,
+        "judge_enable_thinking": settings.llm_judge_enable_thinking,
         "metrics": metrics,
         "per_question": rows,
     }
@@ -333,6 +335,7 @@ def main() -> None:
         "generation_model": settings.llm_model,
         "judge_model": settings.llm_judge_model,
         "judge_fallback_model": settings.llm_judge_fallback_model,
+        "judge_enable_thinking": settings.llm_judge_enable_thinking,
         "budget_limit": args.budget,
         "existing": len(existing),
         "pending": [row["id"] for row in pending],

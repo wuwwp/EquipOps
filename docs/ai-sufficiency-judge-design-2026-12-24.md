@@ -321,3 +321,15 @@
 - 测试：Python `unittest discover -s agent/tests -v` **39 tests OK**（新增 extra_body 透传、默认判官关闭 thinking/生成不变、env 开关 3 项断言）；未改 Java，无需重跑后端。
 - VM 部署与真实复验（run #8）：重建 `agent` 镜像并重启后容器 healthy，容器内 `llm_judge_enable_thinking=False`、`judge_timeout=30.0`、`generation_timeout=45.0`；工单 1 同查询 1 次 advice：HTTP 200、**12.166s**、`agent_run_id=8`、`status=succeeded`、`evidence_label=sufficient`、`display_reason=OK`；causes 5/steps 10/parts 2/citations 4/local_excerpts 5；`sufficiency_judge=3,917ms`、`model_call=8,128ms`，主 `qwen3.8-flash` 直接 `status=ok`、`fallback_used=false`、`valid=true`、`quote_repaired=false`、completion 211 tokens。对比 run #7：总耗时 67.543s→12.166s，裁判阶段 59,701ms→3,917ms，不再触发降级。
 - 边界：只验证了 `calibration_20_v2`（开发校准集）与工单 1 同查询 1 次；未重跑锁闭集/VM 注入场景，也未重新跑 70 题全量；`enable_thinking` 是当前 Qwen MaaS 兼容参数，换供应商或模型若不支持需调整配置或移除 `extra_body`。
+
+## 24. 非思考裁判锁闭集 10 题复验（2026-12-24）
+
+- 目的：在 §23 关闭裁判 thinking 后，用未参与设计的 `locked_10.jsonl`（sha256 `55a22924e8fa4482bb7eeab1928c00ad1358702e6f4de431e1e66b1bf0317f1d`）复验在线裁判臂，确认语义不退化且不再出现裁判超时/降级。
+- 命令与配置：`eval_locked_ab.py --arm strong_with_judge --budget 20`；生成 `qwen3.8-flash`，裁判主 `qwen3.8-flash`、降级 `qwen3.7-flash`，`judge_enable_thinking=false`；走真实 `AgentService.advise` 路径。
+- 结果（10 题，16 次模型调用：裁判 10 + 生成 6）：
+  - 不可答干净拒答 **5/5**、非空输出 **0/5**、运行错误 **0/5**；可答金标命中 **4/5**，唯一失分为 `LOCK-A02` 生成端 `MODEL_TIMEOUT`（62,142ms、2 次生成尝试，不是裁判误拒/校验失败）。
+  - 裁判 `JUDGE_INVALID=0`、`fallback_used=0`、verdict 分布 `sufficient=5`、`insufficient=4`、`partial=1`，与 thinking 基线结果一致。
+  - 裁判耗时：逐题最大 **5,438ms**（基线最大 15,094ms），10 题合计约 **20.4s**（基线约 71.9s）；裁判 completion tokens **1,120**（基线 5,255）。
+  - 总耗时 P50 **6.435s** / P95 **62.142s**（基线 P50 18.383s / P95 67.527s）；P95 仍由 `LOCK-A02` 生成端超时主导，不是裁判耗时。
+- 结论：非思考裁判在锁闭集上语义结果与基线一致（5/5 不可答拦截、0 `JUDGE_INVALID`），同时消除了裁判层超时和降级，并显著降低裁判耗时/token；`LOCK-A02` 的生成超时仍是独立问题（本次本地复验未注入 VM 的 45s 生成超时配置）。
+- 证据文件：`agent/data/locked_ab_strong_with_judge_nonthinking_results.jsonl`、`agent/data/locked_ab_strong_with_judge_nonthinking_report.json`。
