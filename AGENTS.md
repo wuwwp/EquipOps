@@ -35,7 +35,18 @@ Issue 与 spec 以 markdown 文件形式存放在本仓库 `.scratch/<feature-sl
 | 测试 | 按用例编号查 `docs/testing.md`：并发 `docs/testing.md#4. 并发测试（唯一预期）`、E2E `docs/testing.md#5. 端到端场景（固定数据）`、业务规则 `docs/testing.md#6. 业务规则测试（补充）`、门槛 `docs/testing.md#9. 总体通过标准（验收门槛，待执行）`；编码前放行门 `docs/design.md#9. 编码前放行门（v13 建立，v14 沿用）` |
 | SLA、通知、报表（后置） | `docs/operations-rules.md`；`docs/design.md#4.6 SLA、通知与报表（冻结）` |
 | Docker Compose 部署与排障 | `docs/deployment.md#1. 目标与边界`；`docs/deployment.md#8. 一键操作`；`docs/deployment.md#10. 实施记录`；`docs/testing.md#6.18 Docker Compose 一键部署（2026-12-23）` |
+| 可观测性/监控/告警 | `docs/observability.md#2.1 组件拓扑`；`docs/observability.md#3.1 通用约束`；`docs/observability.md#4. 日志与 trace 关联`；`docs/observability.md#5. 告警与看板`；`docs/observability.md#7. 验证与回归` |
 | AI 助手（最后做） | `docs/design.md#5. AI 助手边界`；`docs/data-license.md`；`docs/api.md#4.5 AI 助手`；`docs/testing.md#7. 故障注入（Agent/工具）与状态唯一断言` |
+
+## 可观测性开发规范（强约束）
+
+1. 所有指标、抓取配置、告警规则、Grafana 数据源/看板必须落在 `observability/` 或独立可观测模块中，配置即代码；禁止只改 Grafana/Prometheus 页面后不回写仓库。
+2. 埋点只允许放在横切适配层或明确边界（如 `HttpPythonAgentClient`、`ObservedModelClient`、Agent middleware），禁止在业务 Service/Controller 中散落 Timer/Counter、临时 `/metrics` 或临时日志字段。
+3. 指标标签只能使用受控低基数枚举；禁止写入 `work_order_id`、`agent_run_id`、用户名、IP、Prompt、用户问题、维修单原文、模型原始输出、密钥或 Token；请求细节留在日志和 `agent_run` 审计，指标只做聚合趋势与告警。
+4. Java 调用 Python Agent 必须透传 `X-Trace-Id`；Python 结构化日志必须带同一 `trace_id`，且只记录受控摘要（状态、耗时、模型/裁判元数据），不记录请求体、Prompt、引用原文或密钥。
+5. 新增或修改指标必须同步 `docs/observability.md`、对应测试和看板/告警；规则改完跑 `promtool check config`、`promtool check rules`，代码改完跑后端/Agent 测试与 `node tooling/context-check/check.mjs`、`node tooling/contract-check/check.mjs`。
+6. 当前告警为 record-only（Alertmanager/Grafana 页面可见，不发外部通知）；接入通知渠道只改 `observability/alertmanager/alertmanager.yml`，不在应用代码里发告警。
+7. OTel/Jaeger/Loki 属于后续独立阶段；如启用，必须复用本规范的低基数标签、trace 协议和独立适配层，禁止另起一套补丁式埋点。
 
 ## 项目运行记忆（本地开发与联调环境）
 
@@ -67,7 +78,7 @@ Issue 与 spec 以 markdown 文件形式存放在本仓库 `.scratch/<feature-sl
 - 目录：`/home/wwp/equipops-ai`（由本机 tar 同步工作树，排除 `.git`、`.scratch`、`backend/target`、`frontend/node_modules`、`frontend/dist`、`frontend/test-results`；保留语料原始字节与 LF 换行，避免 `rag-index` 报 `file_hash mismatch`）。
 - 一键启动：`cd ~/equipops-ai && bash scripts/compose-up.sh`；VM 以 `-p equipops-ai` 运行（覆盖 `compose.yaml` 顶层 `name: equipops`），`HTTP_PORT=18080`，仅 `frontend` 发布宿主 `18080`，访问 `http://192.168.216.128:18080/`；本机隧道 `ssh -N -L 127.0.0.1:18080:127.0.0.1:18080 user-center-vm`。
 - `.env` 只存在 VM `/home/wwp/equipops-ai/.env`（脚本首次生成，权限 600，不入库）；当前 VM `.env` 配置：`LLM_MODEL=qwen3.8-flash`、`LLM_GENERATION_FALLBACK_MODEL=qwen3.7-flash`、`LLM_JUDGE_MODEL=qwen3.8-flash`、`LLM_JUDGE_FALLBACK_MODEL=qwen3.7-flash`、生成/裁判 thinking 均 false、`LLM_GENERATION_TIMEOUT_SECONDS=45`、`LLM_JUDGE_TIMEOUT_SECONDS=30`、旧 `LLM_TIMEOUT_SECONDS=30` 保留兼容；演示密码与模型 Key 从该文件读取，不要写入仓库或回复正文。
-- 服务（8 个）：常驻 `mysql`、`mosquitto`、`backend`、`agent`（FastAPI 仅内网 8000）、`frontend`（Nginx）、`simulator`；一次性 `seed`、`rag-index`（均应退出码 0，`rag-index` 写 `equipops-rag-data` 命名卷并 `chmod 0644`）。`agent` 依赖 `rag-index: service_completed_successfully`；`frontend`/`simulator` 依赖 `seed: service_completed_successfully`；`backend` 只读挂载 `equipops-rag-data` 获取 allowlist。当前六常驻容器应 healthy/running，`agent_run` 最新 id 26（2026-12-25 生成端切换真实冒烟 run #24、强制降级注入 run #26；run #25 为首次注入路径错误失败记录；演示库清理想定基线为 id 10，备份在 `/home/wwp/equipops-ai/backups/equipops-pre-demo-cleanup-20261224.sql`；`.env` 切换前备份 `.env.bak-20261225-model-switch`）。
+- 服务（11 个）：常驻 `mysql`、`mosquitto`、`backend`、`agent`（FastAPI 仅内网 8000）、`frontend`（Nginx）、`simulator`、`prometheus`（仅宿主机回环 19090）、`alertmanager`（仅回环 19093，record-only）、`grafana`（仅回环 13000）；一次性 `seed`、`rag-index`（均应退出码 0，`rag-index` 写 `equipops-rag-data` 命名卷并 `chmod 0644`）。`agent` 依赖 `rag-index: service_completed_successfully`；`frontend`/`simulator` 依赖 `seed: service_completed_successfully`；`backend` 只读挂载 `equipops-rag-data` 获取 allowlist；`prometheus` 等待 `backend`/`agent` healthy，`grafana` 等待 `prometheus`/`alertmanager` healthy。当前九常驻容器应 healthy/running，`agent_run` 最新 id 29（2026-12-25 可观测性真实 `/advise` 冒烟 run #29；此前 run #24 生成端切换冒烟、run #26 强制降级注入、run #27/#28 危险词修复复验；run #25 为首次注入路径错误失败记录；演示库清理想定基线为 id 10，备份在 `/home/wwp/equipops-ai/backups/equipops-pre-demo-cleanup-20261224.sql`；`.env` 切换前备份 `.env.bak-20261225-model-switch`；`.env` 已追加 `GRAFANA_ADMIN_PASSWORD`，不回显不提交）。
 - 常用：`docker compose -p equipops-ai ps -a`、`docker compose -p equipops-ai logs -f backend agent`、`docker compose -p equipops-ai down`（保留数据卷）、`docker compose -p equipops-ai down -v`（清空数据卷）；修改 `.env` 的 `SIMULATOR_SCENARIO` 后 `docker compose -p equipops-ai up -d --force-recreate simulator`。
 - 镜像：`equipops-backend:local`、`equipops-frontend:local`、`equipops-simulator:local`、`equipops-agent:local`（`rag-index` 与 `agent` 复用）；基础镜像 `mysql:8.4`、`eclipse-mosquitto:2`、`eclipse-temurin:21-jre-noble`、`maven:3.9-eclipse-temurin-21`、`node:22-alpine`、`nginx:1.27-alpine`、`python:3.12-alpine`。VM 已配置镜像加速；若 Docker Hub 直连拉取卡住，可改从 `docker.m.daocloud.io/library/<image>` 拉取后 `docker tag` 为原 tag。改 `agent` 代码后执行 `docker compose -p equipops-ai build rag-index` 重建 `equipops-agent:local`，再 `up -d --no-build agent`。
 - 容器化 E2E：设置 `E2E_BASE_URL=http://127.0.0.1:18080` 与 `E2E_DEMO_PASSWORD`（读取 VM `.env`）后运行 `frontend` 的 `npm run test:e2e`。

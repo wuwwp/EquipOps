@@ -88,6 +88,32 @@ class HttpTests(unittest.TestCase):
         self.assertNotIn("alarm_code", body)
         self.assertEqual(1, self.service.calls)
 
+    def test_advise_propagates_trace_id_and_exposes_metrics(self):
+        with patch("app.main.get_settings", settings), patch("app.main.get_service", lambda: self.service):
+            response = self.client.post(
+                "/advise",
+                json={"budget_ms": 1234},
+                headers={"X-Internal-Token": TOKEN, "X-Trace-Id": "trace-http-1234"},
+            )
+            metrics = self.client.get("/metrics")
+            health = self.client.get("/health", headers={"X-Trace-Id": "bad id!"})
+        self.assertEqual(200, response.status_code)
+        self.assertEqual("trace-http-1234", response.headers.get("X-Trace-Id"))
+        self.assertEqual(200, metrics.status_code)
+        self.assertIn("text/plain", metrics.headers.get("content-type", ""))
+        self.assertIn("equipops_agent_http_requests_total", metrics.text)
+        self.assertIn('endpoint="/advise"', metrics.text)
+        self.assertIn("equipops_agent_index_ready", metrics.text)
+        self.assertEqual(200, health.status_code)
+        self.assertNotEqual("bad id!", health.headers.get("X-Trace-Id"))
+        self.assertGreaterEqual(len(health.headers.get("X-Trace-Id", "")), 8)
+
+    def test_metrics_does_not_require_internal_token(self):
+        with patch("app.main.get_settings", settings), patch("app.main.get_service", lambda: self.service):
+            response = self.client.get("/metrics")
+        self.assertEqual(200, response.status_code)
+        self.assertEqual(0, self.service.calls)
+
 
 if __name__ == "__main__":
     unittest.main()

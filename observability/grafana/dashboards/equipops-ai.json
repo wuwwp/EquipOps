@@ -1,0 +1,194 @@
+{
+  "annotations": { "list": [] },
+  "editable": false,
+  "fiscalYearStartMonth": 0,
+  "graphTooltip": 0,
+  "id": null,
+  "links": [],
+  "panels": [
+    {
+      "datasource": { "type": "prometheus", "uid": "equipops-prometheus" },
+      "fieldConfig": {
+        "defaults": {
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              { "color": "red", "value": null },
+              { "color": "orange", "value": 0.8 },
+              { "color": "green", "value": 0.95 }
+            ]
+          },
+          "unit": "percentunit"
+        },
+        "overrides": []
+      },
+      "gridPos": { "h": 6, "w": 6, "x": 0, "y": 0 },
+      "id": 1,
+      "options": { "colorMode": "value", "graphMode": "none", "reduceOptions": { "calcs": ["lastNotNull"], "fields": "", "values": false } },
+      "targets": [
+        { "datasource": { "type": "prometheus", "uid": "equipops-prometheus" }, "expr": "(sum(rate(equipops_agent_advice_runs_total{job=\"equipops-agent\", status=\"succeeded\"}[5m])) / clamp_min(sum(rate(equipops_agent_advice_runs_total{job=\"equipops-agent\"}[5m])), 1e-9)) or vector(0)", "legendFormat": "成功比例", "refId": "A" }
+      ],
+      "title": "诊断成功比例",
+      "type": "stat"
+    },
+    {
+      "datasource": { "type": "prometheus", "uid": "equipops-prometheus" },
+      "fieldConfig": {
+        "defaults": {
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              { "color": "green", "value": null },
+              { "color": "orange", "value": 0.1 },
+              { "color": "red", "value": 0.2 }
+            ]
+          },
+          "unit": "percentunit"
+        },
+        "overrides": []
+      },
+      "gridPos": { "h": 6, "w": 6, "x": 6, "y": 0 },
+      "id": 2,
+      "options": { "colorMode": "value", "graphMode": "none", "reduceOptions": { "calcs": ["lastNotNull"], "fields": "", "values": false } },
+      "targets": [
+        { "datasource": { "type": "prometheus", "uid": "equipops-prometheus" }, "expr": "(sum(rate(equipops_agent_advice_runs_total{job=\"equipops-agent\", status=\"failed\"}[5m])) / clamp_min(sum(rate(equipops_agent_advice_runs_total{job=\"equipops-agent\"}[5m])), 1e-9)) or vector(0)", "legendFormat": "失败比例", "refId": "A" }
+      ],
+      "title": "诊断失败比例",
+      "type": "stat"
+    },
+    {
+      "datasource": { "type": "prometheus", "uid": "equipops-prometheus" },
+      "fieldConfig": {
+        "defaults": {
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              { "color": "green", "value": null },
+              { "color": "orange", "value": 0.02 },
+              { "color": "red", "value": 0.1 }
+            ]
+          },
+          "unit": "percentunit"
+        },
+        "overrides": []
+      },
+      "gridPos": { "h": 6, "w": 6, "x": 12, "y": 0 },
+      "id": 3,
+      "options": { "colorMode": "value", "graphMode": "none", "reduceOptions": { "calcs": ["lastNotNull"], "fields": "", "values": false } },
+      "targets": [
+        { "datasource": { "type": "prometheus", "uid": "equipops-prometheus" }, "expr": "(sum(rate(equipops_agent_model_calls_total{job=\"equipops-agent\", role=\"fallback\"}[5m])) / clamp_min(sum(rate(equipops_agent_model_calls_total{job=\"equipops-agent\"}[5m])), 1e-9)) or vector(0)", "legendFormat": "fallback 比例", "refId": "A" }
+      ],
+      "title": "模型降级比例",
+      "type": "stat"
+    },
+    {
+      "datasource": { "type": "prometheus", "uid": "equipops-prometheus" },
+      "fieldConfig": {
+        "defaults": { "thresholds": { "mode": "absolute", "steps": [{ "color": "blue", "value": null }] }, "unit": "short" },
+        "overrides": []
+      },
+      "gridPos": { "h": 6, "w": 6, "x": 18, "y": 0 },
+      "id": 4,
+      "options": { "colorMode": "value", "graphMode": "none", "reduceOptions": { "calcs": ["lastNotNull"], "fields": "", "values": false } },
+      "targets": [
+        { "datasource": { "type": "prometheus", "uid": "equipops-prometheus" }, "expr": "sum(increase(equipops_agent_judge_results_total{job=\"equipops-agent\", valid=\"true\", verdict!=\"sufficient\"}[1h])) or vector(0)", "legendFormat": "裁判拦截", "refId": "A" }
+      ],
+      "title": "裁判拦截次数（1h）",
+      "type": "stat"
+    },
+    {
+      "datasource": { "type": "prometheus", "uid": "equipops-prometheus" },
+      "fieldConfig": { "defaults": { "unit": "reqps" }, "overrides": [] },
+      "gridPos": { "h": 8, "w": 12, "x": 0, "y": 6 },
+      "id": 5,
+      "options": { "legend": { "displayMode": "list", "placement": "bottom" }, "tooltip": { "mode": "multi" } },
+      "targets": [
+        { "datasource": { "type": "prometheus", "uid": "equipops-prometheus" }, "expr": "sum by (status) (rate(equipops_agent_advice_runs_total{job=\"equipops-agent\"}[5m]))", "legendFormat": "{{status}}", "refId": "A" }
+      ],
+      "title": "诊断业务结果（status）",
+      "type": "timeseries"
+    },
+    {
+      "datasource": { "type": "prometheus", "uid": "equipops-prometheus" },
+      "fieldConfig": { "defaults": { "unit": "reqps" }, "overrides": [] },
+      "gridPos": { "h": 8, "w": 12, "x": 12, "y": 6 },
+      "id": 6,
+      "options": { "legend": { "displayMode": "list", "placement": "bottom" }, "tooltip": { "mode": "multi" } },
+      "targets": [
+        { "datasource": { "type": "prometheus", "uid": "equipops-prometheus" }, "expr": "sum by (evidence_label) (rate(equipops_agent_advice_runs_total{job=\"equipops-agent\"}[5m]))", "legendFormat": "{{evidence_label}}", "refId": "A" }
+      ],
+      "title": "证据标签分布（evidence_label）",
+      "type": "timeseries"
+    },
+    {
+      "datasource": { "type": "prometheus", "uid": "equipops-prometheus" },
+      "fieldConfig": { "defaults": { "unit": "s" }, "overrides": [] },
+      "gridPos": { "h": 9, "w": 24, "x": 0, "y": 14 },
+      "id": 7,
+      "options": { "legend": { "displayMode": "list", "placement": "bottom" }, "tooltip": { "mode": "multi" } },
+      "targets": [
+        { "datasource": { "type": "prometheus", "uid": "equipops-prometheus" }, "expr": "histogram_quantile(0.95, sum by (le, stage) (rate(equipops_agent_stage_duration_seconds_bucket{job=\"equipops-agent\"}[5m])))", "legendFormat": "{{stage}}", "refId": "A" }
+      ],
+      "title": "Agent 阶段耗时 P95",
+      "type": "timeseries"
+    },
+    {
+      "datasource": { "type": "prometheus", "uid": "equipops-prometheus" },
+      "fieldConfig": { "defaults": { "unit": "reqps" }, "overrides": [] },
+      "gridPos": { "h": 8, "w": 12, "x": 0, "y": 23 },
+      "id": 8,
+      "options": { "legend": { "displayMode": "list", "placement": "bottom" }, "tooltip": { "mode": "multi" } },
+      "targets": [
+        { "datasource": { "type": "prometheus", "uid": "equipops-prometheus" }, "expr": "sum by (purpose, model, role, outcome) (rate(equipops_agent_model_calls_total{job=\"equipops-agent\"}[5m]))", "legendFormat": "{{purpose}} {{model}} {{role}} {{outcome}}", "refId": "A" }
+      ],
+      "title": "模型调用分布",
+      "type": "timeseries"
+    },
+    {
+      "datasource": { "type": "prometheus", "uid": "equipops-prometheus" },
+      "fieldConfig": { "defaults": { "unit": "s" }, "overrides": [] },
+      "gridPos": { "h": 8, "w": 12, "x": 12, "y": 23 },
+      "id": 9,
+      "options": { "legend": { "displayMode": "list", "placement": "bottom" }, "tooltip": { "mode": "multi" } },
+      "targets": [
+        { "datasource": { "type": "prometheus", "uid": "equipops-prometheus" }, "expr": "histogram_quantile(0.95, sum by (le, purpose, model, role) (rate(equipops_agent_model_call_duration_seconds_bucket{job=\"equipops-agent\"}[5m])))", "legendFormat": "{{purpose}} {{model}} {{role}}", "refId": "A" }
+      ],
+      "title": "模型调用耗时 P95",
+      "type": "timeseries"
+    },
+    {
+      "datasource": { "type": "prometheus", "uid": "equipops-prometheus" },
+      "fieldConfig": { "defaults": { "unit": "short" }, "overrides": [] },
+      "gridPos": { "h": 8, "w": 12, "x": 0, "y": 31 },
+      "id": 10,
+      "options": { "legend": { "displayMode": "list", "placement": "bottom" }, "tooltip": { "mode": "multi" } },
+      "targets": [
+        { "datasource": { "type": "prometheus", "uid": "equipops-prometheus" }, "expr": "sum by (purpose, kind) (rate(equipops_agent_model_tokens_total{job=\"equipops-agent\"}[5m]))", "legendFormat": "{{purpose}} {{kind}}", "refId": "A" }
+      ],
+      "title": "模型 token 速率",
+      "type": "timeseries"
+    },
+    {
+      "datasource": { "type": "prometheus", "uid": "equipops-prometheus" },
+      "fieldConfig": { "defaults": { "unit": "reqps" }, "overrides": [] },
+      "gridPos": { "h": 8, "w": 12, "x": 12, "y": 31 },
+      "id": 11,
+      "options": { "legend": { "displayMode": "list", "placement": "bottom" }, "tooltip": { "mode": "multi" } },
+      "targets": [
+        { "datasource": { "type": "prometheus", "uid": "equipops-prometheus" }, "expr": "sum by (verdict, valid, fallback_used) (rate(equipops_agent_judge_results_total{job=\"equipops-agent\"}[15m]))", "legendFormat": "{{verdict}} valid={{valid}} fallback={{fallback_used}}", "refId": "A" }
+      ],
+      "title": "充分性裁判结果分布",
+      "type": "timeseries"
+    }
+  ],
+  "refresh": "15s",
+  "schemaVersion": 39,
+  "tags": ["equipops", "ai", "agent"],
+  "templating": { "list": [] },
+  "time": { "from": "now-1h", "to": "now" },
+  "timepicker": {},
+  "timezone": "browser",
+  "title": "EquipOps AI Diagnostics",
+  "uid": "equipops-ai",
+  "version": 1
+}

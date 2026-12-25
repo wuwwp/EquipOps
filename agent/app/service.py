@@ -14,6 +14,7 @@ from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_valida
 
 from .config import Settings
 from .model_client import ModelCallError, ModelClient, ModelResponse
+from .observability import observed_model_client
 from .retrieval import RetrievedChunk, RetrievalError, Retriever
 from .sufficiency import JUDGE_PROMPT_VERSION, JUDGE_SYSTEM_PROMPT, build_judge_user_prompt, validate_judgment
 from .tokenizer import normalize_text, tokenize
@@ -217,7 +218,12 @@ class AgentService:
 
     def _get_model_client(self) -> ModelClient | None:
         if self.model_client is not None:
-            return self.model_client
+            return observed_model_client(
+                self.model_client,
+                purpose="generation",
+                role="primary",
+                model_name=self.settings.llm_model or "injected",
+            )
         if not self.settings.model_configured:
             return None
         with self._lock:
@@ -230,11 +236,21 @@ class AgentService:
                     self.settings.llm_model or "",
                     extra_body={"enable_thinking": self.settings.llm_generation_enable_thinking},
                 )
-            return self._cached_model_client
+            return observed_model_client(
+                self._cached_model_client,
+                purpose="generation",
+                role="primary",
+                model_name=self.settings.llm_model or "primary",
+            )
 
     def _resolve_generation_fallback_client(self, primary_model: str | None = None) -> ModelClient | None:
         if self.generation_fallback_client is not None:
-            return self.generation_fallback_client
+            return observed_model_client(
+                self.generation_fallback_client,
+                purpose="generation",
+                role="fallback",
+                model_name=self.settings.llm_generation_fallback_model or "injected-fallback",
+            )
         fallback_model = (self.settings.llm_generation_fallback_model or "").strip()
         if not fallback_model or not self.settings.model_configured:
             return None
@@ -251,11 +267,27 @@ class AgentService:
                     fallback_model,
                     extra_body={"enable_thinking": self.settings.llm_generation_enable_thinking},
                 )
-            return self._cached_generation_fallback_client
+            return observed_model_client(
+                self._cached_generation_fallback_client,
+                purpose="generation",
+                role="fallback",
+                model_name=fallback_model,
+            )
 
-    def _resolve_judge_client(self, injected: ModelClient | None, model_name: str) -> ModelClient | None:
+    def _resolve_judge_client(
+        self,
+        injected: ModelClient | None,
+        model_name: str,
+        *,
+        role: str = "primary",
+    ) -> ModelClient | None:
         if injected is not None:
-            return injected
+            return observed_model_client(
+                injected,
+                purpose="judge",
+                role=role,
+                model_name=model_name or "injected-judge",
+            )
         if not model_name or not self.settings.model_configured:
             return None
         with self._lock:
@@ -270,7 +302,12 @@ class AgentService:
                     extra_body={"enable_thinking": self.settings.llm_judge_enable_thinking},
                 )
                 self._cached_judge_clients[model_name] = cached
-            return cached
+            return observed_model_client(
+                cached,
+                purpose="judge",
+                role=role,
+                model_name=model_name,
+            )
 
     def health(self) -> dict[str, Any]:
         try:
@@ -502,9 +539,14 @@ class AgentService:
         primary_name = primary_model or "injected-judge"
         fallback_model = (self.settings.llm_judge_fallback_model or "").strip()
         if self.judge_fallback_client is not None:
-            fallback_client: ModelClient | None = self.judge_fallback_client
+            fallback_client: ModelClient | None = observed_model_client(
+                self.judge_fallback_client,
+                purpose="judge",
+                role="fallback",
+                model_name=fallback_model or "injected-fallback",
+            )
         elif fallback_model and self.settings.model_configured:
-            fallback_client = self._resolve_judge_client(None, fallback_model)
+            fallback_client = self._resolve_judge_client(None, fallback_model, role="fallback")
         else:
             fallback_client = None
         fallback_name = fallback_model or ("injected-fallback" if fallback_client is not None else "")

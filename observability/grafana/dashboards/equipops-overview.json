@@ -1,0 +1,248 @@
+{
+  "annotations": { "list": [] },
+  "editable": false,
+  "fiscalYearStartMonth": 0,
+  "graphTooltip": 0,
+  "id": null,
+  "links": [],
+  "panels": [
+    {
+      "datasource": { "type": "prometheus", "uid": "equipops-prometheus" },
+      "fieldConfig": {
+        "defaults": {
+          "mappings": [
+            { "options": { "0": { "text": "DOWN" }, "1": { "text": "UP" } }, "type": "value" }
+          ],
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              { "color": "red", "value": null },
+              { "color": "green", "value": 1 }
+            ]
+          },
+          "unit": "short"
+        },
+        "overrides": []
+      },
+      "gridPos": { "h": 6, "w": 6, "x": 0, "y": 0 },
+      "id": 1,
+      "options": { "colorMode": "background", "graphMode": "none", "reduceOptions": { "calcs": ["lastNotNull"], "fields": "", "values": false }, "textMode": "value_and_name" },
+      "targets": [
+        { "datasource": { "type": "prometheus", "uid": "equipops-prometheus" }, "expr": "up{job=~\"equipops-backend|equipops-agent\"}", "legendFormat": "{{job}}", "refId": "A" }
+      ],
+      "title": "抓取目标状态",
+      "type": "stat"
+    },
+    {
+      "datasource": { "type": "prometheus", "uid": "equipops-prometheus" },
+      "fieldConfig": {
+        "defaults": {
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              { "color": "green", "value": null },
+              { "color": "orange", "value": 0.05 },
+              { "color": "red", "value": 0.2 }
+            ]
+          },
+          "unit": "percentunit"
+        },
+        "overrides": []
+      },
+      "gridPos": { "h": 6, "w": 6, "x": 6, "y": 0 },
+      "id": 2,
+      "options": { "colorMode": "value", "graphMode": "none", "reduceOptions": { "calcs": ["lastNotNull"], "fields": "", "values": false } },
+      "targets": [
+        { "datasource": { "type": "prometheus", "uid": "equipops-prometheus" }, "expr": "(sum(rate(http_server_requests_seconds_count{job=\"equipops-backend\", status=~\"5..\"}[5m])) / clamp_min(sum(rate(http_server_requests_seconds_count{job=\"equipops-backend\"}[5m])), 1e-9)) or vector(0)", "legendFormat": "5xx 比例", "refId": "A" }
+      ],
+      "title": "后端 5xx 比例",
+      "type": "stat"
+    },
+    {
+      "datasource": { "type": "prometheus", "uid": "equipops-prometheus" },
+      "fieldConfig": {
+        "defaults": {
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              { "color": "green", "value": null },
+              { "color": "orange", "value": 0.1 },
+              { "color": "red", "value": 0.2 }
+            ]
+          },
+          "unit": "percentunit"
+        },
+        "overrides": []
+      },
+      "gridPos": { "h": 6, "w": 6, "x": 12, "y": 0 },
+      "id": 3,
+      "options": { "colorMode": "value", "graphMode": "none", "reduceOptions": { "calcs": ["lastNotNull"], "fields": "", "values": false } },
+      "targets": [
+        { "datasource": { "type": "prometheus", "uid": "equipops-prometheus" }, "expr": "(sum(rate(equipops_agent_advice_runs_total{job=\"equipops-agent\", status=\"failed\"}[5m])) / clamp_min(sum(rate(equipops_agent_advice_runs_total{job=\"equipops-agent\"}[5m])), 1e-9)) or vector(0)", "legendFormat": "失败比例", "refId": "A" }
+      ],
+      "title": "Agent 诊断失败比例",
+      "type": "stat"
+    },
+    {
+      "datasource": { "type": "prometheus", "uid": "equipops-prometheus" },
+      "fieldConfig": {
+        "defaults": {
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              { "color": "green", "value": null },
+              { "color": "red", "value": 1 }
+            ]
+          },
+          "unit": "short"
+        },
+        "overrides": []
+      },
+      "gridPos": { "h": 6, "w": 6, "x": 18, "y": 0 },
+      "id": 4,
+      "options": { "colorMode": "value", "graphMode": "none", "reduceOptions": { "calcs": ["lastNotNull"], "fields": "", "values": false } },
+      "targets": [
+        { "datasource": { "type": "prometheus", "uid": "equipops-prometheus" }, "expr": "sum(increase(equipops_agent_judge_results_total{job=\"equipops-agent\", valid=\"false\"}[10m])) or vector(0)", "legendFormat": "JUDGE_INVALID", "refId": "A" }
+      ],
+      "title": "裁判校验失败（10m）",
+      "type": "stat"
+    },
+    {
+      "datasource": { "type": "prometheus", "uid": "equipops-prometheus" },
+      "fieldConfig": { "defaults": { "unit": "reqps" }, "overrides": [] },
+      "gridPos": { "h": 8, "w": 12, "x": 0, "y": 6 },
+      "id": 5,
+      "options": { "legend": { "displayMode": "list", "placement": "bottom" }, "tooltip": { "mode": "multi" } },
+      "targets": [
+        { "datasource": { "type": "prometheus", "uid": "equipops-prometheus" }, "expr": "sum(rate(http_server_requests_seconds_count{job=\"equipops-backend\"}[5m]))", "legendFormat": "全部请求", "refId": "A" },
+        { "datasource": { "type": "prometheus", "uid": "equipops-prometheus" }, "expr": "sum(rate(http_server_requests_seconds_count{job=\"equipops-backend\", status=~\"4..\"}[5m]))", "legendFormat": "4xx", "refId": "B" },
+        { "datasource": { "type": "prometheus", "uid": "equipops-prometheus" }, "expr": "sum(rate(http_server_requests_seconds_count{job=\"equipops-backend\", status=~\"5..\"}[5m]))", "legendFormat": "5xx", "refId": "C" }
+      ],
+      "title": "后端 HTTP 请求量",
+      "type": "timeseries"
+    },
+    {
+      "datasource": { "type": "prometheus", "uid": "equipops-prometheus" },
+      "fieldConfig": { "defaults": { "unit": "s" }, "overrides": [] },
+      "gridPos": { "h": 8, "w": 12, "x": 12, "y": 6 },
+      "id": 6,
+      "options": { "legend": { "displayMode": "list", "placement": "bottom" }, "tooltip": { "mode": "multi" } },
+      "targets": [
+        { "datasource": { "type": "prometheus", "uid": "equipops-prometheus" }, "expr": "histogram_quantile(0.95, sum by (le) (rate(http_server_requests_seconds_bucket{job=\"equipops-backend\", uri!~\".*/advice\"}[5m])))", "legendFormat": "P95", "refId": "A" },
+        { "datasource": { "type": "prometheus", "uid": "equipops-prometheus" }, "expr": "histogram_quantile(0.99, sum by (le) (rate(http_server_requests_seconds_bucket{job=\"equipops-backend\", uri!~\".*/advice\"}[5m])))", "legendFormat": "P99", "refId": "B" }
+      ],
+      "title": "后端非 AI 接口延迟",
+      "type": "timeseries"
+    },
+    {
+      "datasource": { "type": "prometheus", "uid": "equipops-prometheus" },
+      "fieldConfig": { "defaults": { "max": 1, "min": 0, "unit": "percentunit" }, "overrides": [] },
+      "gridPos": { "h": 8, "w": 8, "x": 0, "y": 14 },
+      "id": 7,
+      "options": { "legend": { "displayMode": "list", "placement": "bottom" }, "tooltip": { "mode": "multi" } },
+      "targets": [
+        { "datasource": { "type": "prometheus", "uid": "equipops-prometheus" }, "expr": "sum(jvm_memory_used_bytes{job=\"equipops-backend\", area=\"heap\"}) / clamp_min(sum(jvm_memory_max_bytes{job=\"equipops-backend\", area=\"heap\"} > 0), 1)", "legendFormat": "堆使用率", "refId": "A" }
+      ],
+      "title": "JVM 堆使用率",
+      "type": "timeseries"
+    },
+    {
+      "datasource": { "type": "prometheus", "uid": "equipops-prometheus" },
+      "fieldConfig": { "defaults": { "unit": "short" }, "overrides": [] },
+      "gridPos": { "h": 8, "w": 8, "x": 8, "y": 14 },
+      "id": 8,
+      "options": { "legend": { "displayMode": "list", "placement": "bottom" }, "tooltip": { "mode": "multi" } },
+      "targets": [
+        { "datasource": { "type": "prometheus", "uid": "equipops-prometheus" }, "expr": "hikaricp_connections_active{job=\"equipops-backend\"}", "legendFormat": "active", "refId": "A" },
+        { "datasource": { "type": "prometheus", "uid": "equipops-prometheus" }, "expr": "hikaricp_connections_pending{job=\"equipops-backend\"}", "legendFormat": "pending", "refId": "B" },
+        { "datasource": { "type": "prometheus", "uid": "equipops-prometheus" }, "expr": "hikaricp_connections_idle{job=\"equipops-backend\"}", "legendFormat": "idle", "refId": "C" },
+        { "datasource": { "type": "prometheus", "uid": "equipops-prometheus" }, "expr": "hikaricp_connections_max{job=\"equipops-backend\"}", "legendFormat": "max", "refId": "D" }
+      ],
+      "title": "Hikari 连接池",
+      "type": "timeseries"
+    },
+    {
+      "datasource": { "type": "prometheus", "uid": "equipops-prometheus" },
+      "fieldConfig": { "defaults": { "unit": "reqps" }, "overrides": [] },
+      "gridPos": { "h": 8, "w": 8, "x": 16, "y": 14 },
+      "id": 9,
+      "options": { "legend": { "displayMode": "list", "placement": "bottom" }, "tooltip": { "mode": "multi" } },
+      "targets": [
+        { "datasource": { "type": "prometheus", "uid": "equipops-prometheus" }, "expr": "sum by (outcome) (rate(equipops_backend_agent_calls_total{job=\"equipops-backend\"}[5m]))", "legendFormat": "{{outcome}}", "refId": "A" }
+      ],
+      "title": "Java -> Agent 调用结果",
+      "type": "timeseries"
+    },
+    {
+      "datasource": { "type": "prometheus", "uid": "equipops-prometheus" },
+      "fieldConfig": { "defaults": { "unit": "s" }, "overrides": [] },
+      "gridPos": { "h": 8, "w": 8, "x": 0, "y": 22 },
+      "id": 10,
+      "options": { "legend": { "displayMode": "list", "placement": "bottom" }, "tooltip": { "mode": "multi" } },
+      "targets": [
+        { "datasource": { "type": "prometheus", "uid": "equipops-prometheus" }, "expr": "histogram_quantile(0.95, sum by (le) (rate(equipops_backend_agent_call_duration_seconds_bucket{job=\"equipops-backend\"}[5m])))", "legendFormat": "P95", "refId": "A" }
+      ],
+      "title": "Java -> Agent 调用延迟",
+      "type": "timeseries"
+    },
+    {
+      "datasource": { "type": "prometheus", "uid": "equipops-prometheus" },
+      "fieldConfig": { "defaults": { "unit": "reqps" }, "overrides": [] },
+      "gridPos": { "h": 8, "w": 8, "x": 8, "y": 22 },
+      "id": 11,
+      "options": { "legend": { "displayMode": "list", "placement": "bottom" }, "tooltip": { "mode": "multi" } },
+      "targets": [
+        { "datasource": { "type": "prometheus", "uid": "equipops-prometheus" }, "expr": "sum by (status) (rate(equipops_agent_http_requests_total{job=\"equipops-agent\"}[5m]))", "legendFormat": "{{status}}", "refId": "A" }
+      ],
+      "title": "Agent HTTP 请求量",
+      "type": "timeseries"
+    },
+    {
+      "datasource": { "type": "prometheus", "uid": "equipops-prometheus" },
+      "fieldConfig": { "defaults": { "unit": "s" }, "overrides": [] },
+      "gridPos": { "h": 8, "w": 8, "x": 16, "y": 22 },
+      "id": 12,
+      "options": { "legend": { "displayMode": "list", "placement": "bottom" }, "tooltip": { "mode": "multi" } },
+      "targets": [
+        { "datasource": { "type": "prometheus", "uid": "equipops-prometheus" }, "expr": "histogram_quantile(0.95, sum by (le) (rate(equipops_agent_http_request_duration_seconds_bucket{job=\"equipops-agent\", endpoint=\"/advise\"}[5m])))", "legendFormat": "P95", "refId": "A" },
+        { "datasource": { "type": "prometheus", "uid": "equipops-prometheus" }, "expr": "histogram_quantile(0.99, sum by (le) (rate(equipops_agent_http_request_duration_seconds_bucket{job=\"equipops-agent\", endpoint=\"/advise\"}[5m])))", "legendFormat": "P99", "refId": "B" }
+      ],
+      "title": "Agent /advise 延迟",
+      "type": "timeseries"
+    },
+    {
+      "datasource": { "type": "prometheus", "uid": "equipops-prometheus" },
+      "fieldConfig": {
+        "defaults": {
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              { "color": "red", "value": null },
+              { "color": "green", "value": 1 }
+            ]
+          },
+          "unit": "short"
+        },
+        "overrides": []
+      },
+      "gridPos": { "h": 5, "w": 24, "x": 0, "y": 30 },
+      "id": 13,
+      "options": { "colorMode": "value", "graphMode": "none", "reduceOptions": { "calcs": ["lastNotNull"], "fields": "", "values": false }, "textMode": "value_and_name" },
+      "targets": [
+        { "datasource": { "type": "prometheus", "uid": "equipops-prometheus" }, "expr": "{__name__=~\"equipops_agent_(index_ready|allowlist_ready|model_configured|judge_configured)\", job=\"equipops-agent\"}", "legendFormat": "{{__name__}}", "refId": "A" }
+      ],
+      "title": "Agent 就绪状态",
+      "type": "stat"
+    }
+  ],
+  "refresh": "15s",
+  "schemaVersion": 39,
+  "tags": ["equipops", "backend", "agent"],
+  "templating": { "list": [] },
+  "time": { "from": "now-1h", "to": "now" },
+  "timepicker": {},
+  "timezone": "browser",
+  "title": "EquipOps Overview",
+  "uid": "equipops-overview",
+  "version": 1
+}

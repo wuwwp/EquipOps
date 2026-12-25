@@ -122,6 +122,8 @@ public class JwtSecurityConfig {
                         .requestMatchers(HttpMethod.POST, "/api/integrations/alarms").permitAll()
                         .requestMatchers(HttpMethod.POST, "/api/integrations/alarms/recovery").permitAll()
                         .requestMatchers(HttpMethod.GET, "/actuator/health").permitAll()
+                        // Prometheus 仅在 Compose 内网抓取；Nginx 对 /actuator/* 返回 404，backend 不映射宿主机端口。
+                        .requestMatchers(HttpMethod.GET, "/actuator/prometheus").permitAll()
                         .requestMatchers("/ws/**").permitAll()
                         .anyRequest().authenticated())
                 .oauth2ResourceServer(resourceServer -> resourceServer

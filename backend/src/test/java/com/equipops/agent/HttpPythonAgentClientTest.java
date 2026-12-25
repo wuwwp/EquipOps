@@ -17,9 +17,19 @@ import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.net.http.HttpTimeoutException;
 
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
+import org.mockito.ArgumentCaptor;
+import org.slf4j.MDC;
+
+import com.equipops.shared.web.TraceIdFilter;
 
 class HttpPythonAgentClientTest {
+
+    @AfterEach
+    void clearTraceId() {
+        MDC.remove(TraceIdFilter.TRACE_ID_MDC_KEY);
+    }
 
     private static AgentAdviceProperties properties() {
         return new AgentAdviceProperties(
@@ -32,6 +42,23 @@ class HttpPythonAgentClientTest {
         when(response.statusCode()).thenReturn(statusCode);
         when(response.body()).thenReturn(body);
         return response;
+    }
+
+    @Test
+    @SuppressWarnings("unchecked")
+    void propagatesTraceIdHeaderFromMdc() throws Exception {
+        MDC.put(TraceIdFilter.TRACE_ID_MDC_KEY, "trace-java-agent-0001");
+        HttpClient httpClient = mock(HttpClient.class);
+        HttpResponse<String> stubResponse = response(200, "{\"status\":\"ok\"}");
+        ArgumentCaptor<HttpRequest> requestCaptor = ArgumentCaptor.forClass(HttpRequest.class);
+        when(httpClient.send(requestCaptor.capture(), org.mockito.ArgumentMatchers.<HttpResponse.BodyHandler<String>>any()))
+                .thenReturn(stubResponse);
+
+        HttpPythonAgentClient client = new HttpPythonAgentClient(properties(), httpClient, 0L);
+        client.advise("{}", "token", 5_000L);
+
+        assertThat(requestCaptor.getValue().headers().firstValue(TraceIdFilter.TRACE_ID_HEADER))
+                .contains("trace-java-agent-0001");
     }
 
     @Test

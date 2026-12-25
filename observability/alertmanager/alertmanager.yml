@@ -1,0 +1,16 @@
+global:
+  resolve_timeout: 5m
+
+# Record-only：仅在 Alertmanager UI 中记录与展示告警，不发送外部通知。
+# 后续接入飞书/邮件/webhook 时，在此增加 receiver 与 route，不改应用代码。
+route:
+  receiver: record-only
+  group_by:
+    - alertname
+    - service
+  group_wait: 30s
+  group_interval: 5m
+  repeat_interval: 4h
+
+receivers:
+  - name: record-only

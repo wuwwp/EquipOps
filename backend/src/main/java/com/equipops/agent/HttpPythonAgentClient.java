@@ -14,10 +14,13 @@ import java.time.Duration;
 
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
-import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.stereotype.Component;
 
-@Component
+import com.equipops.shared.web.TraceIdFilter;
+
+/**
+ * Python Agent 的 HTTP 传输适配器，只负责有界调用、错误映射与 trace 透传；
+ * 指标由 {@link ObservedPythonAgentClient} 在边界装饰器中统一记录。
+ */
 public class HttpPythonAgentClient implements PythonAgentClient {
 
     private static final Logger log = LoggerFactory.getLogger(HttpPythonAgentClient.class);
@@ -28,7 +31,6 @@ public class HttpPythonAgentClient implements PythonAgentClient {
     private final HttpClient httpClient;
     private final long connectRetryDelayMs;
 
-    @Autowired
     public HttpPythonAgentClient(AgentAdviceProperties properties) {
         this(properties, HttpClient.newBuilder()
                 .connectTimeout(Duration.ofSeconds(3))
@@ -48,12 +50,17 @@ public class HttpPythonAgentClient implements PythonAgentClient {
 
     @Override
     public PythonResponse advise(String requestJson, String internalToken, long timeoutMillis) {
+        String traceId = TraceIdFilter.currentTraceId();
         for (int attempt = 1; ; attempt++) {
-            HttpRequest request = HttpRequest.newBuilder(adviseUri)
+            HttpRequest.Builder requestBuilder = HttpRequest.newBuilder(adviseUri)
                     .timeout(Duration.ofMillis(Math.max(1L, timeoutMillis)))
                     .header("Content-Type", "application/json")
                     .header("Accept", "application/json")
-                    .header("X-Internal-Token", internalToken == null ? "" : internalToken)
+                    .header("X-Internal-Token", internalToken == null ? "" : internalToken);
+            if (traceId != null && !traceId.isBlank()) {
+                requestBuilder.header(TraceIdFilter.TRACE_ID_HEADER, traceId);
+            }
+            HttpRequest request = requestBuilder
                     .POST(HttpRequest.BodyPublishers.ofString(requestJson, StandardCharsets.UTF_8))
                     .build();
             try {

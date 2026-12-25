@@ -33,6 +33,7 @@ if [[ ! -f "$ENV_FILE" ]]; then
   agent_internal_token="$(openssl rand -hex 32)"
   mysql_password="$(openssl rand -hex 16)"
   mysql_root_password="$(openssl rand -hex 16)"
+  grafana_password="$(openssl rand -hex 16)"
   sed \
     -e "s|^JWT_SECRET=.*|JWT_SECRET=${jwt_secret}|" \
     -e "s|^DEMO_PASSWORD=.*|DEMO_PASSWORD=${demo_password}|" \
@@ -40,9 +41,22 @@ if [[ ! -f "$ENV_FILE" ]]; then
     -e "s|^AGENT_INTERNAL_TOKEN=.*|AGENT_INTERNAL_TOKEN=${agent_internal_token}|" \
     -e "s|^MYSQL_PASSWORD=.*|MYSQL_PASSWORD=${mysql_password}|" \
     -e "s|^MYSQL_ROOT_PASSWORD=.*|MYSQL_ROOT_PASSWORD=${mysql_root_password}|" \
+    -e "s|^GRAFANA_ADMIN_PASSWORD=.*|GRAFANA_ADMIN_PASSWORD=${grafana_password}|" \
     "$ENV_EXAMPLE" > "$ENV_FILE"
   chmod 600 "$ENV_FILE"
   echo "已生成 .env（仅当前用户可读，已被 .gitignore 忽略）。"
+fi
+
+if ! grep -q '^GRAFANA_ADMIN_PASSWORD=' "$ENV_FILE"; then
+  if ! command -v openssl >/dev/null 2>&1; then
+    echo "错误：现有 .env 缺少 GRAFANA_ADMIN_PASSWORD，且未找到 openssl；请手动在 .env 中补齐强随机值。" >&2
+    exit 1
+  fi
+  umask 077
+  grafana_password="$(openssl rand -hex 16)"
+  printf '\n# 由 compose-up.sh 为旧 .env 自动补齐\nGRAFANA_ADMIN_PASSWORD=%s\n' "$grafana_password" >> "$ENV_FILE"
+  chmod 600 "$ENV_FILE"
+  echo "已为现有 .env 补充 GRAFANA_ADMIN_PASSWORD。"
 fi
 
 get_env_value() {
@@ -54,7 +68,7 @@ if grep -Eq 'replace-with-|change-me|CHANGE_ME' "$ENV_FILE"; then
   exit 1
 fi
 
-for key in MYSQL_PASSWORD MYSQL_ROOT_PASSWORD JWT_SECRET DEMO_PASSWORD ALARM_API_KEY AGENT_INTERNAL_TOKEN; do
+for key in MYSQL_PASSWORD MYSQL_ROOT_PASSWORD JWT_SECRET DEMO_PASSWORD ALARM_API_KEY AGENT_INTERNAL_TOKEN GRAFANA_ADMIN_PASSWORD; do
   if [[ -z "$(get_env_value "$key")" ]]; then
     echo "错误：.env 缺少必填变量 ${key}。" >&2
     exit 1
@@ -66,6 +80,14 @@ HTTP_PORT="${HTTP_PORT:-80}"
 SIMULATOR_SCENARIO="$(get_env_value SIMULATOR_SCENARIO)"
 SIMULATOR_SCENARIO="${SIMULATOR_SCENARIO:-normal}"
 DEMO_PASSWORD="$(get_env_value DEMO_PASSWORD)"
+GRAFANA_PORT="$(get_env_value GRAFANA_PORT)"
+GRAFANA_PORT="${GRAFANA_PORT:-13000}"
+PROMETHEUS_PORT="$(get_env_value PROMETHEUS_PORT)"
+PROMETHEUS_PORT="${PROMETHEUS_PORT:-19090}"
+ALERTMANAGER_PORT="$(get_env_value ALERTMANAGER_PORT)"
+ALERTMANAGER_PORT="${ALERTMANAGER_PORT:-19093}"
+GRAFANA_ADMIN_USER="$(get_env_value GRAFANA_ADMIN_USER)"
+GRAFANA_ADMIN_USER="${GRAFANA_ADMIN_USER:-admin}"
 
 echo "正在构建并启动 EquipOps（首次构建需要下载依赖，可能需要几分钟）..."
 docker compose up -d --build
@@ -105,6 +127,7 @@ EquipOps 已启动：http://127.0.0.1:${HTTP_PORT}/
 演示账号：operator1（操作工）、technician1（维修工）、supervisor1（维修主管）、storekeeper1（备件员）
 演示密码：${DEMO_PASSWORD}（保存在 .env，仅当前用户可读）
 模拟器场景：${SIMULATOR_SCENARIO}（修改 .env 的 SIMULATOR_SCENARIO 后执行 docker compose up -d --force-recreate simulator）
+可观测性（仅本机回环，需 SSH 隧道）：Grafana http://127.0.0.1:${GRAFANA_PORT}/（${GRAFANA_ADMIN_USER}，密码在 .env 的 GRAFANA_ADMIN_PASSWORD）；Prometheus http://127.0.0.1:${PROMETHEUS_PORT}/；Alertmanager http://127.0.0.1:${ALERTMANAGER_PORT}/
 状态：docker compose ps
 日志：docker compose logs -f backend simulator
 停止：docker compose down（保留 MySQL 数据卷）

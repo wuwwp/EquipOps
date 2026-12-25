@@ -1,5 +1,6 @@
 FROM maven:3.9-eclipse-temurin-21 AS build
 WORKDIR /workspace
+ENV MAVEN_OPTS="-Djava.net.preferIPv4Stack=true"
 COPY pom.xml ./
 COPY src ./src
 RUN mvn -B -ntp -Dmaven.test.skip=true package

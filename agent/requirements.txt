@@ -6,3 +6,4 @@ pypdf==7.4.2
 langchain==1.7.0
 langchain-core==1.9.6
 langchain-openai==1.8.11
+prometheus-client==0.21.1

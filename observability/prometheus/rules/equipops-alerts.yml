@@ -1,0 +1,135 @@
+groups:
+  - name: equipops-availability
+    rules:
+      - alert: EquipOpsTargetDown
+        expr: up{job=~"equipops-backend|equipops-agent"} == 0
+        for: 1m
+        labels:
+          severity: critical
+          service: "{{ $labels.service }}"
+        annotations:
+          summary: "EquipOps 抓取目标不可用：{{ $labels.job }}"
+          description: "Prometheus 无法抓取 {{ $labels.job }}（{{ $labels.instance }}）已超过 1 分钟；检查容器状态、健康检查与内网连通性。"
+          runbook: "docs/observability.md#6. 部署与访问"
+
+  - name: equipops-backend
+    rules:
+      - alert: EquipOpsBackendHigh5xxRate
+        expr: |
+          sum(rate(http_server_requests_seconds_count{job="equipops-backend", status=~"5.."}[5m]))
+          /
+          clamp_min(sum(rate(http_server_requests_seconds_count{job="equipops-backend"}[5m])), 1e-9)
+          > 0.05
+        for: 5m
+        labels:
+          severity: warning
+          service: backend
+        annotations:
+          summary: "EquipOps 后端 5xx 错误率超过 5%"
+          description: "过去 5 分钟后端 HTTP 5xx 比例持续高于 5%；结合 trace_id、后端日志与 Grafana Overview 排查异常接口和依赖。"
+          runbook: "docs/observability.md#4. 日志与 trace 关联"
+
+      - alert: EquipOpsBackendHighLatencyP95
+        expr: |
+          histogram_quantile(
+            0.95,
+            sum by (le) (
+              rate(http_server_requests_seconds_bucket{job="equipops-backend", uri!~".*/advice"}[5m])
+            )
+          ) > 2
+        for: 5m
+        labels:
+          severity: warning
+          service: backend
+        annotations:
+          summary: "EquipOps 后端非 AI 接口 P95 延迟超过 2s"
+          description: "不含 /advice 的接口 P95 持续超过 2 秒；检查数据库、连接池、GC 与慢接口。AI 诊断延迟另见 EquipOpsAgentHighLatencyP95。"
+          runbook: "docs/observability.md#5.2 Grafana 看板"
+
+      - alert: EquipOpsBackendHeapHigh
+        expr: |
+          sum(jvm_memory_used_bytes{job="equipops-backend", area="heap"})
+          /
+          clamp_min(sum(jvm_memory_max_bytes{job="equipops-backend", area="heap"} > 0), 1)
+          > 0.9
+        for: 10m
+        labels:
+          severity: warning
+          service: backend
+        annotations:
+          summary: "EquipOps 后端 JVM 堆使用率超过 90%"
+          description: "JVM 堆使用率持续 10 分钟高于 90%；检查 GC、对象分配与容器内存限制。"
+          runbook: "docs/observability.md#5.2 Grafana 看板"
+
+  - name: equipops-agent
+    rules:
+      - alert: EquipOpsAgentHighFailureRate
+        expr: |
+          sum(rate(equipops_agent_advice_runs_total{job="equipops-agent", status="failed"}[5m]))
+          /
+          clamp_min(sum(rate(equipops_agent_advice_runs_total{job="equipops-agent"}[5m])), 1e-9)
+          > 0.2
+        for: 5m
+        labels:
+          severity: warning
+          service: agent
+        annotations:
+          summary: "EquipOps Agent 诊断失败率超过 20%"
+          description: "过去 5 分钟 Agent 业务结果为 failed 的比例持续高于 20%；检查模型配置、索引可用性、allowlist 与 agent_run.error_code。"
+          runbook: "docs/observability.md#5.1 告警规则"
+
+      - alert: EquipOpsAgentHighLatencyP95
+        expr: |
+          histogram_quantile(
+            0.95,
+            sum by (le) (
+              rate(equipops_agent_http_request_duration_seconds_bucket{job="equipops-agent", endpoint="/advise"}[10m])
+            )
+          ) > 20
+        for: 5m
+        labels:
+          severity: warning
+          service: agent
+        annotations:
+          summary: "EquipOps Agent /advise P95 延迟超过 20s"
+          description: "最近 10 分钟 /advise P95 超过 20 秒；查看 AI Diagnostics 的阶段耗时，判断是检索、裁判还是模型调用变慢。"
+          runbook: "docs/observability.md#5.2 Grafana 看板"
+
+      - alert: EquipOpsModelFallbackHigh
+        expr: |
+          sum(rate(equipops_agent_model_calls_total{job="equipops-agent", role="fallback"}[5m]))
+          /
+          clamp_min(sum(rate(equipops_agent_model_calls_total{job="equipops-agent"}[5m])), 1e-9)
+          > 0.1
+        for: 5m
+        labels:
+          severity: warning
+          service: agent
+        annotations:
+          summary: "EquipOps 模型降级调用占比超过 10%"
+          description: "fallback 模型调用占比持续超过 10%，说明主模型超时/连接失败/限流或 5xx 增多；查看模型调用结果分布和模型服务状态。"
+          runbook: "docs/observability.md#3.3 Agent 指标"
+
+      - alert: EquipOpsJudgeInvalid
+        expr: increase(equipops_agent_judge_results_total{job="equipops-agent", valid="false"}[10m]) > 0
+        labels:
+          severity: warning
+          service: agent
+        annotations:
+          summary: "EquipOps 充分性裁判出现校验失败（JUDGE_INVALID）"
+          description: "最近 10 分钟出现 valid=false 的裁判结果；按 agent_run.sufficiency_judge 的 validation_error/error_kind 定位引用或 JSON 校验问题。"
+          runbook: "docs/observability.md#5.1 告警规则"
+
+      - alert: EquipOpsAgentIndexNotReady
+        expr: |
+          min(equipops_agent_index_ready{job="equipops-agent"}) == 0
+          or
+          min(equipops_agent_allowlist_ready{job="equipops-agent"}) == 0
+        for: 5m
+        labels:
+          severity: critical
+          service: agent
+        annotations:
+          summary: "EquipOps Agent 索引或 allowlist 未就绪"
+          description: "Agent 的 index_ready 或 allowlist_ready 为 0 超过 5 分钟；检查 rag-index 一次性任务、equipops-rag-data 卷和 allowlist 版本。"
+          runbook: "docs/observability.md#6. 部署与访问"

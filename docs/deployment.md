@@ -1,7 +1,7 @@
 # EquipOps 部署设计（Docker Compose 一键演示栈）
 
-> 状态：已实施并通过 VM 真实 Docker Compose 验收（2026-12-23）；第三阶段新增只读 AI 服务 `rag-index`（一次性建库，写命名卷 `equipops-rag-data`）与 `agent`（FastAPI :8000，仅内网，读同一卷的 SQLite 与 allowlist），backend 只读挂载 allowlist，Nginx 为 `/api/work-orders/{id}/advice` 单独配置 130s 读超时。**当前 VM 实际部署（2026-12-25 更新）**：`/home/wwp/equipops-ai`、项目名 `equipops-ai`、`HTTP_PORT=18080`，Flyway 已迁移至 V11；V10/V11、生成前充分性裁判、生成模型 `qwen3.8-flash` 与生成端异常降级 `qwen3.7-flash` 已部署并完成真实复验（详见 §11、[裁判设计](ai-sufficiency-judge-design-2026-12-24.md) §33–§39）。
-> 范围：单机 Docker Compose 一键启动完整演示栈：Nginx 前端、Java 后端、MySQL 8.4、Mosquitto、模拟空压机、幂等种子（一次性），以及第三阶段 `rag-index`（一次性）与 `agent`（只读 AI 服务）。
+> 状态：已实施并通过 VM 真实 Docker Compose 验收（2026-12-23）；第三阶段新增只读 AI 服务 `rag-index`（一次性建库，写命名卷 `equipops-rag-data`）与 `agent`（FastAPI :8000，仅内网，读同一卷的 SQLite 与 allowlist），backend 只读挂载 allowlist，Nginx 为 `/api/work-orders/{id}/advice` 单独配置 130s 读超时；2026-12-25 新增可观测性三件套 `prometheus`/`alertmanager`/`grafana`（仅宿主回环端口，告警 record-only）。**当前 VM 实际部署（2026-12-25 更新）**：`/home/wwp/equipops-ai`、项目名 `equipops-ai`、`HTTP_PORT=18080`，Flyway 已迁移至 V11；V10/V11、生成前充分性裁判、生成模型 `qwen3.8-flash` 与生成端异常降级 `qwen3.7-flash` 已部署并完成真实复验（详见 §11、[裁判设计](ai-sufficiency-judge-design-2026-12-24.md) §33–§39）。
+> 范围：单机 Docker Compose 一键启动完整演示栈：Nginx 前端、Java 后端、MySQL 8.4、Mosquitto、模拟空压机、幂等种子（一次性），第三阶段 `rag-index`（一次性）与 `agent`（只读 AI 服务），以及可观测性三件套 `prometheus`、`alertmanager`、`grafana`（仅宿主回环端口）。
 > 非范围：生产 HTTPS 证书签发、跨主机高可用、多实例 WebSocket、Kubernetes、真实 PLC/SCADA；本栈定位本地 / 内网演示与面试现场演示。
 
 ## 1. 目标与边界
@@ -9,7 +9,7 @@
 - 一条命令从干净仓库启动完整系统：`bash scripts/compose-up.sh`（内部执行 `docker compose up -d --build`，首次自动生成不提交的 `.env` 强随机密钥与演示密码）。
 - 前置条件：Linux 主机（2C4G 及以上）安装 Docker Engine 与 Compose v2（需支持 `depends_on.condition: service_completed_successfully`）；首次生成 `.env` 需要 `openssl`；构建镜像需可拉取 Docker Hub 或配置镜像加速。
 - 启动完成后浏览器访问 `http://<主机>:${HTTP_PORT:-80}`，即可用四个演示账号登录并看到模拟空压机遥测实时大屏。
-- 仅对外发布 Nginx 的 HTTP 端口；MySQL、Mosquitto、后端、模拟器只在 Compose 内部网络可达，避免数据库与匿名 MQTT 暴露。
+- 仅对外发布 Nginx 的 HTTP 端口；MySQL、Mosquitto、后端、模拟器、agent 只在 Compose 内部网络可达，避免数据库与匿名 MQTT 暴露；Prometheus、Alertmanager、Grafana 只绑定宿主机 `127.0.0.1`（默认 19090/19093/13000），通过 SSH 隧道访问，不改变对外入口。
 - 边界：演示栈默认 HTTP 明文且 MQTT 匿名明文，仅用于本地 / 内网；生产必须补 HTTPS/WSS、MQTT 认证与 TLS、密钥管理与镜像 digest 固定，不在本次范围。
 
 ## 2. 部署拓扑
@@ -37,6 +37,8 @@
 ```
 
 > 第三阶段增量：`rag-index`（一次性，写 `equipops-rag-data` 命名卷）→ `agent`（内网 :8000，读 SQLite/allowlist）；`backend` 只读挂载 allowlist，Nginx 为 advice 单独配置 130s 读超时。详见 §11。
+>
+> 可观测性增量（2026-12-25）：Prometheus 抓取 `backend:8080/actuator/prometheus` 与 `agent:8000/metrics`，加载 9 条告警规则并发送 Alertmanager（record-only）；Grafana 通过 provisioning 自动加载 Prometheus/Alertmanager 数据源与 Overview/AI Diagnostics 看板；全部配置位于 `observability/`，详见 [observability.md](observability.md)。
 
 ## 3. 容器清单与职责
 
@@ -49,9 +51,12 @@
 | `mosquitto` | `eclipse-mosquitto:2` | 仅内网 1883 | MQTT broker，匿名明文演示配置；不持久化消息 | `mosquitto_pub` 发布探针 | 64 MB |
 | `simulator` | `python:3.12-alpine` | 无 | 运行 `equipops_simulator.py`，默认 `normal` 场景周期上报 | 无 | 64 MB |
 | `rag-index` | 复用 `equipops-agent:local`（`agent/Dockerfile`） | 无 | 一次性构建 SQLite 索引与 allowlist 到 `equipops-rag-data`，`chmod 0644`；退出码 0 | 退出码 0 | 256 MB（短暂） |
-| `agent` | 构建 `python:3.12-alpine` | 仅内网 8000 | FastAPI `/health` 与内部 `POST /advise`；只读挂载 `equipops-rag-data`；生成前充分性裁判 | 请求 `/health` | 256 MB |
+| `agent` | 构建 `python:3.12-alpine` | 仅内网 8000 | FastAPI `/health`、`/metrics` 与内部 `POST /advise`；只读挂载 `equipops-rag-data`；生成前充分性裁判 | 请求 `/health` | 256 MB |
+| `prometheus` | `prom/prometheus:v2.54.1` | `127.0.0.1:${PROMETHEUS_PORT:-19090}:9090` | 抓取后端与 Agent 指标、评估 9 条告警规则、转发 Alertmanager；15d 保留 | `wget /-/healthy` | 384 MB |
+| `alertmanager` | `prom/alertmanager:v0.27.0` | `127.0.0.1:${ALERTMANAGER_PORT:-19093}:9093` | 告警分组/去重/静默与 record-only 页面记录；不接外部通知 | `wget /-/healthy` | 64 MB |
+| `grafana` | `grafana/grafana:11.2.2` | `127.0.0.1:${GRAFANA_PORT:-13000}:3000` | 预置 Prometheus/Alertmanager 数据源与两个只读看板 | `wget /api/health` | 256 MB |
 
-六常驻服务（不含两个一次性任务）合计内存上限 1856 MB，一次性 `seed`/`rag-index` 各 256 MB 上限且退出后释放；部署验收实测六常驻合计约 800 MiB，仍在 2 GB 设计约束内（见 §11）。
+九常驻服务（`frontend`/`backend`/`mysql`/`mosquitto`/`simulator`/`agent`/`prometheus`/`alertmanager`/`grafana`，不含两个一次性任务）合计内存上限 2560 MB（原六常驻 1856 MB + 监控 704 MB）；一次性 `seed`/`rag-index` 各 256 MB 上限且退出后释放；部署验收实测六常驻约 800 MiB（见 §11），监控三件套另计。
 
 ## 4. 启动顺序与初始化
 
@@ -60,6 +65,7 @@
 3. `rag-index` 作为一次性任务构建索引，退出码 0 后 `agent` 启动（`depends_on: service_completed_successfully`）；`backend` 健康后 `seed` 执行幂等种子，`frontend` 与 `simulator` 等待 `seed` 成功退出后启动，避免种子完成前登录失败或首条遥测因“设备不存在”被拒；随后 `simulator` 开始按 `SIMULATOR_INTERVAL_SECONDS` 上报模拟遥测。
 4. `seed` 使用与后端相同的数据库账号，密码来自 `.env`；重复执行不会更新已有用户密码，不重复写入业务基础数据。
 5. `seed` 或 `rag-index` 失败时：`frontend`/`simulator` 或 `agent` 不会启动；`compose-up.sh` 检测到非零退出码后打印日志并返回失败。核心工单功能在 `rag-index` 失败时仍可通过 backend 使用。
+6. 可观测性：`prometheus` 等待 `backend`/`agent` healthy 后启动，`alertmanager` 先行就绪，`grafana` 等待 Prometheus/Alertmanager healthy 后启动；监控三件套不在核心业务依赖链上，监控故障不影响前端与工单业务。
 
 ## 5. 配置矩阵
 
@@ -84,15 +90,17 @@
 | `LLM_JUDGE_MODEL` / `LLM_JUDGE_FALLBACK_MODEL` | `qwen3.8-flash` / `qwen3.7-flash` | 生成前充分性裁判主/降级模型；`LLM_JUDGE_MODEL` 留空关闭裁判 |
 | `LLM_GENERATION_ENABLE_THINKING` / `LLM_JUDGE_ENABLE_THINKING` | `false` / `false` | 生成/裁判关闭 thinking |
 | `LLM_TIMEOUT_SECONDS` / `LLM_GENERATION_TIMEOUT_SECONDS` / `LLM_JUDGE_TIMEOUT_SECONDS` | `30` / 空（VM `45`）/ 空（VM `30`） | 单次超时；生成/裁判留空继承旧 `LLM_TIMEOUT_SECONDS` |
+| `GRAFANA_ADMIN_USER` / `GRAFANA_ADMIN_PASSWORD` | `admin` / 脚本生成随机值（必填，旧 `.env` 自动补齐） | Grafana 管理员账号与密码；密码仅保存在 `.env`，不提交 |
+| `GRAFANA_PORT` / `PROMETHEUS_PORT` / `ALERTMANAGER_PORT` | `13000` / `19090` / `19093` | 监控三件套宿主机回环端口（固定绑定 `127.0.0.1`） |
 
 - 后端在 Compose 内额外设置 `SERVER_FORWARD_HEADERS_STRATEGY=native`，只信任 Compose 内网 Nginx 覆写后的 `X-Forwarded-For`，让登录限流与审计获取真实客户端 IP；本地不经 Nginx 的开发模式保持默认不信任转发头。
 - 不把任何密钥写入镜像、仓库或前端构建产物。
 
 ## 6. 网络、反向代理与安全边界
 
-- 仅 `frontend` 发布宿主端口；`backend`、`mysql`、`mosquitto`、`simulator`、`rag-index`、`agent` 不发布宿主端口（`agent` 仅内网 `agent:8000`），外部无法直连数据库、MQTT、后端或 AI 服务。
+- 仅 `frontend` 对外发布宿主端口；`backend`、`mysql`、`mosquitto`、`simulator`、`rag-index`、`agent` 不发布宿主端口（`agent` 仅内网 `agent:8000`），外部无法直连数据库、MQTT、后端或 AI 服务；`prometheus`、`alertmanager`、`grafana` 只发布 `127.0.0.1` 回环端口（SSH 隧道访问）。
 - Nginx 同源提供静态资源与 `/api`、`/ws`，满足后端同源约束；`X-Forwarded-For` 用 `$remote_addr` 覆盖而非追加，后端只信任该内网代理。
-- Nginx 访问日志使用不含查询串的格式，避免 WebSocket 握手 URL 中的 JWT 落入日志；`/actuator/**` 不对外暴露。
+- Nginx 访问日志使用不含查询串的格式，避免 WebSocket 握手 URL 中的 JWT 落入日志；`/actuator/**` 不对外暴露（Nginx 返回 404），`/actuator/prometheus` 仅 Spring Security 放行 GET 供 Compose 内网 Prometheus 抓取；Agent `/metrics` 仅内网 `agent:8000` 可达。
 - 静态资源设置长缓存；`index.html` 不缓存；添加 `X-Content-Type-Options: nosniff`、`X-Frame-Options: DENY`、`Referrer-Policy: no-referrer` 与 CSP（允许同源脚本、样式、连接与 `ws/wss`）。
 - 本演示栈的 HTTP 明文、匿名 MQTT、演示账号密码均不得直接用于公网或生产；生产加固项见 §1。
 
@@ -100,6 +108,7 @@
 
 - `equipops-mysql-data`：命名卷挂载 MySQL 数据目录；`docker compose down` 保留，`docker compose down -v` 清空（文档明确警告会删除数据）。
 - `equipops-rag-data`：命名卷由 `rag-index` 一次性构建 SQLite 索引与 allowlist；`agent` 只读挂载、`backend` 只读挂载 allowlist；`down` 保留，`down -v` 清空后需重跑 `rag-index`。
+- `equipops-prometheus-data`：Prometheus TSDB（15d 保留，384M 内存限制）；`equipops-alertmanager-data`：Alertmanager 静默/通知日志状态；`equipops-grafana-data`：Grafana 内部数据库（provisioning 文件只读挂载，页面改动不落回仓库，`down -v` 可重置）。
 - Mosquitto 使用 `simulator/mosquitto.conf`（`persistence false`），不落盘；模拟器数据由后端幂等落库。
 - 只读挂载 `simulator/mosquitto.conf` 到 broker 配置目录；模拟器代码打入自建镜像。
 
@@ -121,11 +130,11 @@ docker compose down -v      # 同时删除数据卷（谨慎）
 ```
 
 `compose-up.sh` 行为：
-1. 若根目录无 `.env`，从 `.env.example` 生成 `.env`（随机密钥、随机 `DEMO_PASSWORD`、`HTTP_PORT=80`、`SIMULATOR_*`；MQTT 连接由 `compose.yaml` 固定指向内网 `mosquitto:1883`），并 `chmod 600`；若已存在则保留不覆盖。
-2. 校验 `.env` 不含模板占位符。
+1. 若根目录无 `.env`，从 `.env.example` 生成 `.env`（随机密钥、随机 `DEMO_PASSWORD`、随机 `GRAFANA_ADMIN_PASSWORD`、`HTTP_PORT=80`、`SIMULATOR_*`；MQTT 连接由 `compose.yaml` 固定指向内网 `mosquitto:1883`），并 `chmod 600`；若已存在则保留不覆盖；旧 `.env` 缺少 `GRAFANA_ADMIN_PASSWORD` 时自动用 `openssl rand -hex 16` 追加。
+2. 校验 `.env` 必填变量（含 `GRAFANA_ADMIN_PASSWORD`）且不含模板占位符。
 3. 执行 `docker compose up -d --build`。
 4. 轮询等待 `backend` 健康、`seed` 退出码为 0，超时失败时打印日志并返回非零。
-5. 打印访问地址、四个演示账号与读取自 `.env` 的演示密码。
+5. 打印访问地址、四个演示账号与读取自 `.env` 的演示密码，以及 Grafana/Prometheus/Alertmanager 回环地址与端口。
 
 ## 9. 验收方案
 
@@ -134,6 +143,7 @@ docker compose down -v      # 同时删除数据卷（谨慎）
 - 实时链路：默认模拟器上报 `normal` 遥测后，MySQL 有遥测记录，WebSocket `/ws/telemetry?token=<JWT>` 收到 `snapshot` 与 `telemetry` 帧；将 `SIMULATOR_SCENARIO` 或命令切到 `overheat` 后触发告警与工单，恢复后告警流显示恢复且活跃告警归零。
 - 持久化：`docker compose down` 后重新 `up`，遥测与账号保留。
 - 资源：`docker stats --no-stream` 记录各容器内存，确认整栈运行态内存低于 2 GB。
+- 可观测性：`promtool check config`/`check rules` 通过；Prometheus `/api/v1/targets` 中 `equipops-backend`/`equipops-agent` 均为 `UP`；Grafana 两个预置看板可读；Alertmanager 配置校验通过并可查看告警记录；真实 `/advise` 透传 `X-Trace-Id` 且 Java/Python 日志可关联。
 - 兼容回归：后端全量测试、前端单测/类型检查/构建、E2E、契约与文档校验保持通过。
 
 ## 10. 实施记录
@@ -185,3 +195,5 @@ docker compose down -v      # 同时删除数据卷（谨慎）
 **2026-12-24 agent 重启连接失败修复与演示库清理**：新增 `backend/java.security.properties`（`networkaddress.cache.ttl=0`、`networkaddress.cache.negative.ttl=0`），`backend/Dockerfile` 复制该文件并在 ENTRYPOINT 传入 `-Djava.security.properties=/app/java.security.properties`；`HttpPythonAgentClient` 仅对 `ConnectException`/`NoRouteToHostException` 重试 1 次（250ms 退避），并将连接建立超时 `HttpConnectTimeoutException` 归类为 `UNREACHABLE`（审计 `PYTHON_UNAVAILABLE`）。同步源码后执行 `docker compose -p equipops-ai build backend && docker compose -p equipops-ai up -d --no-build backend`，容器命令行确认含 `-Djava.security.properties=/app/java.security.properties`、属性文件可读、backend healthy、六容器 healthy/running。VM 复验：`model_not_configured` run #19/#21 通过（0.355s/0.119s，0 模型调用）；`python_unavailable` run #23 通过（HTTP 200、8.208s、`SERVICE_UNAVAILABLE`、审计 `skip_reason=PYTHON_UNAVAILABLE`）；正常诊断 run #22 通过（HTTP 200、11.589s、`succeeded/sufficient/OK`、裁判 v3 有效、1 次生成）。清理前完整备份至 `/home/wwp/equipops-ai/backups/equipops-pre-demo-cleanup-20261224.sql`（14MiB，600）；清理后 `agent_run` 最新 id 10、工单 1 仍 `in_progress`、库存/暂停/幂等记录恢复注入前计数；VM `/tmp` 临时脚本、token 缓存与证据文件已清理。详见设计文档 §37。
 
 **2026-12-25 生成端切换 `qwen3.8-flash` 与异常降级部署**：VM `.env` 备份为 `.env.bak-20261225-model-switch`（600），写入 `LLM_MODEL=qwen3.8-flash`、`LLM_GENERATION_FALLBACK_MODEL=qwen3.7-flash`；同步 `agent/app/config.py`、`agent/app/service.py`、`compose.yaml` 后重建 `equipops-agent:local` 并重启 `agent`（`rag-index` 退出 0、`agent` healthy）。容器内配置核验：`llm_model=qwen3.8-flash`、`llm_generation_fallback_model=qwen3.7-flash`、`generation_fallback_configured=true`、`llm_judge_model=qwen3.8-flash`、`generation/judge timeout=45/30s`、双端 thinking=false；`/health` 返回 `generation_fallback_configured=true`、`sufficiency_judge_configured=true`、`index_ready=true`。真实 HTTP 冒烟 run #24：HTTP 200、13.368s、`succeeded/sufficient/OK`、`attempt_count=1`、causes 4/steps 5/parts 2/citations 4，审计 `model.name=qwen3.8-flash`，裁判 `qwen3.8-flash` 且 `fallback_used=false`。2026-12-25 真实强制生成降级注入 run #26 通过：临时代理对主模型 `qwen3.8-flash` 注入 HTTP 503，生成端自动降级 `qwen3.7-flash` 完成回答，HTTP 200、10.715s、`succeeded/sufficient/OK`、`attempt_count=2`、审计 `model.name=qwen3.7-flash`；代理日志为裁判 `qwen3.7-flash` 200 → 主生成 `qwen3.8-flash` 503 → 降级生成 `qwen3.7-flash` 200（run #25 为首次代理路径错误失败记录）。注入后已恢复常规配置并核验 `agent` healthy、`proxy_api_base=false`、六常驻容器正常，临时代理容器/override/脚本已清理。按当前线上配置（生成/裁判 `qwen3.8-flash`、生成 45s 超时；评测 arm 显式关闭生成降级）复跑 70 题：可答金标 60/60、留出不可答干净拒答 10/10、0 `JUDGE_INVALID`/0 降级、130 次调用、P50 5.615s/P95 8.529s。详见设计文档 §38。
+
+**2026-12-25 可观测性增量部署与验收（Prometheus + Alertmanager + Grafana）**：向 VM `/home/wwp/equipops-ai` 同步 `observability/`、后端/Agent 可观测代码、`compose.yaml`、`.env.example` 与 `scripts/compose-up.sh`；VM `.env` 自动追加随机 `GRAFANA_ADMIN_PASSWORD`（权限 600，不回显）；`docker compose config`、`promtool check config`/`check rules`（9 条规则）、`amtool check-config` 与 `bash -n scripts/compose-up.sh` 全部通过，三个监控镜像（`prom/prometheus:v2.54.1`、`prom/alertmanager:v0.27.0`、`grafana/grafana:11.2.2`）内 `wget` 可用。重建 `equipops-backend:local` 与共享 `equipops-agent:local`（`backend/Dockerfile` 增加 `MAVEN_OPTS=-Djava.net.preferIPv4Stack=true` 固定 IPv4 依赖下载；VM 构建时临时使用阿里云 Maven 镜像加速，构建后已恢复仓库 Dockerfile 并删除临时 settings）并 `docker compose -p equipops-ai up -d --no-build`：9 个常驻容器全部 running/healthy（新增 `prometheus`/`alertmanager`/`grafana` 仅绑定 `127.0.0.1:19090/19093/13000`），`seed`/`rag-index` 退出码 0。首次抓取发现 Spring Boot 4 在 OpenMetrics 内容协商下输出 `# TYPE jvm info`，Prometheus 2.54 报 `invalid metric type "info"`；将 `equipops-backend` job 固定为 `scrape_protocols: [PrometheusText0.0.4]` 并热加载后，`equipops-backend`、`equipops-agent`、`prometheus` 三个 target 全部 `UP`，可查询 `http_server_requests_seconds_count`、`jvm_memory_used_bytes`、`hikaricp_connections_active` 与 Agent 健康 Gauge=1。Grafana `/api/health` 返回 11.2.2 OK，自动加载 `equipops-overview`（13 面板）、`equipops-ai`（11 面板）与 `equipops-prometheus`/`equipops-alertmanager` 两个数据源；Alertmanager `/api/v2/status` cluster ready。以临时自测规则验证 `Prometheus firing → Alertmanager active`（receiver `record-only`，无外部通知），验证后已删除规则并清理活跃告警，恢复 9 条规则且无遗留告警。真实链路经 Nginx 登录 `technician1` 调用 `POST /api/work-orders/1/advice`（`Idempotency-Key: obs-trace-20261225-001`）：HTTP 200、run #29、`succeeded/sufficient/OK`、13.376s；响应头 `X-Trace-Id=b3029fa3-b672-4ed2-b2d3-1696f9103010` 与 Agent JSON 日志 `advice.completed`/`http.request` 及 MySQL `audit_log` id 62（`agent.advice_generated`）一致；Prometheus 实测 `equipops_backend_agent_calls_total{outcome="ok"}=1`，Agent 记录 HTTP `/advise` 1 次、`advice_runs_total{status="succeeded",evidence_label="sufficient"}=1`、模型调用 judge/generation 各 1 次、token（judge prompt 2313/completion 264；generation prompt 2813/completion 906）、裁判 `valid=true/verdict=sufficient/fallback_used=false` 1 次、阶段耗时 `local_retrieval/sufficiency_judge/model_call` 各 1 次。运行态内存实测：backend 242.6 MiB、mysql 252.8 MiB、grafana 175.6 MiB、agent 97.1 MiB、prometheus 91.9 MiB、alertmanager 38.0 MiB、frontend 2.3 MiB、mosquitto 2.2 MiB、simulator 2.1 MiB，九常驻合计约 905 MiB（监控三件套约 305 MiB）。
