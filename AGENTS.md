@@ -44,11 +44,11 @@
 
 ## 项目运行记忆（本地开发与联调环境）
 
-### 当前阶段（2026-12-25）
+### 当前阶段（2026-12-26）
 
-- 核心闭环、工业遥测/大屏、只读 AI 诊断 + 充分性裁判 + 备件建议、Compose 11 服务（含 Prometheus/Alertmanager/Grafana）、全项目 Playwright 25/25 均已完成并部署 VM。
+- 核心闭环、工业遥测/大屏、只读 AI 诊断 + 充分性裁判 + 备件建议、Compose 11 服务（含 Prometheus/Alertmanager/Grafana）、权限体系重构 P0–P5、全项目 Playwright 25/25 均已完成并部署 VM；P5 新增内部拒绝原因、去重脱敏 `authz_denied` 结构化日志与 JWT 两类入口/WS 握手/机器接口/Python 内部 token 边界验证（WS 握手含过期 token 401）。
 - 当前实现边界与后置能力（附件、转单、更正、通知、SLA/报表、`agent_review`、真实 PLC/SCADA、HTTPS/WSS、MQTT 认证、外部告警通知）以 [docs/architecture.md](docs/architecture.md) §5 为准。
-- 历史设计与日期报告已归档到 `docs/archive/`，不要恢复为顶层现行文档。
+- 历史设计、权限体系重构 v4 设计（含 P0–P5 进度与验收证据）及日期报告已归档到 `docs/archive/`，不要恢复为顶层现行文档；现行权限以 [docs/permissions.md](docs/permissions.md) 与 OpenAPI 为准。
 
 ### 本机工具路径（Windows / PowerShell）
 
@@ -77,7 +77,7 @@
 
 - 前端目录 `D:\AIProject\EquipOps\frontend`；`npm run typecheck`、`npm run test`（Vitest 27 用例）、`npm run build`、`npm run test:e2e`。
 - Playwright：`frontend/e2e` 共 7 spec / 25 tests；全量前重建干净库并设置 `E2E_BASE_URL`、`E2E_DEMO_PASSWORD`、`E2E_SCAN_TOKEN`、`E2E_SCAN_TOKEN_OPEN`、`PROMETHEUS_E2E_URL`、`ALERTMANAGER_E2E_URL`、`GRAFANA_E2E_URL`、`GRAFANA_ADMIN_PASSWORD`；命令与环境说明见 `docs/testing.md` §2–§3。
-- 后端：`backend` 下 `.\mvnw.cmd -q test`（本机 439 tests，84 个 MySQL Testcontainers skipped；`CatalogHttpIntegrationTest` 8/8 通过）；Python：`agent` 下 `.\.venv\Scripts\python.exe -m unittest discover -s tests` → 61 tests OK。
+- 后端：`backend` 下 `.\mvnw.cmd -q test`（本机 **716 tests**，77 个测试类，90 个 MySQL Testcontainers skipped；Linux VM 全量 **716 passed / 0 skipped**）；Python：`agent` 下 `.\.venv\Scripts\python.exe -m unittest discover -s tests` → 61 tests OK。
 - 文档/契约校验：仓库根运行 `D:\nodejs\node.exe tooling/context-check/check.mjs` 与 `D:\nodejs\node.exe tooling/contract-check\check.mjs`；增删改文档标题或文件后必须同步 `docs/INDEX.md`（锚点与行号）。
 - `.scratch/` 是未跟踪草稿区，不提交；提交时显式列路径，禁止 `git add .`。
 - 后端改动须同步迁移、OpenAPI、权限、幂等与真实 MySQL 测试；架构性/共享策略修复优先于局部补丁。

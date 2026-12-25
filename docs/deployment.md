@@ -124,7 +124,7 @@ ssh -N -o ExitOnForwardFailure=yes \
 - **`seed`/`rag-index` 非零**：`docker compose -p equipops-ai logs seed` 或 `logs rag-index`；`rag-index` 依赖语料文件原始字节与 LF 换行，`file_hash` 不匹配会导致失败，重建时禁止转换换行。
 - **Prometheus 解析错误 `invalid metric type "info"`**：Spring Boot 4 在 OpenMetrics 协商下输出类型不被 Prometheus 2.54 接受；`prometheus.yml` 已将 backend job 固定为 `scrape_protocols: [PrometheusText0.0.4]`，修改配置后执行 `/-/reload` 或重启 prometheus。
 - **AI 返回不可用但核心业务正常**：检查 `agent` health、allowlist 文件存在与可读（UID 10001）、`AGENT_INTERNAL_TOKEN`、`.env` 的 `LLM_API_BASE/KEY`；allowlist 缺失时 backend 需重启一次重新加载；`GET /health` 会展示 `model_configured`、`sufficiency_judge_configured`、`generation_fallback_configured`、`index_ready`、`allowlist_ready`。
-- **扫码页/移动报修权限问题**：扫码开放工单按当前用户角色过滤（共享 `WorkOrderVisibility`）；操作工手工报修只展示本车间设备（与后端 `requireEquipmentScope` 同口径）。
+- **扫码页/移动报修权限问题**：扫码开放工单按当前用户角色过滤（现统一为共享 `WorkOrderAccessPolicy`）；操作工手工报修只展示本车间设备（与后端 `requireEquipmentScope` 同口径）。
 - **登录 429**：同一用户名+IP 每 60s 最多 10 次（`AUTH_RATE_LIMITED`）；单账号连续错 5 次后第 6 次起锁定 15 分钟（`AUTH_ACCOUNT_LOCKED`）。E2E 的 API 登录已缓存会话。
 - **清理旧栈**：旧项目名 `equipops-compose` 如仍存在，先 `docker compose -p equipops-compose down --remove-orphans`（保留卷），再操作 `equipops-ai`。
 

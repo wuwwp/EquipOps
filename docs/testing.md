@@ -1,20 +1,20 @@
 # EquipOps 测试策略与验收基线（现行）
 
-> 状态：2026-12-25 核对代码与最近一次本机/VM 验收。测试设计、命令与基线以本文为准；逐次历史验收日志与 v14 细则已归档：[archive/design/testing-design-v14-and-acceptance-2026-12-25.md](archive/design/testing-design-v14-and-acceptance-2026-12-25.md)。
+> 状态：2026-12-26 核对代码与最近一次本机/VM 验收。测试设计、命令与基线以本文为准；逐次历史验收日志与 v14 细则已归档：[archive/design/testing-design-v14-and-acceptance-2026-12-25.md](archive/design/testing-design-v14-and-acceptance-2026-12-25.md)。
 > 配套：[系统架构](architecture.md)、[API 契约](api.md)、[AI 评测](ai-evaluation.md)、[部署手册](deployment.md)、[可观测性](observability.md)。
 
 ## 1. 测试分层与当前基线
 
-| 层 | 位置 | 当前规模/结果（2026-12-25） | 说明 |
+| 层 | 位置 | 当前规模/结果（2026-12-26） | 说明 |
 |---|---|---|---|
-| 后端单元/HTTP 集成 | `backend/src/test/java` | 69 个测试类、**439 个用例**；本机 355 executed / 84 skipped / 0 failure / 0 error | 84 个为 MySQL 8.4 Testcontainers 用例，Windows 无 Docker 时跳过；`CatalogHttpIntegrationTest` 8/8 通过 |
+| 后端单元/HTTP 集成 | `backend/src/test/java` | 77 个测试类、**716 个用例**；本机 626 executed / 90 skipped / 0 failure / 0 error；Linux VM 真实 MySQL 全量 **716 通过 / 0 skipped** | 90 个为本机无 Docker 跳过的 MySQL 8.4 Testcontainers 用例；P0 新增 `AgentAdviceServiceTest` 7 例、`AgentAdviceMySqlIntegrationTest` 3 例、并单十字段冻结测试 1 例；P1 新增 `PermissionRegistryContractTest` 4 例并更新 `JwtSecurityTest` 6 例；P2 将 Handler 契约升级为 5 例，新增 `PermissionGateMethodSecurityTest` 40 例、`PermissionGateHttpIntegrationTest` 200 例（40 匿名 + 160 角色矩阵）；P3 新增 `WorkOrderAccessPolicyTest` 4 例、`WorkOrderQueryMySqlIntegrationTest` 车间精确比较 1 例、`AgentAdviceMySqlIntegrationTest` 相似历史三层与预算裁剪 2 例并固定 `agent_run` 三视图字段白名单；P4 新增 5 个测试方法：共享谓词精确边界、接单/维修进度/提交验收/预占/AI 的报修人只读与跨用户写拒绝，并加强既有跨用户断言；**P5 新增 `AuthzDenialLoggerTest` 2 例、`AuthzDenialHttpIntegrationTest` 5 例、`AuthHttpIntegrationTest` 2 例（`currentUser` 与直接 JWT 两类入口生命周期），`TelemetryHttpIntegrationTest` 握手测试扩充过期 token 401** |
 | Python Agent | `agent/tests` | **61 tests OK**（约 4.9s） | 检索/建库/裁判/生成/结构校验/可观测性/评测计分；不调用真实模型 |
 | 前端单元/组件 | `frontend/tests` | **27 tests**（5 个文件） | Vitest + Vue Test Utils；数量/时间/幂等/错误归一化/状态映射/WebSocket |
 | 前端构建与类型 | `frontend/` | `npm run build`（`vue-tsc --noEmit` + `vite build`）通过 | 生产构建由 Nginx 容器承载 |
 | Playwright E2E | `frontend/e2e` | **7 spec / 25 tests**，VM 干净库全量 **25 passed (2.7m)** | 用户可访问页面全覆盖，见 §2；需真实 Compose 栈 |
 | 契约/文档校验 | `tooling/context-check`、`tooling/contract-check`、`scripts/check-openapi` | 通过 | 文档锚点/INDEX 与 OpenAPI 路由检查 |
 
-说明：后端 439 为本机报告总数（355 executed + 84 skipped）；VM 上次全量通过时为 438 用例，随后新增的扫码开放工单可见性用例已使当前总数为 439，新增用例在 `CatalogHttpIntegrationTest` 8/8 通过。涉及 MySQL 语义的改动应在带 Docker 的 VM 上运行全量集成测试。
+说明：P5 后后端总数为 716（本机 626 executed + 90 skipped；VM 全量 716 通过、0 skipped，77 个测试类）。P5 反向验收：把 `ApiException.outOfScope` 的内部 reason 改回 `null`，`AuthzDenialHttpIntegrationTest#outOfScopeUsesSame404EnvelopeAndLogsReasonWithoutRawResourceId` 因预期 1 条 `authz_denied` 实得 0 条失败；恢复后通过且本机/VM 源文件 SHA-256 一致（`c95224425b877aa240242be125d0d1475435cd1fd905cf147880220f612534b6`）。涉及 MySQL 语义的改动应在带 Docker 的 VM 上运行全量集成测试。
 
 ## 2. Playwright 全项目 E2E（干净库基准）
 
@@ -35,7 +35,7 @@
 | **合计** | **25** | 7 spec |
 
 - 稳定性约定：后端登录限流为同一 username+IP 每 60s 最多 10 次，`helpers.ts` 的 `apiLogin` 在单 worker 进程内缓存会话；页面健康监听忽略 favicon、Prometheus/Alertmanager 上游内置 LRU 缓存 `console.error` 与 Grafana 探测未启用 OnCall 插件 404；API 前置按当前工单状态幂等推进（C 类仅 LOTO，A/B 类五项阻断+两项审批），并带 UUID 幂等键。
-- 本轮 E2E 发现并修复：扫码接口按当前用户可见范围过滤开放工单（共享 `WorkOrderVisibility`）；操作工手工报修仅展示本车间设备（与后端 `IntakeService.requireEquipmentScope` 同口径）。
+- 本轮 E2E 发现并修复：扫码接口按当前用户可见范围过滤开放工单（现共享策略 `WorkOrderAccessPolicy`）；操作工手工报修仅展示本车间设备（与后端 `IntakeService.requireEquipmentScope` 同口径）。
 
 ## 3. 本地与 VM 运行命令
 
@@ -77,7 +77,7 @@ npx playwright test e2e/monitoring-ui.spec.ts --reporter=list
 
 ## 5. 质量门与边界
 
-- 合并前必须通过：后端单元/HTTP 测试（涉及 MySQL 的改动加 VM 全量）、Python 61 单测、前端 27 单测 + `npm run build`、Playwright 受改动影响的 spec（全项目页面变更跑 25 全量）、`context-check`、`contract-check`。
+- 合并前必须通过：后端单元/HTTP 测试（涉及 MySQL 的改动加 VM 全量）、Python 61 单测、前端 27 单测 + `npm run build`、Playwright 受改动影响的 spec（全项目页面变更跑 25 全量）、`context-check`、`contract-check`。P5 发布验收已执行：VM 后端 716/0 skipped、Python 61 OK、前端 27 passed + build 通过、Playwright 7 spec / 25 passed（含认证导航 403 路由守卫与监控三件套）。
 - 当前 Playwright 覆盖所有用户可访问 UI 入口（桌面、移动、登录/403/404/扫码、Prometheus/Alertmanager/Grafana）。
 - 未覆盖/后续：真实 HTTPS/WSS 与公网入口、真实 MQTT 认证/TLS、多实例 WebSocket、后续阶段的附件/转单/更正/通知/报表/复核队列接口（这些功能本身尚未实现）。
 

@@ -57,6 +57,7 @@ Prometheus:9090  --scrape--> backend:8080/actuator/prometheus
 ### 3.2 后端指标
 
 - **自动指标**：Spring Boot Actuator + Micrometer + `micrometer-registry-prometheus` 暴露 HTTP 服务指标（`http_server_requests_seconds_*`，开启直方图）、JVM（`jvm_memory_*`、`jvm_gc_*`）、Hikari 连接池（`hikaricp_connections_*`）与进程指标。
+- **拒绝指标（后置独立验收，P5 未启用）**：`authz_denied` 当前只写结构化日志，不新增 Counter。后续如启用拒绝指标，仅允许低基数标签 `permission`、`reason`（不得写 route_template、原始 URI、扫码 token、资源 id、用户名），同步本文件、验证测试与 Grafana 看板；现有告警保持 record-only。
 - **AI 客户端指标**：由 `PythonAgentClient` 边界的装饰器 `ObservedPythonAgentClient` 统一记录（`AgentClientMetrics` 负责命名与标签归一），业务 Service 不散落埋点：
   - `equipops_backend_agent_calls_total{outcome}`：`ok`、`timeout`、`unreachable`、`unauthorized`、`non_200`、`invalid_response`、`unexpected`；
   - `equipops_backend_agent_call_duration_seconds_{bucket,count,sum}`：Java 调用 Python `/advise` 的耗时，带 `outcome` 标签和直方图桶。
@@ -91,6 +92,7 @@ Python `agent/app/observability.py` 使用 `prometheus-client` 暴露 `/metrics`
 ## 4. 日志与 trace 关联
 
 - Java：`TraceIdFilter` 为请求生成或透传 `X-Trace-Id`（匹配 `[A-Za-z0-9_-]{8,64}`），写入 MDC、响应头、错误响应体与 `audit_log`；日志模板统一含 `[trace_id=...]`。
+- 权限拒绝结构化日志（P5）：`AuthzDenialLogger` 经 `GlobalExceptionHandler` 与 `RestAccessDeniedHandler` 共用，只对 `PERMISSION_DENIED` 与 `OUT_OF_SCOPE` 每请求至多输出一条 `WARN`：`event=authz_denied trace_id=<trace> actor_id=<内部用户id> role=<角色> permission=<权限码或-> route_template=<路径模板或-> reason=PERMISSION_DENIED|OUT_OF_SCOPE http_status=<403|404>`。`permission` 由 `RequiredPermissionInterceptor` 从 HandlerMethod 的唯一 `hasAuthority('...')` 捕获；`route_template` 取 MVC 最佳匹配模板，不记录原始 URI/查询串/扫码 token/资源 id；字段值经白名单正则清洗，非法值替换为 `-`；不记录 token、请求体、用户名、密码、幂等键。401 未认证、普通 404（`NOT_FOUND`）与状态冲突（`STATE_CONFLICT`/409）不记录 `authz_denied`。`GlobalExceptionHandler.handleNotFound` 只记录 `trace_id`，不回显原始异常路径。
 - Java → Python：`HttpPythonAgentClient` 在调用 `/advise` 时统一附加 `X-Trace-Id`；Python middleware 校验并沿用该值，缺失/非法时生成新 UUID，并回写响应头 `X-Trace-Id`。
 - Python 日志：`agent/app/observability.py` 为 `equipops.agent` logger 配置单行 JSON 格式，字段包含 `timestamp`、`level`、`logger`、`event`、`trace_id`、`fields`；请求访问日志只记方法、路径、状态和耗时，业务日志只记受控摘要（状态、阶段耗时、模型/裁判元数据），**不记录**请求 body、query、Prompt、引用原文、模型原始输出或密钥。
 - 同一请求可按 `X-Trace-Id` 查 Java 日志、Python 日志与 `audit_log.trace_id` / `agent_run` 审计记录；Python 日志不写数据库，运行细节仍以 `agent_run` 为权威审计来源。
@@ -146,6 +148,7 @@ Python `agent/app/observability.py` 使用 `prometheus-client` 暴露 `/metrics`
 - 文档：`node tooling/context-check/check.mjs`、`node tooling/contract-check/check.mjs` 通过；`docs/INDEX.md` 同步新增标题行号。
 - 真实链路：VM 上触发一次真实 `/advise` 或健康请求，验证 Java/Python 日志出现同一 `X-Trace-Id`，Prometheus 查询 `equipops_agent_*` 与 `equipops_backend_*` 有样本，Alertmanager UI 可查看告警状态。
 - 2026-12-25 验收已完成：三 scrape target UP、Grafana Overview 13 面板 / AI Diagnostics 11 面板、Alertmanager record-only 可见、`X-Trace-Id` 贯穿 Java/Agent/审计、监控三件套 Playwright 及 7 spec / 25 用例通过。逐条实测记录（VM 资源占用、首次比率口径修复、监控页面覆盖明细）见 [observability-acceptance-2026-12-25.md](archive/reports/observability-acceptance-2026-12-25.md)。
+- 2026-12-26 P5 复验：`AuthzDenialLoggerTest` 2 例与 `AuthzDenialHttpIntegrationTest` 5 例验证 `authz_denied` 单条去重、字段白名单脱敏、401/普通 404/409 不记录且响应不含内部 reason；VM 重建后 Playwright 全量 25 用例（含 `monitoring-ui.spec.ts` 3 例与 `observability.spec.ts` 1 例）通过；P5 未新增拒绝指标，Prometheus/Grafana/Alertmanager 既有边界与 record-only 不变。
 
 ## 8. 边界与后续
 

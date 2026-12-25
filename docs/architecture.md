@@ -1,6 +1,6 @@
 # EquipOps 系统架构与代码地图（现行）
 
-> 状态：2026-12-25 核对代码后的现行总览。业务规则见 [design.md](design.md)、[domain-model.md](domain-model.md)、[api.md](api.md)；部署与运行见 [deployment.md](deployment.md)；测试见 [testing.md](testing.md)；AI 见 [ai-assistant.md](ai-assistant.md)、[ai-sufficiency-judge.md](ai-sufficiency-judge.md)、[ai-evaluation.md](ai-evaluation.md)；可观测性见 [observability.md](observability.md)。
+> 状态：2026-12-26 核对代码后的现行总览（含权限体系重构 P0–P5）。业务规则见 [design.md](design.md)、[domain-model.md](domain-model.md) 与 [domain-enums.md](domain-enums.md)；接口与权限见 [api.md](api.md)、[permissions.md](permissions.md)；部署与运行见 [deployment.md](deployment.md)；测试见 [testing.md](testing.md)；AI 见 [ai-assistant.md](ai-assistant.md)、[ai-sufficiency-judge.md](ai-sufficiency-judge.md)、[ai-evaluation.md](ai-evaluation.md)；可观测性见 [observability.md](observability.md)。
 > 历史设计与一次性报告已移至 [docs/archive](archive/README.md)。
 
 ## 1. 系统定位
@@ -52,20 +52,21 @@ Docker Compose 共 11 个服务（9 个常驻 + 2 个一次性任务），仅 `f
 
 ### 3.4 可观测性
 
-backend Actuator/Micrometer 暴露 `/actuator/prometheus` 并生成结构化日志与 `trace_id`；Python `/metrics` 暴露 `equipops_agent_*` 指标与 JSON 日志；Prometheus 抓取两服务并评估 `observability/prometheus/rules/equipops-alerts.yml`，Alertmanager `record-only`，Grafana 预置看板。`X-Trace-Id` 从 Nginx/Java/Python/审计日志贯通。
+backend Actuator/Micrometer 暴露 `/actuator/prometheus` 并生成结构化日志与 `trace_id`；权限拒绝/资源越界输出去重脱敏的 `event=authz_denied` 单行日志（`trace_id actor_id role permission route_template reason http_status`，401/普通 404/409 不记，拒绝指标未启用）；Python `/metrics` 暴露 `equipops_agent_*` 指标与 JSON 日志；Prometheus 抓取两服务并评估 `observability/prometheus/rules/equipops-alerts.yml`，Alertmanager `record-only`，Grafana 预置看板。`X-Trace-Id` 从 Nginx/Java/Python/审计日志贯通。
 
 ## 4. 代码地图
 
 | 路径 | 内容 |
 |---|---|
-| `backend/src/main/java/com/equipops/` | `identity`（JWT/登录/限流）、`catalog`（设备/扫码/故障类型）、`intake`（报修/告警/重复裁决）、`workorder`（工单查询/动作）、`permit`（安全许可）、`repair`（维修记录/验收）、`inventory`（备件/预占/流水/待退库）、`downtime`、`telemetry`（MQTT/告警周期/WebSocket）、`agent`（AI 编排/校验/落库）、`audit`、`shared`、`bootstrap` |
+| `backend/src/main/java/com/equipops/` | `identity`（JWT/登录/限流）、`catalog`（设备/扫码/故障类型）、`intake`（报修/告警/重复裁决）、`workorder`（工单查询/动作）、`permit`（安全许可）、`repair`（维修记录/验收）、`inventory`（备件/预占/流水/待退库）、`downtime`、`telemetry`（MQTT/告警周期/WebSocket）、`agent`（AI 编排/校验/落库）、`audit`、`shared`、`bootstrap`；`shared/security` 含 `WorkOrderAccessPolicy` / `WorkOrderScope` / `WorkOrderScopeSql`（共享查看范围与精确车间匹配），`Permission` / `RolePermissions`（权限码与角色映射），`AuthzDenialReason` / `AuthzDenialLogger` / `RequiredPermissionInterceptor`（内部拒绝原因与结构化日志） |
+| `backend/src/main/java/com/equipops/workorder/query/`、`permit/`、`inventory/` | 角色投影白名单（`WorkOrderViewProjection`、`SafetyPermitViewProjection`、`ReservationViewProjection`）与 Scope 驱动查询 |
 | `backend/src/main/resources/db/migration/` | Flyway `V0`–`V11` |
 | `agent/app/` | `main.py`（FastAPI 认证/入口）、`schemas.py`、`service.py`（检索/裁判/生成/校验/降级）、`build_index.py`（语料建库与 allowlist 发布）、`retrieval.py`、`sufficiency.py`、`model_client.py`、`tokenizer.py`、`observability.py` |
 | `agent/scripts/` | 离线评测 `eval_retrieval.py` / `eval_generation.py` / `eval_sufficiency_judge.py` / `eval_sufficiency_phase1.py` / `eval_locked_ab.py` / `eval_retrieval_threshold.py` |
 | `agent/evals/` | 评测集：`in_index_50.jsonl`、`holdout_20.jsonl`、`locked_10.jsonl`、`calibration_20.jsonl`、`calibration_20_v2.jsonl`、`hard_negatives_15.jsonl`、`fixed_parts_catalog.json` |
 | `agent/corpus/` | `corpus_registry.json`、`external/aws/`（2 份 MIT-0）、`synthetic/`（7 份）、`holdout/`（2 份，不建索引） |
-| `frontend/src/` | Vue 3 + Vite + TS：`pages/desktop`、`pages/mobile`、`pages/ScanPage.vue`、`components/AgentAdviceCard.vue`、`router/`、`stores/`、`api/`、`utils/` |
-| `frontend/e2e/` | 7 个 spec / 25 个 Playwright 用例（见 [testing.md](testing.md)） |
+| `frontend/src/` | Vue 3 + Vite + TS：`pages/desktop`、`pages/mobile`、`pages/ScanPage.vue`、`pages/HomeRedirect.vue`、`components/AgentAdviceCard.vue`、`router/`、`stores/`、`api/`、`utils/`；页面细节见 [frontend-pages.md](frontend-pages.md) |
+| `frontend/tests/`、`frontend/e2e/` | 5 个 Vitest 文件 / 27 用例；7 个 Playwright spec / 25 用例（见 [testing.md](testing.md)） |
 | `observability/` | Prometheus 配置/规则、Alertmanager 配置、Grafana provisioning 与两个看板 |
 | `openapi/equipops-v1.yaml` | 唯一机器契约：43 个 operation（20 个 JSON 请求体路由：19 POST + 1 PUT） |
 | `scripts/` | `compose-up.sh`（首启生成 `.env`/校验/启动/等待）、`seed` 等运维脚本 |

@@ -1,8 +1,9 @@
 # EquipOps 角色权限矩阵（一期 v14）
 
-> **当前实现范围（2026-12-25）**：以 `openapi/equipops-v1.yaml` 43 个 operation 为准；附件、转单、更正、通知、报表、SLA 结果、设备履历、AI 复核队列/重开仅保留为后续设计，不生效。其余注记见下一段。
+> **实现状态（2026-12-26，P0–P5 已完成）**：可执行权限以 `openapi/equipops-v1.yaml` 43 个 operation、`Permission` 37 个用户权限码、40 个 JWT Handler 单一 `hasAuthority` 与后端代码为准。P0–P5 已完成：AI 契约修复、权限码注册、Handler 统一门禁、工单读取 Scope/投影、写操作归属、内部拒绝原因与去重脱敏 `authz_denied` 结构化日志。重构设计、阶段进度与逐项验收证据已归档至 [authorization-design-v4-2026-12-26.md](archive/design/authorization-design-v4-2026-12-26.md)；现行测试基线见 [testing.md](testing.md)，运行态日志字段见 [observability.md](observability.md)。
+> **当前实现范围（2026-12-26）**：以 `openapi/equipops-v1.yaml` 43 个 operation 为准；附件、转单、更正、通知、报表、SLA 结果、设备履历、AI 复核队列/重开仅保留为后续设计，不生效。其余注记见下一段。
 
-> 配套：[设计基线](design.md)、[领域数据模型](domain-model.md)、[API 契约](api.md)、[SLA、通知与报表口径](operations-rules.md)、[测试设计](testing.md)。**第一阶段范围注记（2026-12-20）**：Java 核心闭环已按 #01~#25 验收；附件上传/下载、转单申请/审批、更正、通知标记、报表、AI 复核/重开与设备履历读取等权限行随对应功能后置，第一阶段不实现；第一阶段已实现接口的权限以 `openapi/equipops-v1.yaml`、`docs/contracts/phase1-decisions.md` 与后端校验为准。下表角色职责为全量产品口径，涉及后置功能的权限行随对应阶段接入。**第三阶段只读 AI 注记（2026-12-23）**：新增 `POST /api/work-orders/{id}/advice`（仅当前被指派维修工本人且工单 `in_progress`；数据范围外 404，状态/非当前指派 409）与 `GET /api/agent-runs/{id}`（维修主管 `view=audit`；维修工仅在仍为当前被指派且 `in_progress`、快照未过期时 `view=full`，仍有权查看工单时其他情况返回 `view=summary`，工单完成后不提供历史全文；数据范围外 404）。AI 只读，不授予修改工单/库存/安全许可权限；`agent_review` 复核队列/重开/通知权限行属后续阶段，MVP 不启用。**第二阶段注记（2026-12-23）**：当前步骤已补充取消不自动退库、待退库任务（`GET /api/spare-parts/return-tasks`，备件员/维修主管）、告警恢复（`X-Alarm-Key`）与告警周期列表（仅维修主管）。
+> 配套：[设计基线](design.md)、[领域数据模型](domain-model.md)、[API 契约](api.md)、[SLA、通知与报表口径](operations-rules.md)、[测试设计](testing.md)。**第一阶段范围注记（2026-12-20）**：Java 核心闭环已按 #01~#25 验收；附件上传/下载、转单申请/审批、更正、通知标记、报表、AI 复核/重开与设备履历读取等权限行随对应功能后置，第一阶段不实现；第一阶段已实现接口的权限以 `openapi/equipops-v1.yaml`、`docs/contracts/phase1-decisions.md` 与后端校验为准。下表角色职责为全量产品口径，涉及后置功能的权限行随对应阶段接入。**第三阶段只读 AI 注记（2026-12-23）**：新增 `POST /api/work-orders/{id}/advice`（仅当前被指派维修工本人且工单 `in_progress`；数据范围外 404，状态/非当前指派 409）与 `GET /api/agent-runs/{id}`（维修主管 `view=audit`；维修工仅当为发起该运行记录的维修工本人、仍为当前被指派、`in_progress` 且快照一致时 `view=full`；非发起人即使当前被指派且快照一致也只有 `view=summary`；发起人仍有工单查看资格但已暂停、完成或快照不一致时 `view=summary`；原发起人已失去工单查看资格或工单不可见时 404；操作工、备件员 403）。AI 只读，不授予修改工单/库存/安全许可权限；`agent_review` 复核队列/重开/通知权限行属后续阶段，MVP 不启用。**第二阶段注记（2026-12-23）**：当前步骤已补充取消不自动退库、待退库任务（`GET /api/spare-parts/return-tasks`，备件员/维修主管）、告警恢复（`X-Alarm-Key`）与告警周期列表（仅维修主管）。
 
 ## 1. 角色
 
@@ -33,14 +34,14 @@
 | 查看审计日志 | — | — | ✓ | — |
 | 扫码/H5 人工报修 | ✓（本车间设备） | ✓ | ✓（电脑端代报修，全部设备） | — |
 | 上传报修照片 | 自己报的工单 | 自己报的工单 / 自己负责的工单 | ✓ | — |
-| 查看工单列表 | 本车间设备 + 自己报的 | 被指派给自己的 + 自己报的 | ✓（全部） | 只看备件领用关联（只读） |
-| 查看工单详情（按 [API 契约](api.md) §4.7 DTO 投影） | 本车间设备 + 自己报的（仅投影内字段） | 被指派给自己的 + 自己报的（仅投影内字段；自己报的他人工单只读，另可上传/下载 `report` 报修附件） | ✓（全量） | 仅领用关联字段（看不到维修记录全文、安全许可细节、AI 内容、通知） |
+| 查看工单列表 | 本车间设备 + 自己报的 | 被指派给自己的 + 自己报的 | ✓（全部） | 只看备件关联（存在预占或库存流水，只读） |
+| 查看工单详情（按 [API 契约](api.md) §4.7 DTO 投影） | 本车间设备 + 自己报的（仅投影内字段） | 被指派给自己的 + 自己报的（仅投影内字段；自己报的他人工单只读，另可上传/下载 `report` 报修附件） | ✓（全量） | 仅存在预占或库存流水关联时可见（仅领用关联字段，看不到维修记录全文、安全许可细节、AI 内容、通知） |
 | 派单 | — | — | ✓ | — |
 | 接单 | — | own | — | — |
 | 申请转单（仅已派单/已接单） | — | own | — | — |
 | 转单审批 | — | — | ✓ | — |
 | 疑似重复裁决 | — | — | ✓（`resolved_separate` = 经核实不属于原工单故障/非重复；判定为不同问题 ≠ 自动建单，不迁移来源事件，来源事件仍挂原工单追溯，需按正确 `fault_type_code` 由报修人重新报修；`review_comment` 必填） | — |
-| 查看安全许可版本 | 本车间/自己报的（只读，仅当前结果摘要 result/version/evaluated_at） | own（只读） | ✓ | — |
+| 查看安全许可版本 | 本车间/自己报的（只读，仅当前结果摘要 result/version/evaluated_at） | 受派人或报修人（只读；自己报的他人工单也可读） | ✓ | — |
 | 提交安全确认 | — | own | — | — |
 | 安全许可审批（逐项批准/拒绝） | — | — | ✓ | — |
 | 开始维修 / 返工重新开工（带 `expected_permit_version`） | — | own | — | — |
@@ -53,7 +54,7 @@
 | 提交验收 | — | own | — | — |
 | 查看备件目录（选择预占用） | — | ✓（仅 id/编码/名称/单位/可用数量） | ✓ | ✓ |
 | 申请备件预占 | — | own | — | — |
-| 查看工单预占（`GET /api/work-orders/{id}/reservations`） | 本车间/自己报的（只读） | own 或自己报的（只读） | ✓ | ✓ |
+| 查看工单预占（`GET /api/work-orders/{id}/reservations`） | 本车间/自己报的（只读） | own 或自己报的（只读；可看授权工单关联流水，但不能调独立备件流水接口） | ✓（全部，无记录返回 200 空集合） | 仅当工单存在预占或库存流水关联时可见（否则 404） |
 | 确认发料 | — | — | — | ✓ |
 | 确认退库 | — | — | — | ✓ |
 | 查看待退库任务（`GET /api/spare-parts/return-tasks`） | — | — | ✓（只读） | ✓ |
@@ -61,8 +62,9 @@
 | 释放剩余预占 | — | — | ✓ | — |
 | 查看备件流水/库存 | — | — | ✓ | ✓ |
 | 手动触发模拟告警（后台按钮） | — | — | ✓ | — |
-| 查看 AI 建议 | — | own（维修中） | ✓ | — |
+| 查看 AI 建议 | — | 发起人本人 + 当前受派 + 维修中 + 快照一致 → `full`；仍有工单查看资格的其他情况 → `summary`；无查看资格 → 404 | 全部 → `audit` | — |
 | 发起 AI 建议 | — | own（仅 `in_progress`） | — | — |
+| 查看设备最新/历史遥测 | ✓ | ✓ | ✓ | ✓（现行四角色全厂可读，不按车间裁剪） |
 | AI 复核（认可/驳回/要求补证据；仅 `pending` 且带 `expected_version`） | — | — | ✓ | — |
 | AI 复核重开（仅 `needs_more_evidence`，维修工补证据后重开；带 `expected_version` 与必填 `new_agent_run_id`） | — | own 工单（发起该 AI 建议的维修工本人） | — | — |
 | 验收（通过/不通过，不接收附件） | 本车间设备 + 自己报的 | — | — | — |
@@ -91,7 +93,7 @@
 - 登录失败不区分用户不存在/密码错误（统一 401）；第 1–4 次失败 401，第 5 次失败仍 401 并设置 `locked_until=now+15 分钟`；第 6 次起（含锁定期内任意密码）返回 429 `AUTH_ACCOUNT_LOCKED` + `Retry-After`；锁定到期或成功登录清零计数。
 - 无 refresh token、无服务端登出。
 - **已知接受的风险（冻结）**：
-  - JWT 无状态，有效期内（≤30 分钟）不查库——账号被禁用（`enabled=0`）或操作工调车间后，旧 token 在过期前仍按旧 claim 生效；
+  - JWT 无状态，有效期内（≤30 分钟，容忍 60 秒时钟偏移）不复核账号权限状态（`enabled`、角色、车间）——账号被禁用或操作工调车间后，旧 token 在过期前仍按旧 claim 生效；`AuthService.currentUser` 会查库确认用户存在并取显示名，但角色/车间仍取 JWT claim，且 8 个 JWT operation 不经 `currentUser`。P5 已由 `AuthHttpIntegrationTest` 两类入口测试固定：`currentUser` 入口删除用户返回 401，禁用/改角色/改车间后仍按旧 claim；直接 JWT 入口（如 `GET /api/users?role=technician`）在账号禁用/改角色/删除后旧 token 仍按有效签名与权限授权；WS 握手过期 token 返回 401；
   - 账号锁定可被恶意触发（对已知用户名连续 5 次错误密码即锁 15 分钟，形成定向 DoS）；
   - 一期不做 refresh token、服务端吊销与验证码；
   - **用户粘贴自由文本的版权内容防泄漏**：检索片段中的 `local_only` 永不进入模型路；但用户粘贴进自由文本的内容在一期未启用输入防泄漏增强时不保证拦截，由前端固定提示“请勿粘贴版权手册/敏感内容”与操作规范兜底，风险接受。
@@ -115,11 +117,11 @@
 
 ## 4. 幂等约定（全写操作）
 
-- **要求 `Idempotency-Key` 的接口**：除 `POST /api/auth/login`、`POST /api/integrations/alarms`（来源事件天然幂等）、通知标记已读（天然幂等）外，**所有业务写接口**（POST/PUT/PATCH/DELETE）一律要求，包括：创建工单、上传附件（multipart 哈希含 owner/文件 sha256/MIME/大小）、派单、接单、转单申请、转单审批、提交安全确认、安全许可审批、开始维修、暂停、恢复维修、保存维修记录、提交验收、操作工验收、关单、取消、更正、疑似重复裁决、预占、发料、退库、释放预占、补货入库、触发 AI 建议（可选 query）、AI 复核、AI 复核重开（`reopen`）、后台模拟告警；`GET /api/attachments/{id}` 是读取接口，不需要 `Idempotency-Key`。
+- **要求 `Idempotency-Key` 的接口**：除 `POST /api/auth/login`、`POST /api/integrations/alarms` 与 `POST /api/integrations/alarms/recovery`（来源事件天然幂等）、通知标记已读（天然幂等）外，**所有业务写接口**（POST/PUT/PATCH/DELETE）一律要求，包括：创建工单、上传附件（multipart 哈希含 owner/文件 sha256/MIME/大小）、派单、接单、转单申请、转单审批、提交安全确认、安全许可审批、开始维修、暂停、恢复维修、保存维修记录、提交验收、操作工验收、关单、取消、更正、疑似重复裁决、预占、发料、退库、释放预占、补货入库、触发 AI 建议（可选 query）、AI 复核、AI 复核重开（`reopen`）、后台模拟告警；`GET /api/attachments/{id}` 是读取接口，不需要 `Idempotency-Key`。
 - 作用域：`(操作人, 接口, Idempotency-Key)`；保留 24 小时。
-- 相同 key + 相同请求体 → 回放第一次的响应（状态码与 body 相同，响应头 `Idempotent-Replay: true`），不重复生效。
+- 相同 key + 相同请求体 → 回放第一次的响应（状态码与 body 相同，响应头 `Idempotent-Replay: true`），不重复生效。**例外**：安全许可审批在 claim 前对最新版已决定项的非法请求可返回 400（不增加 claim）；AI 建议的旧键回放须核对原运行绑定与当前快照，快照不一致/无法确认时返回 409 `INVALID_TRANSITION`，不回放历史正文、不带成功回放头（详见设计文档 §6.4）。
 - 相同 key + 不同请求体 → `409 IDEMPOTENCY_KEY_CONFLICT`。
-- 同一 key 并发处理中（5 分钟租约内）→ `409 IDEMPOTENCY_IN_PROGRESS`；只缓存 2xx 响应，失败删除记录允许同 key 重试。
+- 同一 key 并发处理中（5 分钟租约内）→ `409 IDEMPOTENCY_IN_PROGRESS`；只缓存 2xx 响应，失败删除记录允许同 key 重试；AI 失败/降级走 HTTP 200 时仍按成功记录保存，原请求同键回放原状态码与响应。
 - 租约到期后允许接管（更换所有者令牌）；原请求晚到提交时因令牌不匹配整体回滚并返回 `409 IDEMPOTENCY_OWNER_LOST`，不会双写。
 - 幂等回放不算“重复提交冲突”；真正的状态冲突返回 `409`。
 - 安全许可提交/审批额外要求 body 带 `expected_version`（当前最新版本号；首次为 0），不一致 `409 PERMIT_VERSION_CONFLICT`；开始/返工重新开工/恢复维修要求 `expected_permit_version`，版本不一致 `409 PERMIT_VERSION_CONFLICT`，非 `RELEASE` `409 SAFETY_PERMIT_NOT_RELEASED`。

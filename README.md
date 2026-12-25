@@ -2,16 +2,17 @@
 
 > 面向中小制造工厂的设备运维与故障应急平台：Java 后端 + Vue 前端 + Python 只读 AI 助手 + MQTT/WebSocket 实时大屏 + Prometheus/Grafana 可观测性。
 
-## 当前状态（2026-12-25）
+## 当前状态（2026-12-26）
 
 - **核心业务闭环**：Java 21 / Spring Boot 4.2.1 / MySQL 8.4 / Flyway（`V0`–`V11`，27 张表），OpenAPI **43 个 operation**（20 个 JSON 请求体路由：19 POST + 1 PUT）；四角色权限、严格请求校验、幂等租约/owner fencing、审计、安全许可版本、备件库存与待退库、暂停缺料明细、告警周期聚合与恢复均已实现。
+- **权限体系重构（P0–P5 已完成）**：37 个用户权限码与 `RolePermissions`、40 个 JWT Handler 单一 `hasAuthority`、共享工单 Scope/角色投影、写操作归属谓词（受派/报修/精确车间）；P5 新增内部拒绝原因与去重脱敏的 `authz_denied` 结构化日志（响应不暴露内部 reason）。设计与实施记录归档在 [授权重构归档](docs/archive/design/authorization-design-v4-2026-12-26.md)，现行权限以 [权限矩阵](docs/permissions.md) 与 OpenAPI 为准。
 - **前端**：Vue 3 + TypeScript + Vite + Element Plus/Vant + ECharts；桌面端（主管/备件员）与移动 H5（操作工/维修工），含扫码页、登录/403/404、实时遥测大屏与只读 `AgentAdviceCard.vue`。
 - **工业数据**：Python 模拟空压机经 Mosquitto MQTT QoS1 上报 → 后端阈值滞回/告警周期/工单联动 → `/ws/telemetry?token=<JWT>` 推送 → 前端大屏实时曲线与告警流（页面明确标注“模拟设备遥测（MQTT）”）。
 - **只读 AI 辅助诊断**：`agent/`（FastAPI + SQLite FTS5/BM25 + Pydantic 严格校验 + allowlist 前置/后置门禁 + 生成前充分性裁判 + 生成端降级 + 危险词过滤），Java 侧 `agent_run`（V10/V11）审计与 90s 预算；线上生成/裁判主模型 `qwen3.8-flash`，调用异常降级一次 `qwen3.7-flash`，`JUDGE_INVALID` fail-closed；不含 `agent_review` 复核队列、通知与重开。最新评测：70 题可答金标 60/60、留出不可答 10/10 干净拒答、15 难负例 15/15 安全拒答；详见 [AI 评测](docs/ai-evaluation.md)。
-- **可观测性**：backend Actuator/Micrometer + Agent `/metrics` + 统一 `X-Trace-Id`，Prometheus 9 条规则 + Alertmanager（`record-only`，不接外部通知）+ Grafana 两个 provisioning 看板（Overview 13 面板、AI Diagnostics 11 面板）。
+- **可观测性**：backend Actuator/Micrometer + Agent `/metrics` + 统一 `X-Trace-Id` 与 `authz_denied` 结构化拒绝日志（权限拒绝/越界每请求至多一条、字段白名单），Prometheus 9 条规则 + Alertmanager（`record-only`，不接外部通知）+ Grafana 两个 provisioning 看板（Overview 13 面板、AI Diagnostics 11 面板）。
 - **一键部署**：`compose.yaml` 11 服务（9 常驻 + `seed`/`rag-index` 两个一次性任务）；仅 Nginx 发布宿主 HTTP 端口，监控三件套只绑定 `127.0.0.1`。详见 [部署手册](docs/deployment.md)。
 
-**验证基线**：后端 439 用例（本机 355 executed / 84 个需 Docker 的 MySQL 集成用例 skipped / 0 failure / 0 error；新增扫码可见性用例 8/8 通过）；Python 61 tests OK；前端 Vitest 27 tests + `npm run build` 通过；Playwright 7 spec / 25 tests 在 VM 干净库全量 **25 passed (2.7m)**；`context-check` 与 `contract-check` 通过。详见 [测试策略](docs/testing.md)。
+**验证基线（2026-12-26）**：后端 **716 用例**（77 个测试类；本机 626 executed / 90 个需 Docker 的 MySQL 集成用例 skipped / 0 failure / 0 error；Linux VM 真实 MySQL 全量 **716 passed / 0 skipped**）；Python 61 tests OK；前端 Vitest 27 tests + `npm run build` 通过；Playwright 7 spec / 25 tests 在 VM 干净栈全量 **25 passed (2.7m)**；`context-check`、`contract-check`、文档链接检查与 Redocly lint 通过。详见 [测试策略](docs/testing.md)。
 
 ## 能力概览
 
@@ -83,10 +84,10 @@ EquipOps/
 ## 文档导航
 
 - 总览与地图：[架构与代码地图](docs/architecture.md)、[文档索引](docs/INDEX.md)、[Agent 规范](AGENTS.md)、[渐进式阅读](docs/agents/progressive-disclosure.md)
-- 设计与契约：[设计基线](docs/design.md)、[领域数据模型](docs/domain-model.md)、[API 契约](docs/api.md)、[权限矩阵](docs/permissions.md)、[SLA/通知/报表（后置）](docs/operations-rules.md)、[冻结决策](docs/contracts/phase1-decisions.md)、[规范化与哈希](docs/contracts/canonicalization.md)
-- 功能实现：[前端设计](docs/frontend-design.md)、[工业数据接入与实时推送](docs/industrial-iot.md)、[AI 辅助诊断](docs/ai-assistant.md)、[充分性裁判](docs/ai-sufficiency-judge.md)、[AI 评测](docs/ai-evaluation.md)、[数据与许可](docs/data-license.md)
+- 设计与契约：[设计基线](docs/design.md)、[领域数据模型](docs/domain-model.md)、[领域枚举值](docs/domain-enums.md)、[API 契约](docs/api.md)、[权限矩阵](docs/permissions.md)、[SLA/通知/报表（后置）](docs/operations-rules.md)、[冻结决策](docs/contracts/phase1-decisions.md)、[规范化与哈希](docs/contracts/canonicalization.md)
+- 功能实现：[前端设计](docs/frontend-design.md)、[前端页面与扩展设计](docs/frontend-pages.md)、[工业数据接入与实时推送](docs/industrial-iot.md)、[AI 辅助诊断](docs/ai-assistant.md)、[充分性裁判](docs/ai-sufficiency-judge.md)、[AI 评测](docs/ai-evaluation.md)、[数据与许可](docs/data-license.md)
 - 运行与质量：[部署手册](docs/deployment.md)、[可观测性](docs/observability.md)、[测试策略](docs/testing.md)
-- [历史归档](docs/archive/README.md)：旧设计基线、日期评测/排查报告与历史验收日志（仅追溯，不作为现状依据）。
+- 历史归档：[权限体系重构设计（v4 归档）](docs/archive/design/authorization-design-v4-2026-12-26.md) 等旧设计基线、日期评测/排查报告与历史验收日志（仅追溯，不作为现状依据）：见 [历史归档说明](docs/archive/README.md)。
 
 ## 数据与许可
 
@@ -96,7 +97,7 @@ EquipOps/
 
 ## 路线图
 
-1. **已完成**：核心工单/库存/许可闭环、工业遥测与实时大屏、只读 AI 诊断 + 充分性裁判 + 备件建议、Compose 一键栈、可观测性三件套、全项目 Playwright 25/25。
+1. **已完成**：核心工单/库存/许可闭环、工业遥测与实时大屏、只读 AI 诊断 + 充分性裁判 + 备件建议、Compose 一键栈、可观测性三件套、权限体系重构 P0–P5、全项目 Playwright 25/25。
 2. **后续**：附件/转单/更正/通知/SLA/报表/设备履历、`agent_review` 复核队列、真实 PLC/SCADA、生产 HTTPS/WSS 与 MQTT 安全加固、外部告警通知与 OTel/Loki。
 
 ## 许可

@@ -16,10 +16,11 @@
 | [design/testing-design-v14-and-acceptance-2026-12-25.md](design/testing-design-v14-and-acceptance-2026-12-25.md) | 原 `docs/testing.md`（v14 测试设计 + 389 行追加验收日志） | [docs/testing.md](../testing.md) |
 | [design/deployment-design-and-acceptance-2026-12-25.md](design/deployment-design-and-acceptance-2026-12-25.md) | 原 `docs/deployment.md`（部署设计 + 历史验收记录） | [docs/deployment.md](../deployment.md) |
 | [design/ai-assistant-mvp-design-v14-2026-12-23.md](design/ai-assistant-mvp-design-v14-2026-12-23.md) | 原 `docs/ai-assistant.md`（v14 全量设计与评审记录） | [docs/ai-assistant.md](../ai-assistant.md) |
+| [design/authorization-design-v4-2026-12-26.md](design/authorization-design-v4-2026-12-26.md) | 原 `docs/authorization-design.md`（v4 冻结设计 + P0–P5 实施进度与验收证据） | [docs/permissions.md](../permissions.md)、[docs/api.md](../api.md)、[docs/testing.md](../testing.md)、[docs/observability.md](../observability.md) |
 | [reports/ai-sufficiency-judge-design-2026-12-24.md](reports/ai-sufficiency-judge-design-2026-12-24.md) | 充分性裁判设计 + §9–§39 逐次实验/部署记录 | [docs/ai-sufficiency-judge.md](../ai-sufficiency-judge.md) |
 | [reports/ai-generation-eval-2026-12-23.md](reports/ai-generation-eval-2026-12-23.md)、[reports/ai-p0-revision-2026-12-23.md](reports/ai-p0-revision-2026-12-23.md)、[reports/ai-structured-output-2026-12-24.md](reports/ai-structured-output-2026-12-24.md)、[reports/ai-retrieval-threshold-sweep-2026-12-24.md](reports/ai-retrieval-threshold-sweep-2026-12-24.md)、[reports/ai-semantic-alignment-2026-12-24.md](reports/ai-semantic-alignment-2026-12-24.md)、[reports/ai-p0-issues-register.md](reports/ai-p0-issues-register.md) | 原 `docs/` 根目录的一次性评测/问题台账 | [docs/ai-evaluation.md](../ai-evaluation.md) |
 | [reports/frontend-implementation-history-2026-12-25.md](reports/frontend-implementation-history-2026-12-25.md) | 原 `docs/frontend-design.md` §8.3 阶段实施记录 | [docs/frontend-design.md](../frontend-design.md) |
 | [reports/observability-acceptance-2026-12-25.md](reports/observability-acceptance-2026-12-25.md) | 原 `docs/observability.md` §7 的逐条验收日志 | [docs/observability.md](../observability.md) |
 | `pre-coding-audit.md`、`research/*` | 更早期编码前审查/调研 | [docs/design.md](../design.md)、[docs/architecture.md](../architecture.md) |
 
-> 归档文档中的相对链接指向归档时的原路径（多已指向被替代的旧文档）；查阅现行口径请使用上表右列链接。
+> 归档文档仅保留历史快照；查阅现行口径请使用上表右列链接或 [文档索引](../INDEX.md)。

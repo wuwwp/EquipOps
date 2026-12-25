@@ -1,7 +1,7 @@
 # EquipOps API 契约（v14 全量设计 + 现行实现口径）
 
-> 配套：[设计基线](design.md)、[领域数据模型](domain-model.md)、[角色权限矩阵](permissions.md)、[SLA、通知与报表口径](operations-rules.md)、[测试策略](testing.md)、[AI 辅助诊断](ai-assistant.md)、[充分性裁判](ai-sufficiency-judge.md)。
-> 一期后端：Java（Spring Boot 4.2.1）+ 独立 Python Agent 服务。**当前实现状态（2026-12-25）**：机器契约与实现以 `openapi/equipops-v1.yaml` 的 **43 个 operation** 为准（20 个 JSON 请求体路由：19 POST + 1 PUT；含 `/api/work-orders/{id}/advice`、`/api/agent-runs/{id}`），Flyway 迁移至 **V11**（V10 新增 `agent_run`，V11 增加 `sufficiency_judge` 列，共 27 张表）。本文保留 v14 全量产品设计作为规则参考，但**未出现在 OpenAPI 中的接口/表/通知/SLA/报表/复核队列均为后续阶段，未实现**：设备履历、转单、附件、更正、通知中心、报表、`agent_review`、`overdue` 过滤等。
+> 配套：[设计基线](design.md)、[领域数据模型](domain-model.md)、[领域枚举值](domain-enums.md)、[角色权限矩阵](permissions.md)、[SLA、通知与报表口径](operations-rules.md)、[测试策略](testing.md)、[AI 辅助诊断](ai-assistant.md)、[充分性裁判](ai-sufficiency-judge.md)。
+> 一期后端：Java（Spring Boot 4.2.1）+ 独立 Python Agent 服务。**当前实现状态（2026-12-26）**：机器契约与实现以 `openapi/equipops-v1.yaml` 的 **43 个 operation** 为准（20 个 JSON 请求体路由：19 POST + 1 PUT；含 `/api/work-orders/{id}/advice`、`/api/agent-runs/{id}`），Flyway 迁移至 **V11**（V10 新增 `agent_run`，V11 增加 `sufficiency_judge` 列，共 27 张表）。P5 内部拒绝原因/`authz_denied` 日志不改变对外响应字段或 404 文案。本文保留 v14 全量产品设计作为规则参考，但**未出现在 OpenAPI 中的接口/表/通知/SLA/报表/复核队列均为后续阶段，未实现**：设备履历、转单、附件、更正、通知中心、报表、`agent_review`、`overdue` 过滤等。
 > 阅读约定：§4 表格中未实现的接口行已标注“后续未实现”；实现接口说明里的“通知 XX”是 v14 设计措辞，当前通知中心未实现，实际只写 `audit_log`；第三阶段与 v14 的差异（权限优先重放、暂停/完成不回放全文、无 `agent_review`、`display_reason`/`context_summary`/`snapshot_stale`、`CONTEXT_OVERFLOW`、原告警码默认不外发、`sufficiency_judge` 仅审计视图返回、`part_suggestions` 受固定备件目录约束）以 [ai-assistant.md](ai-assistant.md)、[ai-sufficiency-judge.md](ai-sufficiency-judge.md) 与 OpenAPI 为准。
 
 ## 1. 通用约定
@@ -9,7 +9,8 @@
 - 前缀：`/api`；JSON UTF-8；**时间**：入参一律带偏移 ISO-8601（如 `2026-12-18T17:00:00+08:00`），服务端转 UTC 存储；响应时间一律 ISO-8601 UTC（`2026-12-18T09:00:00Z`）。**数值**：所有 decimal（数量/金额/工时）在 JSON 中用十进制字符串表示，拒绝科学计数法；`id` 一期保证 < 2^53，可用 JSON number。
 - 认证：除登录、告警接收与恢复（`X-Alarm-Key`）、健康检查外，所有接口要求 `Authorization: Bearer <JWT>`。
 - 角色权限见 [角色权限矩阵](permissions.md)；角色不允许 → 403；资源不存在或不在数据范围 → 404（不暴露是否存在）。
-- 分页：`page`（从 1 开始）、`size`（默认 20，最大 100）；列表默认按 `created_at desc` 排序；返回 `{items, page, size, total}`。
+- 分页：`page`（从 1 开始）、`size`（默认 20，最大 100）；列表按 `created_at desc` 排序；返回 `{items, page, size, total}`。
+- ID 与参数校验：路径 ID 必须为正整数，格式错误或非正数 → 400 `VALIDATION_ERROR`；正数但不存在或越界 → 404 `NOT_FOUND`；非法分页 → 400。`GET /api/equipment`、`/api/equipment/{id}`、`/api/work-orders/{id}`、`/api/work-orders/{id}/safety-permits`、`/api/agent-runs/{id}` 已在 OpenAPI 声明 400，并由 `contract-check` 强制校验。
 - 报表区间：`from`、`to` 必填，区间 ≤ 366 天，非法（缺失/格式错/倒置/超长）→ 400 `VALIDATION_ERROR`。
 - 统一错误体：
 ```json
@@ -33,7 +34,8 @@
 - JWT 由 Java 用 Nimbus `JwtEncoder` 签发，HS256；Spring Security OAuth2 Resource Server 用 Nimbus `JwtDecoder` 校验，不手写过滤器。
   - 密钥：环境变量 `JWT_SECRET`（≥ 32 字节，Base64 或原文按配置约定）；轮换时把新密钥放 `JWT_SECRET`、旧密钥放 `JWT_SECRET_PREVIOUS`（仅验签，可选），旧 token 自然过期（30 分钟）后移除旧密钥。
   - claims：`iss=equipops`、`aud=equipops-api`、`sub=user id`、`username`、**`role`（单值、小写角色枚举：`operator`/`technician`/`supervisor`/`storekeeper`）**、`workshop`（可空）、`iat`、`exp`（30 分钟）。**不使用 `roles` 复数 claim。**
-  - **校验要求**：Resource Server 必须同时校验签名、`exp`（时钟偏移容忍 60 秒）、`iss=equipops`、`aud=equipops-api`；`iss`/`aud` 不匹配、过期、篡改、未知签名一律 401；`role` 经 `JwtAuthenticationConverter` 映射为 `ROLE_<大写>`（如 `supervisor` → `ROLE_SUPERVISOR`），只接受这四个值。
+  - **校验要求**：Resource Server 必须同时校验签名、`exp`（时钟偏移容忍 60 秒）、`iss=equipops`、`aud=equipops-api`；`iss`/`aud` 不匹配、过期、篡改、未知签名一律 401；`role` 经 `JwtAuthenticationConverter` 映射为 `ROLE_<大写>`（如 `supervisor` → `ROLE_SUPERVISOR`），并同时按 `RolePermissions` 授予 37 个用户权限码中的对应 authority；只接受这四个角色值。旧 token 只需原有 `role` claim，无需重新签发或迁移。
+  - OpenAPI 40 个 JWT operation 均声明唯一 `x-equipops-permission`（与 `Permission`/`RolePermissions` 由独立契约测试核对）；`POST /api/auth/login` 保持 `security: []`，两个机器告警接口保持 `security: alarmKey` 且不声明用户权限扩展。**P2 已完成**：40 个 JWT Handler 均使用单一 `hasAuthority('权限码')`（31 处旧 `@PreAuthorize` 替换 + 9 个默认登录入口补注解），`ROLE_<大写>` authority 与旧 JWT 格式继续保留；登录与 2 个机器接口无用户方法安全注解，生产 Controller 无 `hasRole(`/`hasAnyRole(`。**P3 已完成**：读取范围与投影收口，不改变 OpenAPI 路径、Operation 或响应字段；共享 `WorkOrderAccessPolicy`/`WorkOrderScope` 统一工单列表、总数、详情、扫码、许可历史、预占及 AI 范围，SQL 车间比较改为精确编码（`utf8mb4_0900_bin`），角色投影从 Controller 收进模块单处投影类。**P4 已完成**：写操作归属收口，不改变 OpenAPI 路径、Operation、错误码或响应字段；接单、维修进度、提交验收、安全确认、预占、手工报修与 AI 发起/收尾统一复用 `isAssignedTo`/`isReporter`/`sameWorkshop` 谓词，保留原幂等、许可预检、锁顺序与事务边界。**P5 已完成**：内部拒绝原因（`OUT_OF_SCOPE` 等）与 `authz_denied` 结构化日志只用于服务端可观测性，不改变任何对外响应字段、错误码或 404 文案；普通缺失/越界仍统一 404 `NOT_FOUND`，拒绝日志按请求去重且不含 token/用户名/请求体/查询串/扫码 token/资源 id。
   - 轮换期间：新 token 用 `JWT_SECRET` 签发；旧 token 用 `JWT_SECRET_PREVIOUS` 仍可验签到过期；移除旧密钥后旧 token 返回 401。
   - 无 refresh token；无服务端登出（客户端丢弃 token）；重新登录获取新 token。
 - 演示账号角色（用户名仅为示例，实际由 seed 脚本创建）：操作工、维修工、维修主管、备件员各 1 个。
@@ -62,7 +64,7 @@
     6. 同 key 重放先查附件状态：`stored` 才回放原成功响应；`pending` 先尝试补偿；`missing`/补偿失败 → 409 `ATTACHMENT_NOT_AVAILABLE`（不把成功响应当作可用文件回放，客户端可换新 key 重传）；
     7. 下载时 `storage_status != 'stored'` 或最终文件缺失 → 409 `ATTACHMENT_NOT_AVAILABLE` 并触发补偿/告警。
 - 行为：
-  - 首次请求：插入 `processing` 记录（`owner_token` 随机 128 位、`lease_expires_at = now + 5 分钟`）→ 执行业务 → 业务事务提交时**同一事务**内把记录改为 `completed` 并写响应状态码/body；同 key 同 hash 后续请求直接回放原响应，并带响应头 `Idempotent-Replay: true`。
+  - 首次请求：插入 `processing` 记录（`owner_token` 随机 128 位、`lease_expires_at = now + 5 分钟`）→ 执行业务 → 业务事务提交时**同一事务**内把记录改为 `completed` 并写响应状态码/body；同 key 同 hash 后续请求直接回放原响应，并带响应头 `Idempotent-Replay: true`。**例外**：安全许可审批在 claim 前可能对最新版已决定项返回 400（不增加 claim）；AI 建议旧键回放须核对原运行绑定与当前快照，不一致或无法确认时返回 409 `INVALID_TRANSITION`，不回放正文、不带成功回放头（见 §4.5）。
   - 同 key 不同 hash → 409 `IDEMPOTENCY_KEY_CONFLICT`。
   - 同 key 并发且首个仍在租约内 → 409 `IDEMPOTENCY_IN_PROGRESS`。
   - 租约到期后允许接管（条件更新替换 `owner_token`）；原请求即使仍在执行，在提交业务事务时因为 `owner_token` 不匹配而**整体回滚**并返回 409 `IDEMPOTENCY_OWNER_LOST`（fencing），不会双写；接管后的新请求正常完成。租约默认 5 分钟，必须**大于 `/advice` 最坏预算**（Java 外层超时 120 秒）并留余量。
@@ -174,20 +176,20 @@
 
 ### 4.5 AI 助手
 
-> **第三阶段当前实现（2026-12-25）**：只实现 `POST /api/work-orders/{id}/advice` 与 `GET /api/agent-runs/{id}`（OpenAPI `createWorkOrderAdvice`/`getAgentRun`）；**不实现** `agent_review` 复核队列、重开、版本并发和通知接口，表中相关行标“后续未实现”。当前行为：
-> - `POST` 仅当前被指派维修工本人且工单 `in_progress` 可调用；要求 `Idempotency-Key`；body 可选 `{query}`（≤500 字）；权限/当前状态校验先于同键回放，暂停/完成/转派后不回放完整正文（409 `INVALID_TRANSITION`，数据范围外 404）。
+> **第三阶段当前实现（2026-12-25）**：只实现 `POST /api/work-orders/{id}/advice` 与 `GET /api/agent-runs/{id}`（OpenAPI `createWorkOrderAdvice`/`getAgentRun`）；**不实现** `agent_review` 复核队列、重开、版本并发和通知接口，表中相关行标“后续未实现”。**P0 已完成、P1 已完成、P2 已完成、P3 已完成、P4 已完成、P5 已完成**：`getRun` 的 `requested_by` 全文资格、从 `agent_run.output` 读取 `causes`/`steps`、`advise` 旧键回放绑定原运行与当前快照（不一致 409 `INVALID_TRANSITION`）已在代码落地并有单元测试与 VM 真实 MySQL 集成测试覆盖（`AgentAdviceMySqlIntegrationTest` 5/5，含相似历史三层与三视图字段白名单）；P1 权限码注册、JWT 双 authority、40 个 OpenAPI 权限扩展完成；P2 40 个 JWT Handler 已迁移为单一 `hasAuthority('权限码')` 并通过严格契约、40 例方法安全与 160 格 HTTP 矩阵；P3 读取范围/投影收口并采用精确车间编码匹配；P4 写操作归属收口，同角色跨用户与报修人只读跨用户写拒绝测试通过；P5 完成 AI 越界访问内部 reason 标记与脱敏 `authz_denied` 日志、JWT 生命周期两类入口与安全边界验证；VM 后端全量 716 用例通过（0 skipped，77 个测试类）。当前及冻结行为：
+> - `POST` 仅当前被指派维修工本人且工单 `in_progress` 可调用；要求 `Idempotency-Key`；body 可选 `{query}`（≤500 字）；权限/当前状态校验先于同键回放，暂停/完成/转派后不回放完整正文（409 `INVALID_TRANSITION`，数据范围外 404）。已完成旧键回放须从缓存 `agent_run_id` 绑定原运行并核对当前快照（`work_order_id`、`requested_by`、`request_hash`、`idempotency_record_id`、原 `snapshot_stale=false`、状态历史/周期/许可版本）；不一致、原运行缺失或无法确认时 409 `INVALID_TRANSITION`，不回正文、无成功回放头、不重新调用模型，保留原 completed 记录；超过 24 小时按新请求处理。首次调用过程中快照失效仍返回 HTTP 200、`snapshot_stale=true`、`display_reason=STALE_SNAPSHOT`、正文数组清空。
 > - 响应字段以 `AgentAdviceResponse` 为准：`agent_run_id`、`status`、`evidence_label`、`evidence_conflict`、`display_reason`、`input_redacted`、`redacted_fields`、`context_summary`、`snapshot_stale`、`causes`、`steps`、`part_suggestions`、`citations`、`local_excerpts`、`review_required`；失败/降级 HTTP 200 仍完成幂等记录。`review_required` 仅前端提示，不创建复核任务。
 > - 90 秒端到端预算由 Java 入口计算，向 Python 传 `budget_ms` 并预留 `JAVA_FINISH_RESERVE_MS`（默认 10s）；模型调用异常（timeout/connection/429/5xx）由 Python 降级一次 `LLM_GENERATION_FALLBACK_MODEL`（线上 `qwen3.7-flash`）；充分性裁判 `JUDGE_INVALID` fail-closed。
 > - `agent_run` 是唯一新增表（V10；V11 增加 `sufficiency_judge json null` 裁判诊断列）；原始 `alarm_code`/`source_fault_code` 默认不外发，只传标准 `fault_type_code` 与白名单字段；人员/联系方式等经 Java `ai-redact-v1` 脱敏写入 `redacted_fields`，当前未启用输入防泄漏第三层增强。
-> - `GET /api/agent-runs/{id}`：维修主管返回 `view=audit` 完整落库结果（含白名单化的 `sufficiency_judge` 诊断，不含密钥/完整 Prompt/原始响应/裁判自由文本 `reason`）；发起维修工仅当前被指派、`in_progress` 且快照一致时返回 `view=full`，其他仍有权查看时返回 `view=summary` 只读摘要，否则 404。
+> - `GET /api/agent-runs/{id}`：维修主管返回 `view=audit`（含白名单化的 `sufficiency_judge` 诊断，不含密钥/完整 Prompt/原始响应/裁判自由文本 `reason`；`usage`/`stage_timings`/`model_citation_stats` 的受控字段边界见设计文档）；发起人本人（`requested_by`）+ 当前被指派 + `in_progress` + 快照一致时返回 `view=full`，非发起人即使当前被指派且快照匹配、或发起人仍有查看资格但暂停/完成/快照不一致时返回 `view=summary`（仅摘要，不含正文数组），失去工单查看资格/不可见 404；操作工、备件员 403。
 
 | 方法 | 路径 | 谁 | 幂等 | 说明 |
 |---|---|---|---|---|
-| POST | `/api/work-orders/{id}/advice` | 维修工 own（仅 `in_progress`） | 是 | 第三阶段已实现；请求体可选 `{query?}`（≤500 字）；返回 `{agent_run_id, status, evidence_label, evidence_conflict, display_reason, input_redacted, redacted_fields, context_summary, snapshot_stale, causes, steps, part_suggestions, citations, local_excerpts, review_required}`；幂等/权限/预算/状态映射以 [ai-assistant.md](ai-assistant.md) §6–§7 为准 |
+| POST | `/api/work-orders/{id}/advice` | 维修工 own（仅 `in_progress`） | 是 | 第三阶段已实现；请求体可选 `{query?}`（≤500 字）；返回 `{agent_run_id, status, evidence_label, evidence_conflict, display_reason, input_redacted, redacted_fields, context_summary, snapshot_stale, causes, steps, part_suggestions, citations, local_excerpts, review_required}`；幂等/权限/预算/状态与快照回放规则以 [ai-assistant.md](ai-assistant.md) §2、§5 与本文 §3、§4.5 为准 |
 | GET | `/api/agent-reviews` | 维修主管 | — | **MVP 未实现（后续阶段）**：复核队列 |
 | POST | `/api/agent-reviews/{id}/review` | 维修主管 | 是 | **MVP 未实现（后续阶段）**：主管复核决策 |
 | POST | `/api/agent-reviews/{id}/reopen` | 维修工 own | 是 | **MVP 未实现（后续阶段）**：补证据重开 |
-| GET | `/api/agent-runs/{id}` | 维修工本人、维修主管 | — | 第三阶段已实现：主管 `view=audit`；维修工按当前权限/快照返回 `full` 或 `summary`（暂停/完成/转派/快照过期后不提供历史全文）；数据范围外 404 |
+| GET | `/api/agent-runs/{id}` | 发起该运行记录的维修工本人、维修主管 | — | 第三阶段已实现：主管 `view=audit`；维修工须 `requested_by` 为本人且当前被指派、`in_progress`、快照一致才 `view=full`，非发起人或暂停/完成/快照过期时仍有查看资格为 `view=summary`；无查看资格/数据范围外 404；操作工、备件员 403 |
 
 - 当前只读 AI 语义（以 [ai-assistant.md](ai-assistant.md)、[ai-sufficiency-judge.md](ai-sufficiency-judge.md) 与 OpenAPI 为准）：
   - `causes` ≤5 条（每条 ≤200 字、≥1 个有效 `citation_id`）、`steps` ≤10 条（≤300 字、≥1 个有效 `citation_id`）、`part_suggestions` ≤5 项（`part_code` 必须存在于请求附带的固定备件目录，数量正数、≥1 个有效引用；无效项丢弃并写 `part_suggestion_drops` 审计）；缺引用/悬空引用/格式错误按 `MODEL_UNPARSEABLE` 降级。
