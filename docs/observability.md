@@ -121,7 +121,8 @@ Python `agent/app/observability.py` 使用 `prometheus-client` 暴露 `/metrics`
 数据源和看板通过 `observability/grafana/provisioning/` 自动加载：
 
 - **EquipOps Overview**：目标在线、后端 QPS/5xx 比例/P95/P99、JVM 堆使用、Hikari 连接池、Java 调 Agent 结果与耗时、Agent HTTP 请求与延迟、Agent 健康 Gauge。
-- **EquipOps AI Diagnostics**：诊断业务结果分布、8 阶段 P95、模型调用按用途/模型/角色/结果分布、模型调用延迟、fallback 调用、token 用量速率、裁判 verdict/valid/fallback 分布。
+- **EquipOps AI Diagnostics**：诊断业务结果分布、阶段 P95（按 `stage` 标签）、模型调用按用途/模型/角色/结果分布、模型调用延迟、fallback 调用、token 用量速率、裁判 verdict/valid/fallback 分布。
+- **比例卡片口径**：Overview 的“后端 5xx 比例/Agent 诊断失败比例”和 AI Diagnostics 的“诊断成功比例/诊断失败比例/模型降级比例”使用当前进程累计计数器计算比例，分母为 0 时显示 `noValue: 无请求`（面板 description 已注明“进程重启后计数器归零”）；不使用 5m `rate`/`increase` 直接做空窗比率，避免无流量时显示红色 0%，也避免新 label 序列首次自增被 Prometheus `increase` 漏算。告警仍使用 5m/10m 窗口速率规则。
 
 看板 JSON 与规则均在版本库；Grafana 页面修改不会自动保存回仓库，演练或开发时只允许改文件后重新 provision。
 
@@ -140,10 +141,12 @@ Python `agent/app/observability.py` 使用 `prometheus-client` 暴露 `/metrics`
 
 - 后端：单测覆盖 `HttpPythonAgentClient` 的 `X-Trace-Id` 透传与 AI 客户端指标记录；使用 `PrometheusMeterRegistry` 抓取文本断言指标名、outcome 标签与异常消息不进入标签；全量 `mvnw test` 保持通过。
 - Agent：单测覆盖 trace 解析/响应头、`/metrics` 暴露、`ObservedModelClient` 调用/token/错误指标、`record_advice_result` 阶段与裁判指标、结构化日志包含 `trace_id` 且不含敏感字段；`unittest discover -s tests -q` 通过。
-- 基础设施：`docker compose config` 校验；VM 上以 `promtool check config` / `check rules` 校验 Prometheus；启动后检查 `/api/v1/targets` 两个业务目标均为 `UP`，Grafana provisioned dashboards 可读，Alertmanager 能显示规则触发记录。
+- 基础设施：`docker compose config` 校验；VM 上以 `promtool check config` / `check rules` 校验 Prometheus；启动后检查 `/api/v1/targets` 三个目标（`equipops-backend`/`equipops-agent`/`prometheus`）均为 `UP`，Grafana provisioned dashboards 可读，Alertmanager 能显示规则触发记录。
+- 可观测性 UI：`frontend/e2e/observability.spec.ts` 用 Playwright 登录 Grafana，校验两个看板 13/11 面板完整渲染、关键标题、比例卡片口径、无面板错误/控制台错误/失败请求；在 `frontend/` 下配置 `GRAFANA_E2E_URL`、`GRAFANA_ADMIN_PASSWORD`（取 VM `.env`）运行 `npx playwright test e2e/observability.spec.ts`，未配置时自动跳过。
 - 文档：`node tooling/context-check/check.mjs`、`node tooling/contract-check/check.mjs` 通过；`docs/INDEX.md` 同步新增标题行号。
 - 真实链路：VM 上触发一次真实 `/advise` 或健康请求，验证 Java/Python 日志出现同一 `X-Trace-Id`，Prometheus 查询 `equipops_agent_*` 与 `equipops_backend_*` 有样本，Alertmanager UI 可查看告警状态。
 - 2026-12-25 VM 实测：`equipops-backend`/`equipops-agent`/`prometheus` 三 target UP；Grafana 自动加载 Overview 13 面板与 AI Diagnostics 11 面板；Prometheus→Alertmanager record-only 自测告警可见且验证后清理；真实 `/advice` 同一 `X-Trace-Id` 贯穿 Java 响应头、Agent JSON 日志与 `audit_log.trace_id`，AI 调用/阶段/token/裁判指标均有样本；监控三件套运行态内存约 305 MiB。
+- 2026-12-25 Playwright 实测：`observability.spec.ts` 通过（1 passed，8.0s），两个看板 13/11 面板完整渲染、无控制台/页面/请求错误；首次运行发现并修正了 AI 看板“诊断成功比例”空窗误显示红色 0% 的比率口径问题。
 
 ## 8. 边界与后续
 

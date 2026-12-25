@@ -35,8 +35,10 @@
     },
     {
       "datasource": { "type": "prometheus", "uid": "equipops-prometheus" },
+      "description": "当前后端进程累计 5xx 响应占比（进程重启后计数器归零）",
       "fieldConfig": {
         "defaults": {
+          "noValue": "无请求",
           "thresholds": {
             "mode": "absolute",
             "steps": [
@@ -53,15 +55,17 @@
       "id": 2,
       "options": { "colorMode": "value", "graphMode": "none", "reduceOptions": { "calcs": ["lastNotNull"], "fields": "", "values": false } },
       "targets": [
-        { "datasource": { "type": "prometheus", "uid": "equipops-prometheus" }, "expr": "(sum(rate(http_server_requests_seconds_count{job=\"equipops-backend\", status=~\"5..\"}[5m])) / clamp_min(sum(rate(http_server_requests_seconds_count{job=\"equipops-backend\"}[5m])), 1e-9)) or vector(0)", "legendFormat": "5xx 比例", "refId": "A" }
+        { "datasource": { "type": "prometheus", "uid": "equipops-prometheus" }, "expr": "((sum(http_server_requests_seconds_count{job=\"equipops-backend\", status=~\"5..\"}) or vector(0)) / sum(http_server_requests_seconds_count{job=\"equipops-backend\"})) and on() (sum(http_server_requests_seconds_count{job=\"equipops-backend\"}) > 0)", "legendFormat": "5xx 比例", "refId": "A" }
       ],
       "title": "后端 5xx 比例",
       "type": "stat"
     },
     {
       "datasource": { "type": "prometheus", "uid": "equipops-prometheus" },
+      "description": "当前 Agent 进程累计失败诊断占比（进程重启后计数器归零）",
       "fieldConfig": {
         "defaults": {
+          "noValue": "无请求",
           "thresholds": {
             "mode": "absolute",
             "steps": [
@@ -78,7 +82,7 @@
       "id": 3,
       "options": { "colorMode": "value", "graphMode": "none", "reduceOptions": { "calcs": ["lastNotNull"], "fields": "", "values": false } },
       "targets": [
-        { "datasource": { "type": "prometheus", "uid": "equipops-prometheus" }, "expr": "(sum(rate(equipops_agent_advice_runs_total{job=\"equipops-agent\", status=\"failed\"}[5m])) / clamp_min(sum(rate(equipops_agent_advice_runs_total{job=\"equipops-agent\"}[5m])), 1e-9)) or vector(0)", "legendFormat": "失败比例", "refId": "A" }
+        { "datasource": { "type": "prometheus", "uid": "equipops-prometheus" }, "expr": "((sum(equipops_agent_advice_runs_total{job=\"equipops-agent\", status=\"failed\"}) or vector(0)) / sum(equipops_agent_advice_runs_total{job=\"equipops-agent\"})) and on() (sum(equipops_agent_advice_runs_total{job=\"equipops-agent\"}) > 0)", "legendFormat": "失败比例", "refId": "A" }
       ],
       "title": "Agent 诊断失败比例",
       "type": "stat"
