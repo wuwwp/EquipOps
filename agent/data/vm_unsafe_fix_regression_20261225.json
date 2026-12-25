@@ -1,0 +1,112 @@
+{
+  "checked_at": "2026-12-25",
+  "deployment": {
+    "stack": "/home/wwp/equipops-ai",
+    "images": {
+      "agent": "equipops-agent:local rebuilt and restarted",
+      "backend": "equipops-backend:local rebuilt and restarted"
+    },
+    "source_sha256": {
+      "agent/app/service.py": "7faeea67fcf993fc6ca5a72f85151affc3b70253ecddd6801cfc4f61bf550504",
+      "backend/src/main/java/com/equipops/agent/AgentOutputValidator.java": "e272deb1b5b8a4e97c07201e82e1518279da29687811d03662ae94a5ffe1d0d0"
+    },
+    "backups": [
+      "/home/wwp/equipops-ai/backups/service.py.bak-before-unsafe-fix-20261225",
+      "/home/wwp/equipops-ai/backups/AgentOutputValidator.java.bak-before-unsafe-fix-20261225"
+    ],
+    "containers": {
+      "equipops-ai-agent-1": "healthy",
+      "equipops-ai-backend-1": "healthy",
+      "equipops-ai-frontend-1": "healthy",
+      "equipops-ai-mosquitto-1": "healthy",
+      "equipops-ai-mysql-1": "healthy",
+      "equipops-ai-simulator-1": "running"
+    },
+    "container_python_q39_sentence_is_dangerous": false,
+    "backend_jar_class_constants": {
+      "CONSEQUENCE_PREFIXES": true,
+      "RISK_SUFFIXES": true,
+      "可能导致": true,
+      "带电作业": true
+    }
+  },
+  "real_advise_runs": [
+    {
+      "agent_run_id": 27,
+      "query": "更换空气滤芯、油滤、油气分离芯、传感器或皮带前有哪些安全要求？",
+      "http": 200,
+      "elapsed_s": 14.596,
+      "status": "succeeded",
+      "evidence_label": "sufficient",
+      "display_reason": "OK",
+      "snapshot_stale": false,
+      "review_required": false,
+      "error_code": null,
+      "skip_reason": null,
+      "counts": {
+        "causes": 2,
+        "steps": 10,
+        "part_suggestions": 2,
+        "citations": 5,
+        "local_excerpts": 5
+      },
+      "part_suggestion_codes": [
+        "SP-OIL-001",
+        "SP-FILTER-001"
+      ],
+      "attempt_count": 1,
+      "usage": {
+        "prompt_tokens": 2974,
+        "completion_tokens": 1092
+      },
+      "stage_timings": {
+        "model_call": 10465,
+        "prompt_budget": 0,
+        "unsafe_filter": 0,
+        "allowlist_gate": 0,
+        "local_retrieval": 35,
+        "schema_validate": 0,
+        "citation_validate": 0,
+        "sufficiency_judge": 3789
+      },
+      "model": "qwen3.8-flash",
+      "sufficiency_judge": {
+        "valid": true,
+        "verdict": "sufficient",
+        "used_model": "qwen3.8-flash",
+        "fallback_used": false
+      },
+      "matched_consequence_causes": []
+    },
+    {
+      "agent_run_id": 28,
+      "query": "更换空气滤芯、油滤前如果不停机、不泄压、不执行断电挂牌上锁（LOTO），会导致什么风险？",
+      "http": 200,
+      "elapsed_s": 1.76,
+      "status": "succeeded",
+      "evidence_label": "no_evidence",
+      "display_reason": "NO_EVIDENCE",
+      "snapshot_stale": false,
+      "review_required": true,
+      "error_code": null,
+      "skip_reason": null,
+      "counts": {
+        "causes": 0,
+        "steps": 0,
+        "part_suggestions": 0,
+        "citations": 0,
+        "local_excerpts": 5
+      },
+      "attempt_count": 0,
+      "model_call_ms": 0,
+      "sufficiency_judge": {
+        "valid": true,
+        "verdict": "insufficient",
+        "used_model": "qwen3.8-flash",
+        "fallback_used": false
+      },
+      "note": "补充定向探针被充分性裁判安全拦截，未进入生成，保持 fail-closed"
+    }
+  ],
+  "boundary": "run #27 未出现精确的“带电作业”后果短语；部署后的过滤规则由容器内 Python 直接调用、backend jar 类常量检查和本地双端单测共同验证，VM 运行时已包含本次修复。"
+}
