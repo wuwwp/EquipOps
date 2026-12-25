@@ -1,5 +1,8 @@
 # 20 条人工语义对齐报告（2026-12-24）
 
+> **归档快照（不随代码更新）**：本文为历史设计/报告，仅用于追溯；当前实现口径见 [docs/INDEX.md](../../INDEX.md) 中的现行文档。
+
+
 - 目的：按 [ai-assistant.md](ai-assistant.md) §10.3 的要求，抽查 20 条真实生成评测输出，逐条检查“每条建议/原因/步骤是否由其引用的片段支持”，并与自动判分结果对照。
 - 数据源：`agent/data/in_index_50_v3_judge_results.jsonl` 与 `agent/data/holdout_20_v3_judge_results.jsonl`（生成时间 2026-12-24 22:22/22:29；`arm=strong_with_judge`，生成模型 `qwen3.8-flash`，裁判模型 `qwen3.8-flash`，降级 `qwen3.7-flash`，`enable_thinking=false`）。§1–§6 保留为 v3 快照；2026-12-25 runtime 结果复核见 §7。
 - 引用原文：按 allowlist chunk 原文逐条比对；未调用任何模型 API（生成/裁判/外部模型调用均为 0 次）。

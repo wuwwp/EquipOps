@@ -1,7 +1,7 @@
 # EquipOps 前端设计（v1）
 
 > 状态：第一阶段前端设计基线；第二阶段 MQTT/WebSocket 实时遥测大屏与 Docker Compose Nginx 生产化部署已实施（2026-12-23）；第三阶段只读 AI 辅助诊断卡片已实施（2026-12-24 已接入生成前充分性裁判）。
-> 依据：[设计基线](design.md)、[API 契约](api.md)、[角色权限矩阵](permissions.md)、[领域数据模型](domain-model.md)、[工业数据接入与实时推送](industrial-iot.md)、[OpenAPI 契约](../openapi/equipops-v1.yaml)、[测试设计](testing.md)。
+> 依据：[设计基线](design.md)、[API 契约](api.md)、[角色权限矩阵](permissions.md)、[领域数据模型](domain-model.md)、[工业数据接入与实时推送](industrial-iot.md)、[OpenAPI 契约](../openapi/equipops-v1.yaml)、[测试策略](testing.md)、[AI 辅助诊断](ai-assistant.md)。
 > 范围：桌面端管理界面与手机 H5；第一阶段覆盖 36 个 OpenAPI operation，第二阶段已同步暂停缺料明细/继续维修缺料提示、取消不自动退库提示、备件页待退库任务，以及 MQTT 实时遥测与 WebSocket 大屏；当前机器契约 43 个 operation / 20 个 JSON 请求体路由；第三阶段 AI 辅助诊断只读卡片已落地（见 §9.2）。
 
 ## 1. 目标与边界
@@ -305,13 +305,7 @@ H5 路由：
 
 - 单元测试：API 错误体解析、幂等 key 生命周期、十进制字符串格式化、时间转换、角色路由守卫、状态标签映射、数量输入校验。
 - 组件测试：登录表单、工单列表筛选、工单详情按角色渲染、安全许可检查表单、移动端主操作按钮状态。
-- E2E（Playwright，可对真实后端测试环境运行）：
-  1. 主管登录 → 查看设备/工单 → 报修或模拟告警建单 → 派单；
-  2. 维修工登录 → 接单 → 提交安全确认 → 主管审批 → 开工 → 保存维修记录 → 提交验收；
-  3. 操作工登录 → 查看工单 → 验收通过/退回（退回时显示返工原因）；
-  4. 主管关单/取消，备件员补货、发料、退库、释放；
-  5. 401/403/404/409 错误页面与幂等重复提交处理。
-- 全项目 E2E 扩展（2026-12-25）：`frontend/e2e/` 共 7 个 spec / 25 用例，覆盖登录/角色首页/403/404、核心闭环、桌面端工单/备件/分析/审计/大屏/AI 诊断卡、移动端首页/工单列表/手工报修/退回返工/只读区块、扫码页与设备台账、Prometheus/Alertmanager/Grafana 监控 UI；运行环境与结果见 [testing.md](testing.md) §13。
+- E2E（Playwright，2026-12-25）：`frontend/e2e/` 共 **7 个 spec / 25 用例**，覆盖登录与角色首页/403/404、四角色核心闭环、桌面端工单/备件/分析/审计/大屏/AI 诊断卡、移动端首页/工单列表/手工报修/退回返工/只读区块、扫码页与设备台账、Prometheus/Alertmanager/Grafana 监控 UI；命令、环境变量与干净库 25/25 结果见 [testing.md](testing.md)。
 
 ### 8.2 验收标准
 
@@ -323,17 +317,8 @@ H5 路由：
 
 ### 8.3 阶段实施记录
 
-| 阶段 | 状态 | 已落地内容 | 验证 |
-|---|---|---|---|
-| F0 骨架与基础设施 | 已完成 | `frontend/` Vue 3 + Vite + TS 工程、OpenAPI 类型生成、Axios 适配层与错误归一化、会话与幂等键封装、四角色路由守卫、桌面/H5 布局与登录页 | `vue-tsc --noEmit`、`vite build` 通过 |
-| F1 设备与工单基础页面 | 已完成 | 设备台账、设备详情、扫码解析页、工单列表（筛选/分页/角色投影列）、工单详情只读区（安全许可、维修记录、验收记录、备件预占、来源事件、处理时间线） | `vue-tsc --noEmit`、`vite build` 通过 |
-| F2 主管端工单流转 | 已完成 | 工单列表新建报修与疑似重复复核队列（并入/判定不同问题）、主管详情操作区（派单、安全许可审批、取消、关单）、设备详情模拟告警、审计日志筛选分页与快照查看；列表筛选覆盖状态/设备/故障类型/SLA/维修工（优先级无后端查询参数，未做假筛选） | `vue-tsc --noEmit`、`vite build` 通过 |
-| F3 维修工与操作工 H5 | 已完成 | H5 公共样式与角色化首页（操作工扫码报修/手工报修入口，维修工待接单/进行中/待验收/退回返工统计与优先工单）；移动工单列表（角色化状态 tab、分页加载更多、刷新/重试）；操作工手工报修（设备预选、故障类型、时间窗校验、幂等提交与重复工单结果提示）；移动工单详情全动作流：维修工接单、安全确认（按工单 SLA 等级 A/B 全量阻断项或 C 仅 LOTO，提交 expected_version，展示许可结果，审批被拒后可重新提交）、开始维修/返工开工、维修记录保存（原因/措施/测试结果/工时校验）、暂停等备件/恢复维修（弹窗必填 1–20 项缺料备件与数量并校验重复/十进制上限，详情展示缺料明细、已发数量与满足状态；恢复需最新许可放行且缺料逐项足量发料，缺料时展示 `missing_parts` 明细提示）、申请备件预占、提交验收；操作工查看安全/验收/备件/来源事件/时间线，验收通过或退回返工（退回必填返工原因）；修复公共设备查询分页取全量；移除未路由的 `MobileRepairPage`/`MobileAcceptancePage` 占位页 | `vue-tsc --noEmit`、`vite build` 通过；核心动作已随 F5 真实后端 E2E 覆盖；暂停/恢复、退回返工等分支与真机仍待补验 |
-| F4 备件管理 | 已完成 | 备件管理页库存台账（分页拉取全量备件后本地关键字/低库存筛选与分页，展示现有/预占/可用/安全库存/已发料/已退库，低于安全库存高亮）；新增「待退库任务」面板（分页展示已取消工单的已发未退备件与待退数量，可跳转工单详情退库，退库后自动离开列表）；备件员补货入库（十进制数量、累加上限与备注长度校验，幂等提交）、库存流水弹窗（类型/数量/关联工单/预占/操作人/备注/时间与分页）；工单详情「备件预占」区按角色提供操作：备件员发料/退库（数量不超过预占剩余或已发料未退数量，幂等提交）、主管释放预占（展示剩余数量并二次确认）；预占创建由被指派维修工在移动端工单详情完成（后端仅允许维修工，备件页不提供代建入口）；新增十进制转分（bigint）工具避免数量计算浮点误差 | `vue-tsc --noEmit`、`vite build` 通过；备件预占/发料、补货入库与库存流水已随 F5 真实后端 E2E 覆盖；退库/释放预占等分支与真机仍待补验 |
-| F5 大屏、分析与验收 | 已完成 | 工厂设备监控大屏（实时时钟、当前值班、6 项指标卡、按车间设备卡片含开放工单摘要、设备状态 ECharts 环图、开放工单摘要列表、主管待复核来源事件入口、实时遥测待接入说明）；运维分析页（设备状态分布、工单状态分布、故障类型 TOP8 的 ECharts 图表，备件库存概况与低库存清单，正式指标待接入清单）；新增 ECharts 按需注册封装；新增 4 组 Vitest 单元测试（十进制数量与分时换算、幂等键与 useIdempotentAction 生命周期、API 错误归一化、StatusPill 与状态标签映射）；新增 Playwright 真实后端 E2E（`frontend/e2e/core-flow.spec.ts` 3 个用例：核心闭环报修→派单→接单→五项安全确认与主管审批→开工→预占/发料→维修记录→操作工验收→主管关单；备件员补货/流水、审计/分析/大屏真实数据加载；暂停缺料明细→部分发料后继续维修缺料提示→取消不退库→备件页待退库任务与退库核销） | `npm run test` 24 个用例通过；`vue-tsc --noEmit`、`vite build` 通过；VM 后端 + MySQL 8.4 真实库联调与 Playwright Chrome E2E 3/3 通过；演示账号 `operator1`/`technician1`/`supervisor1`/`storekeeper1`，密码由运行时环境变量 `DEMO_PASSWORD` 提供（仓库不存明文）；大屏来源事件队列按后端权限仅主管可查 |
-| F6 第二阶段实时遥测大屏 | 已完成 | `api/realtime/telemetrySocket.ts`（同源 ws/wss、JWT query、指数退避 1→2→4→8→10s、`snapshot`/`telemetry`/`alarm` 分发、组件卸载关闭）；大屏顶部连接状态条与“遥测在线”指标卡；实时遥测面板（设备选择器、四项指标瓦片与阈值高亮、ECharts 单指标最近 60 点趋势、首屏历史接口 + WebSocket 追加、`模拟设备遥测（MQTT）` 标识、断开保留最后帧与离线提示）；右侧实时告警流（最新 20 条触发/聚合/恢复，可跳转工单）；设备卡片遥测摘要；`vite.config.ts` 增加 `/ws` 代理；新增 `tests/telemetry-socket.spec.ts` 3 个单测并更新 E2E 大屏断言 | `npm run test` 5 文件 27 用例通过；`vue-tsc --noEmit`、`vite build` 通过；VM Mosquitto + Python 模拟器 + 后端 `MQTT_ENABLED=true` + Chrome 真实链路验证连接状态、实时参数/曲线、告警流触发→聚合→恢复与正常态 `活跃告警 0 条` |
-| F6+ Compose/Nginx 部署 | 已完成 | `frontend/Dockerfile`（Node 22 构建 → Nginx 1.27 运行，非 root 静态资源）；`frontend/nginx.conf` 同源静态、`/api`、`/ws`、SPA 回退、安全头、`noquery` 日志、`/actuator/**` 404；`vite.config.ts` 插件移除 Vant 外部字体 CDN 回退；Compose 中仅 `frontend` 发布宿主端口 | 本地 `npm run test` 27 通过、`typecheck`/`build` 通过；VM Compose Nginx 入口 Chrome 大屏触发→恢复 `consoleErrors: []`；容器化 Playwright E2E 3/3（49.2s），详见 [部署设计](deployment.md) §10 |
-| F7 全项目 E2E 补齐 | 已完成 | 新增 `e2e/helpers.ts` 与 5 个 spec（认证导航、扫码与设备、桌面操作、移动端页面、监控三件套），连同既有 `core-flow`/`observability` 共 7 spec / 25 用例；修复扫码开放工单可见范围（后端共享 `WorkOrderVisibility`）与操作工手工报修设备范围过滤 | VM 干净库全量 `npx playwright test`：25 passed (2.7m)；本地 `npm run build` 通过，详见 [testing.md](testing.md) §13 |
+- 阶段实施历史（F0–F7：骨架、设备/工单、主管端、H5、备件、大屏/分析、实时遥测、Compose/Nginx、全项目 E2E）已归档到 [frontend-implementation-history-2026-12-25.md](archive/reports/frontend-implementation-history-2026-12-25.md)。
+- 当前验证基线：`vue-tsc --noEmit`、`vite build` 通过；Vitest 5 文件 27 用例通过；Playwright 7 spec / 25 用例（VM 干净库 25/25）通过；自动化矩阵见 [testing.md](testing.md)。
 
 ## 9. 后续扩展设计
 

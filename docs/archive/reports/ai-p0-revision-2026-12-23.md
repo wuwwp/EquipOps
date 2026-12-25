@@ -1,5 +1,8 @@
 # EquipOps AI P0 生成质量修订记录（2026-12-23）
 
+> **归档快照（不随代码更新）**：本文为历史设计/报告，仅用于追溯；当前实现口径见 [docs/INDEX.md](../../INDEX.md) 中的现行文档。
+
+
 > 状态（历史基线记录）：语义门禁未通过（暂停扩量）。2026-12-24 已修复 Java/Python 危险词否定判断不一致并补测试；候选 Prompt A 批 10 题实测失败（5/10 `MODEL_UNPARSEABLE`）并已回退基线；启用 JSON Object + Pydantic + 最多 1 次格式修复后，A 批 10 题 10/10 succeeded、0 `INVALID_ITEM`，但该基线实验语义拒答仍未通过（留出不可答严格拒答 0/5、误答 5/5），已停止扩量。**后续（2026-12-24）已通过生成前充分性裁判 + 强模型完成改进：v3 70 题可答金标 60/60、留出不可答干净拒答 10/10，见 [ai-sufficiency-judge-design-2026-12-24.md](ai-sufficiency-judge-design-2026-12-24.md) §33–§35 与 [ai-p0-issues-register.md](ai-p0-issues-register.md)。** 基线报告见 [ai-generation-eval-2026-12-23.md](ai-generation-eval-2026-12-23.md)（70 题：索引内金标引用命中 47/50、TSR 40/50、引用精确率 28.0%，留出不可答严格 `no_evidence` 拒答 0/10）；集中台账见 [ai-p0-issues-register.md](ai-p0-issues-register.md)。
 
 ## 1. 基线问题

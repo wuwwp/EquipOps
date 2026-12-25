@@ -1,6 +1,6 @@
 # EquipOps 领域数据模型（v14）
 
-> 本文是 EquipOps 一期数据模型基线，配套：[设计基线](design.md)、[API 契约](api.md)、[角色权限矩阵](permissions.md)、[SLA、通知与报表口径](operations-rules.md)、[测试设计](testing.md)。**第一阶段落地范围（2026-12-20）**：`V1__core_schema.sql` 已落地 24 张核心表（workshop、equipment_type、fault_type、`user`、equipment、qr_token、equipment_event、work_order、work_order_source_event、work_order_status_history、work_order_pause、repair_cycle、repair_record、acceptance_record、work_order_no_seq、safety_permit、safety_permit_check、spare_part、spare_part_reservation、stock_movement、downtime、downtime_work_order、idempotency_record、audit_log），`V2__idempotency_ascii_binary.sql` 将幂等作用域列改为 ASCII 二进制排序规则，`V3__phase1_second_audit_fixes.sql` 为 `work_order_pause` 增加发料基线 `issue_baseline_movement_id` 并扩容 `spare_part` 累计数量列（`DECIMAL(20,2)`）后重建 `available_quantity`，`V4__phase1_third_audit_pause_baseline.sql` 按可靠审计证据重建历史暂停发料基线（证据不足时保守回退），`V5__phase1_third_audit_status_history_interval.sql` 清理负区间并增加 `entered_at <= left_at` 检查约束，`V6__phase1_third_audit_downtime_interval.sql` 校正旧版未来开始时间/负区间停机；第二阶段当前步骤新增 `V7__phase2_pause_parts.sql`（`work_order_pause_part` 与 `stock_movement(work_order_id, part_id, id)` 索引）与 `V8__phase2_alarm_episode.sql`（`alarm_episode` 并扩展 `equipment_event` 告警周期/恢复字段），累计 26 张表；**第三阶段注记（2026-12-24 更新）**：`V10__agent_run.sql` 新增 `agent_run`（只读 AI 运行记录：快照/状态/展示原因/许可校验/模型与 usage/落库输出/审计 hash 等），`V11__agent_run_sufficiency_judge.sql` 为 `agent_run` 增加 `sufficiency_judge json null`（裁判诊断白名单，仅审计视图返回），累计 **27 张表**（V11 只加列不加表）；MVP 不建 `agent_review`/`agent_review_history`/`notification` 等表，`rag_*` 仍在 Python SQLite。状态/证据标签/展示原因枚举以 [ai-assistant.md](ai-assistant.md) 与 OpenAPI 为准。本文其余后置表不在当前阶段建表。
+> 本文是 EquipOps 数据模型（v14 设计基线 + 当前 V11 实现），配套：[设计基线](design.md)、[API 契约](api.md)、[角色权限矩阵](permissions.md)、[SLA、通知与报表口径](operations-rules.md)、[测试策略](testing.md)、[AI 辅助诊断](ai-assistant.md)。文中未出现在 V1–V11 迁移中的表均为后续设计，未建表。**第一阶段落地范围（2026-12-20）**：`V1__core_schema.sql` 已落地 24 张核心表（workshop、equipment_type、fault_type、`user`、equipment、qr_token、equipment_event、work_order、work_order_source_event、work_order_status_history、work_order_pause、repair_cycle、repair_record、acceptance_record、work_order_no_seq、safety_permit、safety_permit_check、spare_part、spare_part_reservation、stock_movement、downtime、downtime_work_order、idempotency_record、audit_log），`V2__idempotency_ascii_binary.sql` 将幂等作用域列改为 ASCII 二进制排序规则，`V3__phase1_second_audit_fixes.sql` 为 `work_order_pause` 增加发料基线 `issue_baseline_movement_id` 并扩容 `spare_part` 累计数量列（`DECIMAL(20,2)`）后重建 `available_quantity`，`V4__phase1_third_audit_pause_baseline.sql` 按可靠审计证据重建历史暂停发料基线（证据不足时保守回退），`V5__phase1_third_audit_status_history_interval.sql` 清理负区间并增加 `entered_at <= left_at` 检查约束，`V6__phase1_third_audit_downtime_interval.sql` 校正旧版未来开始时间/负区间停机；第二阶段当前步骤新增 `V7__phase2_pause_parts.sql`（`work_order_pause_part` 与 `stock_movement(work_order_id, part_id, id)` 索引）与 `V8__phase2_alarm_episode.sql`（`alarm_episode` 并扩展 `equipment_event` 告警周期/恢复字段），累计 26 张表；**第三阶段注记（2026-12-24 更新）**：`V10__agent_run.sql` 新增 `agent_run`（只读 AI 运行记录：快照/状态/展示原因/许可校验/模型与 usage/落库输出/审计 hash 等），`V11__agent_run_sufficiency_judge.sql` 为 `agent_run` 增加 `sufficiency_judge json null`（裁判诊断白名单，仅审计视图返回），累计 **27 张表**（V11 只加列不加表）；MVP 不建 `agent_review`/`agent_review_history`/`notification` 等表，`rag_*` 仍在 Python SQLite。状态/证据标签/展示原因枚举以 [ai-assistant.md](ai-assistant.md) 与 OpenAPI 为准。本文其余后置表不在当前阶段建表。
 > 时间统一存 UTC，界面显示本地时间；金额 `decimal(14,2)`；工时 `decimal(6,2)`；单笔库存请求/流水/预占数量 `decimal(12,2)`，`spare_part` 累计库存列 V3 起 `decimal(20,2)`（生成列 `available_quantity` 同步）；时间列用 `datetime(3)`；主键 `bigint` 自增；字符集 `utf8mb4`；引擎 `InnoDB`。
 > SQL 关键字一律小写（`select`/`insert`/`create table` 等）。
 
@@ -98,8 +98,8 @@
 ### 验收结果 `acceptance_record.result`
 `passed`（通过）、`rejected`（不通过）。
 
-### 通知类型 `notification.type`
-`work_order_dispatched`、`work_order_accepted`、`transfer_requested`、`transfer_reviewed`、`safety_approval_required`、`safety_approval_result`、`work_order_paused`、`work_order_continued`、`acceptance_submitted`、`acceptance_passed`、`acceptance_rejected`、`work_order_closed`、`work_order_cancelled`、`sla_80pct`、`sla_overdue`、`ai_review_required`、`ai_review_result`。渠道一期只有 `in_app`（站内）。
+### 通知类型（后续未实现）
+`notification` 表当前未创建、通知中心未实现；v14 设计值（`work_order_dispatched`、`work_order_accepted`、`transfer_requested`、`transfer_reviewed`、`safety_approval_required`、`safety_approval_result`、`work_order_paused`、`work_order_continued`、`acceptance_submitted`、`acceptance_passed`、`acceptance_rejected`、`work_order_closed`、`work_order_cancelled`、`sla_80pct`、`sla_overdue`、`ai_review_required`、`ai_review_result`）仅保留为后续设计，当前实现只写 `audit_log`。
 
 ### 幂等记录状态 `idempotency_record.state`
 `processing`（处理中）、`completed`（已完成）。
@@ -107,28 +107,17 @@
 ### AI 依据标签 `agent_run.evidence_label`
 `sufficient`（依据充分）、`limited`（依据有限）、`manual_review_required`（需要人工复核）、`no_evidence`（未找到相关依据）。
 
-### AI 运行状态 `agent_run.status`（唯一映射）
-- `succeeded`：模型调用成功且输出可解析（依据标签可以是 `sufficient`/`limited`/`manual_review_required`/`no_evidence`；若输入被剔除部分 `local_only` 重叠内容但仍可调用模型，则证据标签固定为 `manual_review_required` 并建复核）。
-- `degraded`：模型调用失败（超时/429/500/参数错误/输出不可解析），或输入被**整体剔除**而无法调用模型，但本地手册检索有结果：返回 `local_excerpts`、`evidence_label=manual_review_required`、无 AI 建议、`review_required=true`。
-- `failed`：模型调用失败且本地手册检索无结果或失败，或输入被整体剔除且本地检索无结果：无任何输出，`evidence_label=manual_review_required`、`review_required=true`。
-- 输入剔除的四种组合：{部分剔除，整体剔除} × {本地检索有结果，无结果}：
-  1. 部分剔除 + 本地有结果 + 模型成功 → `succeeded`、`input_redacted=true`、`manual_review_required`、复核 `input_redaction`；
-  2. 部分剔除 + 模型失败（无论本地有无结果）→ 按模型失败分支：本地有结果 `degraded` / 无结果 `failed`、`input_redacted=true`，复核原因仍记 `input_redaction`（优先于 `tool_failure`）；
-  3. 整体剔除 + 本地有结果 → `degraded`、`input_redacted=true`、`manual_review_required`、复核 `input_redaction`；
-  4. 整体剔除 + 本地无结果 → `failed`、`input_redacted=true`、`manual_review_required`、复核 `input_redaction`。
-  以上任一产生复核的情况都写 `agent_review` 并发 `ai_review_required` 通知给维修主管。
-- **evidence_label 与复核原因唯一映射（冻结）**：
-  - 模型结构化输出 `evidence_conflict=true` → `evidence_label=manual_review_required`、复核 `evidence_conflict`；`limited` → 复核 `low_evidence`；`no_evidence` → 复核 `no_evidence`；模型自评 `manual_review_required`（非冲突、非剔除）→ 复核 `low_evidence`；`sufficient` 且无冲突 → 不建复核；
-  - 输入剔除（部分/整体）→ 复核 `input_redaction`（覆盖 evidence_conflict/tool_failure/low/no）；
-  - 模型失败 → 本地有结果 `degraded` / 本地无结果或检索失败 `failed`，复核 `tool_failure`；
-  - 模型路无 external 候选片段（不调用模型）→ 本地有结果 `degraded`、`evidence_label=manual_review_required`、复核 `no_evidence`；本地无结果 `failed`、`evidence_label=manual_review_required`、复核 `no_evidence`；本地检索失败 `failed`、`evidence_label=manual_review_required`、复核 `tool_failure`；
-  - 许可门禁或 Java 二次校验失败 → 复核 `license_violation`（最高优先级）。
+### AI 展示原因 `agent_run.display_reason`（V10 check 约束，9 值）
+`OK`、`REVIEW_REQUIRED`、`NO_EVIDENCE`、`EVIDENCE_CONFLICT`、`MODEL_NOT_CONFIGURED`、`MODEL_FAILED`、`SERVICE_UNAVAILABLE`、`VALIDATION_FAILED`、`STALE_SNAPSHOT`。与 `error_code` 区分：`JUDGE_INVALID`、`MODEL_UNPARSEABLE`、`MODEL_OUTPUT_UNSAFE` 等只写入 `error_code`，对外映射到上表枚举；`review_required=true` 表示“非 succeeded+OK”，仅前端提示，不创建复核任务。
 
-### AI 复核原因 `agent_review.reason`
-`low_evidence`（依据有限）、`no_evidence`（无依据）、`evidence_conflict`（证据冲突：模型结构化输出 `evidence_conflict=true`，表示所引片段相互矛盾）、`tool_failure`（模型/检索失败）、`input_redaction`（用户输入含仅本地内容被剔除）、`license_violation`（Java 二次许可校验失败：响应含未在 allowlist 的 chunk、元数据缺失或哈希/版本不匹配）。同一运行的复核原因优先级：`license_violation` > `input_redaction` > `tool_failure` > `evidence_conflict` > `no_evidence`/`low_evidence`（只建一条复核记录）。每次创建 `agent_review` 都发一条 `ai_review_required` 通知给维修主管（不设 dedup_key，由触发它的幂等业务请求保证不重复）。
+### AI 运行状态 `agent_run.status`（当前实现）
+- `succeeded`：模型调用成功且输出通过 Python/Java 双端校验（依据标签可为 `sufficient`/`limited`/`manual_review_required`/`no_evidence`；控制器另有显示规则：`evidence_conflict` → `manual_review_required+EVIDENCE_CONFLICT`；`limited/manual_review_required` → `REVIEW_REQUIRED`；`no_evidence` → `NO_EVIDENCE` 且清空建议）。
+- `degraded`：模型异常或输出校验失败，但本地手册检索有摘录：返回 `local_excerpts`、`evidence_label=manual_review_required`、无 AI 建议、`review_required=true`。
+- `failed`：模型失败/校验失败且本地无摘录，或检索索引不可用：无 AI 建议，`review_required=true`；具体 `display_reason` 按 `error_code/skip_reason` 映射。
+- **不建 `agent_review`、不发通知**；输入脱敏（PII 规则 `ai-redact-v1`）写入 `input_redacted/redacted_fields`，不阻断生成。
 
-### AI 复核状态 `agent_review.status`
-`pending`（待复核）、`approved`（认可）、`rejected`（驳回）、`needs_more_evidence`（要求补证据）。
+### AI 复核原因（后续未实现）
+`low_evidence`、`no_evidence`、`evidence_conflict`、`tool_failure`、`input_redaction`、`license_violation` 及 `agent_review.status`（`pending`/`approved`/`rejected`/`needs_more_evidence`）均为后续未建表设计，当前无 `agent_review` 表与接口。
 
 ### SLA 结果 `work_order.response_sla_result` / `resolve_sla_result`
 `pending`（未结束）、`met`（按时达成）、`breached`（超时）。
@@ -383,44 +372,31 @@
 `id`、`actor_id`、`actor_role`、`action`、`object_type`、`object_id`、`before`（json）、`after`（json）、`trace_id`、`ip`、`created_at`。
 - **脱敏（v13）**：审计与日志均不得记录 `password_hash`、JWT/幂等 owner_token/`X-Internal-Token` 等 token、`JWT_SECRET`/`AGENT_INTERNAL_TOKEN`/`ALARM_API_KEY` 等密钥、完整附件内容；附件仅记 `attachment_id`/`sha256`/`size_bytes`/`mime_type`；自由文本按需截断且不记完整 prompt。
 
-### 2.7 AI / Agent（`agent_run`/`agent_review` 存 MySQL；`rag_*` 存 SQLite）
+### 2.7 AI / Agent（`agent_run` 存 MySQL；`rag_*` 存 SQLite）
 
-> 数据库归属：`agent_run`、`agent_review` 与工单/用户/通知/审计同在 MySQL（同库事务，不跨库）；`rag_document`、`rag_chunk`、`rag_chunk_fts`、`rag_index_meta` 只在 Python 侧 SQLite 索引文件中，由建库脚本生成，Java 不读写 SQLite。
+> **当前实现（2026-12-25，V11）**：MySQL 仅新增 `agent_run` 表（V10 建表，V11 加 `sufficiency_judge json null` 列，累计 27 张表）；**未建** `agent_review`、`agent_review_history`、`notification`，也无转单/附件/更正表。Python 侧 SQLite 索引文件只读，Java 不读写 SQLite。详细运行链路见 [ai-assistant.md](ai-assistant.md) 与 [ai-sufficiency-judge.md](ai-sufficiency-judge.md)。
 
-#### agent_run（AI 输出与请求锁，MySQL）
-`id`、`work_order_id`、`requested_by`、`status`（succeeded/degraded/failed）、`evidence_label`、`output`（json：`causes`（`[{text, citation_ids[]}]`）/`steps`（`[{text, citation_ids[]}]`）/`part_suggestions`（`[{part_code, quantity, note?, citation_ids[]}]`）/`evidence_conflict`（boolean，模型判定所引依据相互矛盾时为 true））、`citations`（json：每条含 `citation_id` + `doc_id/title/page/section/chunk_id/text_hash/file_hash/license_status/license_tag/excerpt/excerpt_hash`）、`local_excerpts`（json：本地检索展示的手册片段，可含 local_only，不发给模型；API 响应字段同名 `local_excerpts`）、`sent_chunk_ids`（json：实际发给模型的 chunk_id，只可能来自 confirmed+external_ok）、`sent_chunks`（json：Python 返回的发送片段元数据 `{chunk_id, doc_id, title, page, section, license_status, license_tag, file_hash, text_hash}`，供 Java 与 allowlist 核对）、`input_redacted`（tinyint）、`redacted_fields`（json：被剔除的自由文本字段名）、`redaction_methods`（json：命中的检测方法列表，如 `substring12`/`shingle8_015`/`title_fingerprint`）、`license_validation`（`passed`/`failed`，Java 二次校验结果）、`model_name`、`model_version`、`temperature`（0）、`index_version`（= Python 索引的 `index_version`；**不使用 `corpus_version` 存哈希**）、`prompt_hash`/`response_hash`（输入字节与格式见 §3：`prompt_hash = sha256(prompt 规范化消息 JSON 的 UTF-8)`，`response_hash = sha256(模型原始响应体 UTF-8)`，均 64 位小写十六进制）、`duration_ms`、`error_code`、`sufficiency_judge`（json null，V11 裁判诊断白名单，仅审计视图返回）、`created_at`。
-- **模型结构化输出 schema（冻结，v14）**：`citations[]` 每项带 `citation_id`；`causes` ≤5 条、每条 `{text, citation_ids[]}`（`text` ≤200 字，至少 1 个有效 `citation_id` 且必须指向本次 `citations` 中经 allowlist 校验通过的项）；`steps` ≤10 条、每条 `{text, citation_ids[]}`（`text` ≤300 字，至少 1 个有效 `citation_id`）；`part_suggestions` ≤5 项、每项 `{part_code, quantity, note?, citation_ids[]}`，`part_code` 必须存在于请求 parts 清单、数量为正数、至少 1 个有效 `citation_id`，否则丢弃该项并写审计；`causes`/`steps` 缺引用、悬空 `citation_id`（不指向本次有效 citations）或格式不符，以及超限/类型错误/缺字段 → `MODEL_UNPARSEABLE`，按 `tool_failure` 映射；不在当前目录的 `part_suggestions` 项丢弃并写审计。**危险操作指令审核（v14）**：Java 在结构化输出校验阶段对 `causes[].text`、`steps[].text`、`part_suggestions[].note` 做内置危险操作词表匹配（至少覆盖：短接/旁路联锁、屏蔽/解除保护、带电拆装、强制启停、绕过安全许可等；词表可配置）；任一命中 → 丢弃全部 AI 建议（保留本地 `local_excerpts`），`error_code=MODEL_OUTPUT_UNSAFE`，本地有结果 `status=degraded` / 无结果 `status=failed`，`evidence_label=manual_review_required`，建复核 `tool_failure`，并写审计。
-- **服务认证**：Java 调用 Python `/advise` 须带请求头 `X-Internal-Token`（= 环境变量 `AGENT_INTERNAL_TOKEN`，≥32 字节，不入库）；Python 常数时间比较，缺失/错误 401；`/health` 保持内网无鉴权；Java 调用失败（含 401/不可达/超时/坏 JSON）按 `tool_failure` 映射。
-- 不存完整 prompt 原文（避免日志留存手册片段/个人信息），只存哈希、发送的 chunk 元数据列表和输出。
-- **摘录完整性**：规范化规则 = Unicode NFKC、首尾去空白、连续空白（含换行/制表）折叠为单个空格；`excerpt_hash = sha256(规范化 excerpt 的 UTF-8 字节)`，64 位小写十六进制。Python 生成引用时只从对应 allowlisted chunk 原文切出摘录并校验规范化摘录是该 chunk 规范化文本的子串，同时计算 `excerpt_hash`；Java 重算规范化 excerpt 的 sha256 并与 `excerpt_hash` 比较，不一致 → fail closed（视为许可/输出校验失败）。规范化摘录不是 chunk 原文子串或缺少 `excerpt_hash` → 同 fail closed。
-- **Python 模型调用前强制 allowlist 门禁（前置门禁，必须）**：Python 与 Java 读取同一份只读 allowlist（路径由 `RAG_ALLOWLIST_FILE` 提供/共享卷），每次请求加载同一 allowlist 快照，在**调用外部模型之前**逐条校验将进入 prompt 的每个 chunk：存在 allowlist、`index_version` 与 allowlist 一致、`file_hash`/`text_hash` 匹配；同时校验 allowlist 版本等于本地索引 `rag_index_meta.index_version`。allowlist 缺失/不可读、版本不一致或任一 chunk 不在 allowlist/哈希不符 → **不得调用模型**，直接返回 `status=failed`、`error_code=LICENSE_ALLOWLIST_GATE_FAILED`、`evidence_label=manual_review_required`、`citations=[]`；Java 记 `license_validation=failed`、建 `agent_review(reason=license_violation)` 并通知主管。若本该进入模型路的候选 chunk 为空（无可用外部片段），也不调用模型，按 `degraded`（本地有摘录）/`failed`（无）处理。
-- **Java 二次许可校验（响应后 fail closed，保留）**：Java 启动时加载 allowlist，并在文件变更时**整份重新加载**（不在请求中半读），单请求使用同一不可变快照；收到 `/advise` 响应后逐条校验：`index_version == allowlist.index_version`、`sent_chunks` 与 `sent_chunk_ids` 一致且每个 chunk 都在 allowlist、`text_hash`/`file_hash` 匹配、每条 `citations` 都带完整元数据（含 `title/page/section`）且命中 allowlist、`citations[].chunk_id ∈ sent_chunks`（否则视为夹带未发送内容，fail closed；含 `title/page/section` 在内的元数据不仅展示，均参与 allowlist 匹配校验）、`excerpt_hash` 与规范化 excerpt 一致且规范化 excerpt 是 allowlist 对应 chunk `normalized_text` 的子串；`local_excerpts` 中 `license_tag=local_only` 或 `license_status<>'confirmed'` 的 chunk 不得出现在 `sent_chunk_ids`/`sent_chunks`（confirmed+external_ok 的 chunk 允许同时出现在本地展示与发送列表）。任何缺失、版本不符或不在 allowlist → 丢弃 AI 输出，置 `status=failed`、`license_validation=failed`、`error_code=LICENSE_VALIDATION_FAILED`、清空 `citations`、建 `agent_review(reason=license_violation)` 并发 `ai_review_required` 通知主管。allowlist 缺失/不可读同样 fail closed（全部响应失败）。
-- Java 写入规则：调用 Python `/advise` 返回并通过上述校验后，在一个 MySQL 事务里写 `agent_run` +（需要时）`agent_review` + `notification` + `audit_log`；失败不改变工单状态/库存。若该事务失败，按幂等记录租约规则重试，不会产生业务副作用（AI 建议本身只读）。
+#### agent_run（AI 只读运行记录，MySQL，V10/V11）
+字段以 `V10__agent_run.sql` 为准：`id`、`work_order_id`、`requested_by`、`idempotency_record_id`、`request_hash`、`work_order_status_history_id`、`repair_cycle_id`、`permit_version`、`captured_at`、`telemetry_latest_at`、`snapshot_stale`、`status`（succeeded/degraded/failed）、`error_code`、`display_reason`、`evidence_label`、`evidence_conflict`、`review_required`、`license_validation`（passed/failed/null）、`input_redacted`、`redacted_fields`（json）、`temperature`（0）、`prompt_hash`、`index_version`、`model_name`、`model_version`、`latency_ms`、`usage_json`、`attempt_count`、`stage_timings`、`sufficiency_judge`（json null，V11 裁判诊断白名单，仅审计视图返回）、`trimmed_sections`、`dropped_chunk_ids`、`raw_response_sha256`、`skip_reason`、`model_citation_stats`、`part_suggestion_drops`、`response_hash`、`context_version`、`sent_chunk_ids`、`sent_chunks`、`citations`、`local_excerpts`、`part_suggestions`、`context_summary`、`output`（json：`causes[]`、`steps[]`、`part_suggestions[]`、`evidence_conflict`）、`external_sanitization`、`created_at`。
+- `output` 内建议结构：`causes` ≤5 条（每条 ≤200 字、≥1 个有效 `citation_id`）、`steps` ≤10 条（≤300 字、≥1 有效引用）、`part_suggestions` ≤5 项（`part_code` 必须存在于请求固定备件目录、数量>0、≥1 有效引用；无效项丢弃并写 `part_suggestion_drops`）；结构/引用校验失败记 `MODEL_UNPARSEABLE` 并按失败降级。
+- 双端校验：Python 生成前 allowlist 门禁 + 充分性裁判（`sufficient` 才生成；`partial/insufficient` → `no_evidence`；`conflict` → `manual_review_required`；校验失败 `JUDGE_INVALID` fail-closed）；Python/Java 均做危险操作模式过滤（命中丢全部 AI 建议、保留 `local_excerpts`、`MODEL_OUTPUT_UNSAFE`）；Java 收到响应后二次校验 allowlist、`sent_chunks` 哈希、`citations ⊆ sent_chunks`、摘录为 chunk 原文子串及 `excerpt_hash`，失败 `LICENSE_VALIDATION_FAILED`/`OUTPUT_UNVERIFIED` 降级并写审计。
+- 不保存完整 prompt 原文，仅存 `prompt_hash`（规范化消息 JSON 的 sha256）；冻结哈希/规范化约定见 §3 与 [canonicalization.md](contracts/canonicalization.md)。
+- 写入事务：Python 调用不持有数据库事务；通过校验后在单个 MySQL 事务写 `agent_run` + `audit_log` 并完成幂等记录；失败不改变工单/库存。
+- 当前无 `agent_review` 写入与通知；`GET /api/agent-runs/{id}` 按角色返回 `audit`（主管，含白名单化 `sufficiency_judge`，不含裁判自由文本 `reason`）/ `full`（当前被指派维修工、`in_progress` 且快照一致）/ `summary`（其他有权查看者），其余 404。
 
-#### agent_review（主管复核队列，MySQL）
-`id`、`work_order_id`、`agent_run_id`（首次触发的运行）、`latest_agent_run_id`（当前复核所依据的最新运行，初始= `agent_run_id`）、`reason`（枚举与应用校验：`low_evidence`/`no_evidence`/`evidence_conflict`/`tool_failure`/`input_redaction`/`license_violation`）、`status`（`pending`/`approved`/`rejected`/`needs_more_evidence`）、`version`（int，初始 1，每次状态变化 +1，用于并发校验）、`reviewed_by`、`reviewed_at`、`comment`、`created_at`、`updated_at`。
-- 状态机：`pending → approved`（终态）；`pending → rejected`（终态）；`pending → needs_more_evidence`（待补证据）；`needs_more_evidence → pending`（维修工补证据后调用 `POST /api/agent-reviews/{id}/reopen`，`version+1`，通知主管 `ai_review_required`）；其余迁移 409 `INVALID_TRANSITION`；`approved`/`rejected` 为终态不可再操作。
-- **补证据重开（v13 冻结）**：`reopen` body 为 `{expected_version, new_agent_run_id, note?}`；`new_agent_run_id` 必填且须属于同一工单、创建时间晚于当前 `latest_agent_run_id` 对应运行、且不等于当前 latest（否则 400 `VALIDATION_ERROR`）；成功后 `latest_agent_run_id = new_agent_run_id`、`version+1`、`agent_review_history.agent_run_id` 记录本次 `new_agent_run_id`。复核队列展示 `latest_agent_run_id` 对应运行结果。补证据流程：维修工修改维修记录/发起新 query → 新 `/advice` 生成新 `agent_run` → `reopen` 绑定新 run。
-- 并发：主管复核 `POST /api/agent-reviews/{id}/review` 与维修工重开 `POST /api/agent-reviews/{id}/reopen` 都必须带 `expected_version`，条件更新 `where id=? and version=? and status=预期状态`；影响行数 0 → 409 `REVIEW_VERSION_CONFLICT`（并发第二人）或 `INVALID_TRANSITION`（状态不允许）。两个不同幂等 key 的主管并发复核同一版本只有一个成功（C-20）。
+#### 后续未建表设计（保留，不落地）
+- `agent_review` / `agent_review_history`：主管复核队列与补证据重开（v14 设计，不建表、无接口）。
+- 通知中心 `notification`、附件 `attachment`、转单 `work_order_transfer`、更正 `work_order_correction`、`knowledge_article`：均未建表。
+- 输入防泄漏第三层（与 `local_only` chunk 最长公共子串/shingle/标题指纹）：可选后续增强，当前未启用；当前 `input_redacted/redacted_fields` 来自 Java 规则脱敏 `ai-redact-v1`。
 
-#### agent_review_history（复核历史，MySQL）
-`id`、`review_id`、`from_status`、`to_status`、`actor_id`、`actor_role`、`agent_run_id`（本次动作依据/绑定的运行）、`comment`、`created_at`。每次 `review` 或 `reopen` 在同一事务追加一行；用于完整审计/回看，不修改历史行。
-
-#### rag_document / rag_chunk / rag_index_meta / allowlist（RAG，SQLite 文件 + 只读 allowlist，仅 Python 建库生成）
-- `rag_document`：`doc_id`（主键）、`title`、`doc_type`、`equipment_type`（规范值 `air_compressor`）、`version`、`source_url`、`license_tag`（external_ok/local_only）、`license_status`（confirmed/review_required/local_only）、`acquired_at`、`file_hash`（sha256 小写 64 位）、`confirmed_by`、`confirmed_at`。check 约束：`not (license_tag = 'external_ok' and license_status <> 'confirmed')`。
-- `rag_chunk`：`chunk_id`（主键）、`doc_id`、`page`、`section`、`ordinal`、`text`、`text_hash`（sha256 小写 64 位）。FTS5 虚表 `rag_chunk_fts` 存 `text`，与 `rag_chunk` 通过 `chunk_id` 关联。
-- `rag_index_meta`：`index_version`（主键，= 按 `doc_id` 升序取 `doc_id/version/file_hash/license_status/license_tag` 与按 `chunk_id` 升序取 `chunk_id/doc_id/text_hash/page/section/title` 规范化拼接后的 sha256，64 位小写十六进制；**任何文档许可状态/标签/版本/哈希或 chunk 文本/页码/章节/标题变化必导致版本变化**；API/allowlist/agent_run 版本校验统一用该字段）、`corpus_version`（仅作人工可读标签，如 `2026-12-v1`，**不用于版本校验**）、`built_at`、`doc_count`、`chunk_count`。
-- **allowlist 文件**（如 `rag_allowlist.json`，由建库脚本采用临时文件 + fsync + 原子 rename 发布，保留上一版本文件，只读挂载给 Python 与 Java）：`{index_version, chunks:[{chunk_id, doc_id, title, page, section, file_hash, text_hash, normalized_text}]}`，只包含 `license_status='confirmed' and license_tag='external_ok'` 的 chunk；`normalized_text` 是该 chunk 按摘录规范化规则处理后的原文（external_ok 内容本就允许外发，放进 allowlist 不增加暴露），不包含 local_only 任何信息。Java 启动加载并在文件变更时整份重新加载、单请求使用同一快照，用其做响应二次校验（含 `title/page/section` 匹配、摘录子串复验与 `citations ⊆ sent_chunks`，见 agent_run）。
-- 检索：`select ... from rag_chunk join rag_document on ... where rag_document.equipment_type = 'air_compressor'`（先 FTS5 查 chunk 再 JOIN 过滤）。
-- 本地展示路：所有许可状态中可本地检索的文档（含 local_only）；模型路：仅 `license_status='confirmed' and license_tag='external_ok'`。两路分开返回，模型请求体只能出现第二路的 chunk。
-- **输入防泄漏（Python 侧，分层保守策略；第十轮降级为可选增强，不计入一期验收门槛，见 [设计基线](design.md) §11）**：对 Java 传入的自由文本字段（`work_order.description`、`query`、原始故障文本 `raw_fault_text`、历史维修记录摘要）构造 prompt 前逐一打**来源标签** `source`（`user_input` / `alarm_feed` / `history`）并视为不可信，规范化（去空白、转小写/全半角统一、标点折叠）后做多层检测，**任一命中即剔除整个字段**（不做局部脱敏）：
-  1. 与任一 `local_only` chunk 的最长公共子串 ≥ 12 个字符；
-  2. 8 字符 shingle 重叠率 ≥ 0.15（字段 shingle 命中 `local_only` shingle 集合的比例）；
-  3. 字段包含某 `local_only` 文档标题（规范化后 ≥ 8 字）或标题指纹。
-  命中则剔除该字段、回传 `input_redacted=true`、`redacted_fields`、`redaction_methods`（命中的方法列表），不发送该字段。所有发送自由文本字段长度上限：`description`/`query`/`raw_fault_text` ≤ 500 字符，历史摘要每条 ≤ 200 字符、最多 5 条。若剔除后无可发送症状文本，不调用模型，按 `degraded`（本地检索有结果）或 `failed`（无结果）处理，`evidence_label=manual_review_required`。该启发式是纵深防御之一，不宣称能绝对识别一切改写/拼接内容；更强的强制闭环是：检索片段中的 `local_only` 永不进入模型检索路、Java allowlist 二次校验响应、全剔除不调用模型、任何剔除或校验失败转人工复核。未实现该可选增强时 `input_redacted` 恒为 false、不产生 `input_redaction` 复核；**用户粘贴进自由文本的内容在一期不启用该增强时不保证拦截**，前端固定提示“请勿粘贴版权手册/敏感内容”，该风险在 [角色权限矩阵](permissions.md) §3 列为接受风险。
-
-#### knowledge_article（二期预留）
-一期不使用；关单后自动生成知识草稿放二期。字段沿用早期草案，一期暂不建表。
+#### RAG SQLite 索引（`agent/data/rag.sqlite3`，仅 Python 建库生成）
+建库入口 `agent/app/build_index.py`（`python -m app.build_index --corpus-dir corpus --out-dir data`），从 `agent/corpus/corpus_registry.json` 与 `docs/licenses/manifest.jsonl` 生成，产物 `rag.sqlite3` + `allowlist.json`（原子写入并保留 `allowlist.prev.json`）。当前语料 11 份（9 份 `in_index`：2 AWS MIT-0 + 7 合成；2 份 `holdout`），共 23 父块 / 67 子块 / 23 allowlist 条目 / 2 holdout 块（见 `agent/data/build_report.json`）。
+- `rag_index_meta(key,value)`：`index_version`（由语料版本、分词器版本、文档元数据、父块与子块 `search_text` 规范化 JSON 的 sha256 决定，任何许可/哈希/文本/分块变化都会改变）、`corpus_version`（人工标签，不用于版本校验）、`tokenizer_version`、`equipment_type`、`built_at`。
+- `rag_document(doc_id,title,version,file_hash,source_type,license_status,license_tag,applicable_equipment_types,corpus_role,document_kind)`：含 `in_index` 与 `holdout`。
+- `rag_parent_chunk(chunk_id,doc_id,title,page,section,text,normalized_text,text_hash,file_hash,license_status,license_tag,applicable_equipment_types,corpus_role)`：只存 `in_index` 父块（23）。
+- `rag_child_chunk(child_id,parent_chunk_id,search_text,text,tokenizer_version)`：80–200 字子块（67），`child_id = parent#cNN`；`rag_child_fts` 为 FTS5 虚表（`search_text`，unicode61）用于 BM25 检索，命中子块后聚合回父块。
+- **allowlist 文件**：`{index_version, corpus_version, tokenizer_version, entries:[{chunk_id, doc_id, title, page, section, applicable_equipment_types, file_hash, text_hash, normalized_text, license_status, license_tag, doc_version}]}`，仅含 `confirmed + external_ok + air_compressor + in_index` 的父块（23 条）。Python 与 Java 读取同一只读文件；Java 启动/变更时整份加载快照，用于响应二次校验。
+- 许可三态：`license_status ∈ confirmed/review_required/local_only`、`license_tag ∈ external_ok/local_only`；合法组合 `external_ok` 必须 `confirmed`，`local_only` 不可 `external_ok`。本地展示路可含 `local_only`（仅返回 `local_excerpts`，不进模型）；模型路只允许 allowlist 通过的 `confirmed+external_ok` 块。
 
 ## 3. 命名与约束约定
 

@@ -1,109 +1,289 @@
 # EquipOps 文档索引（Docs Index）
 
-> 行号只是快照，标题锚点才是稳定标识。
+> 本文件：docs/INDEX.md。行号只是快照，标题锚点才是稳定标识。
 > 引用文档一律写反引号包裹的 `path#Heading`（标题文本与原文完全一致）；改文档后行号可能漂移，以标题匹配为准。本表是静态快照，可用 `node tooling/context-check/check.mjs` 校验锚点与覆盖。
+
+> 本文件小节锚点：`docs/INDEX.md#使用说明`、`docs/INDEX.md#现行文档`、`docs/INDEX.md#归档文档（历史快照，不随代码更新）`
 
 ## 使用说明
 
 - 先读当前工单的 `## Context Pack`，再按其中的 `path#Heading` 用 Grep 定位标题、Read 带 `offset`/`limit` 读取小节；协议见 `docs/agents/progressive-disclosure.md`。
 - 本文件不复制任何业务正文，只列文档地图：每个文件下逐个列出二级/三级标题原文、稳定锚点写法、起止行号、一句话用途与何时读/何时不读。
 - 行号范围为 `起始行–结束行`（含端点），结束于下一个同级或更高级标题之前；仅作快照参考。
+- 现行文档是当前实现与契约口径；`docs/archive/` 是历史快照，只用于追溯，不作为事实来源。
 
-## 文档地图
+## 现行文档
 
-### 1. 核心设计与契约
+#### `docs/agents/domain.md`
 
-#### `docs/design.md`
-
-全文 213 行。用途：设计基线：范围、状态机、业务规则、AI 边界、放行门及第二阶段三项业务修正（V7/V8）、工业数据接入/实时告警（V9）与第三阶段只读 AI/裁判（V10/V11）注记。何时读：任何业务切片开工前按锚点取相关小节。何时不读：不整篇通读；与任务无关章节不读。
+全文 51 行。用途：domain.md 文档。何时读：按需读对应小节（现行文档优先）。
 
 | 标题原文 | 锚点 | 起止行 | 一句话用途 | 何时读 / 何时不读 |
 |---|---|---|---|---|
-| 1. 范围 | `docs/design.md#1. 范围` | 7–13 | 界定一期范围与交付边界 | 读：确认某能力是否在一期；不读：已明确在范围内的小节实现细节 |
-| 2. 角色与职责 | `docs/design.md#2. 角色与职责` | 14–24 | 四类角色的业务职责划分 | 读：首次理解业务角色；不读：查具体接口权限（看 permissions） |
-| 3. 工单状态机 | `docs/design.md#3. 工单状态机` | 25–48 | 工单状态、暂停/返工/取消路径与关键定义 | 读：实现或核对任何状态迁移前；不读：只改只读查询/投影 |
-| 4. 业务规则 | `docs/design.md#4. 业务规则` | 49–123 | 业务规则总标题 | 读：不单独读正文，直接读 4.1–4.6；不读：落地任务都应至少读相关小节 |
-| 4.1 重复工单 | `docs/design.md#4.1 重复工单` | 51–67 | 同设备同故障去重、报修/告警并入与疑似重复裁决 | 读：建单、告警接入、重复裁决任务；不读：与建单无关的工单推进/查询 |
-| 4.2 安全许可闸门 | `docs/design.md#4.2 安全许可闸门` | 68–79 | A/B/C 类许可检查项、判定与版本校验 | 读：安全许可提交/审批、开工/恢复校验任务；不读：库存或纯查询任务 |
-| 4.3 备件 | `docs/design.md#4.3 备件` | 80–93 | 预占、发料、退库、释放、补货与取消闭包规则 | 读：所有库存/备件写操作与取消任务；不读：不涉及库存的工单迁移 |
-| 4.4 停机与验收 | `docs/design.md#4.4 停机与验收` | 94–104 | 停机开始/结束、设备状态联动、验收与附件规则 | 读：验收、关单、停机与设备状态任务；不读：纯库存或安全许可任务 |
-| 4.5 幂等、并发与认证 | `docs/design.md#4.5 幂等、并发与认证` | 105–111 | 幂等、并发冲突、登录认证的统一口径 | 读：新增写接口、接幂等执行器或认证任务；不读：无需写入的只读查询 |
-| 4.6 SLA、通知与报表（冻结） | `docs/design.md#4.6 SLA、通知与报表（冻结）` | 112–118 | SLA 时限、通知与报表口径（后置） | 读：做 SLA/通知/报表或确认排除项时；不读：核心闭环实现任务 |
-| 4.7 工业数据接入与实时告警（第二阶段） | `docs/design.md#4.7 工业数据接入与实时告警（第二阶段）` | 119–123 | MQTT 遥测、阈值告警/周期恢复与 WebSocket 实时推送设计边界 | 读：改工业接入、告警联动或实时大屏时；不读：纯核心工单/库存切片 |
-| 5. AI 助手边界 | `docs/design.md#5. AI 助手边界` | 124–144 | AI 诊断助手只读边界、许可与复核流程 | 读：AI 助手任务（最后做）；不读：第 1–4 阶段业务切片 |
-| 6. 测试与验收计划 | `docs/design.md#6. 测试与验收计划` | 145–154 | 规则、E2E、金标与 AI 评测的验收要求 | 读：规划阶段验收或确认测试范围；不读：实现单个接口细节（看 testing） |
-| 7. 技术栈（一期） | `docs/design.md#7. 技术栈（一期）` | 155–163 | 一期技术栈目标版本 | 读：环境/依赖/构建配置任务；不读：业务逻辑实现 |
-| 8. 许可与数据 | `docs/design.md#8. 许可与数据` | 164–170 | 数据与许可总体原则 | 读：涉及许可/数据引用时；不读：与数据许可无关的代码 |
-| 9. 编码前放行门（v13 建立，v14 沿用） | `docs/design.md#9. 编码前放行门（v13 建立，v14 沿用）` | 171–187 | 编码前六道放行门与资产清单 | 读：总验收或核对放行资产时；不读：前置资产已完成后的日常切片 |
-| 10. 非功能需求与约束（一期，第十轮补充） | `docs/design.md#10. 非功能需求与约束（一期，第十轮补充）` | 188–206 | 性能、安全等非功能约束 | 读：涉及非功能/部署约束时；不读：普通业务接口实现 |
-| 本地开发环境 | `docs/design.md#本地开发环境` | 197–206 | 本地开发环境约定 | 读：搭建本地环境时；不读：业务实现 |
-| 11. 第十轮范围裁剪（冻结） | `docs/design.md#11. 第十轮范围裁剪（冻结）` | 207–213 | 一期明确裁剪项与保留项 | 读：确认排除项（SLA/附件/AI 等）时；不读：切片实现细节 |
+| 探索之前先读这些 | `docs/agents/domain.md#探索之前先读这些` | 5–12 | 探索前读取 GLOSSARY/ADR 的提示 | 读：领域建模/探索前；不读：普通实现任务 |
+| 文件结构 | `docs/agents/domain.md#文件结构` | 13–40 | 单/多上下文仓库文档结构示例 | 读：配置领域文档结构时；不读：已有结构时 |
+| 使用术语表的词汇 | `docs/agents/domain.md#使用术语表的词汇` | 41–46 | 术语表使用要求 | 读：写领域术语时；不读：普通实现 |
+| 标注 ADR 冲突 | `docs/agents/domain.md#标注 ADR 冲突` | 47–51 | ADR 冲突标注方式 | 读：与 ADR 冲突时；不读：无冲突时 |
+
+#### `docs/agents/issue-tracker.md`
+
+全文 31 行。用途：issue-tracker.md 文档。何时读：按需读对应小节（现行文档优先）。
+
+| 标题原文 | 锚点 | 起止行 | 一句话用途 | 何时读 / 何时不读 |
+|---|---|---|---|---|
+| 约定 | `docs/agents/issue-tracker.md#约定` | 5–13 | issue/spec 文件命名、状态行与 Context Pack 约定 | 读：创建或维护 issue 时；不读：实现代码任务 |
+| 技能要求“发布到 issue tracker”时 | `docs/agents/issue-tracker.md#技能要求“发布到 issue tracker”时` | 14–17 | 发布新 issue 的操作位置 | 读：创建新 issue；不读：读取已有 issue |
+| 技能要求“获取对应工单”时 | `docs/agents/issue-tracker.md#技能要求“获取对应工单”时` | 18–21 | 获取 issue 的读取方式 | 读：查找/读取 issue 时；不读：已拿到 issue 文件 |
+| Wayfinding 操作 | `docs/agents/issue-tracker.md#Wayfinding 操作` | 22–31 | wayfinder map 与子工单规则 | 读：使用 /wayfinder 时；不读：普通实现类工单 |
+
+#### `docs/agents/progressive-disclosure.md`
+
+全文 35 行。用途：progressive-disclosure.md 文档。何时读：按需读对应小节（现行文档优先）。
+
+| 标题原文 | 锚点 | 起止行 | 一句话用途 | 何时读 / 何时不读 |
+|---|---|---|---|---|
+| 1. 开工顺序 | `docs/agents/progressive-disclosure.md#1. 开工顺序` | 5–10 | 开工读取顺序与禁止整篇通读规则 | 读：每次开工前；不读：已熟悉协议 |
+| 2. 读取一个 `path#Heading` | ``docs/agents/progressive-disclosure.md#2. 读取一个 `path#Heading` `` | 11–16 | 1. 在目标文件中用 Grep 搜索标题原文（例如 ^### 4.2 工单），定位标题所在行。 | 读：进入该主题前按需；不读：与当前任务无关的小节 |
+| 3. 证据不足时的升级 | `docs/agents/progressive-disclosure.md#3. 证据不足时的升级` | 17–24 | 升级读取的边界、并行上限与明确不读 | 读：需要扩大读取范围时；不读：Context Pack 已足够 |
+| 4. 代码探索 | `docs/agents/progressive-disclosure.md#4. 代码探索` | 25–29 | 代码定位与读取约定 | 读：探索代码前；不读：无需查代码 |
+| 5. 新增实现类工单要求 | `docs/agents/progressive-disclosure.md#5. 新增实现类工单要求` | 30–35 | Context Pack 格式与校验命令 | 读：新建实现类工单时；不读：实现已有工单 |
+
+#### `docs/agents/triage-labels.md`
+
+全文 15 行。用途：triage-labels.md 文档。何时读：按需读对应小节（现行文档优先）。
+
+（无二/三级标题）
 
 #### `docs/ai-assistant.md`
 
-全文 642 行。用途：第三阶段 AI 辅助诊断实施设计：评审结论/差异/响应表、业务边界、固定工作流、权限与脱敏、预算与记忆、RAG 与中文分词、失败状态与超时预算、接口/持久化/幂等、部署安全、三类评测与附录；当前状态已含 V10/V11、裁判接入、v3 70 题与测试基线。何时读：契约同步、实现或验收 AI 模块前按章节取用。何时不读：不整篇通读；与当前 AI 切片无关时只读 §0 或对应小节。
+全文 89 行。用途：现行只读 AI 辅助诊断实现：入口/权限、组件链路、模型配置、检索许可、响应、审计、前端与边界。何时读：按需读对应小节（现行文档优先）。
 
 | 标题原文 | 锚点 | 起止行 | 一句话用途 | 何时读 / 何时不读 |
 |---|---|---|---|---|
-| 0. 评审结论与修订说明 | `docs/ai-assistant.md#0. 评审结论与修订说明` | 8–77 | 评审结论、现状、冻结口径与差异总览 | 读：对应任务/评审时按需；不读：不单独读正文 |
-| 0.1 项目现状 | `docs/ai-assistant.md#0.1 项目现状` | 10–18 | 已落地范围、业务约束、资料现状与资源背景 | 读：对应任务/评审时按需；不读：不单独读正文 |
-| 0.2 评审结论与冻结范围 | `docs/ai-assistant.md#0.2 评审结论与冻结范围` | 19–29 | 六项决策的评审意见与本轮冻结方案 | 读：对应任务/评审时按需；不读：不单独读正文 |
-| 0.3 与 v14 冻结基线的差异索引 | `docs/ai-assistant.md#0.3 与 v14 冻结基线的差异索引` | 30–45 | 复核、分块、排序、失败展示、幂等、超时等差异 | 读：对应任务/评审时按需；不读：不单独读正文 |
-| 0.4 评审问题响应表 | `docs/ai-assistant.md#0.4 评审问题响应表` | 46–77 | S1–S7/R1–R8 等评审问题及修订落点 | 读：对应任务/评审时按需；不读：不单独读正文 |
-| 1. 问题、目标与设计原则 | `docs/ai-assistant.md#1. 问题、目标与设计原则` | 78–98 | 为什么需要、为何只读、如何证明有效的总览 | 读：对应任务/评审时按需；不读：不单独读正文 |
-| 1.1 为什么需要这个功能 | `docs/ai-assistant.md#1.1 为什么需要这个功能` | 80–83 | 制造业空压机维修现场对上下文与手册依据的需求 | 读：对应任务/评审时按需；不读：不单独读正文 |
-| 1.2 为什么 AI 只读且有边界 | `docs/ai-assistant.md#1.2 为什么 AI 只读且有边界` | 84–90 | 业务权威、三道数据门、引用校验与高风险操作边界 | 读：对应任务/评审时按需；不读：不单独读正文 |
-| 1.3 如何证明检索与生成有效 | `docs/ai-assistant.md#1.3 如何证明检索与生成有效` | 91–98 | 真实检索、Mock 协议故障、真实模型/录制三类证明 | 读：对应任务/评审时按需；不读：不单独读正文 |
-| 2. 目标、范围与执行链路 | `docs/ai-assistant.md#2. 目标、范围与执行链路` | 99–143 | MVP 目标、范围与端到端链路总标题 | 读：对应任务/评审时按需；不读：不单独读正文 |
-| 2.1 用户可见目标 | `docs/ai-assistant.md#2.1 用户可见目标` | 101–110 | 上下文摘要、手册原文与 AI 建议三块展示与只读边界 | 读：对应任务/评审时按需；不读：不单独读正文 |
-| 2.2 MVP 范围 | `docs/ai-assistant.md#2.2 MVP 范围` | 111–120 | 纳入 MVP 的服务、编排、语料、夹具、部署与评测 | 读：对应任务/评审时按需；不读：不单独读正文 |
-| 2.3 执行链路 | `docs/ai-assistant.md#2.3 执行链路` | 121–143 | 含三阶段事务与最终 Prompt 预算的端到端链路图 | 读：对应任务/评审时按需；不读：不单独读正文 |
-| 3. 固定工作流与模型职责 | `docs/ai-assistant.md#3. 固定工作流与模型职责` | 144–180 | 固定流程与模型职责总标题 | 读：对应任务/评审时按需；不读：不单独读正文 |
-| 3.1 固定工作流 | `docs/ai-assistant.md#3.1 固定工作流` | 146–161 | 七步固定流程及不采用 ReAct/多 Agent/MCP 的理由 | 读：对应任务/评审时按需；不读：不单独读正文 |
-| 3.2 诊断 Playbook（Skill 思路的最小实现） | `docs/ai-assistant.md#3.2 诊断 Playbook（Skill 思路的最小实现）` | 162–167 | 按故障类型懒加载诊断 playbook（最小 Skill 思路） | 读：对应任务/评审时按需；不读：不单独读正文 |
-| 3.3 模型生成边界 | `docs/ai-assistant.md#3.3 模型生成边界` | 168–180 | 模型可生成内容、固定校验边界与输出 schema | 读：对应任务/评审时按需；不读：不单独读正文 |
-| 4. 上下文、权限、脱敏与记忆设计 | `docs/ai-assistant.md#4. 上下文、权限、脱敏与记忆设计` | 181–250 | 权限、脱敏、诊断状态、预算与记忆总标题 | 读：对应任务/评审时按需；不读：不单独读正文 |
-| 4.1 历史工单可见范围与外发脱敏 | `docs/ai-assistant.md#4.1 历史工单可见范围与外发脱敏` | 183–198 | 历史数据范围过滤、历史处置与结果、人员联系方式脱敏 | 读：对应任务/评审时按需；不读：不单独读正文 |
-| 4.2 从“事件日志”到“诊断工作状态” | `docs/ai-assistant.md#4.2 从“事件日志”到“诊断工作状态”` | 199–211 | 快照标识、工单、遥测、历史与备件上下文构成 | 读：对应任务/评审时按需；不读：不单独读正文 |
-| 4.3 预算、裁剪与引用单位 | `docs/ai-assistant.md#4.3 预算、裁剪与引用单位` | 212–232 | Java/Python 两层预算、80% 触发、只整块删父块 | 读：对应任务/评审时按需；不读：不单独读正文 |
-| 4.4 记忆分层 | `docs/ai-assistant.md#4.4 记忆分层` | 233–241 | 短期诊断状态、长期业务/索引/运行记录与写入克制 | 读：对应任务/评审时按需；不读：不单独读正文 |
-| 4.5 可观测性与运行快照 | `docs/ai-assistant.md#4.5 可观测性与运行快照` | 242–250 | 轨迹阶段、实际用量、原始响应摘要与快照过期 | 读：对应任务/评审时按需；不读：不单独读正文 |
-| 5. 知识库与 RAG 检索设计 | `docs/ai-assistant.md#5. 知识库与 RAG 检索设计` | 251–309 | 语料许可、父子块、分词、检索与引用总标题 | 读：对应任务/评审时按需；不读：不单独读正文 |
-| 5.1 语料、许可与设备适用范围 | `docs/ai-assistant.md#5.1 语料、许可与设备适用范围` | 253–265 | 默认自编语料、AWS 适用设备、local_only 与 review_required | 读：对应任务/评审时按需；不读：不单独读正文 |
-| 5.2 父子分块与索引 | `docs/ai-assistant.md#5.2 父子分块与索引` | 266–274 | 父块发送/引用、子块仅命中、设备元数据与 index_version | 读：对应任务/评审时按需；不读：不单独读正文 |
-| 5.3 查询构造与双路检索 | `docs/ai-assistant.md#5.3 查询构造与双路检索` | 275–284 | 受控查询模板、同义词、强制设备过滤与规则排序 | 读：对应任务/评审时按需；不读：不单独读正文 |
-| 5.4 中文分词与 FTS5 查询构造 | `docs/ai-assistant.md#5.4 中文分词与 FTS5 查询构造` | 285–295 | 版本化词典分词、原始/检索文本分离、转义与必测用例 | 读：对应任务/评审时按需；不读：不单独读正文 |
-| 5.5 稀疏/稠密与 rerank 的取舍 | `docs/ai-assistant.md#5.5 稀疏/稠密与 rerank 的取舍` | 296–301 | MVP 不建向量库的判据、演进路径与消融要求 | 读：对应任务/评审时按需；不读：不单独读正文 |
-| 5.6 许可与引用约束 | `docs/ai-assistant.md#5.6 许可与引用约束` | 302–309 | 只发送 allowlisted 父块、摘录哈希与失败关闭 | 读：对应任务/评审时按需；不读：不单独读正文 |
-| 6. 失败处理、状态映射与时间预算 | `docs/ai-assistant.md#6. 失败处理、状态映射与时间预算` | 310–365 | 统一失败状态表与全链路超时预算总标题 | 读：对应任务/评审时按需；不读：不单独读正文 |
-| 6.1 统一状态与展示表（冻结） | `docs/ai-assistant.md#6.1 统一状态与展示表（冻结）` | 312–336 | 成功/降级/失败/许可失败/服务不可达/过期快照展示规则 | 读：对应任务/评审时按需；不读：不单独读正文 |
-| 6.2 重试与全链路时间预算（冻结） | `docs/ai-assistant.md#6.2 重试与全链路时间预算（冻结）` | 337–365 | 端到端 90s 截止、Java 预留、Python 剩余预算重试与超时链 | 读：对应任务/评审时按需；不读：不单独读正文 |
-| 7. 数据模型、接口与权限 | `docs/ai-assistant.md#7. 数据模型、接口与权限` | 366–447 | 接口、持久化、幂等事务与权限总标题 | 读：对应任务/评审时按需；不读：不单独读正文 |
-| 7.1 接口（与现有契约对齐） | `docs/ai-assistant.md#7.1 接口（与现有契约对齐）` | 368–385 | Java/Python 接口、context_summary 与新增响应字段 | 读：对应任务/评审时按需；不读：不单独读正文 |
-| 7.2 MySQL 最小持久化 | `docs/ai-assistant.md#7.2 MySQL 最小持久化` | 386–399 | agent_run 输出、快照、实际用量、证据与脱敏记录字段 | 读：对应任务/评审时按需；不读：不单独读正文 |
-| 7.3 三阶段幂等、权限优先与事务边界 | `docs/ai-assistant.md#7.3 三阶段幂等、权限优先与事务边界` | 400–438 | 权限优先重放、三阶段占位/事务外调用/锁工单落库、失败清理与快照 | 读：对应任务/评审时按需；不读：不单独读正文 |
-| 7.4 权限、历史范围与审计 | `docs/ai-assistant.md#7.4 权限、历史范围与审计` | 439–447 | 角色范围、历史数据范围、业务事务与落库审核 | 读：对应任务/评审时按需；不读：不单独读正文 |
-| 8. 前端交互设计 | `docs/ai-assistant.md#8. 前端交互设计` | 448–475 | 入口、上下文摘要、双区域、状态文案、过期提示与专用超时 | 读：对应任务/评审时按需；不读：不单独读正文 |
-| 9. 部署、配置与安全 | `docs/ai-assistant.md#9. 部署、配置与安全` | 476–501 | agent/rag-index、演示夹具、三种启动场景、配置与资源目标 | 读：对应任务/评审时按需；不读：不单独读正文 |
-| 10. 评测与验收方案 | `docs/ai-assistant.md#10. 评测与验收方案` | 502–556 | 评测集、三类评测、指标与端到端验收总标题 | 读：对应任务/评审时按需；不读：不单独读正文 |
-| 10.1 评测集、留出与固定环境 | `docs/ai-assistant.md#10.1 评测集、留出与固定环境` | 504–513 | 先冻结留出/题目、50+20 题、故障矩阵与固定 mock 环境 | 读：对应任务/评审时按需；不读：不单独读正文 |
-| 10.2 三类评测与指标 | `docs/ai-assistant.md#10.2 三类评测与指标` | 514–535 | 真实检索/Mock 故障/真实生成三组与指标口径 | 读：对应任务/评审时按需；不读：不单独读正文 |
-| 10.3 轨迹、消融与人工对齐 | `docs/ai-assistant.md#10.3 轨迹、消融与人工对齐` | 536–543 | 轨迹检查、同题消融、人工引用支持度与回归门槛 | 读：对应任务/评审时按需；不读：不单独读正文 |
-| 10.4 端到端验收 | `docs/ai-assistant.md#10.4 端到端验收` | 544–556 | 正常、脱敏、设备错配、失败、启动、幂等、资源等验收 | 读：对应任务/评审时按需；不读：不单独读正文 |
-| 11. 实施分期与明确不做 | `docs/ai-assistant.md#11. 实施分期与明确不做` | 557–575 | M0–M6 排期与 v14 裁剪总标题 | 读：对应任务/评审时按需；不读：不单独读正文 |
-| 11.1 实施顺序 | `docs/ai-assistant.md#11.1 实施顺序` | 559–568 | 契约定稿到真实评测的七步实施计划 | 读：对应任务/评审时按需；不读：不单独读正文 |
-| 11.2 v14 全量方案中本阶段裁剪 | `docs/ai-assistant.md#11.2 v14 全量方案中本阶段裁剪` | 569–575 | 暂停项、P0 不可推迟项与保留的安全底线 | 读：对应任务/评审时按需；不读：不单独读正文 |
-| 12. 面试自检：必须能脱离文档回答 | `docs/ai-assistant.md#12. 面试自检：必须能脱离文档回答` | 576–584 | 四个自检问题与真实报告要求 | 读：对应任务/评审时按需；不读：不单独读正文 |
-| 13. 设计决策记录（待实施验证） | `docs/ai-assistant.md#13. 设计决策记录（待实施验证）` | 585–595 | 分词、预算边界、幂等、窄 MVP 等决策记录 | 读：对应任务/评审时按需；不读：不单独读正文 |
-| 14. 附录 A：v14 AI 契约速览（便于独立评审） | `docs/ai-assistant.md#14. 附录 A：v14 AI 契约速览（便于独立评审）` | 596–628 | 独立评审所需既有契约摘要 | 读：对应任务/评审时按需；不读：不单独读正文 |
-| 14.1 接口、认证与响应 | `docs/ai-assistant.md#14.1 接口、认证与响应` | 600–605 | Java/Python 接口、认证与响应字段速览 | 读：对应任务/评审时按需；不读：不单独读正文 |
-| 14.2 输出校验、状态与错误码 | `docs/ai-assistant.md#14.2 输出校验、状态与错误码` | 606–614 | 依据标签、状态、schema、危险词与 9 个既有错误码 | 读：对应任务/评审时按需；不读：不单独读正文 |
-| 14.3 许可、版本与校验 | `docs/ai-assistant.md#14.3 许可、版本与校验` | 615–622 | 许可组合、设备适用、allowlist、双重门禁与摘录哈希 | 读：对应任务/评审时按需；不读：不单独读正文 |
-| 14.4 超时重试与既有测试基线 | `docs/ai-assistant.md#14.4 超时重试与既有测试基线` | 623–628 | 30s/重试、50/20 题口径、P0 脱敏与安全底线 | 读：对应任务/评审时按需；不读：不单独读正文 |
-| 15. 附录 B：面试题对照（求职准备用，不作为设计验收依据） | `docs/ai-assistant.md#15. 附录 B：面试题对照（求职准备用，不作为设计验收依据）` | 629–642 | 十道高频面试题与修订后项目设计的对照 | 读：对应任务/评审时按需；不读：不单独读正文 |
+| 1. 边界与入口 | `docs/ai-assistant.md#1. 边界与入口` | 7–13 | 仅当前被指派维修工且工单为 in_progress 时可调用 POST /api/work-orders/{id}/advice；请求体可为空或… | 读：进入该主题前按需；不读：与当前任务无关的小节 |
+| 2. 组件与链路 | `docs/ai-assistant.md#2. 组件与链路` | 14–35 | 前端 AgentAdviceCard | 读：进入该主题前按需；不读：与当前任务无关的小节 |
+| 3. 模型与运行配置 | `docs/ai-assistant.md#3. 模型与运行配置` | 36–47 | 默认关闭 thinking/reasoning（LLM_GENERATION_ENABLE_THINKING=false、LLM_JUDGE_E… | 读：进入该主题前按需；不读：与当前任务无关的小节 |
+| 4. 检索与许可数据 | `docs/ai-assistant.md#4. 检索与许可数据` | 48–54 | 语料：11 份文档（2 份 AWS MIT-0 外部文档 + 7 份自编 SOP + 2 份留出不建索引文档），共 23 父块、67 子块；索引… | 读：进入该主题前按需；不读：与当前任务无关的小节 |
+| 5. 输出与降级语义 | `docs/ai-assistant.md#5. 输出与降级语义` | 55–65 | AgentAdviceResponse 公开字段： | 读：进入该主题前按需；不读：与当前任务无关的小节 |
+| 6. 数据表与审计 | `docs/ai-assistant.md#6. 数据表与审计` | 66–71 | MySQL 仅 agent_run（V10 建表，V11 增 sufficiency_judge json）：记录 actor/work_ord… | 读：进入该主题前按需；不读：与当前任务无关的小节 |
+| 7. 前端呈现 | `docs/ai-assistant.md#7. 前端呈现` | 72–77 | frontend/src/components/AgentAdviceCard.vue 嵌入桌面工单详情和移动端维修工详情，仅当前被指派且 in… | 读：进入该主题前按需；不读：与当前任务无关的小节 |
+| 8. 可观测性与验证 | `docs/ai-assistant.md#8. 可观测性与验证` | 78–83 | 指标：equipops_agent_advice_runs_total{status}、equipops_agent_model_calls_t… | 读：进入该主题前按需；不读：与当前任务无关的小节 |
+| 9. 当前边界 | `docs/ai-assistant.md#9. 当前边界` | 84–89 | 只读诊断，不自动执行维修、不创建工单/备件预占、不修改状态。 | 读：进入该主题前按需；不读：与当前任务无关的小节 |
+
+#### `docs/ai-evaluation.md`
+
+全文 64 行。用途：现行 AI 评测：题库、指标、基线、复跑命令与人工语义对齐。何时读：按需读对应小节（现行文档优先）。
+
+| 标题原文 | 锚点 | 起止行 | 一句话用途 | 何时读 / 何时不读 |
+|---|---|---|---|---|
+| 1. 语料与索引基线 | `docs/ai-evaluation.md#1. 语料与索引基线` | 5–10 | 语料 11 份：2 份 AWS 官方文档（MIT-0）、7 份自编合成 SOP、2 份留出文档（不建索引）。 | 读：进入该主题前按需；不读：与当前任务无关的小节 |
+| 2. 评测集 | `docs/ai-evaluation.md#2. 评测集` | 11–21 | 该小节规则与说明 | 读：进入该主题前按需；不读：与当前任务无关的小节 |
+| 3. 指标与离线复跑 | `docs/ai-evaluation.md#3. 指标与离线复跑` | 22–52 | 3.1 检索 | 读：进入该主题前按需；不读：与当前任务无关的小节 |
+| 3.1 检索 | `docs/ai-evaluation.md#3.1 检索` | 24–27 | 脚本 agent/scripts/eval_retrieval.py；指标：Recall@5、evidence_coverage@5、延迟与命中… | 读：需要该小节规则时；不读：未涉及该子主题 |
+| 3.2 生成 + 裁判端到端 | `docs/ai-evaluation.md#3.2 生成 + 裁判端到端` | 28–37 | 主脚本 agent/scripts/eval_generation.py（以及 eval_locked_ab.py 用于对照臂）： | 读：需要该小节规则时；不读：未涉及该子主题 |
+| 3.3 命令示例 | `docs/ai-evaluation.md#3.3 命令示例` | 38–52 | 在 agent/ 并激活 .venv 后： | 读：需要该小节规则时；不读：未涉及该子主题 |
+| 4. 人工语义对齐 | `docs/ai-evaluation.md#4. 人工语义对齐` | 53–59 | 方式：对 20 道题（索引内 14 + 留出可答 4 + 留出不可答 2）的真实生成结果逐条核对每条 cause/step/part_sugge… | 读：进入该主题前按需；不读：与当前任务无关的小节 |
+| 5. 评测结论与边界 | `docs/ai-evaluation.md#5. 评测结论与边界` | 60–64 | 检索阈值单独无法承担语义拒答（高分难负例与可答题重叠），线上用“阈值初筛 + 充分性裁判”组合；裁判失败 fail-closed。 | 读：进入该主题前按需；不读：与当前任务无关的小节 |
+
+#### `docs/ai-sufficiency-judge.md`
+
+全文 73 行。用途：现行生成前充分性裁判实现：输出校验、模型/超时/降级、审计与边界。何时读：按需读对应小节（现行文档优先）。
+
+| 标题原文 | 锚点 | 起止行 | 一句话用途 | 何时读 / 何时不读 |
+|---|---|---|---|---|
+| 1. 目的与位置 | `docs/ai-sufficiency-judge.md#1. 目的与位置` | 5–22 | 单一检索阈值无法稳定区分“检索到相关片段”和“资料足以回答问题”的难负例。裁判位于 **检索后、生成前**，只判断本次实际发送的许可父块是否足以… | 读：进入该主题前按需；不读：与当前任务无关的小节 |
+| 2. 输出与确定性校验 | `docs/ai-sufficiency-judge.md#2. 输出与确定性校验` | 23–38 | { | 读：进入该主题前按需；不读：与当前任务无关的小节 |
+| 3. 模型、超时与降级 | `docs/ai-sufficiency-judge.md#3. 模型、超时与降级` | 39–51 | 降级只发生在模型调用层；充分性判定结果不因降级而放宽。裁判失败时整体 status=failed、evidence_label=manual_r… | 读：进入该主题前按需；不读：与当前任务无关的小节 |
+| 4. 与生成链路的区别 | `docs/ai-sufficiency-judge.md#4. 与生成链路的区别` | 52–61 | 该小节规则与说明 | 读：进入该主题前按需；不读：与当前任务无关的小节 |
+| 5. 审计与可观测性 | `docs/ai-sufficiency-judge.md#5. 审计与可观测性` | 62–68 | agent_run.sufficiency_judge 保存：裁判 verdict、模型/降级模型、校验是否通过、耗时、错误类型、支持片段校验结… | 读：进入该主题前按需；不读：与当前任务无关的小节 |
+| 6. 边界 | `docs/ai-sufficiency-judge.md#6. 边界` | 69–73 | 裁判只读当前请求片段，不利用历史会话，也不调用外部知识。 | 读：进入该主题前按需；不读：与当前任务无关的小节 |
+
+#### `docs/api.md`
+
+全文 280 行。用途：api.md 文档。何时读：按需读对应小节（现行文档优先）。
+
+| 标题原文 | 锚点 | 起止行 | 一句话用途 | 何时读 / 何时不读 |
+|---|---|---|---|---|
+| 1. 通用约定 | `docs/api.md#1. 通用约定` | 7–27 | API 前缀、时间/数值格式、分页、错误体、状态码与严格请求/媒体类型约定 | 读：新增/修改任何端点前；不读：已熟悉且只查具体端点 |
+| 1.1 Java HTTP/API 错误码清单（响应体 `code`，仅列实际使用） | ``docs/api.md#1.1 Java HTTP/API 错误码清单（响应体 `code`，仅列实际使用） `` | 22–24 | AUTH_INVALID_CREDENTIALS(401)、AUTH_ACCOUNT_LOCKED(429)、AUTH_RATE_LIMITED… | 读：需要该小节规则时；不读：未涉及该子主题 |
+| 1.2 Agent 响应体 `error_code` 与 `display_reason` 清单 | ``docs/api.md#1.2 Agent 响应体 `error_code` 与 `display_reason` 清单 `` | 25–27 | MODEL_TIMEOUT、MODEL_RATE_LIMITED、MODEL_5XX、MODEL_BAD_REQUEST、MODEL_UNPAR… | 读：需要该小节规则时；不读：未涉及该子主题 |
+| 2. 登录与 JWT（本地登录 + 自签 JWT） | `docs/api.md#2. 登录与 JWT（本地登录 + 自签 JWT）` | 28–45 | 登录端点、JWT claims、锁定与限流规则 | 读：认证/权限相关任务；不读：已认证后的业务切片 |
+| 3. 幂等规则（全写操作，租约 + fencing） | `docs/api.md#3. 幂等规则（全写操作，租约 + fencing）` | 46–75 | Idempotency-Key 格式、作用域、request_hash、租约 fencing、V2 大小写敏感与整事务锁重试 | 读：接入写接口幂等或排查幂等测试；不读：只读接口 |
+| 4. 接口清单 | `docs/api.md#4. 接口清单` | 76–241 | 全部接口总标题 | 读：不单独读正文，按域读 4.1–4.7；不读：不要整段读取 |
+| 4.1 扫码、设备与告警 | `docs/api.md#4.1 扫码、设备与告警` | 80–104 | 扫码解析、设备目录、故障类型、用户列表与告警接收接口 | 读：目录/扫码/告警接入任务；不读：与这些端点无关的切片 |
+| 4.2 工单 | `docs/api.md#4.2 工单` | 105–139 | 全部工单命令与查询接口 | 读：所有工单状态推进与查询任务；不读：纯备件目录/认证任务 |
+| 4.3 备件 | `docs/api.md#4.3 备件` | 140–152 | 备件目录、流水、补货、预占、发料、退库、释放接口 | 读：库存/备件写操作任务；不读：非库存任务 |
+| 4.4 安全许可版本示例 | `docs/api.md#4.4 安全许可版本示例` | 153–174 | 安全许可版本请求/响应示例 | 读：实现安全许可接口需对照示例时；不读：其他工单接口 |
+| 4.5 AI 助手 | `docs/api.md#4.5 AI 助手` | 175–201 | AI 建议、复核接口与错误语义 | 读：AI 助手任务；不读：核心闭环切片 |
+| 4.6 通知与报表 | `docs/api.md#4.6 通知与报表` | 202–218 | 通知、报表与审计查询接口（含 GET /api/audit-logs） | 读：通知/报表（后置）或审计查询任务；不读：其他业务端点 |
+| 4.7 工单详情与附件按角色投影（DTO，冻结） | `docs/api.md#4.7 工单详情与附件按角色投影（DTO，冻结）` | 219–241 | 四角色 DTO 投影与附件权限矩阵 | 读：工单详情/列表/子资源投影与附件任务；不读：命令写接口实现 |
+| 5. Python Agent 内部接口（仅 Docker 内网，不对公网暴露） | `docs/api.md#5. Python Agent 内部接口（仅 Docker 内网，不对公网暴露）` | 242–258 | Agent 内部 /advise 等接口与响应格式 | 读：AI 助手任务；不读：Java 业务切片 |
+| 6. 事务与并发约定（实现约束） | `docs/api.md#6. 事务与并发约定（实现约束）` | 259–280 | 全局加锁顺序、条件更新、死锁重试与停机/库存事务约束 | 读：涉及多表加锁或并发的写路径；不读：单表只读查询 |
+
+#### `docs/architecture.md`
+
+全文 78 行。用途：现行架构总览：11 个 Compose 服务、27 张 MySQL 表、端口、数据流、代码地图与实现边界。何时读：按需读对应小节（现行文档优先）。
+
+| 标题原文 | 锚点 | 起止行 | 一句话用途 | 何时读 / 何时不读 |
+|---|---|---|---|---|
+| 1. 系统定位 | `docs/architecture.md#1. 系统定位` | 6–9 | EquipOps 是面向制造企业设备维修场景的演示级系统：四个角色通过桌面 Web 或手机 H5 完成“报修/告警 → 工单 → 派单/接单 →… | 读：进入该主题前按需；不读：与当前任务无关的小节 |
+| 2. 运行时组件 | `docs/architecture.md#2. 运行时组件` | 10–34 | Docker Compose 共 11 个服务（9 个常驻 + 2 个一次性任务），仅 frontend 对外发布 HTTP 端口： | 读：进入该主题前按需；不读：与当前任务无关的小节 |
+| 3. 核心数据流 | `docs/architecture.md#3. 核心数据流` | 35–56 | 3.1 工单与库存闭环 | 读：进入该主题前按需；不读：与当前任务无关的小节 |
+| 3.1 工单与库存闭环 | `docs/architecture.md#3.1 工单与库存闭环` | 37–44 | 1. 扫码 / 手工报修 / 模拟告警 / 外部告警写 equipment_event 与 work_order_source_event，按 … | 读：需要该小节规则时；不读：未涉及该子主题 |
+| 3.2 只读 AI 诊断 | `docs/architecture.md#3.2 只读 AI 诊断` | 45–48 | 入口仅 POST /api/work-orders/{id}/advice（当前被指派维修工且工单 in_progress）与 GET /api… | 读：需要该小节规则时；不读：未涉及该子主题 |
+| 3.3 遥测与实时推送 | `docs/architecture.md#3.3 遥测与实时推送` | 49–52 | 模拟器 → Mosquitto → backend MQTT 订阅落 equipment_event 并评估阈值滞回 → 告警/恢复事件与 al… | 读：需要该小节规则时；不读：未涉及该子主题 |
+| 3.4 可观测性 | `docs/architecture.md#3.4 可观测性` | 53–56 | backend Actuator/Micrometer 暴露 /actuator/prometheus 并生成结构化日志与 trace_id；P… | 读：需要该小节规则时；不读：未涉及该子主题 |
+| 4. 代码地图 | `docs/architecture.md#4. 代码地图` | 57–73 | 该小节规则与说明 | 读：进入该主题前按需；不读：与当前任务无关的小节 |
+| 5. 当前实现边界 | `docs/architecture.md#5. 当前实现边界` | 74–78 | 已实现：核心工单闭环、安全许可版本、备件库存与待退库、MQTT 遥测与告警周期、WebSocket 大屏、扫码/设备/审计/分析页、只读 AI … | 读：进入该主题前按需；不读：与当前任务无关的小节 |
+
+#### `docs/archive/README.md`
+
+全文 25 行。用途：历史归档快照，仅用于追溯。何时读：按需读对应小节（现行文档优先）。
+
+| 标题原文 | 锚点 | 起止行 | 一句话用途 | 何时读 / 何时不读 |
+|---|---|---|---|---|
+| 归档规则 | `docs/archive/README.md#归档规则` | 5–11 | 带日期的一次性评测、诊断、复盘报告 → docs/archive/reports/； | 读：进入该主题前按需；不读：与当前任务无关的小节 |
+| 文件映射 | `docs/archive/README.md#文件映射` | 12–25 | 归档文档中的相对链接指向归档时的原路径（多已指向被替代的旧文档）；查阅现行口径请使用上表右列链接。 | 读：进入该主题前按需；不读：与当前任务无关的小节 |
+
+#### `docs/contracts/canonicalization.md`
+
+全文 116 行。用途：canonicalization.md 文档。何时读：按需读对应小节（现行文档优先）。
+
+| 标题原文 | 锚点 | 起止行 | 一句话用途 | 何时读 / 何时不读 |
+|---|---|---|---|---|
+| 1. 编码与通用错误 | `docs/contracts/canonicalization.md#1. 编码与通用错误` | 7–16 | UTF-8 无 BOM 编码、通用错误与孤立代理拒绝 | 读：实现哈希/规范化前；不读：常规业务切片 |
+| 2. 规范化 JSON（`canonical_json`） | ``docs/contracts/canonicalization.md#2. 规范化 JSON（`canonical_json`） `` | 17–44 | 用于 payload_hash、prompt_hash 以及 request_hash 的 body 段。 | 读：进入该主题前按需；不读：与当前任务无关的小节 |
+| 2.1 解析规则 | `docs/contracts/canonicalization.md#2.1 解析规则` | 21–26 | JSON 解析阶段规则（重复键/BOM 等） | 读：实现规范化解析；不读：不涉及哈希 |
+| 2.2 输出规则 | `docs/contracts/canonicalization.md#2.2 输出规则` | 27–44 | 规范化 JSON 输出格式 | 读：实现规范化输出/向量复核；不读：不涉及哈希 |
+| 3. 文本规范化（`text_hash` / `excerpt_hash`） | ``docs/contracts/canonicalization.md#3. 文本规范化（`text_hash` / `excerpt_hash`） `` | 45–54 | 输入以 U+FEFF 开头时拒绝（错误类别 BOM），其余按以下步骤依次执行： | 读：进入该主题前按需；不读：与当前任务无关的小节 |
+| 4. 规范化 query | `docs/contracts/canonicalization.md#4. 规范化 query` | 55–66 | 规范化 query 排序、编码与 ASCII 十六进制限制 | 读：request_hash 计算；不读：不涉及哈希 |
+| 5. 请求哈希 `request_hash` | ``docs/contracts/canonicalization.md#5. 请求哈希 `request_hash` `` | 67–81 | 仅适用于 JSON 写请求（multipart 附件上传公式不属于本期，留待附件阶段）： | 读：进入该主题前按需；不读：与当前任务无关的小节 |
+| 6. 哈希类型汇总 | `docs/contracts/canonicalization.md#6. 哈希类型汇总` | 82–93 | 全部哈希类型与输入字节汇总 | 读：核对某哈希定义时；不读：不涉及哈希 |
+| 7. Golden vectors 格式 | `docs/contracts/canonicalization.md#7. Golden vectors 格式` | 94–112 | 跨语言 golden vectors 格式与 12 组硬化向量 | 读：复核/新增向量；不读：常规业务切片 |
+| 8. 校验方式 | `docs/contracts/canonicalization.md#8. 校验方式` | 113–116 | golden vectors 独立参考与 Java 向量校验 | 读：总验收复核 hash vectors 时；不读：常规业务切片 |
+
+#### `docs/contracts/phase1-decisions.md`
+
+全文 197 行。用途：phase1-decisions.md 文档。何时读：按需读对应小节（现行文档优先）。
+
+| 标题原文 | 锚点 | 起止行 | 一句话用途 | 何时读 / 何时不读 |
+|---|---|---|---|---|
+| 1. `equipment_type` 建模方式（#01） | ``docs/contracts/phase1-decisions.md#1. `equipment_type` 建模方式（#01） `` | 6–16 | 采用**独立引用表**： | 读：进入该主题前按需；不读：与当前任务无关的小节 |
+| 2. 规范化 JSON 边界规则（#02） | `docs/contracts/phase1-decisions.md#2. 规范化 JSON 边界规则（#02）` | 17–30 | 重复键、BOM、query 空值等规范化边界 | 读：实现/核对 canonicalization 或幂等哈希；不读：普通业务接口 |
+| 3. 审计 action 命名与 before/after 结构（#03） | `docs/contracts/phase1-decisions.md#3. 审计 action 命名与 before/after 结构（#03）` | 31–78 | 审计 action 命名与字段总标题 | 读：不单独读正文，直接读 3.1/3.2；不读：不需要审计字段时 |
+| 3.1 通用约定 | `docs/contracts/phase1-decisions.md#3.1 通用约定` | 33–42 | 审计 object_type、截断、脱敏与事务约定 | 读：写审计字段前；不读：不涉及审计的只读任务 |
+| 3.2 action 与字段集合 | `docs/contracts/phase1-decisions.md#3.2 action 与字段集合` | 43–78 | 各业务动作审计 before/after 固定字段表 | 读：实现任何写接口审计或审计断言测试；不读：纯只读查询 |
+| 4. 时间戳更新语义（#04） | `docs/contracts/phase1-decisions.md#4. 时间戳更新语义（#04）` | 79–101 | 各迁移路径的时间戳/暂停快照更新表 | 读：暂停、恢复、验收、返工、取消相关任务；不读：不写时间字段的任务 |
+| 5. 第一阶段工单投影 DTO（#05） | `docs/contracts/phase1-decisions.md#5. 第一阶段工单投影 DTO（#05）` | 102–127 | 四角色工单投影字段集合与 403/404 口径 | 读：工单查询、详情、子资源投影任务；不读：命令写接口内部实现 |
+| 6. 第一轮独立审计硬化决策（2026-12-20） | `docs/contracts/phase1-decisions.md#6. 第一轮独立审计硬化决策（2026-12-20）` | 128–138 | 严格 JSON、规范化/query、媒体类型前置、V2 幂等排序、claim 前校验与执行器/事务配置 | 读：复核审计修复、异常路径或幂等配置时；不读：常规业务切片 |
+| 7. 第二轮独立审计决策（2026-12-21，基于 `d4cf14b`） | ``docs/contracts/phase1-decisions.md#7. 第二轮独立审计决策（2026-12-21，基于 `d4cf14b`） `` | 139–156 | 来源：提交 d4cf14b 的第二轮独立只读审计（状态机/取消/库存/停机切片，11 项：P1 3 / P2 7 / P3 1）及 R-01/R… | 读：进入该主题前按需；不读：与当前任务无关的小节 |
+| 8. 第三轮独立审计决策（2026-12-21，基于 `709406e`） | ``docs/contracts/phase1-decisions.md#8. 第三轮独立审计决策（2026-12-21，基于 `709406e`） `` | 157–172 | 来源：提交 709406e 的第三轮独立只读审计（11 项：P1 3 / P2 6 / P3 2）。不改变冻结口径 R-01/R-02/R-03… | 读：进入该主题前按需；不读：与当前任务无关的小节 |
+| 9. 第四轮独立审计决策（2026-12-21，基于 `d712c76`） | ``docs/contracts/phase1-decisions.md#9. 第四轮独立审计决策（2026-12-21，基于 `d712c76`） `` | 173–186 | 来源：提交 d712c76 的第四轮独立只读审计（9 项：P1 3 / P2 4 / P3 2）。不改变冻结口径 R-01/R-02/R-03，… | 读：进入该主题前按需；不读：与当前任务无关的小节 |
+| 10. 第五轮审计关闭确认修复决策（2026-12-21，基于 `f0f4a39`） | ``docs/contracts/phase1-decisions.md#10. 第五轮审计关闭确认修复决策（2026-12-21，基于 `f0f4a39`） `` | 187–197 | 来源：第四轮修复关闭确认复审（4 项 P2 / 3 项 P3）。不改变冻结口径 R-01/R-02/R-03，不修改 V1/V2/V3/V4/V… | 读：进入该主题前按需；不读：与当前任务无关的小节 |
+
+#### `docs/data-license.md`
+
+全文 56 行。用途：现行数据与许可：语料/许可见 manifest、SQLite 索引与 allowlist、脱敏边界与评测集。何时读：按需读对应小节（现行文档优先）。
+
+| 标题原文 | 锚点 | 起止行 | 一句话用途 | 何时读 / 何时不读 |
+|---|---|---|---|---|
+| 一、语料现状与许可矩阵 | `docs/data-license.md#一、语料现状与许可矩阵` | 6–20 | 许可三态：confirmed / review_required / local_only；license_tag：external_ok / … | 读：进入该主题前按需；不读：与当前任务无关的小节 |
+| 二、许可证据 manifest | `docs/data-license.md#二、许可证据 manifest` | 21–27 | 路径：docs/licenses/manifest.jsonl（UTF-8 无 BOM，每行一条 JSON）。 | 读：进入该主题前按需；不读：与当前任务无关的小节 |
+| 三、索引与 allowlist 设计（当前实现） | `docs/data-license.md#三、索引与 allowlist 设计（当前实现）` | 28–37 | 索引：Python 侧只读 SQLite agent/data/rag.sqlite3，由 agent/app/build_index.py（p… | 读：进入该主题前按需；不读：与当前任务无关的小节 |
+| 四、输入脱敏与防泄漏边界 | `docs/data-license.md#四、输入脱敏与防泄漏边界` | 38–43 | 当前实现：Java AgentContextBuilder 以规则 ai-redact-v1 对人员/联系方式等 PII 脱敏，记录 redac… | 读：进入该主题前按需；不读：与当前任务无关的小节 |
+| 五、评测集与防泄漏 | `docs/data-license.md#五、评测集与防泄漏` | 44–50 | 题库：agent/evals/ 共 70 题——A 组索引内 50 题（可答金标 60/60 含对照）、B 组留出 20 题（10 道不可答 +… | 读：进入该主题前按需；不读：与当前任务无关的小节 |
+| 六、禁止事项 | `docs/data-license.md#六、禁止事项` | 51–56 | 不把版权手册提交到公开仓库，不把版权/local_only 片段发给外部模型。 | 读：进入该主题前按需；不读：与当前任务无关的小节 |
+
+#### `docs/deployment.md`
+
+全文 133 行。用途：现行部署与运维手册：Compose 11 服务、启动顺序、配置矩阵、日常操作、SSH 隧道与排障。何时读：按需读对应小节（现行文档优先）。
+
+| 标题原文 | 锚点 | 起止行 | 一句话用途 | 何时读 / 何时不读 |
+|---|---|---|---|---|
+| 1. 前置条件与范围 | `docs/deployment.md#1. 前置条件与范围` | 6–12 | Linux 主机（2C4G 及以上），Docker Engine + Compose v2（支持 depends_on.condition: s… | 读：进入该主题前按需；不读：与当前任务无关的小节 |
+| 2. 容器清单 | `docs/deployment.md#2. 容器清单` | 13–32 | Compose 共 11 个服务：9 个常驻 + 2 个一次性任务（seed、rag-index）。 | 读：进入该主题前按需；不读：与当前任务无关的小节 |
+| 3. 启动顺序 | `docs/deployment.md#3. 启动顺序` | 33–40 | 1. mysql、mosquitto healthy 后启动 backend；backend 不等 rag-index（allowlist 缺失… | 读：进入该主题前按需；不读：与当前任务无关的小节 |
+| 4. 配置矩阵（`.env`，模板 `.env.example`） | ``docs/deployment.md#4. 配置矩阵（`.env`，模板 `.env.example`） `` | 41–70 | .env 不入库，权限 600；scripts/compose-up.sh 首次生成随机密钥，已有 .env 保留，旧文件缺 GRAFANA_A… | 读：进入该主题前按需；不读：与当前任务无关的小节 |
+| 5. 日常操作 | `docs/deployment.md#5. 日常操作` | 71–96 | 首次或改代码后（VM 上执行）：生成 .env（如不存在）→ 校验 → up -d --build → 等待 backend 健康与 seed … | 读：进入该主题前按需；不读：与当前任务无关的小节 |
+| 6. 监控三件套访问 | `docs/deployment.md#6. 监控三件套访问` | 97–112 | 监控端口只绑定 VM 127.0.0.1，本机通过 SSH 隧道访问： | 读：进入该主题前按需；不读：与当前任务无关的小节 |
+| 7. 验收检查清单 | `docs/deployment.md#7. 验收检查清单` | 113–121 | 1. 干净重建后 docker compose -p equipops-ai ps：9 常驻 healthy/running，seed/rag-… | 读：进入该主题前按需；不读：与当前任务无关的小节 |
+| 8. 常见问题 | `docs/deployment.md#8. 常见问题` | 122–130 | **seed/rag-index 非零**：docker compose -p equipops-ai logs seed 或 logs rag… | 读：进入该主题前按需；不读：与当前任务无关的小节 |
+| 9. 边界 | `docs/deployment.md#9. 边界` | 131–133 | 演示栈为 HTTP 明文、内网匿名 MQTT、单实例 WebSocket；未做 TLS/WSS、MQTT 认证/ACL、镜像 digest 固定… | 读：进入该主题前按需；不读：与当前任务无关的小节 |
+
+#### `docs/design.md`
+
+全文 215 行。用途：design.md 文档。何时读：按需读对应小节（现行文档优先）。
+
+| 标题原文 | 锚点 | 起止行 | 一句话用途 | 何时读 / 何时不读 |
+|---|---|---|---|---|
+| 1. 范围 | `docs/design.md#1. 范围` | 9–15 | 界定一期范围与交付边界 | 读：确认某能力是否在一期；不读：已明确在范围内的小节实现细节 |
+| 2. 角色与职责 | `docs/design.md#2. 角色与职责` | 16–26 | 四类角色的业务职责划分 | 读：首次理解业务角色；不读：查具体接口权限（看 permissions） |
+| 3. 工单状态机 | `docs/design.md#3. 工单状态机` | 27–50 | 工单状态、暂停/返工/取消路径与关键定义 | 读：实现或核对任何状态迁移前；不读：只改只读查询/投影 |
+| 4. 业务规则 | `docs/design.md#4. 业务规则` | 51–125 | 业务规则总标题 | 读：不单独读正文，直接读 4.1–4.6；不读：落地任务都应至少读相关小节 |
+| 4.1 重复工单 | `docs/design.md#4.1 重复工单` | 53–69 | 同设备同故障去重、报修/告警并入与疑似重复裁决 | 读：建单、告警接入、重复裁决任务；不读：与建单无关的工单推进/查询 |
+| 4.2 安全许可闸门 | `docs/design.md#4.2 安全许可闸门` | 70–81 | A/B/C 类许可检查项、判定与版本校验 | 读：安全许可提交/审批、开工/恢复校验任务；不读：库存或纯查询任务 |
+| 4.3 备件 | `docs/design.md#4.3 备件` | 82–95 | 预占、发料、退库、释放、补货与取消闭包规则 | 读：所有库存/备件写操作与取消任务；不读：不涉及库存的工单迁移 |
+| 4.4 停机与验收 | `docs/design.md#4.4 停机与验收` | 96–106 | 停机开始/结束、设备状态联动、验收与附件规则 | 读：验收、关单、停机与设备状态任务；不读：纯库存或安全许可任务 |
+| 4.5 幂等、并发与认证 | `docs/design.md#4.5 幂等、并发与认证` | 107–113 | 幂等、并发冲突、登录认证的统一口径 | 读：新增写接口、接幂等执行器或认证任务；不读：无需写入的只读查询 |
+| 4.6 SLA、通知与报表（冻结） | `docs/design.md#4.6 SLA、通知与报表（冻结）` | 114–120 | SLA 时限、通知与报表口径（后置） | 读：做 SLA/通知/报表或确认排除项时；不读：核心闭环实现任务 |
+| 4.7 工业数据接入与实时告警（第二阶段） | `docs/design.md#4.7 工业数据接入与实时告警（第二阶段）` | 121–125 | MQTT 遥测、阈值告警/周期恢复与 WebSocket 实时推送设计边界 | 读：改工业接入、告警联动或实时大屏时；不读：纯核心工单/库存切片 |
+| 5. AI 助手边界 | `docs/design.md#5. AI 助手边界` | 126–146 | AI 诊断助手只读边界、许可与复核流程 | 读：AI 助手任务（最后做）；不读：第 1–4 阶段业务切片 |
+| 6. 测试与验收计划 | `docs/design.md#6. 测试与验收计划` | 147–156 | 规则、E2E、金标与 AI 评测的验收要求 | 读：规划阶段验收或确认测试范围；不读：实现单个接口细节（看 testing） |
+| 7. 技术栈（一期） | `docs/design.md#7. 技术栈（一期）` | 157–165 | 一期技术栈目标版本 | 读：环境/依赖/构建配置任务；不读：业务逻辑实现 |
+| 8. 许可与数据 | `docs/design.md#8. 许可与数据` | 166–172 | 数据与许可总体原则 | 读：涉及许可/数据引用时；不读：与数据许可无关的代码 |
+| 9. 编码前放行门（v13 建立，v14 沿用） | `docs/design.md#9. 编码前放行门（v13 建立，v14 沿用）` | 173–189 | 编码前六道放行门与资产清单 | 读：总验收或核对放行资产时；不读：前置资产已完成后的日常切片 |
+| 10. 非功能需求与约束（一期，第十轮补充） | `docs/design.md#10. 非功能需求与约束（一期，第十轮补充）` | 190–208 | 性能、安全等非功能约束 | 读：涉及非功能/部署约束时；不读：普通业务接口实现 |
+| 本地开发环境 | `docs/design.md#本地开发环境` | 199–208 | 本地开发环境约定 | 读：搭建本地环境时；不读：业务实现 |
+| 11. 第十轮范围裁剪（冻结） | `docs/design.md#11. 第十轮范围裁剪（冻结）` | 209–215 | 一期明确裁剪项与保留项 | 读：确认排除项（SLA/附件/AI 等）时；不读：切片实现细节 |
+
+#### `docs/domain-model.md`
+
+全文 412 行。用途：domain-model.md 文档。何时读：按需读对应小节（现行文档优先）。
+
+| 标题原文 | 锚点 | 起止行 | 一句话用途 | 何时读 / 何时不读 |
+|---|---|---|---|---|
+| 1. 枚举值 | `docs/domain-model.md#1. 枚举值` | 7–128 | 全部枚举取值的总标题 | 读：不单独读正文，按需读下列具体枚举；不读：已明确取值时 |
+| 工单状态 `work_order.status` | ``docs/domain-model.md#工单状态 `work_order.status` `` | 9–26 | 开放工单集合（去重规则用）：pending_dispatch, assigned, accepted, in_progress, paused,… | 读：需要该小节规则时；不读：未涉及该子主题 |
+| 暂停原因 `work_order.pause_reason` | ``docs/domain-model.md#暂停原因 `work_order.pause_reason` `` | 27–29 | 一期只有 waiting_parts（等备件）。other、waiting_window 放二期（停机窗口未批在安全许可里体现为待审批，不进入暂… | 读：需要该小节规则时；不读：未涉及该子主题 |
+| 工单来源 `work_order.source_type` | ``docs/domain-model.md#工单来源 `work_order.source_type` `` | 30–32 | alarm（模拟告警）、manual_report（扫码/H5 手工报修、维修主管电脑端代报修）；二期：inspection、maintenan… | 读：需要该小节规则时；不读：未涉及该子主题 |
+| 设备来源 `equipment_event.source_type` | ``docs/domain-model.md#设备来源 `equipment_event.source_type` `` | 33–35 | 一期：alarm、telemetry、manual_report。 | 读：需要该小节规则时；不读：未涉及该子主题 |
+| 优先级 `work_order.priority` | ``docs/domain-model.md#优先级 `work_order.priority` `` | 36–38 | urgent（紧急）、high（高）、medium（中）、low（低）。 | 读：需要该小节规则时；不读：未涉及该子主题 |
+| 设备关键等级 `equipment.criticality` / 工单 SLA 等级 `work_order.sla_class` | ``docs/domain-model.md#设备关键等级 `equipment.criticality` / 工单 SLA 等级 `work_order.sla_class` `` | 39–41 | A、B、C。sla_class 创建工单时从 equipment.criticality 复制快照。 | 读：需要该小节规则时；不读：未涉及该子主题 |
+| 设备状态 `equipment.status` | ``docs/domain-model.md#设备状态 `equipment.status` `` | 42–48 | running（运行）、down（停机待修）、maintenance（维修中）、retired（报废，二期；一期仅种子字段）。 | 读：需要该小节规则时；不读：未涉及该子主题 |
+| 安全许可结果 `safety_permit.result` | ``docs/domain-model.md#安全许可结果 `safety_permit.result` `` | 49–51 | HOLD（阻断）、APPROVAL_REQUIRED（待审批）、RELEASE（放行）。 | 读：需要该小节规则时；不读：未涉及该子主题 |
+| 安全许可检查项 `safety_permit_check.check_code` | ``docs/domain-model.md#安全许可检查项 `safety_permit_check.check_code` `` | 52–60 | 完整检查（A/B 类）： | 读：需要该小节规则时；不读：未涉及该子主题 |
+| 安全许可风险等级 `safety_permit.risk_level` | ``docs/domain-model.md#安全许可风险等级 `safety_permit.risk_level` `` | 61–63 | simplified（C 类简化检查）、full（A/B 类完整检查）。 | 读：需要该小节规则时；不读：未涉及该子主题 |
+| 转单状态 `work_order_transfer.status` | ``docs/domain-model.md#转单状态 `work_order_transfer.status` `` | 64–66 | pending（待审批）、approved（已批准）、rejected（已拒绝）。 | 读：需要该小节规则时；不读：未涉及该子主题 |
+| 疑似重复裁决 | `docs/domain-model.md#疑似重复裁决` | 67–71 | 疑似重复裁决结果与原因枚举 | 读：告警裁决相关；不读：其他任务 |
+| 故障类型字段命名（统一） | `docs/domain-model.md#故障类型字段命名（统一）` | 72–77 | fault_type_code 与 source_fault_code 命名约定 | 读：故障类型解析与建模；不读：其他任务 |
+| 备件预占状态 `spare_part_reservation.status` | ``docs/domain-model.md#备件预占状态 `spare_part_reservation.status` `` | 78–82 | active（预占中）、partially_issued（部分发料，剩余仍预占）、issued（已全部发料）、released（未发料部分已释放… | 读：需要该小节规则时；不读：未涉及该子主题 |
+| 停机状态 `downtime.status` | ``docs/domain-model.md#停机状态 `downtime.status` `` | 83–85 | active（进行中）、ended（已结束）。 | 读：需要该小节规则时；不读：未涉及该子主题 |
+| 停机关联类型 `downtime_work_order.relation_type` | ``docs/domain-model.md#停机关联类型 `downtime_work_order.relation_type` `` | 86–88 | primary（创建停机的工单）、linked（后续关联工单；原 primary 被取消时改为 linked 以释放唯一 primary 槽位）… | 读：需要该小节规则时；不读：未涉及该子主题 |
+| 附件存储状态 `attachment.storage_status` | ``docs/domain-model.md#附件存储状态 `attachment.storage_status` `` | 89–91 | pending（元数据已提交、文件尚未移动到最终路径）、stored（文件已落盘并校验）、missing（对账确认文件缺失，已告警）。 | 读：需要该小节规则时；不读：未涉及该子主题 |
+| 库存流水类型 `stock_movement.type` | ``docs/domain-model.md#库存流水类型 `stock_movement.type` `` | 92–94 | 一期：receive（补货入库）、issue（发料）、return（退库）；二期：adjust（盘点调整）。 | 读：需要该小节规则时；不读：未涉及该子主题 |
+| 角色 `user.role` | ``docs/domain-model.md#角色 `user.role` `` | 95–97 | 一期：operator、technician、supervisor、storekeeper；二期：production_manager、admi… | 读：需要该小节规则时；不读：未涉及该子主题 |
+| 验收结果 `acceptance_record.result` | ``docs/domain-model.md#验收结果 `acceptance_record.result` `` | 98–100 | passed（通过）、rejected（不通过）。 | 读：需要该小节规则时；不读：未涉及该子主题 |
+| 通知类型（后续未实现） | `docs/domain-model.md#通知类型（后续未实现）` | 101–103 | notification 表当前未创建、通知中心未实现；v14 设计值（work_order_dispatched、work_order_acc… | 读：需要该小节规则时；不读：未涉及该子主题 |
+| 幂等记录状态 `idempotency_record.state` | ``docs/domain-model.md#幂等记录状态 `idempotency_record.state` `` | 104–106 | processing（处理中）、completed（已完成）。 | 读：需要该小节规则时；不读：未涉及该子主题 |
+| AI 依据标签 `agent_run.evidence_label` | ``docs/domain-model.md#AI 依据标签 `agent_run.evidence_label` `` | 107–109 | sufficient（依据充分）、limited（依据有限）、manual_review_required（需要人工复核）、no_evidenc… | 读：需要该小节规则时；不读：未涉及该子主题 |
+| AI 展示原因 `agent_run.display_reason`（V10 check 约束，9 值） | ``docs/domain-model.md#AI 展示原因 `agent_run.display_reason`（V10 check 约束，9 值） `` | 110–112 | OK、REVIEW_REQUIRED、NO_EVIDENCE、EVIDENCE_CONFLICT、MODEL_NOT_CONFIGURED、MO… | 读：需要该小节规则时；不读：未涉及该子主题 |
+| AI 运行状态 `agent_run.status`（当前实现） | ``docs/domain-model.md#AI 运行状态 `agent_run.status`（当前实现） `` | 113–118 | succeeded：模型调用成功且输出通过 Python/Java 双端校验（依据标签可为 sufficient/limited/manual_… | 读：需要该小节规则时；不读：未涉及该子主题 |
+| AI 复核原因（后续未实现） | `docs/domain-model.md#AI 复核原因（后续未实现）` | 119–121 | low_evidence、no_evidence、evidence_conflict、tool_failure、input_redaction、… | 读：需要该小节规则时；不读：未涉及该子主题 |
+| SLA 结果 `work_order.response_sla_result` / `resolve_sla_result` | ``docs/domain-model.md#SLA 结果 `work_order.response_sla_result` / `resolve_sla_result` `` | 122–124 | pending（未结束）、met（按时达成）、breached（超时）。 | 读：需要该小节规则时；不读：未涉及该子主题 |
+| 许可三态 `rag_document.license_status` / `license_tag` | ``docs/domain-model.md#许可三态 `rag_document.license_status` / `license_tag` `` | 125–128 | license_status：confirmed / review_required / local_only；license_tag：exte… | 读：需要该小节规则时；不读：未涉及该子主题 |
+| 2. 表与字段 | `docs/domain-model.md#2. 表与字段` | 129–400 | 全部表结构的总标题 | 读：不单独读正文，按子表域读 2.1–2.7；不读：只查单个表时 |
+| 2.1 用户与设备 | `docs/domain-model.md#2.1 用户与设备` | 131–167 | workshop/user/equipment/qr_token/equipment_event 表结构 | 读：认证、目录、扫码或设备建模任务；不读：只做库存/取消等已理解的表 |
+| 2.2 工单与维修 | `docs/domain-model.md#2.2 工单与维修` | 168–262 | work_order 及状态历史/暂停/周期/记录/验收/附件/转单/更正表结构 | 读：工单生命周期、验收、暂停恢复、查询投影任务；不读：纯库存或认证任务 |
+| 2.3 安全许可 | `docs/domain-model.md#2.3 安全许可` | 263–281 | safety_permit 与检查项表结构 | 读：安全许可提交/审批/查询任务；不读：无关切片 |
+| 2.4 备件 | `docs/domain-model.md#2.4 备件` | 282–336 | spare_part/预占/库存流水表结构、不变量与锁顺序 | 读：预占、补货、发料、退库、释放、取消闭包任务；不读：非库存任务 |
+| 2.5 停机 | `docs/domain-model.md#2.5 停机` | 337–353 | downtime 与停机-工单关联表结构、结束与 primary 规则 | 读：停机、验收结束停机、取消重算任务；不读：不涉及停机的库存/许可任务 |
+| 2.6 通知 / 幂等 / 审计 | `docs/domain-model.md#2.6 通知 / 幂等 / 审计` | 354–374 | notification/idempotency_record/audit_log 表结构 | 读：审计查询、幂等或通知任务；不读：纯业务投影且已明确字段时 |
+| 2.7 AI / Agent（`agent_run` 存 MySQL；`rag_*` 存 SQLite） | ``docs/domain-model.md#2.7 AI / Agent（`agent_run` 存 MySQL；`rag_*` 存 SQLite） `` | 375–400 | **当前实现（2026-12-25，V11）**：MySQL 仅新增 agent_run 表（V10 建表，V11 加 sufficiency_… | 读：需要该小节规则时；不读：未涉及该子主题 |
+| 3. 命名与约束约定 | `docs/domain-model.md#3. 命名与约束约定` | 401–412 | 工单号、JSON 数值、唯一约束、全局加锁顺序与幂等约定 | 读：写接口建模、唯一约束或锁顺序拿不准时；不读：仅改映射/只读投影且已熟悉约定 |
+
 #### `docs/frontend-design.md`
 
-全文 357 行。用途：前端设计基线（含第二阶段三项业务修正、备件待退库任务、MQTT/WebSocket 实时遥测大屏、第三阶段只读 AI 卡片与 43 个 operation 同步）：技术栈与工程结构、角色/布局/路由、页面清单、接口与幂等约定、组件状态、安全、测试验收和后续扩展位。何时读：前端实现、接口对接、路由权限或前端验收时。何时不读：纯后端业务切片实现不读。
+全文 342 行。用途：frontend-design.md 文档。何时读：按需读对应小节（现行文档优先）。
 
 | 标题原文 | 锚点 | 起止行 | 一句话用途 | 何时读 / 何时不读 |
 |---|---|---|---|---|
@@ -138,18 +318,18 @@
 | 6.2 状态管理 | `docs/frontend-design.md#6.2 状态管理` | 280–286 | auth、字典与页面状态边界 | 读：增加 store 前；不读：无跨页状态 |
 | 6.3 UI 文案和错误映射 | `docs/frontend-design.md#6.3 UI 文案和错误映射` | 287–292 | 错误码映射、限流和状态文案 | 读：统一错误处理时；不读：无错误逻辑 |
 | 7. 权限、数据范围与安全 | `docs/frontend-design.md#7. 权限、数据范围与安全` | 293–301 | 前端鉴权、token 存储与渲染安全 | 读：实现权限/登录态时；不读：纯样式 |
-| 8. 测试与验收 | `docs/frontend-design.md#8. 测试与验收` | 302–337 | 前端测试与验收总标题 | 读：验证前；不读：不单独读正文 |
-| 8.1 自动化测试 | `docs/frontend-design.md#8.1 自动化测试` | 304–315 | 单测、组件测与 E2E 场景 | 读：写测试时；不读：实现单页内部 |
-| 8.2 验收标准 | `docs/frontend-design.md#8.2 验收标准` | 316–323 | 构建、闭环、响应式验收门槛 | 读：前端验收时；不读：开发中途 |
-| 8.3 阶段实施记录 | `docs/frontend-design.md#8.3 阶段实施记录` | 324–337 | 各阶段落地内容与验证状态（含 F7 全项目 Playwright E2E 25/25 与缺陷修复） | 读：继续下一阶段前；不读：查接口设计 |
-| 9. 后续扩展设计 | `docs/frontend-design.md#9. 后续扩展设计` | 338–357 | 实时大屏、AI 和后置能力扩展总标题 | 读：规划阶段二/三接口时；不读：第一阶段实现 |
-| 9.1 MQTT 与 WebSocket 实时大屏 | `docs/frontend-design.md#9.1 MQTT 与 WebSocket 实时大屏` | 340–346 | 实时遥测已落地内容与断线/单实例边界 | 读：维护或扩展大屏实时能力时；不读：第一阶段 |
-| 9.2 AI 辅助诊断 | `docs/frontend-design.md#9.2 AI 辅助诊断` | 347–353 | 只读 AI 入口与引用展示边界 | 读：第三阶段前端接入时；不读：第一阶段 |
-| 9.3 其他后置能力 | `docs/frontend-design.md#9.3 其他后置能力` | 354–357 | 附件/转单等后续接入原则 | 读：后置接口落地时；不读：第一阶段 |
+| 8. 测试与验收 | `docs/frontend-design.md#8. 测试与验收` | 302–322 | 前端测试与验收总标题 | 读：验证前；不读：不单独读正文 |
+| 8.1 自动化测试 | `docs/frontend-design.md#8.1 自动化测试` | 304–309 | 单测、组件测与 E2E 场景 | 读：写测试时；不读：实现单页内部 |
+| 8.2 验收标准 | `docs/frontend-design.md#8.2 验收标准` | 310–317 | 构建、闭环、响应式验收门槛 | 读：前端验收时；不读：开发中途 |
+| 8.3 阶段实施记录 | `docs/frontend-design.md#8.3 阶段实施记录` | 318–322 | 各阶段落地内容与验证状态（含 F7 全项目 Playwright E2E 25/25 与缺陷修复） | 读：继续下一阶段前；不读：查接口设计 |
+| 9. 后续扩展设计 | `docs/frontend-design.md#9. 后续扩展设计` | 323–342 | 实时大屏、AI 和后置能力扩展总标题 | 读：规划阶段二/三接口时；不读：第一阶段实现 |
+| 9.1 MQTT 与 WebSocket 实时大屏 | `docs/frontend-design.md#9.1 MQTT 与 WebSocket 实时大屏` | 325–331 | 实时遥测已落地内容与断线/单实例边界 | 读：维护或扩展大屏实时能力时；不读：第一阶段 |
+| 9.2 AI 辅助诊断 | `docs/frontend-design.md#9.2 AI 辅助诊断` | 332–338 | 只读 AI 入口与引用展示边界 | 读：第三阶段前端接入时；不读：第一阶段 |
+| 9.3 其他后置能力 | `docs/frontend-design.md#9.3 其他后置能力` | 339–342 | 附件/转单等后续接入原则 | 读：后置接口落地时；不读：第一阶段 |
 
 #### `docs/industrial-iot.md`
 
-全文 149 行。用途：第二阶段工业数据接入与实时推送设计与实施记录：MQTT 遥测契约、阈值判定与告警周期/恢复联动、WebSocket 协议、查询接口、前端大屏、配置、真实链路验收与实施记录。何时读：实现、修改或验收 MQTT 模拟器、遥测接入、阈值规则、WebSocket 与大屏时按章节取用。何时不读：不整篇通读；与本切片无关章节不读。
+全文 149 行。用途：industrial-iot.md 文档。何时读：按需读对应小节（现行文档优先）。
 
 | 标题原文 | 锚点 | 起止行 | 一句话用途 | 何时读 / 何时不读 |
 |---|---|---|---|---|
@@ -164,222 +344,9 @@
 | 9. 测试与验收 | `docs/industrial-iot.md#9. 测试与验收` | 136–142 | 测试范围与真实链路验收 | 读：补测与验收时；不读：仅改样式 |
 | 实施记录（2026-12-23） | `docs/industrial-iot.md#实施记录（2026-12-23）` | 143–149 | 实际变更、测试数量、真实链路结果与边界 | 读：复核实施交付或继续迭代时；不读：仅查协议细节 |
 
-#### `docs/domain-model.md`
-
-全文 436 行。用途：领域数据模型：枚举、表字段、不变量与锁顺序约定（含 V3～V11 迁移、待退库任务派生查询、告警周期、遥测复合索引、V10 `agent_run` 与 V11 `sufficiency_judge`、R-01～R-03、F-01～F-11 与第三/四/五轮 P1-01～P3-02 口径）。何时读：建表、写事务、投影字段核对时按域取 2.x 小节。何时不读：不整篇通读；不为查一个字段读完整文件。
-
-| 标题原文 | 锚点 | 起止行 | 一句话用途 | 何时读 / 何时不读 |
-|---|---|---|---|---|
-| 1. 枚举值 | `docs/domain-model.md#1. 枚举值` | 7–139 | 全部枚举取值的总标题 | 读：不单独读正文，按需读下列具体枚举；不读：已明确取值时 |
-| 工单状态 `work_order.status` | `` docs/domain-model.md#工单状态 `work_order.status` `` | 9–26 | 工单状态枚举与合法迁移集合 | 读：状态迁移与投影实现；不读：未涉及工单状态 |
-| 暂停原因 `work_order.pause_reason` | `` docs/domain-model.md#暂停原因 `work_order.pause_reason` `` | 27–29 | 暂停原因枚举（一期仅 waiting_parts） | 读：暂停校验；不读：未涉及暂停 |
-| 工单来源 `work_order.source_type` | `` docs/domain-model.md#工单来源 `work_order.source_type` `` | 30–32 | 工单来源类型枚举 | 读：建单/来源事件；不读：其他任务 |
-| 设备来源 `equipment_event.source_type` | `` docs/domain-model.md#设备来源 `equipment_event.source_type` `` | 33–35 | 设备事件来源枚举 | 读：报修/告警事件落库；不读：其他任务 |
-| 优先级 `work_order.priority` | `` docs/domain-model.md#优先级 `work_order.priority` `` | 36–38 | 工单优先级枚举 | 读：建单默认优先级/校验；不读：其他任务 |
-| 设备关键等级 `equipment.criticality` / 工单 SLA 等级 `work_order.sla_class` | `` docs/domain-model.md#设备关键等级 `equipment.criticality` / 工单 SLA 等级 `work_order.sla_class` `` | 39–41 | 设备关键等级与 SLA 等级映射 | 读：SLA 分类与设备建模；不读：未涉及 SLA/设备等级 |
-| 设备状态 `equipment.status` | `` docs/domain-model.md#设备状态 `equipment.status` `` | 42–48 | 设备状态枚举与流转约束 | 读：停机/维修设备状态联动；不读：其他任务 |
-| 安全许可结果 `safety_permit.result` | `` docs/domain-model.md#安全许可结果 `safety_permit.result` `` | 49–51 | 安全许可三态结果枚举 | 读：许可判定与开工校验；不读：其他任务 |
-| 安全许可检查项 `safety_permit_check.check_code` | `` docs/domain-model.md#安全许可检查项 `safety_permit_check.check_code` `` | 52–60 | A/B/C 类检查项 code 集合 | 读：安全确认/审批校验；不读：其他任务 |
-| 安全许可风险等级 `safety_permit.risk_level` | `` docs/domain-model.md#安全许可风险等级 `safety_permit.risk_level` `` | 61–63 | 安全许可风险等级枚举 | 读：安全许可评估；不读：其他任务 |
-| 转单状态 `work_order_transfer.status` | `` docs/domain-model.md#转单状态 `work_order_transfer.status` `` | 64–66 | 转单状态枚举 | 读：转单功能；不读：非转单任务 |
-| 疑似重复裁决 | `docs/domain-model.md#疑似重复裁决` | 67–71 | 疑似重复裁决结果与原因枚举 | 读：告警裁决相关；不读：其他任务 |
-| 故障类型字段命名（统一） | `docs/domain-model.md#故障类型字段命名（统一）` | 72–77 | fault_type_code 与 source_fault_code 命名约定 | 读：故障类型解析与建模；不读：其他任务 |
-| 备件预占状态 `spare_part_reservation.status` | `` docs/domain-model.md#备件预占状态 `spare_part_reservation.status` `` | 78–82 | 预占状态枚举与迁移 | 读：预占/发料/退库/释放/取消闭包；不读：非库存任务 |
-| 停机状态 `downtime.status` | `` docs/domain-model.md#停机状态 `downtime.status` `` | 83–85 | 停机状态枚举 | 读：停机建模与结束逻辑；不读：其他任务 |
-| 停机关联类型 `downtime_work_order.relation_type` | `` docs/domain-model.md#停机关联类型 `downtime_work_order.relation_type` `` | 86–88 | primary/linked 关联类型 | 读：停机 primary 提升与关联；不读：其他任务 |
-| 附件存储状态 `attachment.storage_status` | `` docs/domain-model.md#附件存储状态 `attachment.storage_status` `` | 89–91 | 附件 pending/stored/missing 状态 | 读：附件功能；不读：非附件任务 |
-| 库存流水类型 `stock_movement.type` | `` docs/domain-model.md#库存流水类型 `stock_movement.type` `` | 92–94 | receive/issue/return 流水类型 | 读：库存流水写入与核对；不读：非库存任务 |
-| 角色 `user.role` | `` docs/domain-model.md#角色 `user.role` `` | 95–97 | 用户角色枚举 | 读：权限/认证相关；不读：其他任务 |
-| 验收结果 `acceptance_record.result` | `` docs/domain-model.md#验收结果 `acceptance_record.result` `` | 98–100 | 验收 passed/rejected 枚举 | 读：验收实现；不读：其他任务 |
-| 通知类型 `notification.type` | `` docs/domain-model.md#通知类型 `notification.type` `` | 101–103 | 站内通知类型枚举 | 读：通知功能（后置）；不读：核心闭环任务 |
-| 幂等记录状态 `idempotency_record.state` | `` docs/domain-model.md#幂等记录状态 `idempotency_record.state` `` | 104–106 | 幂等记录 processing/completed 状态 | 读：幂等执行器；不读：其他任务 |
-| AI 依据标签 `agent_run.evidence_label` | `` docs/domain-model.md#AI 依据标签 `agent_run.evidence_label` `` | 107–109 | AI 依据标签枚举 | 读：AI 助手；不读：第 1–4 阶段 |
-| AI 运行状态 `agent_run.status`（唯一映射） | `` docs/domain-model.md#AI 运行状态 `agent_run.status`（唯一映射） `` | 110–126 | AI 运行状态与错误码唯一映射 | 读：AI 助手；不读：核心闭环 |
-| AI 复核原因 `agent_review.reason` | `` docs/domain-model.md#AI 复核原因 `agent_review.reason` `` | 127–129 | AI 复核原因枚举与优先级 | 读：AI 复核；不读：核心闭环 |
-| AI 复核状态 `agent_review.status` | `` docs/domain-model.md#AI 复核状态 `agent_review.status` `` | 130–132 | AI 复核状态枚举 | 读：AI 复核；不读：核心闭环 |
-| SLA 结果 `work_order.response_sla_result` / `resolve_sla_result` | `` docs/domain-model.md#SLA 结果 `work_order.response_sla_result` / `resolve_sla_result` `` | 133–135 | SLA 达成结果枚举 | 读：SLA（后置）；不读：核心闭环 |
-| 许可三态 `rag_document.license_status` / `license_tag` | `` docs/domain-model.md#许可三态 `rag_document.license_status` / `license_tag` `` | 136–139 | RAG 文档许可状态枚举 | 读：数据许可/AI；不读：业务代码 |
-| 2. 表与字段 | `docs/domain-model.md#2. 表与字段` | 140–424 | 全部表结构的总标题 | 读：不单独读正文，按子表域读 2.1–2.7；不读：只查单个表时 |
-| 2.1 用户与设备 | `docs/domain-model.md#2.1 用户与设备` | 142–178 | workshop/user/equipment/qr_token/equipment_event 表结构 | 读：认证、目录、扫码或设备建模任务；不读：只做库存/取消等已理解的表 |
-| 2.2 工单与维修 | `docs/domain-model.md#2.2 工单与维修` | 179–273 | work_order 及状态历史/暂停/周期/记录/验收/附件/转单/更正表结构 | 读：工单生命周期、验收、暂停恢复、查询投影任务；不读：纯库存或认证任务 |
-| 2.3 安全许可 | `docs/domain-model.md#2.3 安全许可` | 274–292 | safety_permit 与检查项表结构 | 读：安全许可提交/审批/查询任务；不读：无关切片 |
-| 2.4 备件 | `docs/domain-model.md#2.4 备件` | 293–347 | spare_part/预占/库存流水表结构、不变量与锁顺序 | 读：预占、补货、发料、退库、释放、取消闭包任务；不读：非库存任务 |
-| 2.5 停机 | `docs/domain-model.md#2.5 停机` | 348–364 | downtime 与停机-工单关联表结构、结束与 primary 规则 | 读：停机、验收结束停机、取消重算任务；不读：不涉及停机的库存/许可任务 |
-| 2.6 通知 / 幂等 / 审计 | `docs/domain-model.md#2.6 通知 / 幂等 / 审计` | 365–385 | notification/idempotency_record/audit_log 表结构 | 读：审计查询、幂等或通知任务；不读：纯业务投影且已明确字段时 |
-| 2.7 AI / Agent（`agent_run`/`agent_review` 存 MySQL；`rag_*` 存 SQLite） | `` docs/domain-model.md#2.7 AI / Agent（`agent_run`/`agent_review` 存 MySQL；`rag_*` 存 SQLite） `` | 386–424 | AI 运行/复核与 RAG 索引表结构 | 读：AI 助手相关任务；不读：核心闭环切片 |
-| 3. 命名与约束约定 | `docs/domain-model.md#3. 命名与约束约定` | 425–436 | 工单号、JSON 数值、唯一约束、全局加锁顺序与幂等约定 | 读：写接口建模、唯一约束或锁顺序拿不准时；不读：仅改映射/只读投影且已熟悉约定 |
-
-#### `docs/api.md`
-
-全文 288 行。用途：API 契约：通用约定、幂等、端点清单（当前 43 operations / 20 个 JSON 请求体路由：19 POST + 1 PUT）、投影与事务约束（含严格空体、27 错误码、整事务锁重试与第三/四/五轮审计约定）。何时读：实现或修改任一接口前取对应端点小节。何时不读：不整篇通读；只读与当前端点相关的 4.x 小节。
-
-| 标题原文 | 锚点 | 起止行 | 一句话用途 | 何时读 / 何时不读 |
-|---|---|---|---|---|
-| 1. 通用约定 | `docs/api.md#1. 通用约定` | 6–26 | API 前缀、时间/数值格式、分页、错误体、状态码与严格请求/媒体类型约定 | 读：新增/修改任何端点前；不读：已熟悉且只查具体端点 |
-| 1.1 Java HTTP/API 错误码清单（响应体 `code`，仅列实际使用） | `` docs/api.md#1.1 Java HTTP/API 错误码清单（响应体 `code`，仅列实际使用） `` | 21–23 | Java HTTP 错误码全集（27 个） | 读：选择 400/406/409/415 等错误码时；不读：未涉及错误响应 |
-| 1.2 Agent 响应体 `error_code` 清单（非 HTTP 错误码，写入 `agent_run.error_code`） | `` docs/api.md#1.2 Agent 响应体 `error_code` 清单（非 HTTP 错误码，写入 `agent_run.error_code`） `` | 24–26 | Agent 响应体 error_code 清单 | 读：AI 助手任务；不读：核心闭环切片 |
-| 2. 登录与 JWT（本地登录 + 自签 JWT） | `docs/api.md#2. 登录与 JWT（本地登录 + 自签 JWT）` | 27–44 | 登录端点、JWT claims、锁定与限流规则 | 读：认证/权限相关任务；不读：已认证后的业务切片 |
-| 3. 幂等规则（全写操作，租约 + fencing） | `docs/api.md#3. 幂等规则（全写操作，租约 + fencing）` | 45–74 | Idempotency-Key 格式、作用域、request_hash、租约 fencing、V2 大小写敏感与整事务锁重试 | 读：接入写接口幂等或排查幂等测试；不读：只读接口 |
-| 4. 接口清单 | `docs/api.md#4. 接口清单` | 75–241 | 全部接口总标题 | 读：不单独读正文，按域读 4.1–4.7；不读：不要整段读取 |
-| 4.1 扫码、设备与告警 | `docs/api.md#4.1 扫码、设备与告警` | 79–103 | 扫码解析、设备目录、故障类型、用户列表与告警接收接口 | 读：目录/扫码/告警接入任务；不读：与这些端点无关的切片 |
-| 4.2 工单 | `docs/api.md#4.2 工单` | 104–137 | 全部工单命令与查询接口 | 读：所有工单状态推进与查询任务；不读：纯备件目录/认证任务 |
-| 4.3 备件 | `docs/api.md#4.3 备件` | 138–150 | 备件目录、流水、补货、预占、发料、退库、释放接口 | 读：库存/备件写操作任务；不读：非库存任务 |
-| 4.4 安全许可版本示例 | `docs/api.md#4.4 安全许可版本示例` | 151–172 | 安全许可版本请求/响应示例 | 读：实现安全许可接口需对照示例时；不读：其他工单接口 |
-| 4.5 AI 助手 | `docs/api.md#4.5 AI 助手` | 173–206 | AI 建议、复核接口与错误语义 | 读：AI 助手任务；不读：核心闭环切片 |
-| 4.6 通知与报表 | `docs/api.md#4.6 通知与报表` | 207–220 | 通知、报表与审计查询接口（含 GET /api/audit-logs） | 读：通知/报表（后置）或审计查询任务；不读：其他业务端点 |
-| 4.7 工单详情与附件按角色投影（DTO，冻结） | `docs/api.md#4.7 工单详情与附件按角色投影（DTO，冻结）` | 221–241 | 四角色 DTO 投影与附件权限矩阵 | 读：工单详情/列表/子资源投影与附件任务；不读：命令写接口实现 |
-| 5. Python Agent 内部接口（仅 Docker 内网，不对公网暴露） | `docs/api.md#5. Python Agent 内部接口（仅 Docker 内网，不对公网暴露）` | 242–266 | Agent 内部 /advise 等接口与响应格式 | 读：AI 助手任务；不读：Java 业务切片 |
-| 6. 事务与并发约定（实现约束） | `docs/api.md#6. 事务与并发约定（实现约束）` | 267–288 | 全局加锁顺序、条件更新、死锁重试与停机/库存事务约束 | 读：涉及多表加锁或并发的写路径；不读：单表只读查询 |
-
-#### `docs/permissions.md`
-
-全文 144 行。用途：角色权限矩阵、认证状态码、数据范围与权限测试。何时读：做角色校验、数据范围或权限测试时。何时不读：不整篇通读；与本次操作无关的角色行不读。
-
-| 标题原文 | 锚点 | 起止行 | 一句话用途 | 何时读 / 何时不读 |
-|---|---|---|---|---|
-| 1. 角色 | `docs/permissions.md#1. 角色` | 5–15 | 四角色定义 | 读：首次了解角色时；不读：查具体权限（看 §2） |
-| 2. 权限矩阵 | `docs/permissions.md#2. 权限矩阵` | 16–73 | 每个操作 × 角色允许/own/禁止矩阵 | 读：任何接口的角色校验与测试；不读：仅内部纯函数 |
-| 3. 认证与 HTTP 状态码 | `docs/permissions.md#3. 认证与 HTTP 状态码` | 74–113 | 登录/JWT、安全基线、401/403/404/409 口径 | 读：认证、错误码或安全相关任务；不读：纯业务查询字段裁剪 |
-| 4. 幂等约定（全写操作） | `docs/permissions.md#4. 幂等约定（全写操作）` | 114–124 | 写接口幂等要求与冲突语义摘要 | 读：快速核对幂等要求；不读：详细实现（看 api §3） |
-| 5. 数据范围 | `docs/permissions.md#5. 数据范围` | 125–133 | 四角色可见数据范围与越界返回 | 读：查询过滤、数据范围与 404 判定；不读：无范围限制的管理端操作 |
-| 6. 权限与幂等测试 | `docs/permissions.md#6. 权限与幂等测试` | 134–144 | 权限矩阵、基础接口权限、投影与幂等测试清单 | 读：编写权限/投影/幂等测试时；不读：实现尚未写测试且已了解规则 |
-
-#### `docs/operations-rules.md`
-
-全文 123 行。用途：SLA、通知与报表口径（后置）。何时读：实现 SLA/通知/报表或确认排除项时。何时不读：核心闭环实现任务不读。
-
-| 标题原文 | 锚点 | 起止行 | 一句话用途 | 何时读 / 何时不读 |
-|---|---|---|---|---|
-| 1. SLA | `docs/operations-rules.md#1. SLA` | 6–38 | SLA 口径总标题 | 读：不单独读正文，按 1.1–1.3 读；不读：核心闭环任务 |
-| 1.1 等级与时限（一期基线，可配置但默认值冻结） | `docs/operations-rules.md#1.1 等级与时限（一期基线，可配置但默认值冻结）` | 8–18 | SLA 等级与响应/解决时限 | 读：SLA 任务；不读：核心闭环 |
-| 1.2 计时与停表 | `docs/operations-rules.md#1.2 计时与停表` | 19–28 | SLA 计时与暂停停表规则 | 读：SLA/暂停时长相关；不读：核心闭环 |
-| 1.3 定时任务 | `docs/operations-rules.md#1.3 定时任务` | 29–38 | SLA 定时检查与通知任务 | 读：SLA 定时任务；不读：核心闭环 |
-| 2. 通知（一期：仅站内 `in_app`） | `` docs/operations-rules.md#2. 通知（一期：仅站内 `in_app`） `` | 39–77 | 站内通知总标题 | 读：通知任务；不读：核心闭环 |
-| 2.1 事件通知（实时，每条业务事件一次） | `docs/operations-rules.md#2.1 事件通知（实时，每条业务事件一次）` | 45–66 | 各业务事件的实时通知接收人 | 读：通知任务；不读：核心闭环 |
-| 2.2 定时/升级通知 | `docs/operations-rules.md#2.2 定时/升级通知` | 67–72 | 定时与升级通知规则 | 读：通知/SLA 任务；不读：核心闭环 |
-| 2.3 幂等 | `docs/operations-rules.md#2.3 幂等` | 73–77 | 通知幂等与去重键 | 读：通知任务；不读：核心闭环 |
-| 3. 报表口径（一期） | `docs/operations-rules.md#3. 报表口径（一期）` | 78–123 | 报表口径总标题 | 读：报表任务；不读：核心闭环 |
-| 3.0 统一口径名称（v13，冻结） | `docs/operations-rules.md#3.0 统一口径名称（v13，冻结）` | 82–84 | 报表统一口径命名 | 读：报表任务；不读：核心闭环 |
-| 3.1 工单统计范围（通用） | `docs/operations-rules.md#3.1 工单统计范围（通用）` | 85–89 | 报表工单统计范围 | 读：报表任务；不读：核心闭环 |
-| 3.2 MTTR（平均维修时间） | `docs/operations-rules.md#3.2 MTTR（平均维修时间）` | 90–96 | MTTR 计算口径 | 读：报表任务；不读：核心闭环 |
-| 3.3 停机时长与停机率 | `docs/operations-rules.md#3.3 停机时长与停机率` | 97–102 | 停机时长与停机率口径 | 读：报表任务；不读：核心闭环 |
-| 3.4 故障排行 | `docs/operations-rules.md#3.4 故障排行` | 103–107 | 故障排行统计口径 | 读：报表任务；不读：核心闭环 |
-| 3.5 备件消耗 | `docs/operations-rules.md#3.5 备件消耗` | 108–113 | 备件消耗统计口径 | 读：报表任务；不读：核心闭环 |
-| 3.6 SLA 达成率 | `docs/operations-rules.md#3.6 SLA 达成率` | 114–120 | SLA 达成率口径 | 读：报表任务；不读：核心闭环 |
-| 3.7 工作台（实时快照，非区间报表） | `docs/operations-rules.md#3.7 工作台（实时快照，非区间报表）` | 121–123 | 工作台实时快照口径 | 读：工作台任务；不读：核心闭环 |
-
-#### `docs/testing.md`
-
-全文 466 行。用途：测试设计：并发、E2E、业务规则、第三/四/五轮审计回归、第二阶段三项业务修正回归（6.16）、真实 MySQL 与内存 HTTP/单元测试边界、第三阶段 AI/裁判与 v3 70 题、固定备件目录 parts 复跑、当前累计测试基线（Python 53 / 前端 27 / 本机后端 434）。何时读：按用例编号查对应小节。何时不读：不整篇通读；只读本单相关用例小节。
-
-| 标题原文 | 锚点 | 起止行 | 一句话用途 | 何时读 / 何时不读 |
-|---|---|---|---|---|
-| 1. 测试对象分开命名 | `docs/testing.md#1. 测试对象分开命名` | 6–21 | 规则/E2E/夹具等测试对象命名约定与真实 MySQL/内存 HTTP 边界 | 读：新增测试类或夹具命名、区分真实 MySQL 与内存测试时；不读：只查具体用例 |
-| 2. 测试用例模板 | `docs/testing.md#2. 测试用例模板` | 22–25 | 测试用例书写模板 | 读：补测试文档格式时；不读：直接编码测试 |
-| 3. 时钟注入 | `docs/testing.md#3. 时钟注入` | 26–31 | 固定时钟注入约定 | 读：涉及时间/暂停时长测试；不读：无时间断言测试 |
-| 4. 并发测试（唯一预期） | `docs/testing.md#4. 并发测试（唯一预期）` | 32–61 | C-01~C-20 并发场景与唯一预期 | 读：编写/复核并发测试或锁顺序；不读：无并发场景的切片 |
-| 5. 端到端场景（固定数据） | `docs/testing.md#5. 端到端场景（固定数据）` | 62–74 | E2E-01~05 与 A-01 固定数据与最终断言 | 读：端到端/验收测试；不读：单元级规则实现 |
-| 6. 业务规则测试（补充） | `docs/testing.md#6. 业务规则测试（补充）` | 75–305 | 业务规则测试总标题 | 读：不单独读正文，按 6.1–6.16 读；不读：不要整段读取 |
-| 6.1 状态机、维修周期与返工 | `docs/testing.md#6.1 状态机、维修周期与返工` | 77–91 | 状态迁移、周期、暂停/恢复、取消与返工用例 | 读：工单状态机/暂停/开工/取消任务；不读：库存/认证任务 |
-| 6.2 安全许可 | `docs/testing.md#6.2 安全许可` | 92–104 | 安全许可提交/审批/版本用例 | 读：安全许可任务；不读：其他任务 |
-| 6.3 重复工单、故障类型与疑似重复 | `docs/testing.md#6.3 重复工单、故障类型与疑似重复` | 105–116 | 建单去重、故障类型解析、疑似重复裁决用例 | 读：建单/告警接入任务；不读：其他任务 |
-| 6.4 备件、库存不变量与并发 | `docs/testing.md#6.4 备件、库存不变量与并发` | 117–147 | 发料/退库/释放/取消闭包用例与 I-01~I-06 | 读：库存写操作、取消闭包与库存断言；不读：非库存任务 |
-| 6.5 维修记录、验收、附件、更正 | `docs/testing.md#6.5 维修记录、验收、附件、更正` | 148–160 | 维修记录、验收、附件与更正用例 | 读：验收/关单/附件/更正任务；不读：库存/认证任务 |
-| 6.6 转单 | `docs/testing.md#6.6 转单` | 161–168 | 转单申请与审批用例 | 读：转单任务；不读：非转单切片 |
-| 6.7 停机与设备状态 | `docs/testing.md#6.7 停机与设备状态` | 169–180 | 停机开始/回拨/结束/primary 提升与设备状态用例 | 读：停机、验收结束停机、取消重算任务；不读：其他任务 |
-| 6.8 幂等（全写操作，租约 + fencing） | `docs/testing.md#6.8 幂等（全写操作，租约 + fencing）` | 181–200 | 全写接口幂等、租约接管、失败清理与两轮审计严格请求/空体/锁重试回归 | 读：接入/测试幂等时；不读：只读查询 |
-| 6.9 登录、JWT 与权限 | `docs/testing.md#6.9 登录、JWT 与权限` | 201–207 | 登录锁定、JWT 校验、密钥轮换与越权数据范围用例 | 读：认证/权限/数据范围任务；不读：其他任务 |
-| 6.10 SLA、通知与报表 | `docs/testing.md#6.10 SLA、通知与报表` | 208–227 | SLA、通知、报表测试用例（后置） | 读：后置功能任务；不读：核心闭环切片 |
-| 6.11 人工报修事件与取消闭环 | `docs/testing.md#6.11 人工报修事件与取消闭环` | 228–234 | 人工报修落库、事件时间与取消闭包用例 | 读：建单/取消任务；不读：其他任务 |
-| 6.12 Agent 复核状态机、重开与并发 | `docs/testing.md#6.12 Agent 复核状态机、重开与并发` | 235–248 | Agent 复核/重开与并发用例 | 读：AI 助手任务；不读：核心闭环 |
-| 6.13 第三轮审计回归（P1-01～P3-02） | `docs/testing.md#6.13 第三轮审计回归（P1-01～P3-02）` | 249–260 | 第三轮 11 项审计修复的回归与真实 MySQL 升级测试用例 | 读：复核第三轮审计修复或编写回归测试时；不读：常规业务切片 |
-| 6.14 第四轮审计回归（P1-01～P3-02） | `docs/testing.md#6.14 第四轮审计回归（P1-01～P3-02）` | 261–272 | 第四轮 9 项审计修复的回归与真实 MySQL 升级测试用例 | 读：复核第四轮审计修复或编写回归测试时；不读：常规业务切片 |
-| 6.15 第五轮审计回归（P2-01～P3-03） | `docs/testing.md#6.15 第五轮审计回归（P2-01～P3-03）` | 273–282 | 第五轮 4 项 P2、3 项 P3 修复的回归与文档分类 | 读：复核第五轮审计关闭确认修复时；不读：常规业务切片 |
-| 6.16 第二阶段三项业务修正（V7/V8） | `docs/testing.md#6.16 第二阶段三项业务修正（V7/V8）` | 283–289 | 取消不退库待退库任务、暂停缺料明细、告警周期聚合与恢复的 HTTP/MySQL 回归 | 读：复核三项业务修正或编写对应回归时；不读：无关业务切片 |
-| 6.17 第二阶段工业数据接入与实时推送（V9） | `docs/testing.md#6.17 第二阶段工业数据接入与实时推送（V9）` | 290–297 | 遥测校验/幂等、阈值告警、WebSocket、真实 MySQL 与 Mosquitto+模拟器+Chrome 真实链路验收 | 读：复核工业接入/实时大屏测试或继续补测时；不读：无关业务切片 |
-| 6.18 Docker Compose 一键部署（2026-12-23） | `docs/testing.md#6.18 Docker Compose 一键部署（2026-12-23）` | 298–305 | Compose 干净启动、Nginx 安全头/转发头、实时链路、持久化、容器化 E2E 与资源实测 | 读：复核部署验收或排查 Compose 回归时；不读：仅改业务功能时 |
-| 7. 故障注入（Agent/工具）与状态唯一断言 | `docs/testing.md#7. 故障注入（Agent/工具）与状态唯一断言` | 306–341 | Agent/工具故障注入与状态唯一断言 | 读：AI 助手或故障恢复测试；不读：核心闭环实现 |
-| 8. Agent/RAG 评测（明确 local_only 排除） | `docs/testing.md#8. Agent/RAG 评测（明确 local_only 排除）` | 342–364 | Agent/RAG 评测集与防泄漏要求 | 读：AI 助手评测任务；不读：业务后端切片 |
-| 9. 总体通过标准（验收门槛，待执行） | `docs/testing.md#9. 总体通过标准（验收门槛，待执行）` | 365–377 | 一期总体通过标准与报告要求（含真实 MySQL 口径说明） | 读：阶段验收/总验收复核；不读：单个接口实现 |
-| 10. 怎么跑 | `docs/testing.md#10. 怎么跑` | 378–384 | 测试运行命令与说明 | 读：首次运行测试/环境问题；不读：已熟悉运行方式 |
-| 11. 契约/恢复/前端/安全/非功能测试（v14 补齐，合并前门槛） | `docs/testing.md#11. 契约/恢复/前端/安全/非功能测试（v14 补齐，合并前门槛）` | 385–403 | 合并前契约、恢复、前端、安全与非功能测试门槛 | 读：合并前检查/非功能验证；不读：日常业务切片 |
-| 12. 第三阶段只读 AI MVP 测试记录（2026-12-23） | `docs/testing.md#12. 第三阶段只读 AI MVP 测试记录（2026-12-23）` | 404–449 | Python 单测与检索评测、VM 422 项 Java 严格全量、真实模型 API/Chrome 验证、语义对齐复核、15 道难负例、备件审计、固定备件目录 parts 复跑及未执行边界 | 读：复核 AI 测试证据或补集成测试时；不读：仅改业务代码时 |
-| 13. 全项目 Playwright E2E 验收（2026-12-25） | `docs/testing.md#13. 全项目 Playwright E2E 验收（2026-12-25）` | 450–466 | 7 spec / 25 用例覆盖桌面/移动/扫码/监控 UI、干净库全量 25/25、扫码与移动报修缺陷修复及运行环境 | 读：复核全项目 E2E 覆盖或复跑时；不读：仅改业务代码时 |
-
-#### `docs/contracts/phase1-decisions.md`
-
-全文 197 行。用途：第一阶段冻结决策：equipment_type、规范化边界、审计、时间戳、投影 DTO 与第一/二/三/四/五轮独立审计硬化。何时读：编写审计字段、时间戳更新、工单投影、幂等/解析/媒体类型、第二/三/四/五轮状态机/库存/停机/媒体/迁移口径前。何时不读：不整篇通读；按 #03/#04/#05/§6/§7/§8/§9/§10 对应小节读。
-
-| 标题原文 | 锚点 | 起止行 | 一句话用途 | 何时读 / 何时不读 |
-|---|---|---|---|---|
-| 1. `equipment_type` 建模方式（#01） | `` docs/contracts/phase1-decisions.md#1. `equipment_type` 建模方式（#01） `` | 6–16 | 冻结 equipment_type 采用独立引用表 | 读：建表/迁移或设备类型字段建模；不读：其他业务切片 |
-| 2. 规范化 JSON 边界规则（#02） | `docs/contracts/phase1-decisions.md#2. 规范化 JSON 边界规则（#02）` | 17–30 | 重复键、BOM、query 空值等规范化边界 | 读：实现/核对 canonicalization 或幂等哈希；不读：普通业务接口 |
-| 3. 审计 action 命名与 before/after 结构（#03） | `docs/contracts/phase1-decisions.md#3. 审计 action 命名与 before/after 结构（#03）` | 31–78 | 审计 action 命名与字段总标题 | 读：不单独读正文，直接读 3.1/3.2；不读：不需要审计字段时 |
-| 3.1 通用约定 | `docs/contracts/phase1-decisions.md#3.1 通用约定` | 33–42 | 审计 object_type、截断、脱敏与事务约定 | 读：写审计字段前；不读：不涉及审计的只读任务 |
-| 3.2 action 与字段集合 | `docs/contracts/phase1-decisions.md#3.2 action 与字段集合` | 43–78 | 各业务动作审计 before/after 固定字段表 | 读：实现任何写接口审计或审计断言测试；不读：纯只读查询 |
-| 4. 时间戳更新语义（#04） | `docs/contracts/phase1-decisions.md#4. 时间戳更新语义（#04）` | 79–101 | 各迁移路径的时间戳/暂停快照更新表 | 读：暂停、恢复、验收、返工、取消相关任务；不读：不写时间字段的任务 |
-| 5. 第一阶段工单投影 DTO（#05） | `docs/contracts/phase1-decisions.md#5. 第一阶段工单投影 DTO（#05）` | 102–127 | 四角色工单投影字段集合与 403/404 口径 | 读：工单查询、详情、子资源投影任务；不读：命令写接口内部实现 |
-| 6. 第一轮独立审计硬化决策（2026-12-20） | `docs/contracts/phase1-decisions.md#6. 第一轮独立审计硬化决策（2026-12-20）` | 128–138 | 严格 JSON、规范化/query、媒体类型前置、V2 幂等排序、claim 前校验与执行器/事务配置 | 读：复核审计修复、异常路径或幂等配置时；不读：常规业务切片 |
-| 7. 第二轮独立审计决策（2026-12-21，基于 `d4cf14b`） | `` docs/contracts/phase1-decisions.md#7. 第二轮独立审计决策（2026-12-21，基于 `d4cf14b`） `` | 139–156 | F-01～F-11 修复与 R-01/R-02/R-03 口径冻结（暂停基线、设备状态、锁后取时、库存上限/审计、空体、整事务重试、回滚测试） | 读：复核第二轮审计修复、冻结口径或回归测试时；不读：常规业务切片 |
-| 8. 第三轮独立审计决策（2026-12-21，基于 `709406e`） | `` docs/contracts/phase1-decisions.md#8. 第三轮独立审计决策（2026-12-21，基于 `709406e`） `` | 157–172 | P1-01～P3-02 修复与 V4/V5/V6 迁移决策（媒体协商、快照复用、暂停基线重建、取消锁阶段、状态历史约束、事件窗口复核、未来停机升级、验收边界、许可预检、空体、库存上限顺序） | 读：复核第三轮审计修复或升级迁移时；不读：常规业务切片 |
-| 9. 第四轮独立审计决策（2026-12-21，基于 `d712c76`） | `` docs/contracts/phase1-decisions.md#9. 第四轮独立审计决策（2026-12-21，基于 `d712c76`） `` | 173–186 | 第四轮 P1-01～P3-02 修复决策（媒体过滤路径与 MVC 一致、逐头 Accept、空体原始流、预占快照前置、V4 异常审计 ID、事件窗口最终取时、许可预检范围、V6 校正测试、许可测试矩阵） | 读：复核第四轮审计修复时；不读：常规业务切片 |
-| 10. 第五轮审计关闭确认修复决策（2026-12-21，基于 `f0f4a39`） | `` docs/contracts/phase1-decisions.md#10. 第五轮审计关闭确认修复决策（2026-12-21，基于 `f0f4a39`） `` | 187–197 | 第五轮 P2-01～P3-03 修复决策（Accept 原始语法、PUT repair-record 与 18 路由一致、预占快照缺失/幂等优先级、无 body 屏蔽 Content-Type、建单冲突最终时间、V4 重复审计回退测试、真实 MySQL 文档边界） | 读：复核第五轮审计关闭确认修复时；不读：常规业务切片 |
-
-#### `docs/contracts/canonicalization.md`
-
-全文 116 行。用途：规范化与哈希规范及 golden vectors 格式（含 12 组审计硬化向量）。何时读：实现或复核请求哈希/向量时。何时不读：不涉及哈希的业务切片不读。
-
-| 标题原文 | 锚点 | 起止行 | 一句话用途 | 何时读 / 何时不读 |
-|---|---|---|---|---|
-| 1. 编码与通用错误 | `docs/contracts/canonicalization.md#1. 编码与通用错误` | 7–16 | UTF-8 无 BOM 编码、通用错误与孤立代理拒绝 | 读：实现哈希/规范化前；不读：常规业务切片 |
-| 2. 规范化 JSON（`canonical_json`） | `` docs/contracts/canonicalization.md#2. 规范化 JSON（`canonical_json`） `` | 17–44 | canonical_json 总标题 | 读：不单独读正文，读 2.1/2.2；不读：不涉及哈希 |
-| 2.1 解析规则 | `docs/contracts/canonicalization.md#2.1 解析规则` | 21–26 | JSON 解析阶段规则（重复键/BOM 等） | 读：实现规范化解析；不读：不涉及哈希 |
-| 2.2 输出规则 | `docs/contracts/canonicalization.md#2.2 输出规则` | 27–44 | 规范化 JSON 输出格式 | 读：实现规范化输出/向量复核；不读：不涉及哈希 |
-| 3. 文本规范化（`text_hash` / `excerpt_hash`） | `` docs/contracts/canonicalization.md#3. 文本规范化（`text_hash` / `excerpt_hash`） `` | 45–54 | text_hash/excerpt_hash 的文本规范化 | 读：AI 摘录哈希；不读：核心闭环哈希 |
-| 4. 规范化 query | `docs/contracts/canonicalization.md#4. 规范化 query` | 55–66 | 规范化 query 排序、编码与 ASCII 十六进制限制 | 读：request_hash 计算；不读：不涉及哈希 |
-| 5. 请求哈希 `request_hash` | `` docs/contracts/canonicalization.md#5. 请求哈希 `request_hash` `` | 67–81 | request_hash 拼接与算法 | 读：幂等执行器/请求哈希实现；不读：不涉及幂等 |
-| 6. 哈希类型汇总 | `docs/contracts/canonicalization.md#6. 哈希类型汇总` | 82–93 | 全部哈希类型与输入字节汇总 | 读：核对某哈希定义时；不读：不涉及哈希 |
-| 7. Golden vectors 格式 | `docs/contracts/canonicalization.md#7. Golden vectors 格式` | 94–112 | 跨语言 golden vectors 格式与 12 组硬化向量 | 读：复核/新增向量；不读：常规业务切片 |
-| 8. 校验方式 | `docs/contracts/canonicalization.md#8. 校验方式` | 113–116 | golden vectors 独立参考与 Java 向量校验 | 读：总验收复核 hash vectors 时；不读：常规业务切片 |
-
-#### `docs/data-license.md`
-
-全文 120 行。用途：数据与许可：语料、索引、许可矩阵、评测与禁止事项。何时读：AI 助手或语料引入相关任务。何时不读：后端核心闭环任务不读。
-
-| 标题原文 | 锚点 | 起止行 | 一句话用途 | 何时读 / 何时不读 |
-|---|---|---|---|---|
-| 一、一期范围与数据规模 | `docs/data-license.md#一、一期范围与数据规模` | 6–11 | 一期数据范围与规模 | 读：数据/许可任务；不读：业务代码任务 |
-| 二、RAG 语料（一期基线） | `docs/data-license.md#二、RAG 语料（一期基线）` | 12–26 | RAG 语料组成与基线 | 读：AI/数据许可任务；不读：核心闭环 |
-| 三、PDF 提取实测（pypdf） | `docs/data-license.md#三、PDF 提取实测（pypdf）` | 27–39 | PDF 提取实测结果 | 读：RAG 建库调研；不读：核心闭环 |
-| 四、持久化索引设计（一期） | `docs/data-license.md#四、持久化索引设计（一期）` | 40–61 | SQLite FTS5 持久化索引设计 | 读：AI/RAG 任务；不读：核心闭环 |
-| 五、许可矩阵（细化，带三态） | `docs/data-license.md#五、许可矩阵（细化，带三态）` | 62–85 | 数据许可三态矩阵 | 读：数据许可/AI 任务；不读：核心闭环 |
-| 五之二、许可证据 manifest（不重新分发原文，v14） | `docs/data-license.md#五之二、许可证据 manifest（不重新分发原文，v14）` | 86–94 | 许可证据 manifest 规则 | 读：数据许可审计；不读：核心闭环 |
-| 六、评测集与防泄漏（两组评测分开） | `docs/data-license.md#六、评测集与防泄漏（两组评测分开）` | 95–112 | RAG 评测集与防泄漏要求 | 读：AI 评测任务；不读：核心闭环 |
-| 七、禁止事项 | `docs/data-license.md#七、禁止事项` | 113–120 | 数据许可禁止事项 | 读：引入语料/文档前；不读：普通代码任务 |
-
-### 2. 工程与流程文档
-
-#### `docs/deployment.md`
-
-全文 203 行。用途：Docker Compose 一键演示栈部署设计：拓扑、11 服务职责（含 `rag-index`/`agent` 与 Prometheus/Alertmanager/Grafana 可观测性三件套）、启动顺序、配置矩阵（含裁判/超时与 Grafana 变量）、Nginx 反代与安全边界、数据卷、验收方案与 VM 实施记录（含 2026-12-25 可观测性 Playwright UI 验收）。何时读：构建、启动、排查或验收 Compose 演示环境时。何时不读：纯业务代码切片不读。
-
-| 标题原文 | 锚点 | 起止行 | 一句话用途 | 何时读 / 何时不读 |
-|---|---|---|---|---|
-| 1. 目标与边界 | `docs/deployment.md#1. 目标与边界` | 7–14 | 一键演示栈目标、对外端口与生产非范围 | 读：确认部署定位与边界；不读：实现业务时 |
-| 2. 部署拓扑 | `docs/deployment.md#2. 部署拓扑` | 15–42 | 浏览器到前端、后端、数据库、MQTT、模拟器与可观测性链路 | 读：理解容器关系；不读：只改 Dockerfile 时 |
-| 3. 容器清单与职责 | `docs/deployment.md#3. 容器清单与职责` | 43–60 | 九个常驻与两个一次性服务的镜像、端口、健康检查与内存上限 | 读：调整 Compose 服务或资源时；不读：仅看启动命令时 |
-| 4. 启动顺序与初始化 | `docs/deployment.md#4. 启动顺序与初始化` | 61–69 | 健康依赖、Flyway、种子、索引与监控启动顺序 | 读：排查启动顺序或种子问题；不读：日常重启时 |
-| 5. 配置矩阵 | `docs/deployment.md#5. 配置矩阵` | 70–98 | `.env` 变量、默认值、监控端口与转发头信任配置 | 读：首次部署或调整参数；不读：已生成 `.env` 后 |
-| 6. 网络、反向代理与安全边界 | `docs/deployment.md#6. 网络、反向代理与安全边界` | 99–106 | 端口发布、回环监控端口、Nginx 反代与日志脱敏 | 读：评审部署安全或改 Nginx 配置；不读：纯启动操作 |
-| 7. 数据卷与持久化 | `docs/deployment.md#7. 数据卷与持久化` | 107–114 | MySQL/RAG 与可观测性命名卷及清理警告 | 读：备份、重置数据时；不读：常规启动 |
-| 8. 一键操作 | `docs/deployment.md#8. 一键操作` | 115–138 | 启动脚本、监控密码补齐、手动命令与日志/停止命令 | 读：启动或停止栈时；不读：代码实现 |
-| 9. 验收方案 | `docs/deployment.md#9. 验收方案` | 139–148 | 冒烟、实时链路、持久化、资源、可观测性与兼容回归验收项 | 读：验收或复测部署时；不读：仅改配置时 |
-| 10. 实施记录 | `docs/deployment.md#10. 实施记录` | 149–173 | 文件清单、VM 真实验收结果、修复项、资源实测与未解决边界 | 读：复核部署证据或排查回归时；不读：仅执行启动命令时 |
-| 11. 第三阶段只读 AI 服务部署与实施记录（2026-12-23，VM） | `docs/deployment.md#11. 第三阶段只读 AI 服务部署与实施记录（2026-12-23，VM）` | 174–203 | `agent`/`rag-index` 拓扑、AI 环境变量、真实链路验收及 2026-12-25 可观测性/全项目 Playwright E2E 25/25 与缺陷修复记录 | 读：部署或复核 AI/监控服务时；不读：仅做业务功能时 |
-
 #### `docs/observability.md`
 
-全文 156 行。用途：可观测性设计与运行规范：Prometheus/Grafana/Alertmanager 拓扑、后端与 Agent 指标及低基数标签约束、X-Trace-Id 跨服务日志关联、告警规则、看板、比例卡片口径、部署访问、验证结果（含 Playwright UI）与防补丁规范。何时读：改监控/指标/日志/trace/告警，或评审 AI 运行可观测性时。何时不读：纯业务规则或前端页面任务。
+全文 154 行。用途：observability.md 文档。何时读：按需读对应小节（现行文档优先）。
 
 | 标题原文 | 锚点 | 起止行 | 一句话用途 | 何时读 / 何时不读 |
 |---|---|---|---|---|
@@ -396,197 +363,194 @@
 | 5.1 告警规则 | `docs/observability.md#5.1 告警规则` | 101–118 | 规则阈值、严重级别与 record-only 说明 | 读：改告警或验证告警触发；不读：仅看仪表盘时 |
 | 5.2 Grafana 看板 | `docs/observability.md#5.2 Grafana 看板` | 119–128 | 两个预置看板的面板内容、只读约束与比例卡片口径 | 读：改看板或以看板演示；不读：仅排查抓取时 |
 | 6. 部署与访问 | `docs/observability.md#6. 部署与访问` | 129–139 | 端口、Grafana 密码、SSH 隧道与数据卷 | 读：启动或访问监控栈时；不读：代码实现时 |
-| 7. 验证与回归 | `docs/observability.md#7. 验证与回归` | 140–151 | 单测、配置校验、文档校验、Playwright UI（Grafana 双看板 + Prometheus/Alertmanager/Grafana 全页面）、VM 实测与真实链路验收项 | 读：改动后验收；不读：只查设计原因时 |
-| 8. 边界与后续 | `docs/observability.md#8. 边界与后续` | 152–156 | OTel/Loki/通知等后续边界与评测分工 | 读：规划下一步；不读：当前实现时 |
+| 7. 验证与回归 | `docs/observability.md#7. 验证与回归` | 140–149 | 单测、配置校验、文档校验、Playwright UI（Grafana 双看板 + Prometheus/Alertmanager/Grafana 全页面）、VM 实测与真实链路验收项 | 读：改动后验收；不读：只查设计原因时 |
+| 8. 边界与后续 | `docs/observability.md#8. 边界与后续` | 150–154 | OTel/Loki/通知等后续边界与评测分工 | 读：规划下一步；不读：当前实现时 |
 
-#### `docs/ai-generation-eval-2026-12-23.md`
+#### `docs/operations-rules.md`
 
-全文 113 行。用途：真实模型 50+20 题生成与引用评测报告、延迟分析、当前技术栈与后续优先级。何时读：复核模型效果、引用质量、拒答表现或规划下一步时。何时不读：仅做业务开发或部署时。
-
-| 标题原文 | 锚点 | 起止行 | 一句话用途 | 何时读 / 何时不读 |
-|---|---|---|---|---|
-| 1. 总体指标 | `docs/ai-generation-eval-2026-12-23.md#1. 总体指标` | 12–24 | 调用量、token、延迟与引用安全总览 | 读：先看评测概况时；不读：只看分项时 |
-| 2. 索引内 50 题（主评测） | `docs/ai-generation-eval-2026-12-23.md#2. 索引内 50 题（主评测）` | 25–43 | 金标命中、精确率、TSR 与主要失败题 | 读：核对生成质量主指标时；不读：只看留出拒答时 |
-| 3. 留出集 20 题 | `docs/ai-generation-eval-2026-12-23.md#3. 留出集 20 题` | 44–68 | 留出题评测总述 | 读：评估留出表现时；不读：只看索引内指标时 |
-| 3.1 不可答 10 题（答案只在未入库的 2 份留出文档） | `docs/ai-generation-eval-2026-12-23.md#3.1 不可答 10 题（答案只在未入库的 2 份留出文档）` | 46–58 | 严格拒答、空结果、误答与校验降级分布 | 读：评估无依据拒答能力时；不读：看可答对照时 |
-| 3.2 可答对照 10 题 | `docs/ai-generation-eval-2026-12-23.md#3.2 可答对照 10 题` | 59–68 | 留出可答对照的金标命中与完整度 | 读：对照可答表现时；不读：只看不可答拒答时 |
-| 4. 延迟与输出长度 | `docs/ai-generation-eval-2026-12-23.md#4. 延迟与输出长度` | 69–75 | 端到端耗时口径、token 吞吐与 9 秒耗时归因 | 读：判断慢不慢或优化延迟时；不读：只看质量指标时 |
-| 5. 当前 AI 模块技术栈 | `docs/ai-generation-eval-2026-12-23.md#5. 当前 AI 模块技术栈` | 76–88 | Java/Python/模型/RAG/部署/评测技术栈 | 读：介绍项目或评审技术选型时；不读：只看评测结果时 |
-| 6. 结论 | `docs/ai-generation-eval-2026-12-23.md#6. 结论` | 89–113 | 通过项、未通过项、安全边界与下一步优先级 | 读：决定下一步优化方向时；不读：只看数字时 |
-#### `docs/ai-structured-output-2026-12-24.md`
-
-全文 77 行。用途：结构化输出调研、JSON Object + Pydantic + 一次修复重问方案与真实 A 批结果。何时读：复核输出格式修复时。何时不读：只看语义评测时。
+全文 125 行。用途：operations-rules.md 文档。何时读：按需读对应小节（现行文档优先）。
 
 | 标题原文 | 锚点 | 起止行 | 一句话用途 | 何时读 / 何时不读 |
 |---|---|---|---|---|
-| 1. 问题与证据 | `docs/ai-structured-output-2026-12-24.md#1. 问题与证据` | 6–11 | INVALID_ITEM 现象与根因定位 | 读：复核格式失败证据时；不读：只看方案时 |
-| 2. 调研结论（成熟做法） | `docs/ai-structured-output-2026-12-24.md#2. 调研结论（成熟做法）` | 12–27 | 阿里云结构化输出与 Instructor 重问模式 | 读：确认方案依据时；不读：只看实现时 |
-| 3. 本项目落地方案 | `docs/ai-structured-output-2026-12-24.md#3. 本项目落地方案` | 28–49 | JSON Object、Pydantic 校验与一次修复边界 | 读：复核实现设计时；不读：只看结果时 |
-| 4. 验证结果（2026-12-24） | `docs/ai-structured-output-2026-12-24.md#4. 验证结果（2026-12-24）` | 50–72 | 离线单测与真实 A 批结果总览 | 读：确认是否通过时；不读：只看细节时 |
-| 4.1 离线验证 | `docs/ai-structured-output-2026-12-24.md#4.1 离线验证` | 52–56 | 23 项单测与请求体确认 | 读：核对无调用验证时；不读：只看真实结果时 |
-| 4.2 真实 A 批 10 题结果 | `docs/ai-structured-output-2026-12-24.md#4.2 真实 A 批 10 题结果` | 57–66 | 10/10 succeeded、语义门禁失败数据 | 读：复核本次实测时；不读：只看方案时 |
-| 4.3 后续建议 | `docs/ai-structured-output-2026-12-24.md#4.3 后续建议` | 67–72 | 保留格式层与后续验证边界 | 读：决定下一步时；不读：只看指标时 |
-| 5. 边界与后续 | `docs/ai-structured-output-2026-12-24.md#5. 边界与后续` | 73–77 | 不解决语义问题与模型升级后路径 | 读：确认方案边界时；不读：只看结果时 |
+| 1. SLA | `docs/operations-rules.md#1. SLA` | 8–40 | SLA 口径总标题 | 读：不单独读正文，按 1.1–1.3 读；不读：核心闭环任务 |
+| 1.1 等级与时限（一期基线，可配置但默认值冻结） | `docs/operations-rules.md#1.1 等级与时限（一期基线，可配置但默认值冻结）` | 10–20 | SLA 等级与响应/解决时限 | 读：SLA 任务；不读：核心闭环 |
+| 1.2 计时与停表 | `docs/operations-rules.md#1.2 计时与停表` | 21–30 | SLA 计时与暂停停表规则 | 读：SLA/暂停时长相关；不读：核心闭环 |
+| 1.3 定时任务 | `docs/operations-rules.md#1.3 定时任务` | 31–40 | SLA 定时检查与通知任务 | 读：SLA 定时任务；不读：核心闭环 |
+| 2. 通知（一期：仅站内 `in_app`） | ``docs/operations-rules.md#2. 通知（一期：仅站内 `in_app`） `` | 41–79 | 渠道：数据库 notification 表；前端进入页面/刷新/轮询（如 30 秒）拉取未读；不做 SSE、邮件、短信、App 推送。 | 读：进入该主题前按需；不读：与当前任务无关的小节 |
+| 2.1 事件通知（实时，每条业务事件一次） | `docs/operations-rules.md#2.1 事件通知（实时，每条业务事件一次）` | 47–68 | 各业务事件的实时通知接收人 | 读：通知任务；不读：核心闭环 |
+| 2.2 定时/升级通知 | `docs/operations-rules.md#2.2 定时/升级通知` | 69–74 | 定时与升级通知规则 | 读：通知/SLA 任务；不读：核心闭环 |
+| 2.3 幂等 | `docs/operations-rules.md#2.3 幂等` | 75–79 | 通知幂等与去重键 | 读：通知任务；不读：核心闭环 |
+| 3. 报表口径（一期） | `docs/operations-rules.md#3. 报表口径（一期）` | 80–125 | 报表口径总标题 | 读：报表任务；不读：核心闭环 |
+| 3.0 统一口径名称（v13，冻结） | `docs/operations-rules.md#3.0 统一口径名称（v13，冻结）` | 84–86 | 报表统一口径命名 | 读：报表任务；不读：核心闭环 |
+| 3.1 工单统计范围（通用） | `docs/operations-rules.md#3.1 工单统计范围（通用）` | 87–91 | 报表工单统计范围 | 读：报表任务；不读：核心闭环 |
+| 3.2 MTTR（平均维修时间） | `docs/operations-rules.md#3.2 MTTR（平均维修时间）` | 92–98 | MTTR 计算口径 | 读：报表任务；不读：核心闭环 |
+| 3.3 停机时长与停机率 | `docs/operations-rules.md#3.3 停机时长与停机率` | 99–104 | 停机时长与停机率口径 | 读：报表任务；不读：核心闭环 |
+| 3.4 故障排行 | `docs/operations-rules.md#3.4 故障排行` | 105–109 | 故障排行统计口径 | 读：报表任务；不读：核心闭环 |
+| 3.5 备件消耗 | `docs/operations-rules.md#3.5 备件消耗` | 110–115 | 备件消耗统计口径 | 读：报表任务；不读：核心闭环 |
+| 3.6 SLA 达成率 | `docs/operations-rules.md#3.6 SLA 达成率` | 116–122 | SLA 达成率口径 | 读：报表任务；不读：核心闭环 |
+| 3.7 工作台（实时快照，非区间报表） | `docs/operations-rules.md#3.7 工作台（实时快照，非区间报表）` | 123–125 | 工作台实时快照口径 | 读：工作台任务；不读：核心闭环 |
 
-#### `docs/ai-p0-revision-2026-12-23.md`
+#### `docs/permissions.md`
 
-全文 109 行。用途：P0 生成质量修订的方案、验证门槛、执行结果、当前生效 Prompt、复核解决方案、候选 Prompt 与 JSON Object 实测。何时读：复核拒答/引用精简改动时。何时不读：仅做业务功能时。
-
-| 标题原文 | 锚点 | 起止行 | 一句话用途 | 何时读 / 何时不读 |
-|---|---|---|---|---|
-| 1. 基线问题 | `docs/ai-p0-revision-2026-12-23.md#1. 基线问题` | 5–11 | 70 题基线的拒答、空壳与冗余引用问题 | 读：了解修订动机时；不读：只看实施结果时 |
-| 2. 修订方案 | `docs/ai-p0-revision-2026-12-23.md#2. 修订方案` | 12–32 | Prompt、后校验与非目标范围 | 读：复核改动边界时；不读：只看验证结果时 |
-| 2.1 Prompt 收紧 | `docs/ai-p0-revision-2026-12-23.md#2.1 Prompt 收紧` | 14–20 | 直接回答判定、拒答空数组与最小引用约束 | 读：修改提示词时；不读：只看结果时 |
-| 2.2 后校验兜底 | `docs/ai-p0-revision-2026-12-23.md#2.2 后校验兜底` | 21–26 | sufficient 空输出归一化与 limited 口径保留 | 读：修改校验逻辑时；不读：只看 Prompt 时 |
-| 2.3 明确不做 | `docs/ai-p0-revision-2026-12-23.md#2.3 明确不做` | 27–32 | 不改检索/模型/契约/指标定义 | 读：防止范围扩大时；不读：日常实现 |
-| 3. 验证与复测方案 | `docs/ai-p0-revision-2026-12-23.md#3. 验证与复测方案` | 33–43 | 单测与 30 题省 token 门禁门槛 | 读：复测前确认门槛时；不读：只看结论时 |
-| 4. 执行结果 | `docs/ai-p0-revision-2026-12-23.md#4. 执行结果` | 44–51 | 单测、30 题门禁结果与后续决定 | 读：确认是否进入全量评测时；不读：只看方案时 |
-| 5. 当前生效 Prompt 与状态（2026-12-24） | `docs/ai-p0-revision-2026-12-23.md#5. 当前生效 Prompt 与状态（2026-12-24）` | 52–73 | 基线系统提示词、组装顺序、模型参数与未完成项 | 读：复核模型输入或继续调 Prompt 时；不读：只看门禁数字时 |
-| 6. 复核发现与后续解决方案（2026-12-24） | `docs/ai-p0-revision-2026-12-23.md#6. 复核发现与后续解决方案（2026-12-24）` | 74–109 | 复核发现、工程缺陷优先级与下一步方案 | 读：规划下一轮修复时；不读：只看历史实测时 |
-| 6.1 已核实问题 | `docs/ai-p0-revision-2026-12-23.md#6.1 已核实问题` | 78–85 | 指标偏差、Q37、Java/Python 否定不一致与覆盖边界 | 读：确认缺陷证据时；不读：只看方案时 |
-| 6.2 解决方案与优先级 | `docs/ai-p0-revision-2026-12-23.md#6.2 解决方案与优先级` | 86–93 | 修复顺序、证据门禁与小步验证约束 | 读：决定下一轮做什么时；不读：只看背景时 |
-| 6.3 当前状态 | `docs/ai-p0-revision-2026-12-23.md#6.3 当前状态` | 94–97 | 危险词修复、候选 Prompt、JSON 修复后的当前状态与下一步 | 读：确认当前基线状态时；不读：执行修复时 |
-| 6.4 候选 Prompt A 批实测（2026-12-24） | `docs/ai-p0-revision-2026-12-23.md#6.4 候选 Prompt A 批实测（2026-12-24）` | 98–104 | 10 题 10 次调用结果与止损决定 | 读：复核候选 Prompt 是否值得继续时；不读：只看基线时 |
-| 6.5 JSON Object + 一次格式修复实测（2026-12-24） | `docs/ai-p0-revision-2026-12-23.md#6.5 JSON Object + 一次格式修复实测（2026-12-24）` | 105–109 | 格式层 10/10 成功但语义门禁未过的结果 | 读：复核结构化输出尝试时；不读：只看基线时 |
-
-#### `docs/ai-p0-issues-register.md`
-
-全文 32 行。用途：AI P0 问题总账，按问题、根因、处理验证、状态与残留风险汇总，并列出当前状态、已完成项、暂缓项与结果口径。何时读：复核已解决问题、面试复盘或规划下一步时。何时不读：需要逐题原始数据时。
+全文 146 行。用途：permissions.md 文档。何时读：按需读对应小节（现行文档优先）。
 
 | 标题原文 | 锚点 | 起止行 | 一句话用途 | 何时读 / 何时不读 |
 |---|---|---|---|---|
-| 1. 问题总表 | `docs/ai-p0-issues-register.md#1. 问题总表` | 5–20 | P0-01 至 P0-08 的根因、修复、状态与详细记录 | 读：快速盘点所有已处理问题；不读：只看单个问题细节时 |
-| 2. 当前状态、已完成项与暂缓项 | `docs/ai-p0-issues-register.md#2. 当前状态、已完成项与暂缓项` | 21–27 | 语义拒答、VM 复验、人工对齐、最终 v3 结果与暂缓项 | 读：安排下一步任务时；不读：只看历史修复 |
-| 3. 结果口径提醒 | `docs/ai-p0-issues-register.md#3. 结果口径提醒` | 28–32 | 评测可宣称范围、标签变化与回归集边界 | 读：对外汇报数字前；不读：只看修复清单 |
+| 1. 角色 | `docs/permissions.md#1. 角色` | 7–17 | 四角色定义 | 读：首次了解角色时；不读：查具体权限（看 §2） |
+| 2. 权限矩阵 | `docs/permissions.md#2. 权限矩阵` | 18–75 | 每个操作 × 角色允许/own/禁止矩阵 | 读：任何接口的角色校验与测试；不读：仅内部纯函数 |
+| 3. 认证与 HTTP 状态码 | `docs/permissions.md#3. 认证与 HTTP 状态码` | 76–115 | 登录/JWT、安全基线、401/403/404/409 口径 | 读：认证、错误码或安全相关任务；不读：纯业务查询字段裁剪 |
+| 4. 幂等约定（全写操作） | `docs/permissions.md#4. 幂等约定（全写操作）` | 116–126 | 写接口幂等要求与冲突语义摘要 | 读：快速核对幂等要求；不读：详细实现（看 api §3） |
+| 5. 数据范围 | `docs/permissions.md#5. 数据范围` | 127–135 | 四角色可见数据范围与越界返回 | 读：查询过滤、数据范围与 404 判定；不读：无范围限制的管理端操作 |
+| 6. 权限与幂等测试 | `docs/permissions.md#6. 权限与幂等测试` | 136–146 | 权限矩阵、基础接口权限、投影与幂等测试清单 | 读：编写权限/投影/幂等测试时；不读：实现尚未写测试且已了解规则 |
 
-#### `docs/ai-retrieval-threshold-sweep-2026-12-24.md`
+#### `docs/testing.md`
 
-全文 76 行。用途：检索 top-1 阈值离线扫描的设计、指标、实测分布、结论与复现方式。何时读：评估阈值初筛是否可行或规划语义拒答时。何时不读：只看模型生成质量评测时。
-
-| 标题原文 | 锚点 | 起止行 | 一句话用途 | 何时读 / 何时不读 |
-|---|---|---|---|---|
-| 1. 背景与目标 | `docs/ai-retrieval-threshold-sweep-2026-12-24.md#1. 背景与目标` | 5–10 | 语义拒答分层门禁与本次扫描目标 | 读：确认为什么扫阈值；不读：只看结果时 |
-| 2. 数据与操作口径 | `docs/ai-retrieval-threshold-sweep-2026-12-24.md#2. 数据与操作口径` | 11–17 | 三组题集、检索调用与 top-1 门禁定义 | 读：复核统计口径时；不读：只看结论时 |
-| 3. 扫描与指标 | `docs/ai-retrieval-threshold-sweep-2026-12-24.md#3. 扫描与指标` | 18–28 | 阈值候选、拒绝率、误拒率与有效 Recall@5 | 读：核对指标计算时；不读：只需结论时 |
-| 4. 决策规则（预设） | `docs/ai-retrieval-threshold-sweep-2026-12-24.md#4. 决策规则（预设）` | 29–34 | 预设目标与不达标处理方式 | 读：判断阈值是否合格时；不读：只看分数分布时 |
-| 5. 执行产物 | `docs/ai-retrieval-threshold-sweep-2026-12-24.md#5. 执行产物` | 35–40 | 脚本与结果文件路径 | 读：复现实验时；不读：只读结论时 |
-| 6. 风险与边界 | `docs/ai-retrieval-threshold-sweep-2026-12-24.md#6. 风险与边界` | 41–46 | 小样本、BM25 尺度与高分误答边界 | 读：解释结果局限时；不读：只看数字时 |
-| 7. 实测结果（2026-12-24） | `docs/ai-retrieval-threshold-sweep-2026-12-24.md#7. 实测结果（2026-12-24）` | 47–65 | 分数分布、合格阈值区间与漏放题号 | 读：核对扫描数字时；不读：只看结论时 |
-| 8. 结论与下一步 | `docs/ai-retrieval-threshold-sweep-2026-12-24.md#8. 结论与下一步` | 66–71 | 单一阈值不足的结论与后续校准/裁判方向 | 读：决定下一步做什么时；不读：只看实验细节时 |
-| 9. 产物与复现 | `docs/ai-retrieval-threshold-sweep-2026-12-24.md#9. 产物与复现` | 72–76 | 脚本、数据与复现命令 | 读：重跑扫描时；不读：只读结论时 |
-
-#### `docs/ai-semantic-alignment-2026-12-24.md`
-
-全文 139 行。用途：20 条真实生成评测输出的人工语义对齐报告，逐条核对断言是否由引用支持并与自动判分对照；§1–§6 为 v3 快照，§7 为 2026-12-25 runtime 结果复核。何时读：需要验证引用支持度、准备对外说明语义质量或规划输出侧校验时。何时不读：只看检索或裁判阈值时。
+全文 130 行。用途：现行测试策略与验收基线：分层、Playwright 25 用例矩阵、运行命令、数据隔离与历史锚点。何时读：按需读对应小节（现行文档优先）。
 
 | 标题原文 | 锚点 | 起止行 | 一句话用途 | 何时读 / 何时不读 |
 |---|---|---|---|---|
-| 1. 抽样与覆盖 | `docs/ai-semantic-alignment-2026-12-24.md#1. 抽样与覆盖` | 8–15 | 20 题分层样本、数据源与 149 条断言范围 | 读：复核样本代表性时；不读：只看结论时 |
-| 2. Rubric 与计数口径 | `docs/ai-semantic-alignment-2026-12-24.md#2. Rubric 与计数口径` | 16–32 | S/P/U 定义与严格/可用一致率口径 | 读：核对判定标准时；不读：只看数字时 |
-| 3. 总体结果 | `docs/ai-semantic-alignment-2026-12-24.md#3. 总体结果` | 33–42 | 支持率、题级分布与自动/人工一致率 | 读：汇报总体结论时；不读：只查单题时 |
-| 4. 逐题结果 | `docs/ai-semantic-alignment-2026-12-24.md#4. 逐题结果` | 43–67 | 20 题逐条计数与人工判定 | 读：抽查具体题目时；不读：只看汇总时 |
-| 5. 主要发现 | `docs/ai-semantic-alignment-2026-12-24.md#5. 主要发现` | 68–81 | U/P 级问题、H19 编造修复与不可答范围敏感性 | 读：定位具体失败模式时；不读：只看一致率时 |
-| 6. 结论与建议 | `docs/ai-semantic-alignment-2026-12-24.md#6. 结论与建议` | 82–90 | 可用性结论、边界与后续 Prompt/校验建议 | 读：决定下一步时；不读：只看核对明细时 |
-| 7. runtime 结果复核（2026-12-25） | `docs/ai-semantic-alignment-2026-12-24.md#7. runtime 结果复核（2026-12-25）` | 91–139 | 同一 20 题 runtime 输出重核：154 条断言 141/11/2、严格 14/20、可用 18/20、题级变化与 U 级复现 | 读：引用 runtime 语义对齐口径时；不读：只看 v3 历史快照时 |
-| 7.1 总体结果 | `docs/ai-semantic-alignment-2026-12-24.md#7.1 总体结果` | 97–107 | 154 条断言 S/P/U、题级分布、严格 14/20 与可用 18/20、较 v3 变化 | 读：看 runtime 对齐总数时；不读：只查单题时 |
-| 7.2 逐题结果 | `docs/ai-semantic-alignment-2026-12-24.md#7.2 逐题结果` | 108–132 | 20 题 runtime 断言计数、人工判定与关键核对点 | 读：抽查 runtime 具体题目时；不读：只看汇总时 |
-| 7.3 主要发现与边界 | `docs/ai-semantic-alignment-2026-12-24.md#7.3 主要发现与边界` | 133–139 | 稳定项、Q05/H11 U 级复现、P 分布变化与单人复核边界 | 读：汇报 runtime 语义支持度时；不读：只看数字时 |
+| 1. 测试分层与当前基线 | `docs/testing.md#1. 测试分层与当前基线` | 6–18 | 说明：后端 439 为本机报告总数（355 executed + 84 skipped）；VM 上次全量通过时为 438 用例，随后新增的扫码开… | 读：进入该主题前按需；不读：与当前任务无关的小节 |
+| 2. Playwright 全项目 E2E（干净库基准） | `docs/testing.md#2. Playwright 全项目 E2E（干净库基准）` | 19–39 | 基准数据：docker compose -p equipops-ai down -v --remove-orphans && docker co… | 读：进入该主题前按需；不读：与当前任务无关的小节 |
+| 3. 本地与 VM 运行命令 | `docs/testing.md#3. 本地与 VM 运行命令` | 40–70 | 后端（Windows 无 Docker 时 MySQL 集成用例会 skip） | 读：进入该主题前按需；不读：与当前任务无关的小节 |
+| 4. 测试数据与隔离原则 | `docs/testing.md#4. 测试数据与隔离原则` | 71–77 | 后端测试默认用内存/H2 风格替身与 HTTP 集成测试；MySQL 语义（排序规则、行锁、生成列、迁移幂等、真实事务）由 *MySqlInte… | 读：进入该主题前按需；不读：与当前任务无关的小节 |
+| 5. 质量门与边界 | `docs/testing.md#5. 质量门与边界` | 78–83 | 合并前必须通过：后端单元/HTTP 测试（涉及 MySQL 的改动加 VM 全量）、Python 61 单测、前端 27 单测 + npm ru… | 读：进入该主题前按需；不读：与当前任务无关的小节 |
+| 6. 历史测试口径索引（v14 归档引用保留） | `docs/testing.md#6. 历史测试口径索引（v14 归档引用保留）` | 84–130 | 以下标题仅保留给既有 Context Pack 的锚点引用；v14 详细用例表与 2026-12-20~25 历次验收日志已归档至 [archi… | 读：进入该主题前按需；不读：与当前任务无关的小节 |
+| 3. 时钟注入 | `docs/testing.md#3. 时钟注入` | 88–91 | 固定时钟注入约定 | 读：涉及时间/暂停时长测试；不读：无时间断言测试 |
+| 4. 并发测试（唯一预期） | `docs/testing.md#4. 并发测试（唯一预期）` | 92–95 | C-01~C-20 并发场景与唯一预期 | 读：编写/复核并发测试或锁顺序；不读：无并发场景的切片 |
+| 5. 端到端场景（固定数据） | `docs/testing.md#5. 端到端场景（固定数据）` | 96–99 | E2E-01~05 与 A-01 固定数据与最终断言 | 读：端到端/验收测试；不读：单元级规则实现 |
+| 6.1 状态机、维修周期与返工 | `docs/testing.md#6.1 状态机、维修周期与返工` | 100–103 | 状态迁移、周期、暂停/恢复、取消与返工用例 | 读：工单状态机/暂停/开工/取消任务；不读：库存/认证任务 |
+| 6.11 人工报修事件与取消闭环 | `docs/testing.md#6.11 人工报修事件与取消闭环` | 104–107 | 人工报修落库、事件时间与取消闭包用例 | 读：建单/取消任务；不读：其他任务 |
+| 6.4 备件、库存不变量与并发 | `docs/testing.md#6.4 备件、库存不变量与并发` | 108–111 | 发料/退库/释放/取消闭包用例与 I-01~I-06 | 读：库存写操作、取消闭包与库存断言；不读：非库存任务 |
+| 6.5 维修记录、验收、附件、更正 | `docs/testing.md#6.5 维修记录、验收、附件、更正` | 112–115 | 维修记录、验收、附件与更正用例 | 读：验收/关单/附件/更正任务；不读：库存/认证任务 |
+| 6.8 幂等（全写操作，租约 + fencing） | `docs/testing.md#6.8 幂等（全写操作，租约 + fencing）` | 116–119 | 全写接口幂等、租约接管、失败清理与两轮审计严格请求/空体/锁重试回归 | 读：接入/测试幂等时；不读：只读查询 |
+| 6.9 登录、JWT 与权限 | `docs/testing.md#6.9 登录、JWT 与权限` | 120–123 | 登录锁定、JWT 校验、密钥轮换与越权数据范围用例 | 读：认证/权限/数据范围任务；不读：其他任务 |
+| 7. 故障注入（Agent/工具）与状态唯一断言 | `docs/testing.md#7. 故障注入（Agent/工具）与状态唯一断言` | 124–127 | Agent/工具故障注入与状态唯一断言 | 读：AI 助手或故障恢复测试；不读：核心闭环实现 |
+| 9. 总体通过标准（验收门槛，待执行） | `docs/testing.md#9. 总体通过标准（验收门槛，待执行）` | 128–130 | 一期总体通过标准与报告要求（含真实 MySQL 口径说明） | 读：阶段验收/总验收复核；不读：单个接口实现 |
 
-#### `docs/ai-sufficiency-judge-design-2026-12-24.md`
+## 归档文档（历史快照，不随代码更新）
 
-全文 551 行。用途：生成前充分性裁判的设计、历史校准/锁闭集与当前运行时实施记录：v1/v2 校准集、离线预扫、裁判输出与校验、Prompt、小样本调用预算、`qwen-flash`/`qwen3.7-plus`/`qwen3.8-flash` 对照、运行时主/降级与 fail-closed、独立超时、VM 故障注入/连接修复、最终 v3 70 题（可答金标 60/60、留出不可答干净拒答 10/10、P50 5.384s/P95 8.431s）、生成端切换/降级、run #26 真实强制降级注入、按线上配置复跑 70 题（§38）与固定备件目录 parts 复跑及危险词误报修复（§39，含 v1 58/60 基线与 v2 60/60 + 10/10、21 条建议/18 题）。何时读：评审或继续迭代语义拒答时。何时不读：只看已完成的阈值扫描时。
+#### `docs/archive/design/ai-assistant-mvp-design-v14-2026-12-23.md`
 
-| 标题原文 | 锚点 | 起止行 | 一句话用途 | 何时读 / 何时不读 |
-|---|---|---|---|---|
-| 1. 背景 | `docs/ai-sufficiency-judge-design-2026-12-24.md#1. 背景` | 5–10 | 阈值扫描后的缺口与裁判目标 | 读：确认为什么需要裁判；不读：只看方案时 |
-| 2. 独立校准集（已补建） | `docs/ai-sufficiency-judge-design-2026-12-24.md#2. 独立校准集（已补建）` | 11–31 | v1/v2 校准集构成与独立性边界 | 读：核对校准集可靠性时；不读：只看裁判设计时 |
-| 2.1 校准集离线预扫（0 次模型调用） | `docs/ai-sufficiency-judge-design-2026-12-24.md#2.1 校准集离线预扫（0 次模型调用）` | 20–31 | v1 校准集分数分布与阈值失效率 | 读：确认高分不可答仍存在时；不读：只看分布表时 |
-| 3. 裁判位置与数据流 | `docs/ai-sufficiency-judge-design-2026-12-24.md#3. 裁判位置与数据流` | 32–48 | 阈值、预算、allowlist 与裁判先后顺序 | 读：实现链路前；不读：只看 Prompt 时 |
-| 4. 裁判输出结构 | `docs/ai-sufficiency-judge-design-2026-12-24.md#4. 裁判输出结构` | 49–77 | verdict 定义与 JSON 输出 schema | 读：实现解析与校验时；不读：只看测试计划时 |
-| 4.1 程序侧确定性校验 | `docs/ai-sufficiency-judge-design-2026-12-24.md#4.1 程序侧确定性校验` | 71–77 | 枚举、引用与原文子串校验及 fail-closed | 读：编写校验逻辑时；不读：只看 Prompt 时 |
-| 5. 当前裁判 System Prompt（`judge-v3-2026-12-24`） | `` docs/ai-sufficiency-judge-design-2026-12-24.md#5. 当前裁判 System Prompt（`judge-v3-2026-12-24`） `` | 78–101 | 当前 v3 裁判提示词与 v1/v2 变更说明 | 读：评审提示词时；不读：只看执行方案时 |
-| 6. 小样本验证方案与调用预算 | `docs/ai-sufficiency-judge-design-2026-12-24.md#6. 小样本验证方案与调用预算` | 103–123 | Phase 0/1 门槛、题量与调用上限 | 读：执行或审批调用前；不读：只读最终结论时 |
-| Phase 0：裁判单独验证（最多 20 次调用） | `docs/ai-sufficiency-judge-design-2026-12-24.md#Phase 0：裁判单独验证（最多 20 次调用）` | 105–116 | 20 题裁判单独验证与停止条件 | 读：准备跑第一阶段时；不读：只看端到端时 |
-| Phase 1：端到端小样本（仅 Phase 0 通过后，最多 20 次调用） | `docs/ai-sufficiency-judge-design-2026-12-24.md#Phase 1：端到端小样本（仅 Phase 0 通过后，最多 20 次调用）` | 117–123 | 高分回归集与端到端调用上限 | 读：Phase 0 通过后规划联调时；不读：尚未通过时 |
-| 7. 非目标与边界 | `docs/ai-sufficiency-judge-design-2026-12-24.md#7. 非目标与边界` | 124–130 | 不改检索、不硬编码与校准集边界 | 读：防止范围扩大时；不读：日常实现 |
-| 8. 执行前决定（2026-12-24） | `docs/ai-sufficiency-judge-design-2026-12-24.md#8. 执行前决定（2026-12-24）` | 131–136 | `partial` 映射、裁判位置与 fail-closed 决定 | 读：复核执行口径时；不读：只看结果时 |
-| 9. Phase 0 v1 实测结果（旧校准集，2026-12-24） | `docs/ai-sufficiency-judge-design-2026-12-24.md#9. Phase 0 v1 实测结果（旧校准集，2026-12-24）` | 137–151 | v1 20 题实测指标、失败样本与门禁判定 | 读：复核第一轮结果时；不读：只看设计时 |
-| 10. 第一轮结论与止损决定 | `docs/ai-sufficiency-judge-design-2026-12-24.md#10. 第一轮结论与止损决定` | 152–156 | v1 未过的原因与止损决定 | 读：回看第一轮决策时；不读：只看最新结果时 |
-| 11. Phase 0 v2 实测结果（新校准集，2026-12-24） | `docs/ai-sufficiency-judge-design-2026-12-24.md#11. Phase 0 v2 实测结果（新校准集，2026-12-24）` | 157–172 | v2 20 题实测指标、4 题误放行与门禁判定 | 读：复核第二轮结果时；不读：只看设计时 |
-| 12. `qwen-flash` 两轮结论 | `` docs/ai-sufficiency-judge-design-2026-12-24.md#12. `qwen-flash` 两轮结论 `` | 173–176 | 两轮 qwen-flash 的消耗与失败原因总结 | 读：回看 qwen-flash 结论时；不读：只看新模型结果时 |
-| 13. `qwen3.7-plus` 模型对照实测（同一 v2 校准集，2026-12-24） | `` docs/ai-sufficiency-judge-design-2026-12-24.md#13. `qwen3.7-plus` 模型对照实测（同一 v2 校准集，2026-12-24） `` | 178–189 | 同 20 题对照指标、超时说明与延迟/token 代价 | 读：复核换模型结果时；不读：只看最终结论时 |
-| 14. 结论与下一步 | `docs/ai-sufficiency-judge-design-2026-12-24.md#14. 结论与下一步` | 191–195 | 换模型的收益/代价结论与是否进入 Phase 1 | 读：决定下一步时；不读：只看结果时 |
-| 15. Phase 1 端到端 10 题实测（2026-12-24） | `docs/ai-sufficiency-judge-design-2026-12-24.md#15. Phase 1 端到端 10 题实测（2026-12-24）` | 196–206 | 10 题端到端结果、调用预算、延迟与对比 | 读：评估是否接入运行时；不读：只看 Phase 0 时 |
-| 16. `qwen3.8-flash` 模型对照实测（同一 v2 校准集，2026-12-24） | `` docs/ai-sufficiency-judge-design-2026-12-24.md#16. `qwen3.8-flash` 模型对照实测（同一 v2 校准集，2026-12-24） `` | 207–213 | qwen3.8-flash 同题通过结果、延迟与下一步 | 读：比较裁判模型时；不读：只看 Phase 1 时 |
-| 17. `qwen3.8-flash` Phase 1 端到端 10 题复验（2026-12-24） | `` docs/ai-sufficiency-judge-design-2026-12-24.md#17. `qwen3.8-flash` Phase 1 端到端 10 题复验（2026-12-24） `` | 214–220 | qwen3.8-flash Phase 1 结果、延迟与 token 对比 | 读：选择裁判模型时；不读：只看 Phase 0 时 |
-| 18. 运行时接入（2026-12-24） | `docs/ai-sufficiency-judge-design-2026-12-24.md#18. 运行时接入（2026-12-24）` | 222–246 | 主/降级模型、映射、共享预算/并发、配置与诊断持久化 | 读：接入或复验运行时裁判时；不读：只看离线结果时 |
-| 19. 诊断持久化后的同题诊断（2026-12-24，VM，run #6） | `docs/ai-sufficiency-judge-design-2026-12-24.md#19. 诊断持久化后的同题诊断（2026-12-24，VM，run #6）` | 247–253 | VM 同题诊断结果、主裁判超时降级与引用校验失败分析 | 读：核对 run #6 或决定下一步时；不读：只看接入设计时 |
-| 20. 强模型有无在线裁判的锁闭集对照评测（2026-12-24） | `docs/ai-sufficiency-judge-design-2026-12-24.md#20. 强模型有无在线裁判的锁闭集对照评测（2026-12-24）` | 254–280 | 锁闭集两臂结果、裁判收益、延迟归因与下一步 | 读：决定是否保留在线裁判时；不读：只看运行时接入时 |
-| 21. 生成与裁判独立超时配置（2026-12-24） | `docs/ai-sufficiency-judge-design-2026-12-24.md#21. 生成与裁判独立超时配置（2026-12-24）` | 281–292 | 独立超时环境变量、回退规则、单测与 VM 验证 | 读：调整模型超时或排查超时时；不读：只看模型选型时 |
-| 22. 降级裁判引用失败修复（2026-12-24） | `docs/ai-sufficiency-judge-design-2026-12-24.md#22. 降级裁判引用失败修复（2026-12-24）` | 293–305 | 降级裁判引用确定性对齐修复、拒绝数字改写、测试、VM 部署与 run #7 真实复验 | 读：排查 `QUOTE_NOT_FOUND` 或降级裁判时；不读：只看主裁判时 |
-| 23. 裁判关闭 thinking 修复超时与高延迟（2026-12-24） | `docs/ai-sufficiency-judge-design-2026-12-24.md#23. 裁判关闭 thinking 修复超时与高延迟（2026-12-24）` | 306–324 | `enable_thinking=false` 探针、20 题校准复验、39 项单测与 run #8 真实复验 | 读：排查裁判超时/高延迟或调整裁判思考参数时；不读：只看主链路设计时 |
-| 24. 非思考裁判锁闭集 10 题复验（2026-12-24） | `docs/ai-sufficiency-judge-design-2026-12-24.md#24. 非思考裁判锁闭集 10 题复验（2026-12-24）` | 325–336 | 非思考裁判锁闭集指标、与 thinking 基线对比及 A02 生成超时说明 | 读：评估非思考裁判泛化效果时；不读：只看校准集时 |
-| 25. LOCK-A02 45 秒生成超时单独复验（2026-12-24） | `docs/ai-sufficiency-judge-design-2026-12-24.md#25. LOCK-A02 45 秒生成超时单独复验（2026-12-24）` | 337–347 | 45s 生成超时下 A02 成功但总耗时 74.1s 的复验记录 | 读：分析生成超时/端到端延迟时；不读：只看裁判改动时 |
-| 26. 生成端关闭 thinking 诊断（LOCK-A02，2026-12-24） | `docs/ai-sufficiency-judge-design-2026-12-24.md#26. 生成端关闭 thinking 诊断（LOCK-A02，2026-12-24）` | 348–359 | 同 prompt 下生成端关闭 thinking 后 A02 从 74.1s 降至 11.4s、token 大幅下降 | 读：考虑生成端 thinking 或延迟治理时；不读：只做裁判调参时 |
-| 27. 生成端与裁判端同时非思考的锁闭集 10 题复验（2026-12-24） | `docs/ai-sufficiency-judge-design-2026-12-24.md#27. 生成端与裁判端同时非思考的锁闭集 10 题复验（2026-12-24）` | 360–373 | 双端非思考 10 题 5/5 金标、5/5 拦截、P95 10.8s，但输出条目缩短 | 读：评估是否切换生成默认配置时；不读：只看裁判时 |
-| 28. 双端非思考的校准集 20 题复验（2026-12-24） | `docs/ai-sufficiency-judge-design-2026-12-24.md#28. 双端非思考的校准集 20 题复验（2026-12-24）` | 374–387 | 校准集 10/10 金标、10/10 拒答、30 次调用、P95 6.227s，支持切换生成默认值 | 读：决定生成端 thinking 开关时；不读：仅查锁闭集时 |
-| 29. 生成端 thinking 运行时开关与 VM 部署复验（2026-12-24） | `docs/ai-sufficiency-judge-design-2026-12-24.md#29. 生成端 thinking 运行时开关与 VM 部署复验（2026-12-24）` | 388–403 | `LLM_GENERATION_ENABLE_THINKING` 开关、40 tests、VM 部署与 run #9 真实 HTTP 结果 | 读：回退生成 thinking 或排查 VM 行为时；不读：仅看离线评测时 |
-| 30. 双端非思考的 70 题全量复验（2026-12-24） | `docs/ai-sufficiency-judge-design-2026-12-24.md#30. 双端非思考的 70 题全量复验（2026-12-24）` | 404–422 | 50+20 全量结果：可答金标 58/60、不可答拒答 10/10、Q40 裁判引用失败、Q06 金标未命中 | 读：评估全量生成质量或下一步修复 Q40 时；不读：只看锁闭/校准集时 |
-| 31. Q40 单题复跑与 Q06 人工核对（2026-12-24） | `docs/ai-sufficiency-judge-design-2026-12-24.md#31. Q40 单题复跑与 Q06 人工核对（2026-12-24）` | 423–430 | Q40 复跑仍 `JUDGE_INVALID`（C2）、原始探针通过；Q06 答案正确但金标引用重复源未命中 | 读：修复裁判引用稳定性或校准金标时；不读：仅看总分时 |
-| 32. 裁判 v3 单片段约束与 Q06 等价金标（2026-12-24） | `docs/ai-sufficiency-judge-design-2026-12-24.md#32. 裁判 v3 单片段约束与 Q06 等价金标（2026-12-24）` | 431–447 | v3 单条最短逐字证据、Q06 等价金标组、44 tests 与 Q40 单题复跑通过 | 读：核对引用校验修复或复评金标口径时；不读：只看历史结果时 |
-| 33. Q40 等价金标与索引内 50 题 v3 复验（2026-12-24） | `docs/ai-sufficiency-judge-design-2026-12-24.md#33. Q40 等价金标与索引内 50 题 v3 复验（2026-12-24）` | 448–457 | Q40 四个等价金标块；50 题 v3 复跑 50/50 金标、0 无效/降级、P95 8.431s | 读：核对 Q40 修复或 v3 全量索引结果时；不读：只看历史 70 题结果时 |
-| 34. 裁判 v3 与 Q40 等价金标部署 VM 复验（2026-12-24） | `docs/ai-sufficiency-judge-design-2026-12-24.md#34. 裁判 v3 与 Q40 等价金标部署 VM 复验（2026-12-24）` | 458–464 | VM 重建部署、容器配置/health、真实 HTTP run #10 12.077s 成功且裁判 v3 有效 | 读：核对 VM 部署状态或真实链路时；不读：只看离线评测时 |
-| 35. 裁判 v3 留出集 20 题复验与 70 题汇总（2026-12-24） | `docs/ai-sufficiency-judge-design-2026-12-24.md#35. 裁判 v3 留出集 20 题复验与 70 题汇总（2026-12-24）` | 465–478 | 留出 20 题 10/10 金标 + 10/10 拒答；v3 全量 70 题可答金标 60/60、P95 8.431s | 读：核对 v3 全量最终结果时；不读：只看索引内结果时 |
-| 36. 真实 VM 注入验证与索引不可用 NPE 修复（2026-12-24） | `docs/ai-sufficiency-judge-design-2026-12-24.md#36. 真实 VM 注入验证与索引不可用 NPE 修复（2026-12-24）` | 479–497 | 5 场景真实 VM 注入、`index_unavailable` 的 NPE 根因/修复与 run #18 复验 | 读：核对注入验证或索引不可用路径时；不读：只看模型评测时 |
-| 37. agent 重启连接失败修复、DNS 缓存配置与演示库清理（2026-12-24） | `docs/ai-sufficiency-judge-design-2026-12-24.md#37. agent 重启连接失败修复、DNS 缓存配置与演示库清理（2026-12-24）` | 498–512 | 连接失败单次重试、连接超时归类、DNS 缓存禁用、VM 复验与演示库清理 | 读：核对重启首请求修复或演示数据清理时；不读：只看评测结果时 |
-| 38. 生成端切换 `qwen3.8-flash`、异常降级与 VM 部署（2026-12-25） | `` docs/ai-sufficiency-judge-design-2026-12-24.md#38. 生成端切换 `qwen3.8-flash`、异常降级与 VM 部署（2026-12-25） `` | 513–539 | 生成端 fallback 实现、51 项单测、VM `.env`/镜像部署、run #24 冒烟、run #26 真实强制降级注入与按线上配置复跑 70 题 60/60+10/10 | 读：核对生成模型切换、生成降级边界或 VM 运行态模型时；不读：只看历史评测结果时 |
-| 39. 2026-12-25 70 题携带固定备件目录复跑（`part_suggestions` 评测） | `docs/ai-sufficiency-judge-design-2026-12-24.md#39. 2026-12-25 70 题携带固定备件目录复跑（part_suggestions 评测）` | 541–551 | `--parts-file` 评测改动；v1 70 题 17 条建议/14 题、58/60 与 Q39 危险词误报；危险词后果描述修复及 v2 复跑 60/60 + 10/10、21 条建议/18 题、0 丢弃/0 完整性违规 | 读：核对离线备件建议指标、危险词误报修复或对比 v1/v2 时；不读：只看历史基线时 |
-
-#### `docs/agents/issue-tracker.md`
-
-全文 31 行。用途：本地 Markdown issue tracker 约定与 Context Pack 要求。何时读：创建或维护 issue 时。何时不读：实现代码任务不读。
+全文 645 行。用途：历史归档快照，仅用于追溯。何时读：按需读对应小节（现行文档优先）。
 
 | 标题原文 | 锚点 | 起止行 | 一句话用途 | 何时读 / 何时不读 |
 |---|---|---|---|---|
-| 约定 | `docs/agents/issue-tracker.md#约定` | 5–13 | issue/spec 文件命名、状态行与 Context Pack 约定 | 读：创建或维护 issue 时；不读：实现代码任务 |
-| 技能要求“发布到 issue tracker”时 | `docs/agents/issue-tracker.md#技能要求“发布到 issue tracker”时` | 14–17 | 发布新 issue 的操作位置 | 读：创建新 issue；不读：读取已有 issue |
-| 技能要求“获取对应工单”时 | `docs/agents/issue-tracker.md#技能要求“获取对应工单”时` | 18–21 | 获取 issue 的读取方式 | 读：查找/读取 issue 时；不读：已拿到 issue 文件 |
-| Wayfinding 操作 | `docs/agents/issue-tracker.md#Wayfinding 操作` | 22–31 | wayfinder map 与子工单规则 | 读：使用 /wayfinder 时；不读：普通实现类工单 |
+| 0. 评审结论与修订说明 | `docs/archive/design/ai-assistant-mvp-design-v14-2026-12-23.md#0. 评审结论与修订说明` | 11–80 | 0.1 项目现状 | 读：进入该主题前按需；不读：与当前任务无关的小节 |
+| 0.1 项目现状 | `docs/archive/design/ai-assistant-mvp-design-v14-2026-12-23.md#0.1 项目现状` | 13–21 | **业务**：面向制造企业的设备智能运维与故障管理平台；一期只做空压机（10–20 台）、3 个车间、4 个角色（操作工、维修工、维修主管、备件… | 读：需要该小节规则时；不读：未涉及该子主题 |
+| 0.2 评审结论与冻结范围 | `docs/archive/design/ai-assistant-mvp-design-v14-2026-12-23.md#0.2 评审结论与冻结范围` | 22–32 | 该小节规则与说明 | 读：需要该小节规则时；不读：未涉及该子主题 |
+| 0.3 与 v14 冻结基线的差异索引 | `docs/archive/design/ai-assistant-mvp-design-v14-2026-12-23.md#0.3 与 v14 冻结基线的差异索引` | 33–48 | 该小节规则与说明 | 读：需要该小节规则时；不读：未涉及该子主题 |
+| 0.4 评审问题响应表 | `docs/archive/design/ai-assistant-mvp-design-v14-2026-12-23.md#0.4 评审问题响应表` | 49–80 | **第二轮复审补充响应** | 读：需要该小节规则时；不读：未涉及该子主题 |
+| 1. 问题、目标与设计原则 | `docs/archive/design/ai-assistant-mvp-design-v14-2026-12-23.md#1. 问题、目标与设计原则` | 81–101 | 1.1 为什么需要这个功能 | 读：进入该主题前按需；不读：与当前任务无关的小节 |
+| 1.1 为什么需要这个功能 | `docs/archive/design/ai-assistant-mvp-design-v14-2026-12-23.md#1.1 为什么需要这个功能` | 83–86 | 制造业空压机故障排查依赖三样东西：设备当前状态、相同故障的历史处置、可追溯的规程/手册。现场维修工在“维修中”需要先判断可能原因、该检查什么、需… | 读：需要该小节规则时；不读：未涉及该子主题 |
+| 1.2 为什么 AI 只读且有边界 | `docs/archive/design/ai-assistant-mvp-design-v14-2026-12-23.md#1.2 为什么 AI 只读且有边界` | 87–93 | **业务权威在 Java**：权限、工单状态、安全许可、库存、审计均在 Java/MySQL；AI 无写接口，不派单、不改状态、不动库存、不审批… | 读：需要该小节规则时；不读：未涉及该子主题 |
+| 1.3 如何证明检索与生成有效 | `docs/archive/design/ai-assistant-mvp-design-v14-2026-12-23.md#1.3 如何证明检索与生成有效` | 94–101 | 把三件事分开证明，不能拿 mock 的预置答案冒充模型能力： | 读：需要该小节规则时；不读：未涉及该子主题 |
+| 2. 目标、范围与执行链路 | `docs/archive/design/ai-assistant-mvp-design-v14-2026-12-23.md#2. 目标、范围与执行链路` | 102–146 | 2.1 用户可见目标 | 读：进入该主题前按需；不读：与当前任务无关的小节 |
+| 2.1 用户可见目标 | `docs/archive/design/ai-assistant-mvp-design-v14-2026-12-23.md#2.1 用户可见目标` | 104–113 | 维修工在工单处于“维修中”时，在工单详情页看到“AI 辅助诊断”入口；点击后进行一次诊断，页面按固定顺序展示： | 读：需要该小节规则时；不读：未涉及该子主题 |
+| 2.2 MVP 范围 | `docs/archive/design/ai-assistant-mvp-design-v14-2026-12-23.md#2.2 MVP 范围` | 114–123 | 工单详情页入口：仅被指派维修工本人、仅 in_progress 工单；可选补充症状说明（≤500 字）。 | 读：需要该小节规则时；不读：未涉及该子主题 |
+| 2.3 执行链路 | `docs/archive/design/ai-assistant-mvp-design-v14-2026-12-23.md#2.3 执行链路` | 124–146 | flowchart LR | 读：需要该小节规则时；不读：未涉及该子主题 |
+| 3. 固定工作流与模型职责 | `docs/archive/design/ai-assistant-mvp-design-v14-2026-12-23.md#3. 固定工作流与模型职责` | 147–183 | 3.1 固定工作流 | 读：进入该主题前按需；不读：与当前任务无关的小节 |
+| 3.1 固定工作流 | `docs/archive/design/ai-assistant-mvp-design-v14-2026-12-23.md#3.1 固定工作流` | 149–164 | 1. Java 从请求入口记录端到端截止时间（默认 90s）；完成认证、静态参数与当前读取权限校验；在**短事务一**内按 §7.3 处理新发起… | 读：需要该小节规则时；不读：未涉及该子主题 |
+| 3.2 诊断 Playbook（Skill 思路的最小实现） | `docs/archive/design/ai-assistant-mvp-design-v14-2026-12-23.md#3.2 诊断 Playbook（Skill 思路的最小实现）` | 165–170 | 按故障类型（overheat、low_pressure、vibration 等）维护独立诊断 playbook：关注要点、必须核对的安全前提、推… | 读：需要该小节规则时；不读：未涉及该子主题 |
+| 3.3 模型生成边界 | `docs/archive/design/ai-assistant-mvp-design-v14-2026-12-23.md#3.3 模型生成边界` | 171–183 | 输出 schema：causes ≤5 条（每条 ≤200 字、至少 1 个有效引用）、steps ≤10 条（每条 ≤300 字、至少 1 个… | 读：需要该小节规则时；不读：未涉及该子主题 |
+| 4. 上下文、权限、脱敏与记忆设计 | `docs/archive/design/ai-assistant-mvp-design-v14-2026-12-23.md#4. 上下文、权限、脱敏与记忆设计` | 184–253 | 4.1 历史工单可见范围与外发脱敏 | 读：进入该主题前按需；不读：与当前任务无关的小节 |
+| 4.1 历史工单可见范围与外发脱敏 | `docs/archive/design/ai-assistant-mvp-design-v14-2026-12-23.md#4.1 历史工单可见范围与外发脱敏` | 186–201 | **历史可见范围（P0）**： | 读：需要该小节规则时；不读：未涉及该子主题 |
+| 4.2 从“事件日志”到“诊断工作状态” | `docs/archive/design/ai-assistant-mvp-design-v14-2026-12-23.md#4.2 从“事件日志”到“诊断工作状态”` | 202–214 | Java 不传原始数据库事件流，而是组装一份有边界的诊断状态；原数据库记录完整保留、不删不改： | 读：需要该小节规则时；不读：未涉及该子主题 |
+| 4.3 预算、裁剪与引用单位 | `docs/archive/design/ai-assistant-mvp-design-v14-2026-12-23.md#4.3 预算、裁剪与引用单位` | 215–235 | **两层预算（P1 修订）**： | 读：需要该小节规则时；不读：未涉及该子主题 |
+| 4.4 记忆分层 | `docs/archive/design/ai-assistant-mvp-design-v14-2026-12-23.md#4.4 记忆分层` | 236–244 | **短期记忆**：仅一次请求的诊断状态，不保留多轮对话；再次点击生成新的 agent_run，不注入上次自由文本回答，避免旧答案污染新事实。 | 读：需要该小节规则时；不读：未涉及该子主题 |
+| 4.5 可观测性与运行快照 | `docs/archive/design/ai-assistant-mvp-design-v14-2026-12-23.md#4.5 可观测性与运行快照` | 245–253 | 每个 agent_run 视为可回放轨迹：claim → context_built → local_retrieval → prompt_bu… | 读：需要该小节规则时；不读：未涉及该子主题 |
+| 5. 知识库与 RAG 检索设计 | `docs/archive/design/ai-assistant-mvp-design-v14-2026-12-23.md#5. 知识库与 RAG 检索设计` | 254–312 | 5.1 语料、许可与设备适用范围 | 读：进入该主题前按需；不读：与当前任务无关的小节 |
+| 5.1 语料、许可与设备适用范围 | `docs/archive/design/ai-assistant-mvp-design-v14-2026-12-23.md#5.1 语料、许可与设备适用范围` | 256–268 | 建库时为每份文档维护 applicable_equipment_types（一期非空且来自受控词表，当前只允许 air_compressor）；… | 读：需要该小节规则时；不读：未涉及该子主题 |
+| 5.2 父子分块与索引 | `docs/archive/design/ai-assistant-mvp-design-v14-2026-12-23.md#5.2 父子分块与索引` | 269–277 | **父块**：按 SOP 小节/故障主题切分，约 300–600 字，保留完整处置段落；作为发送给模型、展示引用和 allowlist 校验的唯… | 读：需要该小节规则时；不读：未涉及该子主题 |
+| 5.3 查询构造与双路检索 | `docs/archive/design/ai-assistant-mvp-design-v14-2026-12-23.md#5.3 查询构造与双路检索` | 278–287 | **固定查询模板**：受控标准故障类型 + 受控告警词/规范码（仅限白名单命中的码）+ 遥测事实的受控术语 + 设备类型 + 可选补充问题中的受… | 读：需要该小节规则时；不读：未涉及该子主题 |
+| 5.4 中文分词与 FTS5 查询构造 | `docs/archive/design/ai-assistant-mvp-design-v14-2026-12-23.md#5.4 中文分词与 FTS5 查询构造` | 288–298 | **不能用默认 FTS5 直接吃中文原文**：评审已在 SQLite 3.54.1 内存小样复现“默认查询‘排气温度’0 条、带小数点的示例字符… | 读：需要该小节规则时；不读：未涉及该子主题 |
+| 5.5 稀疏/稠密与 rerank 的取舍 | `docs/archive/design/ai-assistant-mvp-design-v14-2026-12-23.md#5.5 稀疏/稠密与 rerank 的取舍` | 299–304 | MVP 语料规模小、中文短故障描述为主、2C4G 资源有限，先用 BM25 + 同义词/规则排序 + 父子分块；中文分词方案见 §5.4。规则加… | 读：需要该小节规则时；不读：未涉及该子主题 |
+| 5.6 许可与引用约束 | `docs/archive/design/ai-assistant-mvp-design-v14-2026-12-23.md#5.6 许可与引用约束` | 305–312 | 模型 Prompt 只放已通过 Python 前置 allowlist 门禁、且属于本次适用设备的 confirmed + external_o… | 读：需要该小节规则时；不读：未涉及该子主题 |
+| 6. 失败处理、状态映射与时间预算 | `docs/archive/design/ai-assistant-mvp-design-v14-2026-12-23.md#6. 失败处理、状态映射与时间预算` | 313–368 | 6.1 统一状态与展示表（冻结） | 读：进入该主题前按需；不读：与当前任务无关的小节 |
+| 6.1 统一状态与展示表（冻结） | `docs/archive/design/ai-assistant-mvp-design-v14-2026-12-23.md#6.1 统一状态与展示表（冻结）` | 315–339 | Java 根据 Python 响应、许可/引用校验、快照与业务规则决定 status、evidence_label、display_reason… | 读：需要该小节规则时；不读：未涉及该子主题 |
+| 6.2 重试与全链路时间预算（冻结） | `docs/archive/design/ai-assistant-mvp-design-v14-2026-12-23.md#6.2 重试与全链路时间预算（冻结）` | 340–368 | **端到端 90 秒预算**：与 docs/design.md §10 最坏预算一致，但 90 秒属于整个诊断接口，不是 Python 独占。J… | 读：需要该小节规则时；不读：未涉及该子主题 |
+| 7. 数据模型、接口与权限 | `docs/archive/design/ai-assistant-mvp-design-v14-2026-12-23.md#7. 数据模型、接口与权限` | 369–450 | 7.1 接口（与现有契约对齐） | 读：进入该主题前按需；不读：与当前任务无关的小节 |
+| 7.1 接口（与现有契约对齐） | `docs/archive/design/ai-assistant-mvp-design-v14-2026-12-23.md#7.1 接口（与现有契约对齐）` | 371–388 | **context_summary 字段约定**（MVP 增量，实施前写入契约）： | 读：需要该小节规则时；不读：未涉及该子主题 |
+| 7.2 MySQL 最小持久化 | `docs/archive/design/ai-assistant-mvp-design-v14-2026-12-23.md#7.2 MySQL 最小持久化` | 389–402 | 新增迁移（版本号实施时确定）创建 agent_run，保存最终可展示与可审计内容： | 读：需要该小节规则时；不读：未涉及该子主题 |
+| 7.3 三阶段幂等、权限优先与事务边界 | `docs/archive/design/ai-assistant-mvp-design-v14-2026-12-23.md#7.3 三阶段幂等、权限优先与事务边界` | 403–441 | 现有 IdempotentCommandExecutor 在可重试事务中执行业务回调（见其 executeOwned），**不能直接套用**在模… | 读：需要该小节规则时；不读：未涉及该子主题 |
+| 7.4 权限、历史范围与审计 | `docs/archive/design/ai-assistant-mvp-design-v14-2026-12-23.md#7.4 权限、历史范围与审计` | 442–450 | **发起**：只有当前被指派维修工本人在 in_progress 工单可调用 POST /advice；操作工、备件员无权限；其他维修工按既有规… | 读：需要该小节规则时；不读：未涉及该子主题 |
+| 8. 前端交互设计 | `docs/archive/design/ai-assistant-mvp-design-v14-2026-12-23.md#8. 前端交互设计` | 451–478 | **入口**：工单详情页“维修记录/安全许可”下方独立卡片“AI 辅助诊断”；仅 in_progress 且当前用户为被指派维修工时显示；桌面端… | 读：进入该主题前按需；不读：与当前任务无关的小节 |
+| 9. 部署、配置与安全 | `docs/archive/design/ai-assistant-mvp-design-v14-2026-12-23.md#9. 部署、配置与安全` | 479–504 | **Compose 新增内部服务**： | 读：进入该主题前按需；不读：与当前任务无关的小节 |
+| 10. 评测与验收方案 | `docs/archive/design/ai-assistant-mvp-design-v14-2026-12-23.md#10. 评测与验收方案` | 505–559 | 10.1 评测集、留出与固定环境 | 读：进入该主题前按需；不读：与当前任务无关的小节 |
+| 10.1 评测集、留出与固定环境 | `docs/archive/design/ai-assistant-mvp-design-v14-2026-12-23.md#10.1 评测集、留出与固定环境` | 507–516 | **先形成语料与稳定引用位置，再冻结，最后建库**：M1 先形成默认自编空压机 SOP/案例并补齐 manifest、适用设备与稳定引用位置（d… | 读：需要该小节规则时；不读：未涉及该子主题 |
+| 10.2 三类评测与指标 | `docs/archive/design/ai-assistant-mvp-design-v14-2026-12-23.md#10.2 三类评测与指标` | 517–538 | 该小节规则与说明 | 读：需要该小节规则时；不读：未涉及该子主题 |
+| 10.3 轨迹、消融与人工对齐 | `docs/archive/design/ai-assistant-mvp-design-v14-2026-12-23.md#10.3 轨迹、消融与人工对齐` | 539–546 | **轨迹评估**：除最终答案外，检查权限/历史过滤、脱敏、设备过滤、分词/查询、许可门禁、最终预算、模型调用次数、引用校验、快照过期与落库是否按… | 读：需要该小节规则时；不读：未涉及该子主题 |
+| 10.4 端到端验收 | `docs/archive/design/ai-assistant-mvp-design-v14-2026-12-23.md#10.4 端到端验收` | 547–559 | 1. **正常路径**：默认自编空压机语料 + 独立演示夹具 → 超温工单 in_progress → 维修工点击 → 页面显示本次遥测（单位/… | 读：需要该小节规则时；不读：未涉及该子主题 |
+| 11. 实施分期与明确不做 | `docs/archive/design/ai-assistant-mvp-design-v14-2026-12-23.md#11. 实施分期与明确不做` | 560–578 | 11.1 实施顺序 | 读：进入该主题前按需；不读：与当前任务无关的小节 |
+| 11.1 实施顺序 | `docs/archive/design/ai-assistant-mvp-design-v14-2026-12-23.md#11.1 实施顺序` | 562–571 | 1. **M0 契约冻结**：本修订稿确认；把 display_reason、context_summary、snapshot_stale、ou… | 读：需要该小节规则时；不读：未涉及该子主题 |
+| 11.2 v14 全量方案中本阶段裁剪 | `docs/archive/design/ai-assistant-mvp-design-v14-2026-12-23.md#11.2 v14 全量方案中本阶段裁剪` | 572–578 | 暂不做：agent_review 主管复核队列、重开补证据、版本并发、通知升级（v14 中对应的 C-20、队列/通知/重开/并发测试暂停并在实… | 读：需要该小节规则时；不读：未涉及该子主题 |
+| 12. 面试自检：必须能脱离文档回答 | `docs/archive/design/ai-assistant-mvp-design-v14-2026-12-23.md#12. 面试自检：必须能脱离文档回答` | 579–587 | 1. **每一步的异常怎么兜底？** 用 §6.1/§6.2：权限直接拒绝；Java 入口起端到端 90s 截止并预留收尾时间；Python 在… | 读：进入该主题前按需；不读：与当前任务无关的小节 |
+| 13. 设计决策记录（待实施验证） | `docs/archive/design/ai-assistant-mvp-design-v14-2026-12-23.md#13. 设计决策记录（待实施验证）` | 588–598 | **模型采用可配置 OpenAI 兼容接口**：不绑定单一供应商；无 key 自动降级本地检索；模型质量以真实模型/真实录制评测为准，mock … | 读：进入该主题前按需；不读：与当前任务无关的小节 |
+| 14. 附录 A：v14 AI 契约速览（便于独立评审） | `docs/archive/design/ai-assistant-mvp-design-v14-2026-12-23.md#14. 附录 A：v14 AI 契约速览（便于独立评审）` | 599–631 | 本附录摘录评审所需最小上下文；冻结口径以 docs/design.md §5、docs/api.md §4.5/§5、docs/data-lic… | 读：进入该主题前按需；不读：与当前任务无关的小节 |
+| 14.1 接口、认证与响应 | `docs/archive/design/ai-assistant-mvp-design-v14-2026-12-23.md#14.1 接口、认证与响应` | 603–608 | **Java 对外**：POST /api/work-orders/{id}/advice（当前被指派维修工本人，仅 in_progress，必… | 读：需要该小节规则时；不读：未涉及该子主题 |
+| 14.2 输出校验、状态与错误码 | `docs/archive/design/ai-assistant-mvp-design-v14-2026-12-23.md#14.2 输出校验、状态与错误码` | 609–617 | **依据标签**：sufficient（依据充分）、limited（依据有限）、manual_review_required（需要人工复核）、n… | 读：需要该小节规则时；不读：未涉及该子主题 |
+| 14.3 许可、版本与校验 | `docs/archive/design/ai-assistant-mvp-design-v14-2026-12-23.md#14.3 许可、版本与校验` | 618–625 | **许可两维**：license_status ∈ {confirmed, review_required, local_only}，licen… | 读：需要该小节规则时；不读：未涉及该子主题 |
+| 14.4 超时重试与既有测试基线 | `docs/archive/design/ai-assistant-mvp-design-v14-2026-12-23.md#14.4 超时重试与既有测试基线` | 626–631 | **重试**：模型调用超时 30 秒；超时与 500 重试 1 次；429 退避重试最多 2 次；400 参数错误、401、输出不可解析、许可/… | 读：需要该小节规则时；不读：未涉及该子主题 |
+| 15. 附录 B：面试题对照（求职准备用，不作为设计验收依据） | `docs/archive/design/ai-assistant-mvp-design-v14-2026-12-23.md#15. 附录 B：面试题对照（求职准备用，不作为设计验收依据）` | 632–645 | 该小节规则与说明 | 读：进入该主题前按需；不读：与当前任务无关的小节 |
 
-#### `docs/agents/triage-labels.md`
+#### `docs/archive/design/deployment-design-and-acceptance-2026-12-25.md`
 
-全文 15 行。用途：五类分诊标签映射。何时读：分诊打标签时。何时不读：普通实现不读。
-
-无二级/三级标题；整篇较短，需要时读全文即可。
-
-#### `docs/agents/progressive-disclosure.md`
-
-全文 35 行。用途：渐进式文档披露操作协议。何时读：开工读 Context Pack 前或新建实现类工单时。何时不读：已熟悉协议且按 Context Pack 执行时不读。
+全文 206 行。用途：历史归档快照，仅用于追溯。何时读：按需读对应小节（现行文档优先）。
 
 | 标题原文 | 锚点 | 起止行 | 一句话用途 | 何时读 / 何时不读 |
 |---|---|---|---|---|
-| 1. 开工顺序 | `docs/agents/progressive-disclosure.md#1. 开工顺序` | 5–10 | 开工读取顺序与禁止整篇通读规则 | 读：每次开工前；不读：已熟悉协议 |
-| 2. 读取一个 `path#Heading` | `` docs/agents/progressive-disclosure.md#2. 读取一个 `path#Heading` `` | 11–16 | Grep 定位标题 + Read offset/limit 的精确读法 | 读：第一次按锚点读文档前；不读：已按此执行 |
-| 3. 证据不足时的升级 | `docs/agents/progressive-disclosure.md#3. 证据不足时的升级` | 17–24 | 升级读取的边界、并行上限与明确不读 | 读：需要扩大读取范围时；不读：Context Pack 已足够 |
-| 4. 代码探索 | `docs/agents/progressive-disclosure.md#4. 代码探索` | 25–29 | 代码定位与读取约定 | 读：探索代码前；不读：无需查代码 |
-| 5. 新增实现类工单要求 | `docs/agents/progressive-disclosure.md#5. 新增实现类工单要求` | 30–35 | Context Pack 格式与校验命令 | 读：新建实现类工单时；不读：实现已有工单 |
+| 1. 目标与边界 | `docs/archive/design/deployment-design-and-acceptance-2026-12-25.md#1. 目标与边界` | 10–17 | 一条命令从干净仓库启动完整系统：bash scripts/compose-up.sh（内部执行 docker compose up -d --b… | 读：进入该主题前按需；不读：与当前任务无关的小节 |
+| 2. 部署拓扑 | `docs/archive/design/deployment-design-and-acceptance-2026-12-25.md#2. 部署拓扑` | 18–45 | 浏览器（PC / 手机） | 读：进入该主题前按需；不读：与当前任务无关的小节 |
+| 3. 容器清单与职责 | `docs/archive/design/deployment-design-and-acceptance-2026-12-25.md#3. 容器清单与职责` | 46–63 | 九常驻服务（frontend/backend/mysql/mosquitto/simulator/agent/prometheus/alertm… | 读：进入该主题前按需；不读：与当前任务无关的小节 |
+| 4. 启动顺序与初始化 | `docs/archive/design/deployment-design-and-acceptance-2026-12-25.md#4. 启动顺序与初始化` | 64–72 | 1. mysql、mosquitto 各自健康后，backend 启动；backend 不依赖 rag-index 成功（allowlist 缺… | 读：进入该主题前按需；不读：与当前任务无关的小节 |
+| 5. 配置矩阵 | `docs/archive/design/deployment-design-and-acceptance-2026-12-25.md#5. 配置矩阵` | 73–101 | .env 不入库，模板为 .env.example；scripts/compose-up.sh 首次运行用 openssl rand 生成强随机… | 读：进入该主题前按需；不读：与当前任务无关的小节 |
+| 6. 网络、反向代理与安全边界 | `docs/archive/design/deployment-design-and-acceptance-2026-12-25.md#6. 网络、反向代理与安全边界` | 102–109 | 仅 frontend 对外发布宿主端口；backend、mysql、mosquitto、simulator、rag-index、agent 不发… | 读：进入该主题前按需；不读：与当前任务无关的小节 |
+| 7. 数据卷与持久化 | `docs/archive/design/deployment-design-and-acceptance-2026-12-25.md#7. 数据卷与持久化` | 110–117 | equipops-mysql-data：命名卷挂载 MySQL 数据目录；docker compose down 保留，docker compo… | 读：进入该主题前按需；不读：与当前任务无关的小节 |
+| 8. 一键操作 | `docs/archive/design/deployment-design-and-acceptance-2026-12-25.md#8. 一键操作` | 118–141 | 首次或修改代码后：生成 .env（如不存在）、构建并启动，等待后端健康与种子成功 | 读：进入该主题前按需；不读：与当前任务无关的小节 |
+| 9. 验收方案 | `docs/archive/design/deployment-design-and-acceptance-2026-12-25.md#9. 验收方案` | 142–151 | 从干净状态（docker compose down -v）执行 bash scripts/compose-up.sh，确认所有服务状态、seed… | 读：进入该主题前按需；不读：与当前任务无关的小节 |
+| 10. 实施记录 | `docs/archive/design/deployment-design-and-acceptance-2026-12-25.md#10. 实施记录` | 152–176 | **验收环境（2026-12-23，VM）**：Ubuntu 24.04，3.8 GiB 内存，Docker 29.9.2，Docker Com… | 读：进入该主题前按需；不读：与当前任务无关的小节 |
+| 11. 第三阶段只读 AI 服务部署与实施记录（2026-12-23，VM） | `docs/archive/design/deployment-design-and-acceptance-2026-12-25.md#11. 第三阶段只读 AI 服务部署与实施记录（2026-12-23，VM）` | 177–206 | **增量拓扑**： | 读：进入该主题前按需；不读：与当前任务无关的小节 |
 
-#### `docs/agents/domain.md`
+#### `docs/archive/design/testing-design-v14-and-acceptance-2026-12-25.md`
 
-全文 51 行。用途：领域文档探索约定（GLOSSARY/ADR）。何时读：领域建模或探索代码库前。何时不读：普通实现任务不读。
+全文 469 行。用途：历史归档快照，仅用于追溯。何时读：按需读对应小节（现行文档优先）。
 
 | 标题原文 | 锚点 | 起止行 | 一句话用途 | 何时读 / 何时不读 |
 |---|---|---|---|---|
-| 探索之前先读这些 | `docs/agents/domain.md#探索之前先读这些` | 5–12 | 探索前读取 GLOSSARY/ADR 的提示 | 读：领域建模/探索前；不读：普通实现任务 |
-| 文件结构 | `docs/agents/domain.md#文件结构` | 13–40 | 单/多上下文仓库文档结构示例 | 读：配置领域文档结构时；不读：已有结构时 |
-| 使用术语表的词汇 | `docs/agents/domain.md#使用术语表的词汇` | 41–46 | 术语表使用要求 | 读：写领域术语时；不读：普通实现 |
-| 标注 ADR 冲突 | `docs/agents/domain.md#标注 ADR 冲突` | 47–51 | ADR 冲突标注方式 | 读：与 ADR 冲突时；不读：无冲突时 |
-
-### 3. 历史与研究资料
+| 1. 测试对象分开命名 | `docs/archive/design/testing-design-v14-and-acceptance-2026-12-25.md#1. 测试对象分开命名` | 9–24 | **测试层级与真实 MySQL 边界（第五轮 P3-03）**： | 读：进入该主题前按需；不读：与当前任务无关的小节 |
+| 2. 测试用例模板 | `docs/archive/design/testing-design-v14-and-acceptance-2026-12-25.md#2. 测试用例模板` | 25–28 | 每条测试必须包含：测试编号、初始数据（设备编号、工单、库存、角色、时间点）、操作人、请求头（Idempotency-Key；安全许可为 expe… | 读：进入该主题前按需；不读：与当前任务无关的小节 |
+| 3. 时钟注入 | `docs/archive/design/testing-design-v14-and-acceptance-2026-12-25.md#3. 时钟注入` | 29–34 | 业务代码使用 Clock 抽象；测试注入固定时钟。 | 读：进入该主题前按需；不读：与当前任务无关的小节 |
+| 4. 并发测试（唯一预期） | `docs/archive/design/testing-design-v14-and-acceptance-2026-12-25.md#4. 并发测试（唯一预期）` | 35–64 | 实现：MySQL active_dedup_key、qr_token.active_equipment_id、downtime.active_e… | 读：进入该主题前按需；不读：与当前任务无关的小节 |
+| 5. 端到端场景（固定数据） | `docs/archive/design/testing-design-v14-and-acceptance-2026-12-25.md#5. 端到端场景（固定数据）` | 65–77 | 固定：设备 CP-01-001（空压机，A 类，动力车间）、设备 CP-01-002（空压机，C 类，动力车间）；备件 SP-OIL-001（现… | 读：进入该主题前按需；不读：与当前任务无关的小节 |
+| 6. 业务规则测试（补充） | `docs/archive/design/testing-design-v14-and-acceptance-2026-12-25.md#6. 业务规则测试（补充）` | 78–308 | 6.1 状态机、维修周期与返工 | 读：进入该主题前按需；不读：与当前任务无关的小节 |
+| 6.1 状态机、维修周期与返工 | `docs/archive/design/testing-design-v14-and-acceptance-2026-12-25.md#6.1 状态机、维修周期与返工` | 80–94 | accepted → paused → continue-repair：暂停前无 repair_cycle；恢复时创建 cycle_no=1、i… | 读：需要该小节规则时；不读：未涉及该子主题 |
+| 6.2 安全许可 | `docs/archive/design/testing-design-v14-and-acceptance-2026-12-25.md#6.2 安全许可` | 95–107 | **初始版本/检查项来源（version=0 语义）**：刚进入 accepted 的工单 GET safety-permits 返回 late… | 读：需要该小节规则时；不读：未涉及该子主题 |
+| 6.3 重复工单、故障类型与疑似重复 | `docs/archive/design/testing-design-v14-and-acceptance-2026-12-25.md#6.3 重复工单、故障类型与疑似重复` | 108–119 | 故障类型字段：fault_type_code 标准码用于 dedup_key、去重、报表分组、接口过滤；source_fault_code/eq… | 读：需要该小节规则时；不读：未涉及该子主题 |
+| 6.4 备件、库存不变量与并发 | `docs/archive/design/testing-design-v14-and-acceptance-2026-12-25.md#6.4 备件、库存不变量与并发` | 120–150 | 所有数量参数 ≤ 0 → 400（receive/issue/return/reserve/release 不适用 qty）。 | 读：需要该小节规则时；不读：未涉及该子主题 |
+| 6.5 维修记录、验收、附件、更正 | `docs/archive/design/testing-design-v14-and-acceptance-2026-12-25.md#6.5 维修记录、验收、附件、更正` | 151–163 | 维修记录：in_progress 时维修工 upsert；非本人或非 in_progress 403/409；提交验收前缺任一必填项 → 400… | 读：需要该小节规则时；不读：未涉及该子主题 |
+| 6.6 转单 | `docs/archive/design/testing-design-v14-and-acceptance-2026-12-25.md#6.6 转单` | 164–171 | assigned/accepted 可申请；in_progress 后申请 409；同一工单已有 pending 再申请 409（应用检查 + … | 读：需要该小节规则时；不读：未涉及该子主题 |
+| 6.7 停机与设备状态 | `docs/archive/design/testing-design-v14-and-acceptance-2026-12-25.md#6.7 停机与设备状态` | 172–183 | 同一设备一条活跃停机（active_equipment_id 唯一索引 + 设备行锁双测；直接并发插入第二条触发唯一键失败）；不同故障新工单关联… | 读：需要该小节规则时；不读：未涉及该子主题 |
+| 6.8 幂等（全写操作，租约 + fencing） | `docs/archive/design/testing-design-v14-and-acceptance-2026-12-25.md#6.8 幂等（全写操作，租约 + fencing）` | 184–203 | 每个业务写接口至少覆盖： | 读：需要该小节规则时；不读：未涉及该子主题 |
+| 6.9 登录、JWT 与权限 | `docs/archive/design/testing-design-v14-and-acceptance-2026-12-25.md#6.9 登录、JWT 与权限` | 204–210 | 登录成功返回 JWT（含 iss=equipops、aud=equipops-api、sub、**单数 role（小写角色枚举）**、exp；响… | 读：需要该小节规则时；不读：未涉及该子主题 |
+| 6.10 SLA、通知与报表 | `docs/archive/design/testing-design-v14-and-acceptance-2026-12-25.md#6.10 SLA、通知与报表` | 211–230 | sla_class 创建时快照：A/B/C 对应 due_response_at/due_resolve_at；改 priority 或设备 c… | 读：需要该小节规则时；不读：未涉及该子主题 |
+| 6.11 人工报修事件与取消闭环 | `docs/archive/design/testing-design-v14-and-acceptance-2026-12-25.md#6.11 人工报修事件与取消闭环` | 231–237 | **人工报修落库**：POST /api/work-orders 新建成功 → 同事务存在 1 条 equipment_event（source… | 读：需要该小节规则时；不读：未涉及该子主题 |
+| 6.12 Agent 复核状态机、重开与并发 | `docs/archive/design/testing-design-v14-and-acceptance-2026-12-25.md#6.12 Agent 复核状态机、重开与并发` | 238–251 | 状态：创建 agent_review 为 pending、version=1，agent_run_id=latest_agent_run_id=… | 读：需要该小节规则时；不读：未涉及该子主题 |
+| 6.13 第三轮审计回归（P1-01～P3-02） | `docs/archive/design/testing-design-v14-and-acceptance-2026-12-25.md#6.13 第三轮审计回归（P1-01～P3-02）` | 252–263 | **P1-01 媒体协商**：合并解析多个 Accept 头（重复头一个合法一个不合法、第二个头非法、精确 application/json;q… | 读：需要该小节规则时；不读：未涉及该子主题 |
+| 6.14 第四轮审计回归（P1-01～P3-02） | `docs/archive/design/testing-design-v14-and-acceptance-2026-12-25.md#6.14 第四轮审计回归（P1-01～P3-02）` | 264–275 | **P1-01 媒体过滤路径与 MVC 一致**：根路径与 server.servlet.context-path=/equipops 下的写请… | 读：需要该小节规则时；不读：未涉及该子主题 |
+| 6.15 第五轮审计回归（P2-01～P3-03） | `docs/archive/design/testing-design-v14-and-acceptance-2026-12-25.md#6.15 第五轮审计回归（P2-01～P3-03）` | 276–285 | **P2-01 Accept 原始语法严格校验**：过滤器在 Spring 归一化之前逐个校验原始 Accept 头：q 值必须为无引号 RFC… | 读：需要该小节规则时；不读：未涉及该子主题 |
+| 6.16 第二阶段三项业务修正（V7/V8） | `docs/archive/design/testing-design-v14-and-acceptance-2026-12-25.md#6.16 第二阶段三项业务修正（V7/V8）` | 286–292 | **取消工单不自动退库与待退库任务**：内存 HTTP（WorkOrderCancelHttpIntegrationTest、SparePart… | 读：需要该小节规则时；不读：未涉及该子主题 |
+| 6.17 第二阶段工业数据接入与实时推送（V9） | `docs/archive/design/testing-design-v14-and-acceptance-2026-12-25.md#6.17 第二阶段工业数据接入与实时推送（V9）` | 293–300 | **MQTT 遥测校验与幂等（21 个新增用例）**：TelemetryPayloadParserTest（8）与 TelemetryThres… | 读：需要该小节规则时；不读：未涉及该子主题 |
+| 6.18 Docker Compose 一键部署（2026-12-23） | `docs/archive/design/testing-design-v14-and-acceptance-2026-12-25.md#6.18 Docker Compose 一键部署（2026-12-23）` | 301–308 | **干净启动与启动顺序**：VM Docker 29.9.2 + Compose v5.6.1，执行 docker compose down -… | 读：需要该小节规则时；不读：未涉及该子主题 |
+| 7. 故障注入（Agent/工具）与状态唯一断言 | `docs/archive/design/testing-design-v14-and-acceptance-2026-12-25.md#7. 故障注入（Agent/工具）与状态唯一断言` | 309–344 | 注：输入防泄漏启发式（最长公共子串/shingle/标题指纹）为**可选增强**，不计入一期验收门槛（见设计基线 §11）；未实现时下表涉及 i… | 读：进入该主题前按需；不读：与当前任务无关的小节 |
+| 8. Agent/RAG 评测（明确 local_only 排除） | `docs/archive/design/testing-design-v14-and-acceptance-2026-12-25.md#8. Agent/RAG 评测（明确 local_only 排除）` | 345–367 | **两组评测分开（冻结）**： | 读：进入该主题前按需；不读：与当前任务无关的小节 |
+| 9. 总体通过标准（验收门槛，待执行） | `docs/archive/design/testing-design-v14-and-acceptance-2026-12-25.md#9. 总体通过标准（验收门槛，待执行）` | 368–380 | 以下是冻结的验收门槛。**第一阶段核心闭环状态（2026-12-21）**：已由 #25 验收通过，第一轮独立审计 10 项与第二轮独立审计 1… | 读：进入该主题前按需；不读：与当前任务无关的小节 |
+| 10. 怎么跑 | `docs/archive/design/testing-design-v14-and-acceptance-2026-12-25.md#10. 怎么跑` | 381–387 | Java：mvn test；集成测试脚本跑 5 个 E2E + A-01；MySQL 8.4 实库用 Testcontainers（2C4G V… | 读：进入该主题前按需；不读：与当前任务无关的小节 |
+| 11. 契约/恢复/前端/安全/非功能测试（v14 补齐，合并前门槛） | `docs/archive/design/testing-design-v14-and-acceptance-2026-12-25.md#11. 契约/恢复/前端/安全/非功能测试（v14 补齐，合并前门槛）` | 388–406 | 以下为 v13 新增、v14 补齐的合并前门槛（编码前放行门通过后进入实现，实现完成合并前必须全部通过）。输入防泄漏启发式仍为可选增强，不在本节… | 读：进入该主题前按需；不读：与当前任务无关的小节 |
+| 12. 第三阶段只读 AI MVP 测试记录（2026-12-23） | `docs/archive/design/testing-design-v14-and-acceptance-2026-12-25.md#12. 第三阶段只读 AI MVP 测试记录（2026-12-23）` | 407–452 | **Python 服务与检索**： | 读：进入该主题前按需；不读：与当前任务无关的小节 |
+| 13. 全项目 Playwright E2E 验收（2026-12-25） | `docs/archive/design/testing-design-v14-and-acceptance-2026-12-25.md#13. 全项目 Playwright E2E 验收（2026-12-25）` | 453–469 | 覆盖范围（7 个 spec / 25 用例，frontend/e2e/）： | 读：进入该主题前按需；不读：与当前任务无关的小节 |
 
 #### `docs/archive/pre-coding-audit.md`
 
-全文 215 行。用途：v13 修订依据的外部编码前审计原始记录。何时读：追溯审计项结论与历史背景时。何时不读：日常实现与验收不读（结论已并入冻结文档）。
+全文 215 行。用途：历史归档快照，仅用于追溯。何时读：按需读对应小节（现行文档优先）。
 
 | 标题原文 | 锚点 | 起止行 | 一句话用途 | 何时读 / 何时不读 |
 |---|---|---|---|---|
@@ -611,7 +575,7 @@
 | P1-09 报表历史结果会随当前状态变化 | `docs/archive/pre-coding-audit.md#P1-09 报表历史结果会随当前状态变化` | 123–128 | 记录 P1-09 的问题与修订结论 | 读：追溯该审计项时；不读：日常实现与验收（结论已并入冻结文档） |
 | P1-10 AI 复核“补证据”没有补证据的数据通道 | `docs/archive/pre-coding-audit.md#P1-10 AI 复核“补证据”没有补证据的数据通道` | 129–134 | 记录 P1-10 的问题与修订结论 | 读：追溯该审计项时；不读：日常实现与验收（结论已并入冻结文档） |
 | P1-11 AI 输出与备件建议没有领域校验 | `docs/archive/pre-coding-audit.md#P1-11 AI 输出与备件建议没有领域校验` | 135–140 | 记录 P1-11 的问题与修订结论 | 读：追溯该审计项时；不读：日常实现与验收（结论已并入冻结文档） |
-| P1-12 `order_no`、ID 和精度没有可执行约定 | `` docs/archive/pre-coding-audit.md#P1-12 `order_no`、ID 和精度没有可执行约定 `` | 141–146 | 记录 P1-12 的问题与修订结论 | 读：追溯该审计项时；不读：日常实现与验收（结论已并入冻结文档） |
+| P1-12 `order_no`、ID 和精度没有可执行约定 | ``docs/archive/pre-coding-audit.md#P1-12 `order_no`、ID 和精度没有可执行约定 `` | 141–146 | docs/domain-model.md:385 只规定 WO-yyyyMMdd-序号，没有并发生成算法、日界线时区和补号策略。主键是 bigi… | 读：需要该小节规则时；不读：未涉及该子主题 |
 | P1-13 API 契约不够机器可执行 | `docs/archive/pre-coding-audit.md#P1-13 API 契约不够机器可执行` | 147–152 | 记录 P1-13 的问题与修订结论 | 读：追溯该审计项时；不读：日常实现与验收（结论已并入冻结文档） |
 | P1-14 依赖版本没有锁定，也没有兼容性证据 | `docs/archive/pre-coding-audit.md#P1-14 依赖版本没有锁定，也没有兼容性证据` | 153–158 | 记录 P1-14 的问题与修订结论 | 读：追溯该审计项时；不读：日常实现与验收（结论已并入冻结文档） |
 | P1-15 运行、备份和发布方案不完整 | `docs/archive/pre-coding-audit.md#P1-15 运行、备份和发布方案不完整` | 159–164 | 记录 P1-15 的问题与修订结论 | 读：追溯该审计项时；不读：日常实现与验收（结论已并入冻结文档） |
@@ -627,9 +591,165 @@
 | 门六，依赖与运行验证 | `docs/archive/pre-coding-audit.md#门六，依赖与运行验证` | 209–212 | 记录门六，依赖与运行验证的审计要求 | 读：追溯编码前放行门历史表述时；不读：日常实现（现行要求见 design §9） |
 | 审计备注 | `docs/archive/pre-coding-audit.md#审计备注` | 213–215 | 审计补充说明 | 读：追溯审计上下文时；不读：日常实现与验收 |
 
+#### `docs/archive/reports/ai-generation-eval-2026-12-23.md`
+
+全文 116 行。用途：历史归档快照，仅用于追溯。何时读：按需读对应小节（现行文档优先）。
+
+| 标题原文 | 锚点 | 起止行 | 一句话用途 | 何时读 / 何时不读 |
+|---|---|---|---|---|
+| 1. 总体指标 | `docs/archive/reports/ai-generation-eval-2026-12-23.md#1. 总体指标` | 15–27 | 注：评测前 8 题冒烟发现危险词过滤误报（“不得强制复位或短接联锁”被按前 4 字截断前缀判为危险），已修复为“同分句内否定词作用到并列动词”，… | 读：进入该主题前按需；不读：与当前任务无关的小节 |
+| 2. 索引内 50 题（主评测） | `docs/archive/reports/ai-generation-eval-2026-12-23.md#2. 索引内 50 题（主评测）` | 28–46 | **主要问题** | 读：进入该主题前按需；不读：与当前任务无关的小节 |
+| 3. 留出集 20 题 | `docs/archive/reports/ai-generation-eval-2026-12-23.md#3. 留出集 20 题` | 47–71 | 3.1 不可答 10 题（答案只在未入库的 2 份留出文档） | 读：进入该主题前按需；不读：与当前任务无关的小节 |
+| 3.1 不可答 10 题（答案只在未入库的 2 份留出文档） | `docs/archive/reports/ai-generation-eval-2026-12-23.md#3.1 不可答 10 题（答案只在未入库的 2 份留出文档）` | 49–61 | 严格口径无依据识别率 **0%**（目标建议 ≥90%）；即使按“空内容未作答”宽口径也只有 40%。 | 读：需要该小节规则时；不读：未涉及该子主题 |
+| 3.2 可答对照 10 题 | `docs/archive/reports/ai-generation-eval-2026-12-23.md#3.2 可答对照 10 题` | 62–71 | 该小节规则与说明 | 读：需要该小节规则时；不读：未涉及该子主题 |
+| 4. 延迟与输出长度 | `docs/archive/reports/ai-generation-eval-2026-12-23.md#4. 延迟与输出长度` | 72–78 | wall_ms 统计范围：Python AgentService.advise 单次调用（检索、上下文/Prompt 预算、真实模型调用、输出与… | 读：进入该主题前按需；不读：与当前任务无关的小节 |
+| 5. 当前 AI 模块技术栈 | `docs/archive/reports/ai-generation-eval-2026-12-23.md#5. 当前 AI 模块技术栈` | 79–91 | 该小节规则与说明 | 读：进入该主题前按需；不读：与当前任务无关的小节 |
+| 6. 结论 | `docs/archive/reports/ai-generation-eval-2026-12-23.md#6. 结论` | 92–116 | **通过的部分（安全与可追溯性）** | 读：进入该主题前按需；不读：与当前任务无关的小节 |
+
+#### `docs/archive/reports/ai-p0-issues-register.md`
+
+全文 35 行。用途：历史归档快照，仅用于追溯。何时读：按需读对应小节（现行文档优先）。
+
+| 标题原文 | 锚点 | 起止行 | 一句话用途 | 何时读 / 何时不读 |
+|---|---|---|---|---|
+| 1. 问题总表 | `docs/archive/reports/ai-p0-issues-register.md#1. 问题总表` | 8–23 | 该小节规则与说明 | 读：进入该主题前按需；不读：与当前任务无关的小节 |
+| 2. 当前状态、已完成项与暂缓项 | `docs/archive/reports/ai-p0-issues-register.md#2. 当前状态、已完成项与暂缓项` | 24–30 | **语义拒答**：已完成检索阈值离线扫描（[ai-retrieval-threshold-sweep-2026-12-24.md](ai-ret… | 读：进入该主题前按需；不读：与当前任务无关的小节 |
+| 3. 结果口径提醒 | `docs/archive/reports/ai-p0-issues-register.md#3. 结果口径提醒` | 31–35 | 评测结果只衡量固定语料版本与当次模型配置（2026-12-23 基线生成 qwen-flash；2026-12-24 v3 评测报告为生成与裁判… | 读：进入该主题前按需；不读：与当前任务无关的小节 |
+
+#### `docs/archive/reports/ai-p0-revision-2026-12-23.md`
+
+全文 112 行。用途：历史归档快照，仅用于追溯。何时读：按需读对应小节（现行文档优先）。
+
+| 标题原文 | 锚点 | 起止行 | 一句话用途 | 何时读 / 何时不读 |
+|---|---|---|---|---|
+| 1. 基线问题 | `docs/archive/reports/ai-p0-revision-2026-12-23.md#1. 基线问题` | 8–14 | 留出不可答 10 题：严格 no_evidence 拒答 0/10；4 题空结果（limited）、4 题自信误答（sufficient 且引用… | 读：进入该主题前按需；不读：与当前任务无关的小节 |
+| 2. 修订方案 | `docs/archive/reports/ai-p0-revision-2026-12-23.md#2. 修订方案` | 15–35 | 2.1 Prompt 收紧 | 读：进入该主题前按需；不读：与当前任务无关的小节 |
+| 2.1 Prompt 收紧 | `docs/archive/reports/ai-p0-revision-2026-12-23.md#2.1 Prompt 收紧` | 17–23 | 先判定资料是否**直接回答**用户问题；资料只泛泛相关、只涉及相邻故障/设备或缺少问题所问的具体参数、对象、步骤时，必须返回 no_eviden… | 读：需要该小节规则时；不读：未涉及该子主题 |
+| 2.2 后校验兜底 | `docs/archive/reports/ai-p0-revision-2026-12-23.md#2.2 后校验兜底` | 24–29 | 当 evidence_label=sufficient 且无冲突，但 causes、steps、part_suggestions 全空时，归一化… | 读：需要该小节规则时；不读：未涉及该子主题 |
+| 2.3 明确不做 | `docs/archive/reports/ai-p0-revision-2026-12-23.md#2.3 明确不做` | 30–35 | 不改检索、分词、索引与模型（仍 qwen-flash、temperature=0）。 | 读：需要该小节规则时；不读：未涉及该子主题 |
+| 3. 验证与复测方案 | `docs/archive/reports/ai-p0-revision-2026-12-23.md#3. 验证与复测方案` | 36–46 | Python 单测：新增 sufficient 空输出归一化用例及 Prompt 关键约束断言；全量 unittest 通过。 | 读：进入该主题前按需；不读：与当前任务无关的小节 |
+| 4. 执行结果 | `docs/archive/reports/ai-p0-revision-2026-12-23.md#4. 执行结果` | 47–54 | **已保留的代码改动**：后校验将 sufficient 且无冲突但 causes/steps/part_suggestions 全空的输出归一… | 读：进入该主题前按需；不读：与当前任务无关的小节 |
+| 5. 当前生效 Prompt 与状态（2026-12-24） | `docs/archive/reports/ai-p0-revision-2026-12-23.md#5. 当前生效 Prompt 与状态（2026-12-24）` | 55–76 | **状态**：工作区 Prompt 保持基线；代码保留后校验空壳归一化、eval_generation.py --ids 子集评测以及 JSON… | 读：进入该主题前按需；不读：与当前任务无关的小节 |
+| 6. 复核发现与后续解决方案（2026-12-24） | `docs/archive/reports/ai-p0-revision-2026-12-23.md#6. 复核发现与后续解决方案（2026-12-24）` | 77–112 | 外部只读复核 4 轮共 150 条评测记录与报告，并核对服务、评测脚本和语料；复核期间外部模型调用 0 次、未改代码。结论：Prompt 收紧未… | 读：进入该主题前按需；不读：与当前任务无关的小节 |
+| 6.1 已核实问题 | `docs/archive/reports/ai-p0-revision-2026-12-23.md#6.1 已核实问题` | 81–88 | **指标偏差与“假退化”**：旧“对照完整回答”要求金标命中且 causes、steps 均非空，不等于语义正确。v2 相对基线少拿分的 5 题… | 读：需要该小节规则时；不读：未涉及该子主题 |
+| 6.2 解决方案与优先级 | `docs/archive/reports/ai-p0-revision-2026-12-23.md#6.2 解决方案与优先级` | 89–96 | 1. **已修复 Java/Python 危险词否定判断不一致**：Java 改为与 Python 一致的同分句规则（以匹配点向前最多 24 个… | 读：需要该小节规则时；不读：未涉及该子主题 |
+| 6.3 当前状态 | `docs/archive/reports/ai-p0-revision-2026-12-23.md#6.3 当前状态` | 97–100 | 截至 2026-12-24 晚（基线实验时点）：已完成复核与双端否定判断修复及测试；候选 Prompt A 批失败已回退基线；JSON Obje… | 读：需要该小节规则时；不读：未涉及该子主题 |
+| 6.4 候选 Prompt A 批实测（2026-12-24） | `docs/archive/reports/ai-p0-revision-2026-12-23.md#6.4 候选 Prompt A 批实测（2026-12-24）` | 101–107 | 使用外部复核给出的候选 System Prompt 替换基线，仅测 A 批 10 题（H03/H04/H06/H09/H10/H13/H17/H… | 读：需要该小节规则时；不读：未涉及该子主题 |
+| 6.5 JSON Object + 一次格式修复实测（2026-12-24） | `docs/archive/reports/ai-p0-revision-2026-12-23.md#6.5 JSON Object + 一次格式修复实测（2026-12-24）` | 108–112 | 采用 response_format=json_object + Pydantic 严格结构校验 + 最多 1 次格式修复重问（不开启 json… | 读：需要该小节规则时；不读：未涉及该子主题 |
+
+#### `docs/archive/reports/ai-retrieval-threshold-sweep-2026-12-24.md`
+
+全文 79 行。用途：历史归档快照，仅用于追溯。何时读：按需读对应小节（现行文档优先）。
+
+| 标题原文 | 锚点 | 起止行 | 一句话用途 | 何时读 / 何时不读 |
+|---|---|---|---|---|
+| 1. 背景与目标 | `docs/archive/reports/ai-retrieval-threshold-sweep-2026-12-24.md#1. 背景与目标` | 8–13 | 语义拒答拟采用分层门禁：先用检索分数阈值做低成本初筛，再决定是否加生成前充分性裁判。当前 Retriever.search 使用 SQLite … | 读：进入该主题前按需；不读：与当前任务无关的小节 |
+| 2. 数据与操作口径 | `docs/archive/reports/ai-retrieval-threshold-sweep-2026-12-24.md#2. 数据与操作口径` | 14–20 | 索引内可答题：agent/evals/in_index_50.jsonl，50 题。 | 读：进入该主题前按需；不读：与当前任务无关的小节 |
+| 3. 扫描与指标 | `docs/archive/reports/ai-retrieval-threshold-sweep-2026-12-24.md#3. 扫描与指标` | 21–31 | 候选阈值：0、全部观测到的 top-1 分数及相邻唯一分数的中点；输出按阈值排序的完整结果。 | 读：进入该主题前按需；不读：与当前任务无关的小节 |
+| 4. 决策规则（预设） | `docs/archive/reports/ai-retrieval-threshold-sweep-2026-12-24.md#4. 决策规则（预设）` | 32–37 | 期望同时满足：不可答拒绝率 ≥ 7/10；可答题误拒 ≤ 1/60（索引内 50 + 留出对照 10）；索引内有效 Recall@5 ≥ 0.9… | 读：进入该主题前按需；不读：与当前任务无关的小节 |
+| 5. 执行产物 | `docs/archive/reports/ai-retrieval-threshold-sweep-2026-12-24.md#5. 执行产物` | 38–43 | 脚本：agent/scripts/eval_retrieval_threshold.py | 读：进入该主题前按需；不读：与当前任务无关的小节 |
+| 6. 风险与边界 | `docs/archive/reports/ai-retrieval-threshold-sweep-2026-12-24.md#6. 风险与边界` | 44–49 | 留出不可答仅 10 题，且已参与此前 Prompt 调试；扫描结果属于探索性证据，不能声明泛化效果。 | 读：进入该主题前按需；不读：与当前任务无关的小节 |
+| 7. 实测结果（2026-12-24） | `docs/archive/reports/ai-retrieval-threshold-sweep-2026-12-24.md#7. 实测结果（2026-12-24）` | 50–68 | 索引版本 31d9cbd31e18780c32348dbac0852df52a107a938b1c44bbc795a93af70be043，分词… | 读：进入该主题前按需；不读：与当前任务无关的小节 |
+| 8. 结论与下一步 | `docs/archive/reports/ai-retrieval-threshold-sweep-2026-12-24.md#8. 结论与下一步` | 69–74 | **结论：单一 top-1 阈值不足以独立承担语义拒答。** 虽然在 10 道留出不可答题上存在窄区间（14.8657 < T <= 15.35… | 读：进入该主题前按需；不读：与当前任务无关的小节 |
+| 9. 产物与复现 | `docs/archive/reports/ai-retrieval-threshold-sweep-2026-12-24.md#9. 产物与复现` | 75–79 | 脚本：agent/scripts/eval_retrieval_threshold.py | 读：进入该主题前按需；不读：与当前任务无关的小节 |
+
+#### `docs/archive/reports/ai-semantic-alignment-2026-12-24.md`
+
+全文 142 行。用途：历史归档快照，仅用于追溯。何时读：按需读对应小节（现行文档优先）。
+
+| 标题原文 | 锚点 | 起止行 | 一句话用途 | 何时读 / 何时不读 |
+|---|---|---|---|---|
+| 1. 抽样与覆盖 | `docs/archive/reports/ai-semantic-alignment-2026-12-24.md#1. 抽样与覆盖` | 11–18 | 抽样方式：目的性分层抽样（非随机），覆盖 9 个主题类别、索引内与留出集、以及已知边界题（Q06 多源金标、Q40 多个等价来源、H19 基线曾… | 读：进入该主题前按需；不读：与当前任务无关的小节 |
+| 2. Rubric 与计数口径 | `docs/archive/reports/ai-semantic-alignment-2026-12-24.md#2. Rubric 与计数口径` | 19–35 | 对每条 cause / step / part_suggestion（本样本最后一类为 0）对照其 citation_ids 指向的引文： | 读：进入该主题前按需；不读：与当前任务无关的小节 |
+| 3. 总体结果 | `docs/archive/reports/ai-semantic-alignment-2026-12-24.md#3. 总体结果` | 36–45 | 149 条断言：**S=132（88.6%）、P=15（10.1%）、U=2（1.3%）**；支持 + 部分支持合计 147/149（98.7%… | 读：进入该主题前按需；不读：与当前任务无关的小节 |
+| 4. 逐题结果 | `docs/archive/reports/ai-semantic-alignment-2026-12-24.md#4. 逐题结果` | 46–70 | 该小节规则与说明 | 读：进入该主题前按需；不读：与当前任务无关的小节 |
+| 5. 主要发现 | `docs/archive/reports/ai-semantic-alignment-2026-12-24.md#5. 主要发现` | 71–84 | 1. **核心事实与安全边界可靠**：20 条中所有数值参数（105°C/100°C、0.65/0.8 MPa、0.15 MPa/4000 h、… | 读：进入该主题前按需；不读：与当前任务无关的小节 |
+| 6. 结论与建议 | `docs/archive/reports/ai-semantic-alignment-2026-12-24.md#6. 结论与建议` | 85–93 | 结论：本轮 20 条对齐证明**主要答案质量可用**（16/18 可答无 U、2/2 不可答正确拒答、全部关键参数有据），但**不能把自动 su… | 读：进入该主题前按需；不读：与当前任务无关的小节 |
+| 7. runtime 结果复核（2026-12-25） | `docs/archive/reports/ai-semantic-alignment-2026-12-24.md#7. runtime 结果复核（2026-12-25）` | 94–142 | 目的：同一 20 个题目 ID 的 2026-12-25 runtime 70 题复跑输出与 v3 输出并非逐字相同（18 条可答输出均发生变化… | 读：进入该主题前按需；不读：与当前任务无关的小节 |
+| 7.1 总体结果 | `docs/archive/reports/ai-semantic-alignment-2026-12-24.md#7.1 总体结果` | 100–110 | 18 条可答输出共 **154 条断言**（causes 49 条 + steps 105 条 + part_suggestions 0 条）；… | 读：需要该小节规则时；不读：未涉及该子主题 |
+| 7.2 逐题结果 | `docs/archive/reports/ai-semantic-alignment-2026-12-24.md#7.2 逐题结果` | 111–135 | 该小节规则与说明 | 读：需要该小节规则时；不读：未涉及该子主题 |
+| 7.3 主要发现与边界 | `docs/archive/reports/ai-semantic-alignment-2026-12-24.md#7.3 主要发现与边界` | 136–142 | 1. **核心事实、安全边界与拒答保持稳定**：关键数值（105°C/100°C、0.65/0.8 MPa、0.15 MPa/4000 h、0.… | 读：需要该小节规则时；不读：未涉及该子主题 |
+
+#### `docs/archive/reports/ai-structured-output-2026-12-24.md`
+
+全文 80 行。用途：历史归档快照，仅用于追溯。何时读：按需读对应小节（现行文档优先）。
+
+| 标题原文 | 锚点 | 起止行 | 一句话用途 | 何时读 / 何时不读 |
+|---|---|---|---|---|
+| 1. 问题与证据 | `docs/archive/reports/ai-structured-output-2026-12-24.md#1. 问题与证据` | 9–14 | 候选 Prompt A 批 10 题（10 次调用）：5 succeeded、5 degraded；5 次均为 MODEL_UNPARSEABL… | 读：进入该主题前按需；不读：与当前任务无关的小节 |
+| 2. 调研结论（成熟做法） | `docs/archive/reports/ai-structured-output-2026-12-24.md#2. 调研结论（成熟做法）` | 15–30 | 参考阿里云百炼《如何让千问生成 JSON 字符串》： | 读：进入该主题前按需；不读：与当前任务无关的小节 |
+| 3. 本项目落地方案 | `docs/archive/reports/ai-structured-output-2026-12-24.md#3. 本项目落地方案` | 31–52 | 保留当前基线 SYSTEM_PROMPT 与现有业务校验，新增两层： | 读：进入该主题前按需；不读：与当前任务无关的小节 |
+| 4. 验证结果（2026-12-24） | `docs/archive/reports/ai-structured-output-2026-12-24.md#4. 验证结果（2026-12-24）` | 53–75 | 4.1 离线验证 | 读：进入该主题前按需；不读：与当前任务无关的小节 |
+| 4.1 离线验证 | `docs/archive/reports/ai-structured-output-2026-12-24.md#4.1 离线验证` | 55–59 | Python 单测 **23 项通过**（原 19 项 + 新增 4 项）：覆盖 JSON 解析失败/INVALID_ITEM 触发一次修复后成… | 读：需要该小节规则时；不读：未涉及该子主题 |
+| 4.2 真实 A 批 10 题结果 | `docs/archive/reports/ai-structured-output-2026-12-24.md#4.2 真实 A 批 10 题结果` | 60–69 | 使用基线 Prompt + JSON Object 模式 + Pydantic + 最多 1 次格式修复，运行原 A 批 10 题（H03/H0… | 读：需要该小节规则时；不读：未涉及该子主题 |
+| 4.3 后续建议 | `docs/archive/reports/ai-structured-output-2026-12-24.md#4.3 后续建议` | 70–75 | 1. 保留 JSON Object + Pydantic + 一次修复重问作为格式层加固；它不改变既有业务契约，且离线测试覆盖异常路径。 | 读：需要该小节规则时；不读：未涉及该子主题 |
+| 5. 边界与后续 | `docs/archive/reports/ai-structured-output-2026-12-24.md#5. 边界与后续` | 76–80 | 该方案解决的是输出格式与结构校验问题，不解决模型跨设备误答或证据不足时仍作答的语义问题；后者仍受基线 Prompt 与已知局限约束。 | 读：进入该主题前按需；不读：与当前任务无关的小节 |
+
+#### `docs/archive/reports/ai-sufficiency-judge-design-2026-12-24.md`
+
+全文 554 行。用途：历史归档快照，仅用于追溯。何时读：按需读对应小节（现行文档优先）。
+
+| 标题原文 | 锚点 | 起止行 | 一句话用途 | 何时读 / 何时不读 |
+|---|---|---|---|---|
+| 1. 背景 | `docs/archive/reports/ai-sufficiency-judge-design-2026-12-24.md#1. 背景` | 8–13 | 检索阈值离线扫描表明：单一 top-1 阈值无法独立承担语义拒答。H01/H05/H06 等“检索相关但资料不充分”的题得分高于多道可答题，阈值… | 读：进入该主题前按需；不读：与当前任务无关的小节 |
+| 2. 独立校准集（已补建） | `docs/archive/reports/ai-sufficiency-judge-design-2026-12-24.md#2. 独立校准集（已补建）` | 14–34 | 文件：agent/evals/calibration_20.jsonl，共 20 题，与既有 50+20 题无重复： | 读：进入该主题前按需；不读：与当前任务无关的小节 |
+| 2.1 校准集离线预扫（0 次模型调用） | `docs/archive/reports/ai-sufficiency-judge-design-2026-12-24.md#2.1 校准集离线预扫（0 次模型调用）` | 23–34 | 按与 eval_retrieval.py 相同的检索调用和 fault 映射，top-1 分布： | 读：需要该小节规则时；不读：未涉及该子主题 |
+| 3. 裁判位置与数据流 | `docs/archive/reports/ai-sufficiency-judge-design-2026-12-24.md#3. 裁判位置与数据流` | 35–51 | 建议链路（本轮只在离线脚本验证，不改 AgentService）： | 读：进入该主题前按需；不读：与当前任务无关的小节 |
+| 4. 裁判输出结构 | `docs/archive/reports/ai-sufficiency-judge-design-2026-12-24.md#4. 裁判输出结构` | 52–80 | 使用与主生成相同的 json_object + Pydantic 严格模型（extra="forbid", strict=True）： | 读：进入该主题前按需；不读：与当前任务无关的小节 |
+| 4.1 程序侧确定性校验 | `docs/archive/reports/ai-sufficiency-judge-design-2026-12-24.md#4.1 程序侧确定性校验` | 74–80 | verdict 只能取四个枚举值；未知值判为裁判无效。 | 读：需要该小节规则时；不读：未涉及该子主题 |
+| 5. 当前裁判 System Prompt（`judge-v3-2026-12-24`） | ``docs/archive/reports/ai-sufficiency-judge-design-2026-12-24.md#5. 当前裁判 System Prompt（`judge-v3-2026-12-24`） `` | 81–105 | 你是设备维修知识库的“资料充分性裁判”，只判断给定资料能否直接回答用户问题，不回答用户问题，不提供维修建议。 | 读：进入该主题前按需；不读：与当前任务无关的小节 |
+| 6. 小样本验证方案与调用预算 | `docs/archive/reports/ai-sufficiency-judge-design-2026-12-24.md#6. 小样本验证方案与调用预算` | 106–126 | Phase 0：裁判单独验证（最多 20 次调用） | 读：进入该主题前按需；不读：与当前任务无关的小节 |
+| Phase 0：裁判单独验证（最多 20 次调用） | `docs/archive/reports/ai-sufficiency-judge-design-2026-12-24.md#Phase 0：裁判单独验证（最多 20 次调用）` | 108–119 | 输入：校准集 20 题各自 top-5 检索父块（不先套阈值），每题调用裁判 1 次，qwen-flash、temperature=0、JSON… | 读：需要该小节规则时；不读：未涉及该子主题 |
+| Phase 1：端到端小样本（仅 Phase 0 通过后，最多 20 次调用） | `docs/archive/reports/ai-sufficiency-judge-design-2026-12-24.md#Phase 1：端到端小样本（仅 Phase 0 通过后，最多 20 次调用）` | 120–126 | 10 题回归联调集：高分不可答 H01/H05/H06 + CAL-U08/CAL-U10，与可答对照 CAL-C02/CAL-C05/CAL-… | 读：需要该小节规则时；不读：未涉及该子主题 |
+| 7. 非目标与边界 | `docs/archive/reports/ai-sufficiency-judge-design-2026-12-24.md#7. 非目标与边界` | 127–133 | 不改检索、索引、分词、模型名和主 System Prompt；不新增事实证明表或按题号/关键词硬编码规则。 | 读：进入该主题前按需；不读：与当前任务无关的小节 |
+| 8. 执行前决定（2026-12-24） | `docs/archive/reports/ai-sufficiency-judge-design-2026-12-24.md#8. 执行前决定（2026-12-24）` | 134–139 | 1. partial 与 insufficient 一律映射 no_evidence，conflict 映射 manual_review_req… | 读：进入该主题前按需；不读：与当前任务无关的小节 |
+| 9. Phase 0 v1 实测结果（旧校准集，2026-12-24） | `docs/archive/reports/ai-sufficiency-judge-design-2026-12-24.md#9. Phase 0 v1 实测结果（旧校准集，2026-12-24）` | 140–154 | 脚本：agent/scripts/eval_sufficiency_judge.py（提交 6a3def7 版本）；模型 qwen-flash、… | 读：进入该主题前按需；不读：与当前任务无关的小节 |
+| 10. 第一轮结论与止损决定 | `docs/archive/reports/ai-sufficiency-judge-design-2026-12-24.md#10. 第一轮结论与止损决定` | 155–159 | 结论：裁判有潜力（原始可答通过 10/10，9/10 不可答在 fail-closed 门禁下被挡住，延迟约 1–3 秒），但 v1 Promp… | 读：进入该主题前按需；不读：与当前任务无关的小节 |
+| 11. Phase 0 v2 实测结果（新校准集，2026-12-24） | `docs/archive/reports/ai-sufficiency-judge-design-2026-12-24.md#11. Phase 0 v2 实测结果（新校准集，2026-12-24）` | 160–175 | 输入与脚本：agent/evals/calibration_20_v2.jsonl（20 道全新题，与 50+20 及 v1 无重复）；脚本 a… | 读：进入该主题前按需；不读：与当前任务无关的小节 |
+| 12. `qwen-flash` 两轮结论 | ``docs/archive/reports/ai-sufficiency-judge-design-2026-12-24.md#12. `qwen-flash` 两轮结论 `` | 176–180 | 两轮合计 40 次 qwen-flash 调用（v1 20 + v2 20）。v2 已解决引用格式问题（0 无效、14/14 片段合法），但 *… | 读：进入该主题前按需；不读：与当前任务无关的小节 |
+| 13. `qwen3.7-plus` 模型对照实测（同一 v2 校准集，2026-12-24） | ``docs/archive/reports/ai-sufficiency-judge-design-2026-12-24.md#13. `qwen3.7-plus` 模型对照实测（同一 v2 校准集，2026-12-24） `` | 181–193 | 对照条件：固定 agent/evals/calibration_20_v2.jsonl 20 题、固定 judge-v2-2026-12-24 … | 读：进入该主题前按需；不读：与当前任务无关的小节 |
+| 14. 结论与下一步 | `docs/archive/reports/ai-sufficiency-judge-design-2026-12-24.md#14. 结论与下一步` | 194–198 | 结论：换 qwen3.7-plus 作为裁判模型确实改善了语义区分（同一 v2 20 题从 6/10 不可答拦截提升到 10/10，4 题误放行… | 读：进入该主题前按需；不读：与当前任务无关的小节 |
+| 15. Phase 1 端到端 10 题实测（2026-12-24） | `docs/archive/reports/ai-sufficiency-judge-design-2026-12-24.md#15. Phase 1 端到端 10 题实测（2026-12-24）` | 199–209 | 范围：按 §6 的 10 题回归集（5 不可答 H01/H05/H06/CAL-U08/CAL-U10 + 5 可答 CAL-C02/CAL-C… | 读：进入该主题前按需；不读：与当前任务无关的小节 |
+| 16. `qwen3.8-flash` 模型对照实测（同一 v2 校准集，2026-12-24） | ``docs/archive/reports/ai-sufficiency-judge-design-2026-12-24.md#16. `qwen3.8-flash` 模型对照实测（同一 v2 校准集，2026-12-24） `` | 210–216 | 触发与复测：官方 OpenAI SDK 模板与现有 LangChainModelClient 均曾返回 403（当前工作空间免费额度耗尽且“仅免… | 读：进入该主题前按需；不读：与当前任务无关的小节 |
+| 17. `qwen3.8-flash` Phase 1 端到端 10 题复验（2026-12-24） | ``docs/archive/reports/ai-sufficiency-judge-design-2026-12-24.md#17. `qwen3.8-flash` Phase 1 端到端 10 题复验（2026-12-24） `` | 217–224 | 条件：使用同一 Phase 1 10 题回归集与 eval_sufficiency_phase1.py，仅将裁判模型由 qwen3.7-plus… | 读：进入该主题前按需；不读：与当前任务无关的小节 |
+| 18. 运行时接入（2026-12-24） | `docs/archive/reports/ai-sufficiency-judge-design-2026-12-24.md#18. 运行时接入（2026-12-24）` | 225–249 | 用户确认方案：主裁判 qwen3.8-flash；仅当调用异常（timeout / connection / rate_limited / se… | 读：进入该主题前按需；不读：与当前任务无关的小节 |
+| 19. 诊断持久化后的同题诊断（2026-12-24，VM，run #6） | `docs/archive/reports/ai-sufficiency-judge-design-2026-12-24.md#19. 诊断持久化后的同题诊断（2026-12-24，VM，run #6）` | 250–256 | 范围：对工单 1 使用同一查询执行 1 次 POST /api/work-orders/1/advice：HTTP 200、56.472s、ag… | 读：进入该主题前按需；不读：与当前任务无关的小节 |
+| 20. 强模型有无在线裁判的锁闭集对照评测（2026-12-24） | `docs/archive/reports/ai-sufficiency-judge-design-2026-12-24.md#20. 强模型有无在线裁判的锁闭集对照评测（2026-12-24）` | 257–283 | 目的与范围：回答“换成更强生成模型后是否还需要在线裁判”。本轮仅比较两臂：S0 strong_no_judge（生成 qwen3.8-flash… | 读：进入该主题前按需；不读：与当前任务无关的小节 |
+| 21. 生成与裁判独立超时配置（2026-12-24） | `docs/archive/reports/ai-sufficiency-judge-design-2026-12-24.md#21. 生成与裁判独立超时配置（2026-12-24）` | 284–295 | 背景：§20 显示两臂可答失分均来自 qwen3.8-flash 生成在 30s 单次超时下超时/重试；§19 run #6 显示裁判主调用 3… | 读：进入该主题前按需；不读：与当前任务无关的小节 |
+| 22. 降级裁判引用失败修复（2026-12-24） | `docs/archive/reports/ai-sufficiency-judge-design-2026-12-24.md#22. 降级裁判引用失败修复（2026-12-24）` | 296–308 | 背景：§19 run #6 中主裁判 qwen3.8-flash 30s 超时后，降级 qwen3.7-flash 返回 verdict=suf… | 读：进入该主题前按需；不读：与当前任务无关的小节 |
+| 23. 裁判关闭 thinking 修复超时与高延迟（2026-12-24） | `docs/archive/reports/ai-sufficiency-judge-design-2026-12-24.md#23. 裁判关闭 thinking 修复超时与高延迟（2026-12-24）` | 309–327 | 背景：§22 run #7 主裁判 qwen3.8-flash 连续 30s 超时、降级 qwen3.7-flash 后裁判阶段仍 59.7s，… | 读：进入该主题前按需；不读：与当前任务无关的小节 |
+| 24. 非思考裁判锁闭集 10 题复验（2026-12-24） | `docs/archive/reports/ai-sufficiency-judge-design-2026-12-24.md#24. 非思考裁判锁闭集 10 题复验（2026-12-24）` | 328–339 | 目的：在 §23 关闭裁判 thinking 后，用未参与设计的 locked_10.jsonl（sha256 55a22924e8fa4482… | 读：进入该主题前按需；不读：与当前任务无关的小节 |
+| 25. LOCK-A02 45 秒生成超时单独复验（2026-12-24） | `docs/archive/reports/ai-sufficiency-judge-design-2026-12-24.md#25. LOCK-A02 45 秒生成超时单独复验（2026-12-24）` | 340–350 | 目的：验证 LOCK-A02 在 VM 已配置的 LLM_GENERATION_TIMEOUT_SECONDS=45 下是否仍会生成超时。 | 读：进入该主题前按需；不读：与当前任务无关的小节 |
+| 26. 生成端关闭 thinking 诊断（LOCK-A02，2026-12-24） | `docs/archive/reports/ai-sufficiency-judge-design-2026-12-24.md#26. 生成端关闭 thinking 诊断（LOCK-A02，2026-12-24）` | 351–362 | 目的：定位 LOCK-A02 生成端 69s / 2,345 completion tokens 的原因，验证生成端关闭 thinking 是否… | 读：进入该主题前按需；不读：与当前任务无关的小节 |
+| 27. 生成端与裁判端同时非思考的锁闭集 10 题复验（2026-12-24） | `docs/archive/reports/ai-sufficiency-judge-design-2026-12-24.md#27. 生成端与裁判端同时非思考的锁闭集 10 题复验（2026-12-24）` | 363–376 | 目的：验证 §26 单题结果在 locked_10.jsonl 上是否复现，并评估生成输出是否明显缩水。 | 读：进入该主题前按需；不读：与当前任务无关的小节 |
+| 28. 双端非思考的校准集 20 题复验（2026-12-24） | `docs/archive/reports/ai-sufficiency-judge-design-2026-12-24.md#28. 双端非思考的校准集 20 题复验（2026-12-24）` | 377–390 | 目的：在 calibration_20_v2.jsonl（10 可答 + 10 不可答）上验证生成端与裁判端同时非思考，作为是否切换 runti… | 读：进入该主题前按需；不读：与当前任务无关的小节 |
+| 29. 生成端 thinking 运行时开关与 VM 部署复验（2026-12-24） | `docs/archive/reports/ai-sufficiency-judge-design-2026-12-24.md#29. 生成端 thinking 运行时开关与 VM 部署复验（2026-12-24）` | 391–406 | 代码改动（提交 4adfe98）： | 读：进入该主题前按需；不读：与当前任务无关的小节 |
+| 30. 双端非思考的 70 题全量复验（2026-12-24） | `docs/archive/reports/ai-sufficiency-judge-design-2026-12-24.md#30. 双端非思考的 70 题全量复验（2026-12-24）` | 407–425 | 目的：用双端非思考（生成 qwen3.8-flash + 裁判 qwen3.8-flash，enable_thinking=false）跑全量 … | 读：进入该主题前按需；不读：与当前任务无关的小节 |
+| 31. Q40 单题复跑与 Q06 人工核对（2026-12-24） | `docs/archive/reports/ai-sufficiency-judge-design-2026-12-24.md#31. Q40 单题复跑与 Q06 人工核对（2026-12-24）` | 426–433 | Q40 单题复跑（配置同 §30，双端非思考、预算 3）：eval_locked_ab.py --eval agent/evals/in_ind… | 读：进入该主题前按需；不读：与当前任务无关的小节 |
+| 32. 裁判 v3 单片段约束与 Q06 等价金标（2026-12-24） | `docs/archive/reports/ai-sufficiency-judge-design-2026-12-24.md#32. 裁判 v3 单片段约束与 Q06 等价金标（2026-12-24）` | 434–450 | 目的：落实 §31 建议的两项小改动，解决 Q40 这类主裁判多条/拼接引用偶发 QUOTE_NOT_FOUND，以及 Q06 多源重复事实下仅… | 读：进入该主题前按需；不读：与当前任务无关的小节 |
+| 33. Q40 等价金标与索引内 50 题 v3 复验（2026-12-24） | `docs/archive/reports/ai-sufficiency-judge-design-2026-12-24.md#33. Q40 等价金标与索引内 50 题 v3 复验（2026-12-24）` | 451–460 | Q40 金标补充：agent/evals/in_index_50.jsonl 的 Q40 新增 gold_citation_groups，登记 … | 读：进入该主题前按需；不读：与当前任务无关的小节 |
+| 34. 裁判 v3 与 Q40 等价金标部署 VM 复验（2026-12-24） | `docs/archive/reports/ai-sufficiency-judge-design-2026-12-24.md#34. 裁判 v3 与 Q40 等价金标部署 VM 复验（2026-12-24）` | 461–467 | 部署：将 agent/app/sufficiency.py、评测脚本/数据与文档同步到 VM /home/wwp/equipops-ai；执行 … | 读：进入该主题前按需；不读：与当前任务无关的小节 |
+| 35. 裁判 v3 留出集 20 题复验与 70 题汇总（2026-12-24） | `docs/archive/reports/ai-sufficiency-judge-design-2026-12-24.md#35. 裁判 v3 留出集 20 题复验与 70 题汇总（2026-12-24）` | 468–481 | 命令：eval_locked_ab.py --arm strong_with_judge --eval agent/evals/holdout_… | 读：进入该主题前按需；不读：与当前任务无关的小节 |
+| 36. 真实 VM 注入验证与索引不可用 NPE 修复（2026-12-24） | `docs/archive/reports/ai-sufficiency-judge-design-2026-12-24.md#36. 真实 VM 注入验证与索引不可用 NPE 修复（2026-12-24）` | 482–500 | 验证方式：在 VM 真实 Compose 栈（backend/agent/mysql/frontend/mosquitto/simulator）… | 读：进入该主题前按需；不读：与当前任务无关的小节 |
+| 37. agent 重启连接失败修复、DNS 缓存配置与演示库清理（2026-12-24） | `docs/archive/reports/ai-sufficiency-judge-design-2026-12-24.md#37. agent 重启连接失败修复、DNS 缓存配置与演示库清理（2026-12-24）` | 501–515 | 现象与根因：§36 注入验证中，agent 重新拉起后的首次 POST /api/work-orders/1/advice 偶发 Connect… | 读：进入该主题前按需；不读：与当前任务无关的小节 |
+| 38. 生成端切换 `qwen3.8-flash`、异常降级与 VM 部署（2026-12-25） | ``docs/archive/reports/ai-sufficiency-judge-design-2026-12-24.md#38. 生成端切换 `qwen3.8-flash`、异常降级与 VM 部署（2026-12-25） `` | 516–543 | 背景：2026-12-24 核查确认 VM .env 与 agent 容器生成模型仍是 LLM_MODEL=qwen-flash，而 v3 70… | 读：进入该主题前按需；不读：与当前任务无关的小节 |
+| 39. 2026-12-25 70 题携带固定备件目录复跑（part_suggestions 评测） | `docs/archive/reports/ai-sufficiency-judge-design-2026-12-24.md#39. 2026-12-25 70 题携带固定备件目录复跑（part_suggestions 评测）` | 544–554 | 目的与设计：旧 70 题请求 parts=[]，模型即使生成备件建议也会被 PART_NOT_IN_LIST 丢弃，导致 part_sugges… | 读：进入该主题前按需；不读：与当前任务无关的小节 |
+
+#### `docs/archive/reports/frontend-implementation-history-2026-12-25.md`
+
+全文 17 行。用途：历史归档快照，仅用于追溯。何时读：按需读对应小节（现行文档优先）。
+
+（无二/三级标题）
+
+#### `docs/archive/reports/observability-acceptance-2026-12-25.md`
+
+全文 7 行。用途：历史归档快照，仅用于追溯。何时读：按需读对应小节（现行文档优先）。
+
+（无二/三级标题）
+
 #### `docs/archive/research/core-architecture.md`
 
-全文 361 行。用途：历史架构调研（已归档）：范围、所有权、候选方案与交付物清单。何时读：追溯选型取舍与调研结论时。何时不读：日常实现不读（事实来源以 docs 冻结文档为准）。
+全文 361 行。用途：历史归档快照，仅用于追溯。何时读：按需读对应小节（现行文档优先）。
 
 | 标题原文 | 锚点 | 起止行 | 一句话用途 | 何时读 / 何时不读 |
 |---|---|---|---|---|
@@ -660,7 +780,7 @@
 
 #### `docs/archive/research/tech-stack-verification.md`
 
-全文 96 行。用途：历史技术栈依赖版本核对记录（已归档）。何时读：追溯依赖版本来源时。何时不读：日常实现不读（目标版本见 design §7）。
+全文 96 行。用途：历史归档快照，仅用于追溯。何时读：按需读对应小节（现行文档优先）。
 
 | 标题原文 | 锚点 | 起止行 | 一句话用途 | 何时读 / 何时不读 |
 |---|---|---|---|---|
@@ -668,19 +788,4 @@
 | 核对结果 | `docs/archive/research/tech-stack-verification.md#核对结果` | 53–82 | 依赖解析与兼容性核对结果 | 读：核对依赖版本来源时；不读：日常实现 |
 | 失败项与待验证项 | `docs/archive/research/tech-stack-verification.md#失败项与待验证项` | 83–90 | 未通过/待验证项 | 读：排查依赖风险时；不读：日常实现 |
 | 结论摘要 | `docs/archive/research/tech-stack-verification.md#结论摘要` | 91–96 | 技术栈核对结论 | 读：了解选型结论时；不读：日常实现 |
-
-### 4. 索引自身
-
-#### `docs/INDEX.md`
-
-全文 686 行。用途：文档地图与标题锚点索引（本文件）。何时读：需要查找文档/确认锚点时。何时不读：已有 Context Pack 锚点时不必读。
-
-| 标题原文 | 锚点 | 起止行 | 一句话用途 | 何时读 / 何时不读 |
-|---|---|---|---|---|
-| 使用说明 | `docs/INDEX.md#使用说明` | 6–11 | 本索引的引用规则与行号快照声明 | 读：首次使用索引时；不读：已知锚点写法 |
-| 文档地图 | `docs/INDEX.md#文档地图` | 12–686 | 文档地图总标题 | 读：寻找文档入口时；不读：已有精确锚点 |
-| 1. 核心设计与契约 | `docs/INDEX.md#1. 核心设计与契约` | 14–359 | 设计、模型、API、权限、测试与契约文档分组 | 读：查核心事实来源时；不读：查流程/历史文档 |
-| 2. 工程与流程文档 | `docs/INDEX.md#2. 工程与流程文档` | 360–584 | agents 流程文档与渐进式披露协议分组 | 读：查 agent 流程文档时；不读：查业务设计 |
-| 3. 历史与研究资料 | `docs/INDEX.md#3. 历史与研究资料` | 585–671 | 审计历史与调研资料分组 | 读：追溯历史决策时；不读：日常实现 |
-| 4. 索引自身 | `docs/INDEX.md#4. 索引自身` | 672–686 | 本索引文件自身条目 | 读：一般不需要；不读：日常任务 |
 

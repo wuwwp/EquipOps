@@ -1,5 +1,7 @@
 # EquipOps 设计基线
 
+> **文档性质**：v14 全量产品设计基线，含未实现的后置能力（转单/附件/更正/通知/SLA/报表/主管 AI 复核队列/真实 PLC）；当前实现范围、端口与边界以 [架构总览](architecture.md)、[API 契约](api.md) 与 [文档索引](INDEX.md) 为准，未在 OpenAPI/V1–V11 迁移中的章节均为后续设计。
+
 > **第三阶段只读 AI MVP 注记（2026-12-24 更新）**：已按 [ai-assistant.md](ai-assistant.md) 落地只读 AI 辅助诊断（`agent_run` V10、`agent_run.sufficiency_judge` V11、Python `/advise`、Java 编排、前端只读卡片、Compose `agent`/`rag-index` 服务），OpenAPI **43 operations / 20 个 JSON 请求体路由**，迁移 V1–V11 共 **27 张表**。生成前充分性裁判已接入运行时（主 `qwen3.8-flash`、调用异常降级 `qwen3.7-flash`）并在 VM 完成复验；最终 v3 70 题可答金标 60/60、留出不可答干净拒答 10/10。MVP 不实现 `agent_review` 主管复核队列/通知/重开/版本并发，`review_required` 仅页面提示；权限优先重放与快照一致性以 ai-assistant.md 为准。本文保留 v14 全量产品设计基线，未实现的报表、附件、转单、更正、通知、SLA 计算、设备履历与真实 PLC/SCADA 等后置能力见 [架构研究](archive/research/core-architecture.md) §1.2 与 [README 当前实现状态](../README.md)。
 >
 > 更新：2026-12-24

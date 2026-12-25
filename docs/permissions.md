@@ -1,5 +1,7 @@
 # EquipOps 角色权限矩阵（一期 v14）
 
+> **当前实现范围（2026-12-25）**：以 `openapi/equipops-v1.yaml` 43 个 operation 为准；附件、转单、更正、通知、报表、SLA 结果、设备履历、AI 复核队列/重开仅保留为后续设计，不生效。其余注记见下一段。
+
 > 配套：[设计基线](design.md)、[领域数据模型](domain-model.md)、[API 契约](api.md)、[SLA、通知与报表口径](operations-rules.md)、[测试设计](testing.md)。**第一阶段范围注记（2026-12-20）**：Java 核心闭环已按 #01~#25 验收；附件上传/下载、转单申请/审批、更正、通知标记、报表、AI 复核/重开与设备履历读取等权限行随对应功能后置，第一阶段不实现；第一阶段已实现接口的权限以 `openapi/equipops-v1.yaml`、`docs/contracts/phase1-decisions.md` 与后端校验为准。下表角色职责为全量产品口径，涉及后置功能的权限行随对应阶段接入。**第三阶段只读 AI 注记（2026-12-23）**：新增 `POST /api/work-orders/{id}/advice`（仅当前被指派维修工本人且工单 `in_progress`；数据范围外 404，状态/非当前指派 409）与 `GET /api/agent-runs/{id}`（维修主管 `view=audit`；维修工仅在仍为当前被指派且 `in_progress`、快照未过期时 `view=full`，仍有权查看工单时其他情况返回 `view=summary`，工单完成后不提供历史全文；数据范围外 404）。AI 只读，不授予修改工单/库存/安全许可权限；`agent_review` 复核队列/重开/通知权限行属后续阶段，MVP 不启用。**第二阶段注记（2026-12-23）**：当前步骤已补充取消不自动退库、待退库任务（`GET /api/spare-parts/return-tasks`，备件员/维修主管）、告警恢复（`X-Alarm-Key`）与告警周期列表（仅维修主管）。
 
 ## 1. 角色

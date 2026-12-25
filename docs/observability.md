@@ -86,7 +86,7 @@ Python `agent/app/observability.py` 使用 `prometheus-client` 暴露 `/metrics`
 
 - `ObservedModelClient` 装饰器在创建模型客户端时包装，统一记录 `purpose/role/model` 下的调用结果、耗时和 token；不在检索、校验等业务分支里散落计时器。
 - `main.py` 的 `/advise` 响应出口调用 `record_advice_result(result)`，一次记录业务结果、阶段耗时与裁判诊断；`/metrics` 抓取时刷新健康类 Gauge。
-- 阶段耗时字段与 `docs/ai-assistant.md#4.5 可观测性与运行快照` 中的 `stage_timings` 保持同一来源，不另造一套口径。
+- 阶段耗时字段与 `docs/ai-assistant.md#8. 可观测性与验证` 中的 `stage_timings` 保持同一来源，不另造一套口径。
 
 ## 4. 日志与 trace 关联
 
@@ -145,9 +145,7 @@ Python `agent/app/observability.py` 使用 `prometheus-client` 暴露 `/metrics`
 - 可观测性 UI：`frontend/e2e/observability.spec.ts` 用 Playwright 登录 Grafana，校验两个看板 13/11 面板完整渲染、关键标题、比例卡片口径、无面板错误/控制台错误/失败请求；在 `frontend/` 下配置 `GRAFANA_E2E_URL`、`GRAFANA_ADMIN_PASSWORD`（取 VM `.env`）运行 `npx playwright test e2e/observability.spec.ts`，未配置时自动跳过。
 - 文档：`node tooling/context-check/check.mjs`、`node tooling/contract-check/check.mjs` 通过；`docs/INDEX.md` 同步新增标题行号。
 - 真实链路：VM 上触发一次真实 `/advise` 或健康请求，验证 Java/Python 日志出现同一 `X-Trace-Id`，Prometheus 查询 `equipops_agent_*` 与 `equipops_backend_*` 有样本，Alertmanager UI 可查看告警状态。
-- 2026-12-25 VM 实测：`equipops-backend`/`equipops-agent`/`prometheus` 三 target UP；Grafana 自动加载 Overview 13 面板与 AI Diagnostics 11 面板；Prometheus→Alertmanager record-only 自测告警可见且验证后清理；真实 `/advice` 同一 `X-Trace-Id` 贯穿 Java 响应头、Agent JSON 日志与 `audit_log.trace_id`，AI 调用/阶段/token/裁判指标均有样本；监控三件套运行态内存约 305 MiB。
-- 2026-12-25 Playwright 实测：`observability.spec.ts` 通过（1 passed，8.0s），两个看板 13/11 面板完整渲染、无控制台/页面/请求错误；首次运行发现并修正了 AI 看板“诊断成功比例”空窗误显示红色 0% 的比率口径问题。
-- 2026-12-25 监控三件套页面覆盖：新增 `frontend/e2e/monitoring-ui.spec.ts`，配置 `PROMETHEUS_E2E_URL`、`ALERTMANAGER_E2E_URL`（本机 SSH 隧道转发）与 Grafana 环境变量后，覆盖 Prometheus Graph 查询执行及 targets/rules/alerts/status/tsdb/flags/config 页面、Alertmanager alerts/silences/status/settings/new silence 并校验 `record-only`、Grafana 首页/看板目录/Explore/Alerting/Connections 数据源/Administration/Profile；连同业务页面共 7 spec / 25 用例在 VM 干净库全量 25/25 通过（2.7m）。
+- 2026-12-25 验收已完成：三 scrape target UP、Grafana Overview 13 面板 / AI Diagnostics 11 面板、Alertmanager record-only 可见、`X-Trace-Id` 贯穿 Java/Agent/审计、监控三件套 Playwright 及 7 spec / 25 用例通过。逐条实测记录（VM 资源占用、首次比率口径修复、监控页面覆盖明细）见 [observability-acceptance-2026-12-25.md](archive/reports/observability-acceptance-2026-12-25.md)。
 
 ## 8. 边界与后续
 

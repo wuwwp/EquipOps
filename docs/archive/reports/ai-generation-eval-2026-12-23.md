@@ -1,5 +1,8 @@
 # EquipOps 第三阶段只读 AI：真实模型生成与引用评测报告
 
+> **归档快照（不随代码更新）**：本文为历史设计/报告，仅用于追溯；当前实现口径见 [docs/INDEX.md](../../INDEX.md) 中的现行文档。
+
+
 - 日期：2026-12-23
 - 历史说明：本报告是 2026-12-23 `qwen-flash` 基线记录，不是当前运行时结果；2026-12-24 已接入生成前充分性裁判与更强模型，最终 v3 70 题结果（可答金标 60/60、留出不可答拒答 10/10、P50 5.384s/P95 8.431s）见 [ai-sufficiency-judge-design-2026-12-24.md](ai-sufficiency-judge-design-2026-12-24.md) §33–§35 与 [ai-p0-issues-register.md](ai-p0-issues-register.md)。
 - 模型：`qwen-flash`（OpenAI 兼容接口，`temperature=0`）
