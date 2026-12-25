@@ -2,6 +2,7 @@ package com.equipops.identity.web;
 
 import jakarta.servlet.http.HttpServletRequest;
 
+import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.security.oauth2.jwt.Jwt;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -34,6 +35,7 @@ public class AuthController {
     }
 
     @GetMapping("/me")
+    @PreAuthorize("hasAuthority('auth:me')")
     public UserProfile me(@AuthenticationPrincipal Jwt jwt) {
         return UserProfile.from(authService.currentUser(jwt));
     }

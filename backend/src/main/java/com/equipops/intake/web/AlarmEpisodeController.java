@@ -19,7 +19,7 @@ public class AlarmEpisodeController {
     }
 
     @GetMapping
-    @PreAuthorize("hasRole('SUPERVISOR')")
+    @PreAuthorize("hasAuthority('alarm_episode:read')")
     public AlarmEpisodeListResponse listAlarmEpisodes(
             @RequestParam(name = "status", required = false) String status,
             @RequestParam(name = "equipment_id", required = false) Long equipmentId,

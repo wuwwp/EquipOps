@@ -378,6 +378,10 @@ class SparePartsHttpIntegrationTest extends InMemoryHttpTestSupport {
         assertStatus(postJson(reservePath, reserveBody, null, "reserve-unauth-0001", Map.of()), 401);
         assertForbidden(reservePath, reserveBody, "reserve-forbid-0001", operatorToken, supervisorToken, storekeeperToken);
         assertError(postJson(reservePath, reserveBody, otherTechnicianToken, "reserve-other-0001", Map.of()), 404, "NOT_FOUND");
+        long reporterAssignedOther = seedOrder(302L, "accepted", otherTechnicianId, technicianId, "noise");
+        assertThat(get(reservationsPath(reporterAssignedOther), technicianToken).statusCode()).isEqualTo(200);
+        assertError(postJson(reservationsPath(reporterAssignedOther), reserveBody, technicianToken,
+                "reserve-reporter-0001", Map.of()), 404, "NOT_FOUND");
         assertError(postJson("/api/work-orders/99999/reservations", reserveBody,
                 technicianToken, "reserve-missing-0001", Map.of()), 404, "NOT_FOUND");
         assertStatus(postJson("/api/work-orders/0/reservations", reserveBody, technicianToken,

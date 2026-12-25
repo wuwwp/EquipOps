@@ -382,6 +382,30 @@ class WorkOrderDispatchAcceptHttpIntegrationTest extends InMemoryHttpTestSupport
     }
 
     @Test
+    void acceptRejectsReporterTechnicianWhenAssignedToAnotherTechnician() throws Exception {
+        long reporterOrderId = createManualWorkOrder(
+                EQUIPMENT_CP01_002, "noise", "维修工本人报修", technicianToken);
+        assertThat(dispatch(reporterOrderId, otherTechnicianId, "dispatch-reporter-0001").statusCode())
+                .isEqualTo(200);
+        String reporterAcceptPath = "/api/work-orders/" + reporterOrderId + "/accept";
+        assertThat(get("/api/work-orders/" + reporterOrderId, technicianToken).statusCode())
+                .isEqualTo(200);
+        assertError(postJson(reporterAcceptPath, null, technicianToken, "accept-reporter-0001"),
+                404, "NOT_FOUND");
+
+        WorkOrderActionState stillAssigned = workOrderRepository.findByIdForUpdate(reporterOrderId)
+                .orElseThrow();
+        assertThat(stillAssigned.status()).isEqualTo("assigned");
+        assertThat(stillAssigned.assignedTo()).isEqualTo(otherTechnicianId);
+        assertThat(stillAssigned.acceptedAt()).isNull();
+        assertThat(historyFor(reporterOrderId)).hasSize(2);
+        assertThat(auditsWithAction("work_order.accepted")).isEmpty();
+        assertThat(auditsWithAction("work_order.transition_rejected")).isEmpty();
+        assertThat(idempotencyStore.allRecords()).noneMatch(record ->
+                record.idempotencyKey().equals("accept-reporter-0001"));
+    }
+
+    @Test
     void acceptKeepsFirstAcceptedAtWhenReassignedOrderCarriesPreviousAcceptedAt() throws Exception {
         Instant previousAcceptedAt = Instant.parse("2026-12-17T00:15:00Z");
         Instant reassignedAt = Instant.parse("2026-12-17T00:50:00Z");
@@ -468,13 +492,18 @@ class WorkOrderDispatchAcceptHttpIntegrationTest extends InMemoryHttpTestSupport
 
     private long createManualWorkOrder(long equipmentId, String faultTypeCode, String description)
             throws Exception {
+        return createManualWorkOrder(equipmentId, faultTypeCode, description, operatorToken);
+    }
+
+    private long createManualWorkOrder(long equipmentId, String faultTypeCode, String description,
+                                       String reporterToken) throws Exception {
         Map<String, Object> body = new LinkedHashMap<>();
         body.put("equipment_id", equipmentId);
         body.put("fault_type_code", faultTypeCode);
         body.put("description", description);
         body.put("is_downtime", false);
         HttpResponse<String> response = postJson("/api/work-orders",
-                jsonMapper.writeValueAsString(body), operatorToken, nextKey("create"));
+                jsonMapper.writeValueAsString(body), reporterToken, nextKey("create"));
         assertThat(response.statusCode()).isEqualTo(201);
         return longValue(json(response), "work_order_id");
     }

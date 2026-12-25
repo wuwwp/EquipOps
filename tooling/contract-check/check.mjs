@@ -127,22 +127,61 @@ for (const forbiddenSchema of ['Attachment', 'WorkOrderTransfer', 'Notification'
   check(!doc.components.schemas[forbiddenSchema], `deferred schema must not be present: ${forbiddenSchema}`);
 }
 
-// Security
-const topSecurity = doc.security || [];
-check(Array.isArray(topSecurity) && topSecurity.some((s) => Object.prototype.hasOwnProperty.call(s, 'bearerAuth')),
-  'top-level security must declare bearerAuth');
-check(Array.isArray(opByKey.get('POST /api/auth/login').security) && opByKey.get('POST /api/auth/login').security.length === 0,
+// Security: every operation must resolve to exactly one non-optional scheme.
+function hasExactSecurity(security, scheme) {
+  if (!Array.isArray(security) || security.length !== 1) return false;
+  const requirement = security[0];
+  if (!requirement || typeof requirement !== 'object' || Array.isArray(requirement)) return false;
+  const keys = Object.keys(requirement);
+  return keys.length === 1 && keys[0] === scheme
+    && Array.isArray(requirement[scheme]) && requirement[scheme].length === 0;
+}
+const topSecurity = doc.security;
+check(hasExactSecurity(topSecurity, 'bearerAuth'),
+  'top-level security must be exactly [{bearerAuth: []}]');
+check(Array.isArray(opByKey.get('POST /api/auth/login').security)
+  && opByKey.get('POST /api/auth/login').security.length === 0,
   'login must override security to []');
 const alarmKeyOperations = ['POST /api/integrations/alarms', 'POST /api/integrations/alarms/recovery'];
 for (const key of alarmKeyOperations) {
-  check((opByKey.get(key).security || []).some((s) => Object.prototype.hasOwnProperty.call(s, 'alarmKey')),
-    `${key} must use alarmKey security`);
+  check(hasExactSecurity(opByKey.get(key).security, 'alarmKey'),
+    `${key} must use exactly [{alarmKey: []}] security`);
 }
-for (const key of contractOps) {
-  if (key === 'POST /api/auth/login' || alarmKeyOperations.includes(key)) continue;
-  const effective = opByKey.get(key).security || topSecurity;
-  check(effective.some((s) => Object.prototype.hasOwnProperty.call(s, 'bearerAuth')),
-    `${key} must be protected by bearerAuth`);
+const jwtOperations = contractOps.filter((key) => key !== 'POST /api/auth/login' && !alarmKeyOperations.includes(key));
+check(jwtOperations.length === 40, `expected 40 bearerAuth operations, got ${jwtOperations.length}`);
+for (const key of jwtOperations) {
+  const effective = opByKey.get(key).security ?? topSecurity;
+  check(hasExactSecurity(effective, 'bearerAuth'),
+    `${key} effective security must be exactly [{bearerAuth: []}]`);
+}
+
+// P1 permission extension: 40 JWT operations declare one valid permission code;
+// login and machine-authenticated alarm operations must not declare one.
+const permissionCodePattern = /^[a-z][a-z0-9_]*(?::[a-z][a-z0-9_]*)+$/;
+const permissionExtension = 'x-equipops-permission';
+for (const key of jwtOperations) {
+  const op = opByKey.get(key);
+  check(Object.prototype.hasOwnProperty.call(op, permissionExtension),
+    `${key} must declare ${permissionExtension}`);
+  const permission = op[permissionExtension];
+  check(typeof permission === 'string' && permissionCodePattern.test(permission),
+    `${key} ${permissionExtension} must be a valid permission code string`);
+}
+for (const key of ['POST /api/auth/login', ...alarmKeyOperations]) {
+  check(!Object.prototype.hasOwnProperty.call(opByKey.get(key), permissionExtension),
+    `${key} must not declare ${permissionExtension}`);
+}
+
+// P0 S16: invalid/non-positive IDs and pagination must be declared as 400 on these read operations.
+const badRequestReadOperations = [
+  'GET /api/equipment',
+  'GET /api/equipment/{id}',
+  'GET /api/work-orders/{id}',
+  'GET /api/work-orders/{id}/safety-permits',
+  'GET /api/agent-runs/{id}'
+];
+for (const key of badRequestReadOperations) {
+  check(opByKey.get(key)?.responses?.['400'] !== undefined, `${key} must declare 400 BadRequest`);
 }
 
 // Idempotency-Key required on every write except login and alarm receive/recovery.

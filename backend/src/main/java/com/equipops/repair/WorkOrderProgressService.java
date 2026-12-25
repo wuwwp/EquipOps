@@ -35,6 +35,7 @@ import com.equipops.repair.RepairRepository.RepairRecordRecord;
 import com.equipops.shared.audit.AuditEntry;
 import com.equipops.shared.audit.AuditRecorder;
 import com.equipops.shared.time.TimeIntervals;
+import com.equipops.shared.security.WorkOrderAccessPolicy;
 import com.equipops.shared.web.ApiException;
 import com.equipops.shared.web.StrictJson;
 import com.equipops.shared.web.TraceIdFilter;
@@ -112,9 +113,7 @@ public class WorkOrderProgressService {
                 .orElseThrow(() -> ApiException.notFound("设备不存在"));
         WorkOrderActionState state = workOrderRepository.findByIdForUpdate(workOrderId)
                 .orElseThrow(() -> ApiException.notFound("工单不存在"));
-        if (state.assignedTo() == null || !state.assignedTo().equals(actor.userId())) {
-            throw ApiException.notFound("工单不存在");
-        }
+        requireAssignedTechnician(actor, state);
         if (!STATUS_ACCEPTED.equals(state.status()) && !STATUS_RETURNED.equals(state.status())) {
             throw new InvalidTransitionException(
                     workOrderId, state.status(), ACTION_START, EXPECTED_START_STATES,
@@ -405,9 +404,7 @@ public class WorkOrderProgressService {
 
         WorkOrderActionState state = workOrderRepository.findByIdForUpdate(workOrderId)
                 .orElseThrow(() -> ApiException.notFound("工单不存在"));
-        if (state.assignedTo() == null || !state.assignedTo().equals(actor.userId())) {
-            throw ApiException.notFound("工单不存在");
-        }
+        requireAssignedTechnician(actor, state);
         if (!STATUS_IN_PROGRESS.equals(state.status())) {
             throw new InvalidTransitionException(
                     workOrderId, state.status(), ACTION_REPAIR_RECORD, STATUS_IN_PROGRESS,
@@ -563,10 +560,15 @@ public class WorkOrderProgressService {
         }
     }
 
+    private static void requireAssignedTechnician(WorkOrderActor actor, WorkOrderActionState state) {
+        if (!WorkOrderAccessPolicy.isAssignedTo(actor.userId(), state.assignedTo())) {
+            throw ApiException.outOfScope("工单不存在");
+        }
+    }
+
     private static void requireOwnershipForTechnician(WorkOrderActor actor, WorkOrderActionState state) {
-        if ("technician".equals(actor.role())
-                && (state.assignedTo() == null || !state.assignedTo().equals(actor.userId()))) {
-            throw ApiException.notFound("工单不存在");
+        if ("technician".equals(actor.role())) {
+            requireAssignedTechnician(actor, state);
         }
     }
 

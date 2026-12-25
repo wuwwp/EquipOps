@@ -5,7 +5,6 @@ import java.math.RoundingMode;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
-import java.util.Set;
 
 import org.springframework.stereotype.Service;
 
@@ -23,7 +22,8 @@ import com.equipops.repair.RepairRepository.PausePartRecord;
 import com.equipops.repair.RepairRepository.PauseRecord;
 import com.equipops.repair.RepairRepository.RepairCycleRecord;
 import com.equipops.repair.RepairRepository.RepairRecordRecord;
-import com.equipops.shared.security.WorkOrderVisibility;
+import com.equipops.shared.security.WorkOrderAccessPolicy;
+import com.equipops.shared.security.WorkOrderScope;
 import com.equipops.shared.web.ApiException;
 import com.equipops.workorder.query.WorkOrderQueryRepository.WorkOrderFilter;
 import com.equipops.workorder.query.WorkOrderQueryRepository.WorkOrderRow;
@@ -35,7 +35,6 @@ import com.equipops.workorder.query.WorkOrderQueryRepository.WorkOrderRow;
 @Service
 public class WorkOrderQueryService {
 
-    private static final Set<String> ROLES = Set.of("operator", "technician", "supervisor", "storekeeper");
     private static final int MAX_PAGE_SIZE = 100;
 
     private final WorkOrderQueryRepository workOrderQueryRepository;
@@ -57,26 +56,25 @@ public class WorkOrderQueryService {
     }
 
     public WorkOrderPage list(String status, Long equipmentId, Long assignedTo, String faultTypeCode,
-                              String slaClass, String role, long actorId, String workshop,
-                              int page, int size) {
-        if (role == null || !ROLES.contains(role)) {
+                              String slaClass, WorkOrderScope scope, int page, int size) {
+        if (scope == null) {
             throw ApiException.forbidden("无权限执行该操作");
         }
         if (page < 1 || size < 1 || size > MAX_PAGE_SIZE) {
             throw ApiException.badRequest("分页参数不合法");
         }
         WorkOrderFilter filter = new WorkOrderFilter(
-                status, equipmentId, assignedTo, faultTypeCode, slaClass, role, actorId, workshop);
-        long total = workOrderQueryRepository.countWorkOrders(filter);
+                status, equipmentId, assignedTo, faultTypeCode, slaClass);
+        long total = workOrderQueryRepository.countWorkOrders(filter, scope);
         long offset = (long) (page - 1) * size;
         List<WorkOrderRow> items = offset >= total
                 ? List.of()
-                : workOrderQueryRepository.findWorkOrders(filter, page, size);
+                : workOrderQueryRepository.findWorkOrders(filter, scope, page, size);
         return new WorkOrderPage(items, page, size, total);
     }
 
-    public WorkOrderDetailData detail(long workOrderId, String role, long actorId, String workshop) {
-        if (role == null || !ROLES.contains(role)) {
+    public WorkOrderDetailData detail(long workOrderId, WorkOrderScope scope) {
+        if (scope == null) {
             throw ApiException.forbidden("无权限执行该操作");
         }
         if (workOrderId < 1) {
@@ -84,8 +82,8 @@ public class WorkOrderQueryService {
         }
         WorkOrderRow row = workOrderQueryRepository.findWorkOrderById(workOrderId)
                 .orElseThrow(() -> ApiException.notFound("工单不存在"));
-        if (!canView(row, role, actorId, workshop)) {
-            throw ApiException.notFound("工单不存在");
+        if (!canView(row, scope)) {
+            throw ApiException.outOfScope("工单不存在");
         }
         List<SourceEventView> sourceEvents = List.of();
         List<PermitRecord> permits = List.of();
@@ -93,14 +91,14 @@ public class WorkOrderQueryService {
         List<AcceptanceRecordRecord> acceptanceRecords = List.of();
         List<ReservationRecord> reservations = List.of();
         PauseDetail pause = null;
-        switch (role) {
-            case "operator" -> {
+        switch (scope.kind()) {
+            case WORKSHOP_OR_REPORTER -> {
                 sourceEvents = intakeRepository.findSourceEventsByWorkOrderId(workOrderId);
                 permits = permitRepository.findLatestPermit(workOrderId).map(List::of).orElse(List.of());
                 acceptanceRecords = repairRepository.findAcceptanceRecordsByWorkOrderId(workOrderId);
                 reservations = inventoryRepository.findReservationsByWorkOrderId(workOrderId);
             }
-            case "technician", "supervisor" -> {
+            case ASSIGNED_OR_REPORTER, ALL -> {
                 sourceEvents = intakeRepository.findSourceEventsByWorkOrderId(workOrderId);
                 permits = permitRepository.findAllPermits(workOrderId);
                 repairCycles = repairRepository.findCyclesByWorkOrderId(workOrderId).stream()
@@ -112,8 +110,7 @@ public class WorkOrderQueryService {
                 reservations = inventoryRepository.findReservationsByWorkOrderId(workOrderId);
                 pause = loadPauseDetail(workOrderId);
             }
-            case "storekeeper" -> reservations = inventoryRepository.findReservationsByWorkOrderId(workOrderId);
-            default -> throw ApiException.forbidden("无权限执行该操作");
+            case SPARE_PART_LINKED -> reservations = inventoryRepository.findReservationsByWorkOrderId(workOrderId);
         }
         return new WorkOrderDetailData(
                 row, sourceEvents, permits, repairCycles, acceptanceRecords, reservations, pause);
@@ -152,12 +149,11 @@ public class WorkOrderQueryService {
         return new PauseDetail(pause, List.copyOf(parts));
     }
 
-    private boolean canView(WorkOrderRow row, String role, long actorId, String workshop) {
-        boolean hasSparePartLink = "storekeeper".equals(role)
+    private boolean canView(WorkOrderRow row, WorkOrderScope scope) {
+        boolean hasSparePartLink = scope.kind() == WorkOrderScope.Kind.SPARE_PART_LINKED
                 && workOrderQueryRepository.hasSparePartLink(row.id());
-        return WorkOrderVisibility.canView(
-                role, actorId, workshop, row.workshop(),
-                row.reporterId(), row.assignedTo(), hasSparePartLink);
+        return WorkOrderAccessPolicy.canView(
+                scope, row.workshop(), row.reporterId(), row.assignedTo(), hasSparePartLink);
     }
 
     public record WorkOrderPage(List<WorkOrderRow> items, int page, int size, long total) {

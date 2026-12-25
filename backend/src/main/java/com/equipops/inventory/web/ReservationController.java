@@ -20,6 +20,7 @@ import com.equipops.inventory.InventoryActor;
 import com.equipops.inventory.InventoryService;
 import com.equipops.inventory.InventoryService.ReservationView;
 import com.equipops.inventory.InventoryService.ReserveResult;
+import com.equipops.shared.security.Role;
 import com.equipops.shared.idempotency.CommandResult;
 import com.equipops.shared.idempotency.IdempotencyConstants;
 import com.equipops.shared.idempotency.IdempotencyKeys;
@@ -54,7 +55,7 @@ public class ReservationController {
     }
 
     @PostMapping("/{id}/reservations")
-    @PreAuthorize("hasRole('TECHNICIAN')")
+    @PreAuthorize("hasAuthority('reservation:create')")
     public ResponseEntity<ReservationTechnicianResponse> createReservation(
             @PathVariable("id") long workOrderId,
             @RequestHeader(name = IdempotencyConstants.HEADER_NAME, required = false) String idempotencyKey,
@@ -88,17 +89,14 @@ public class ReservationController {
     }
 
     @GetMapping("/{id}/reservations")
-    @PreAuthorize("hasAnyRole('OPERATOR', 'TECHNICIAN', 'SUPERVISOR', 'STOREKEEPER')")
+    @PreAuthorize("hasAuthority('reservation:read')")
     public Object listReservations(
             @PathVariable("id") long workOrderId,
             @AuthenticationPrincipal Jwt jwt) {
         CurrentUserProfile user = authService.currentUser(jwt);
         InventoryActor actor = new InventoryActor(user.id(), user.role(), user.workshop());
         ReservationView view = inventoryService.reservationView(workOrderId, actor);
-        return switch (user.role()) {
-            case "operator" -> ReservationListSummaryResponse.from(view);
-            case "technician" -> ReservationListTechnicianResponse.from(view);
-            default -> ReservationListFullResponse.from(view);
-        };
+        Role role = ReservationViewProjection.requireRole(user.role());
+        return ReservationViewProjection.list(view, role);
     }
 }

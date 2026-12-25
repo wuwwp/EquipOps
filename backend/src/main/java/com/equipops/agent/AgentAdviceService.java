@@ -48,6 +48,9 @@ import com.equipops.shared.idempotency.IdempotencyStore;
 import com.equipops.shared.idempotency.IdempotencyTransactionRunner;
 import com.equipops.shared.idempotency.IdempotentCommandExecutor;
 import com.equipops.shared.idempotency.TransactionLockRetry;
+import com.equipops.shared.security.Role;
+import com.equipops.shared.security.WorkOrderAccessPolicy;
+import com.equipops.shared.security.WorkOrderScope;
 import com.equipops.shared.web.ApiException;
 import com.equipops.shared.web.StrictJson;
 import com.equipops.shared.web.TraceIdFilter;
@@ -55,6 +58,7 @@ import com.equipops.workorder.query.WorkOrderQueryRepository;
 import com.equipops.workorder.query.WorkOrderQueryRepository.WorkOrderRow;
 
 import tools.jackson.core.type.TypeReference;
+import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
 
 @Service
@@ -146,13 +150,17 @@ public class AgentAdviceService {
     }
 
     public IdempotencyResult<AgentAdviceResponse> advise(long workOrderId,
-                                                        long actorId,
+                                                        CurrentUserProfile actor,
                                                         String idempotencyKey,
                                                         String rawBody,
                                                         String explicitQuery,
                                                         String path,
                                                         String queryString,
                                                         String ip) {
+        if (!"technician".equals(actor.role())) {
+            throw ApiException.forbidden("仅维修工可发起 AI 建议");
+        }
+        long actorId = actor.id();
         if (workOrderId < 1) {
             throw ApiException.badRequest("工单 ID 不合法");
         }
@@ -169,12 +177,15 @@ public class AgentAdviceService {
 
         WorkOrderRow row = workOrderQueryRepository.findWorkOrderById(workOrderId)
                 .orElseThrow(AgentErrors::notFound);
-        if (!canReadWorkOrder(row, actorId)) {
-            throw AgentErrors.notFound();
+        WorkOrderScope viewScope = WorkOrderAccessPolicy.scopeFor(
+                Role.TECHNICIAN, actorId, actor.workshop());
+        if (!canViewWorkOrder(row, viewScope)) {
+            throw AgentErrors.outOfScope();
         }
         // Entry condition: current assignee, in_progress. A paused/completed/transferred
         // work order returns 409 before any idempotency replay, even for an old key.
-        if (!Objects.equals(row.assignedTo(), actorId) || !"in_progress".equals(row.status())) {
+        if (!WorkOrderAccessPolicy.isAssignedTo(actorId, row.assignedTo())
+                || !"in_progress".equals(row.status())) {
             throw AgentErrors.invalidTransition();
         }
 
@@ -193,9 +204,7 @@ public class AgentAdviceService {
             case CONFLICT -> throw AgentErrors.conflict("IDEMPOTENCY_KEY_CONFLICT", "相同 Idempotency-Key 的请求内容不一致");
             case IN_PROGRESS -> throw AgentErrors.conflict("IDEMPOTENCY_IN_PROGRESS", "相同 Idempotency-Key 的请求正在处理中");
             case REPLAY -> {
-                AgentAdviceResponse cached = jsonMapper.readValue(claim.record().responseBody(), AgentAdviceResponse.class);
-                int status = claim.record().responseStatus() == null ? 200 : claim.record().responseStatus();
-                return new IdempotencyResult<>(status, cached, true);
+                return replayCompleted(claim.record(), workOrderId, actorId, requestHash);
             }
             default -> {
             }
@@ -311,7 +320,7 @@ public class AgentAdviceService {
         AgentOutcome.Snapshot snapshot = built.snapshot();
         boolean stale = !current.matches(snapshot)
                 || !"in_progress".equals(current.status())
-                || !Objects.equals(current.assignedTo(), actorId)
+                || !WorkOrderAccessPolicy.isAssignedTo(actorId, current.assignedTo())
                 || !"in_progress".equals(current.statusHistoryToStatus());
 
         Instant now = clock.instant().truncatedTo(ChronoUnit.MILLIS);
@@ -405,21 +414,31 @@ public class AgentAdviceService {
     }
 
     public Map<String, Object> getRun(long runId, CurrentUserProfile user) {
+        if (runId < 1) {
+            throw ApiException.badRequest("AgentRun ID 不合法");
+        }
+        Role role = Role.fromClaim(user.role()).orElse(null);
+        if (role != Role.SUPERVISOR && role != Role.TECHNICIAN) {
+            throw ApiException.forbidden("无权限查看 AI 运行记录");
+        }
         Map<String, Object> row = agentRunRepository.findById(runId).orElseThrow(AgentErrors::notFound);
         long workOrderId = asLong(row.get("work_order_id"));
-        boolean auditView = "supervisor".equals(user.role());
+        boolean auditView = role == Role.SUPERVISOR;
         String view;
         if (auditView) {
             view = "audit";
         } else {
             WorkOrderRow workOrder = workOrderQueryRepository.findWorkOrderById(workOrderId)
                     .orElseThrow(AgentErrors::notFound);
-            if (!canReadWorkOrder(workOrder, user.id())) {
-                throw AgentErrors.notFound();
+            WorkOrderScope viewScope = WorkOrderAccessPolicy.scopeFor(
+                    Role.TECHNICIAN, user.id(), user.workshop());
+            if (!canViewWorkOrder(workOrder, viewScope)) {
+                throw AgentErrors.outOfScope();
             }
-            boolean currentFull = !asBool(row.get("snapshot_stale"))
+            boolean currentFull = Objects.equals(asNullableLong(row.get("requested_by")), user.id())
+                    && !asBool(row.get("snapshot_stale"))
                     && "in_progress".equals(workOrder.status())
-                    && Objects.equals(workOrder.assignedTo(), user.id())
+                    && WorkOrderAccessPolicy.isAssignedTo(user.id(), workOrder.assignedTo())
                     && snapshotStillCurrent(row, workOrderId, user.id());
             view = currentFull ? "full" : "summary";
         }
@@ -445,8 +464,9 @@ public class AgentAdviceService {
         result.put("input_redacted", asBool(row.get("input_redacted")));
         result.put("redacted_fields", parseJson(asString(row.get("redacted_fields")), new TypeReference<List<String>>() { }));
         result.put("context_summary", parseJson(asString(row.get("context_summary")), ContextSummary.class));
-        result.put("causes", parseJson(asString(row.get("causes")), new TypeReference<List<Cause>>() { }));
-        result.put("steps", parseJson(asString(row.get("steps")), new TypeReference<List<Step>>() { }));
+        String outputJson = asString(row.get("output"));
+        result.put("causes", parseOutputList(outputJson, "causes", new TypeReference<List<Cause>>() { }));
+        result.put("steps", parseOutputList(outputJson, "steps", new TypeReference<List<Step>>() { }));
         result.put("part_suggestions", parseJson(asString(row.get("part_suggestions")), new TypeReference<List<PartSuggestion>>() { }));
         result.put("citations", parseJson(asString(row.get("citations")), new TypeReference<List<Citation>>() { }));
         result.put("local_excerpts", parseJson(asString(row.get("local_excerpts")), new TypeReference<List<LocalExcerpt>>() { }));
@@ -481,10 +501,48 @@ public class AgentAdviceService {
         return result;
     }
 
+    private IdempotencyResult<AgentAdviceResponse> replayCompleted(IdempotencyRecord record,
+                                                                    long workOrderId,
+                                                                    long actorId,
+                                                                    String requestHash) {
+        AgentAdviceResponse cached;
+        try {
+            String body = record.responseBody();
+            if (body == null || body.isBlank()) {
+                throw new IllegalArgumentException("empty cached response");
+            }
+            cached = jsonMapper.readValue(body, AgentAdviceResponse.class);
+        } catch (RuntimeException exception) {
+            log.warn("AI advice replay rejected [work_order_id={} actor_id={} record_id={} reason=unreadable_response]",
+                    workOrderId, actorId, record.id());
+            throw AgentErrors.invalidTransition();
+        }
+        if (cached == null || cached.agent_run_id() < 1) {
+            log.warn("AI advice replay rejected [work_order_id={} actor_id={} record_id={} reason=invalid_run_id]",
+                    workOrderId, actorId, record.id());
+            throw AgentErrors.invalidTransition();
+        }
+        Map<String, Object> run = agentRunRepository.findById(cached.agent_run_id()).orElse(null);
+        boolean bound = run != null
+                && Objects.equals(asNullableLong(run.get("work_order_id")), workOrderId)
+                && Objects.equals(asNullableLong(run.get("requested_by")), actorId)
+                && Objects.equals(asString(run.get("request_hash")), requestHash)
+                && Objects.equals(asNullableLong(run.get("idempotency_record_id")), record.id())
+                && !asBool(run.get("snapshot_stale"))
+                && snapshotStillCurrent(run, workOrderId, actorId);
+        if (!bound) {
+            log.warn("AI advice replay rejected [work_order_id={} actor_id={} record_id={} run_id={} reason=stale_or_unbound]",
+                    workOrderId, actorId, record.id(), cached.agent_run_id());
+            throw AgentErrors.invalidTransition();
+        }
+        int status = record.responseStatus() == null ? 200 : record.responseStatus();
+        return new IdempotencyResult<>(status, cached, true);
+    }
+
     private boolean snapshotStillCurrent(Map<String, Object> row, long workOrderId, long actorId) {
         AgentSnapshotRepository.SnapshotState current = snapshotRepository.readCurrent(workOrderId);
         if (current == null || !"in_progress".equals(current.status())
-                || !Objects.equals(current.assignedTo(), actorId)
+                || !WorkOrderAccessPolicy.isAssignedTo(actorId, current.assignedTo())
                 || !"in_progress".equals(current.statusHistoryToStatus())) {
             return false;
         }
@@ -588,9 +646,9 @@ public class AgentAdviceService {
         }
     }
 
-    private static boolean canReadWorkOrder(WorkOrderRow row, long actorId) {
-        return (row.assignedTo() != null && row.assignedTo() == actorId)
-                || (row.reporterId() != null && row.reporterId() == actorId);
+    private static boolean canViewWorkOrder(WorkOrderRow row, WorkOrderScope scope) {
+        return WorkOrderAccessPolicy.canView(
+                scope, row.workshop(), row.reporterId(), row.assignedTo(), false);
     }
 
     private static Map<String, Object> modelInfo(Map<String, Object> row) {
@@ -644,11 +702,41 @@ public class AgentAdviceService {
         return value.toString();
     }
 
+    private static <T> List<T> parseOutputList(String outputJson, String field, TypeReference<List<T>> type) {
+        if (outputJson == null || outputJson.isBlank()) {
+            return List.of();
+        }
+        try {
+            JsonNode root = PLAIN_MAPPER.readTree(outputJson);
+            JsonNode value = root == null ? null : root.get(field);
+            if (value == null || value.isNull()) {
+                return List.of();
+            }
+            return PLAIN_MAPPER.readValue(value.toString(), type);
+        } catch (RuntimeException exception) {
+            throw new IllegalStateException("Unable to parse stored AI output JSON", exception);
+        }
+    }
+
     private static long asLong(Object value) {
         if (value instanceof Number number) {
             return number.longValue();
         }
         return Long.parseLong(value.toString());
+    }
+
+    private static Long asNullableLong(Object value) {
+        if (value == null) {
+            return null;
+        }
+        if (value instanceof Number number) {
+            return number.longValue();
+        }
+        try {
+            return Long.parseLong(value.toString());
+        } catch (NumberFormatException exception) {
+            return null;
+        }
     }
 
     private static boolean asBool(Object value) {

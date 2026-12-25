@@ -399,6 +399,24 @@ class WorkOrderAcceptanceHttpIntegrationTest extends InMemoryHttpTestSupport {
     }
 
     @Test
+    void reporterTechnicianCannotSubmitAcceptanceWhenOrderAssignedToAnotherTechnician() throws Exception {
+        long workOrderId = seedPendingAcceptanceOrder(
+                9911L, "WO-20261217-9911", EQUIPMENT_A, "overheat", "A",
+                technicianId, otherTechnicianId, 91L);
+
+        assertThat(get("/api/work-orders/" + workOrderId, technicianToken).statusCode()).isEqualTo(200);
+        assertError(postJson("/api/work-orders/" + workOrderId + "/submit-acceptance", null,
+                technicianToken, "reporter-submit-0001", Map.of()), 404, "NOT_FOUND");
+
+        assertWorkOrderStatus(workOrderId, "pending_acceptance");
+        assertThat(repairRepository.allCycles()).isEmpty();
+        assertThat(auditsWithAction("work_order.submitted_for_acceptance")).isEmpty();
+        assertThat(auditsWithAction("work_order.transition_rejected")).isEmpty();
+        assertThat(idempotencyStore.allRecords()).noneMatch(record ->
+                record.idempotencyKey().equals("reporter-submit-0001"));
+    }
+
+    @Test
     void acceptanceRejectedCreatesReturnedPermitHoldAndReworkCycle() throws Exception {
         long workOrderId = preparePendingAcceptanceOrder(EQUIPMENT_A, "overheat", true);
         long firstCycleId = repairRepository.findLatestCycle(workOrderId).orElseThrow().id();

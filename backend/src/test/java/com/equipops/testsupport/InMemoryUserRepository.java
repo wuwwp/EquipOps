@@ -40,6 +40,26 @@ public class InMemoryUserRepository implements UserRepository {
         lastLoginAtById.clear();
     }
 
+    /** Test helper to model account administration after a token was issued. */
+    public synchronized void replaceAccount(long userId, Role role, String workshop, boolean enabled) {
+        UserAccount current = byId.get(userId);
+        if (current == null) {
+            throw new IllegalArgumentException("unknown user " + userId);
+        }
+        byId.put(userId, new UserAccount(
+                current.id(), current.username(), current.passwordHash(), current.displayName(),
+                role, workshop, enabled, current.failedLoginCount(), current.lockedUntil()));
+    }
+
+    /** Test helper to model a deleted account while old tokens may still exist. */
+    public synchronized void removeUser(long userId) {
+        UserAccount removed = byId.remove(userId);
+        if (removed != null) {
+            idByUsername.remove(removed.username());
+            lastLoginAtById.remove(userId);
+        }
+    }
+
     public synchronized Optional<Instant> lastLoginAt(long userId) {
         return Optional.ofNullable(lastLoginAtById.get(userId));
     }

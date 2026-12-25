@@ -51,7 +51,7 @@ public class WorkOrderCancelController {
     }
 
     @PostMapping("/{id}/cancel")
-    @PreAuthorize("hasRole('SUPERVISOR')")
+    @PreAuthorize("hasAuthority('work_order:cancel')")
     public ResponseEntity<CancelWorkOrderResponse> cancel(
             @PathVariable("id") long workOrderId,
             @RequestHeader(name = IdempotencyConstants.HEADER_NAME, required = false) String idempotencyKey,

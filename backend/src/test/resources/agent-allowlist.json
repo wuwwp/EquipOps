@@ -1,0 +1,20 @@
+{
+  "corpus_version": "ai-corpus-v1",
+  "index_version": "idx-test",
+  "tokenizer_version": "zh-domain-v2",
+  "entries": [
+    {
+      "chunk_id": "c1",
+      "doc_id": "doc_demo",
+      "title": "演示手册",
+      "page": 1,
+      "section": "示例章节",
+      "file_hash": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+      "text_hash": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "normalized_text": "排气温度过高时应检查冷却风道、散热器积灰以及润滑油位与油质。",
+      "license_status": "confirmed",
+      "license_tag": "external_ok",
+      "applicable_equipment_types": ["air_compressor"]
+    }
+  ]
+}

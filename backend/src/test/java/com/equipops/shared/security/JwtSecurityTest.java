@@ -7,13 +7,16 @@ import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
 import java.time.ZoneOffset;
+import java.util.HashSet;
 import java.util.List;
+import java.util.Set;
 
 import javax.crypto.SecretKey;
 
 import org.junit.jupiter.api.Test;
 import org.springframework.security.authentication.AbstractAuthenticationToken;
 import org.springframework.security.core.GrantedAuthority;
+import org.springframework.security.core.authority.FactorGrantedAuthority;
 import org.springframework.security.oauth2.jose.jws.MacAlgorithm;
 import org.springframework.security.oauth2.jwt.Jwt;
 import org.springframework.security.oauth2.jwt.JwtClaimsSet;
@@ -67,7 +70,7 @@ class JwtSecurityTest {
     }
 
     @Test
-    void allFourRolesAreAcceptedAndMappedToUppercaseRoleAuthorities() {
+    void allFourRolesAreAcceptedAndMappedToUppercaseRoleAndPermissionAuthorities() {
         JwtSecurityConfig config = new JwtSecurityConfig();
         JwtKeyRing ring = ring(CURRENT_SECRET, null);
         JwtTokenService service = service(config, ring, clock);
@@ -78,9 +81,22 @@ class JwtSecurityTest {
             Jwt decoded = decoder.decode(service.issue(7L, "user_" + role.code(), role.code(), null).value());
             AbstractAuthenticationToken authentication = converter.convert(decoded);
             assertThat(authentication.getName()).isEqualTo("7");
-            assertThat(authentication.getAuthorities())
-                    .extracting(GrantedAuthority::getAuthority)
-                    .contains("ROLE_" + role.name());
+            Set<String> expectedAuthorities = new HashSet<>();
+            expectedAuthorities.add("ROLE_" + role.name());
+            RolePermissions.permissions(role).forEach(permission -> expectedAuthorities.add(permission.code()));
+            assertThat(authentication.getAuthorities().stream()
+                    .filter(FactorGrantedAuthority.class::isInstance)
+                    .map(GrantedAuthority::getAuthority)
+                    .toList())
+                    .as("Spring Security adds its bearer factor marker")
+                    .containsExactly("FACTOR_BEARER");
+            List<String> actualAuthorities = authentication.getAuthorities().stream()
+                    .filter(authority -> !(authority instanceof FactorGrantedAuthority))
+                    .map(GrantedAuthority::getAuthority)
+                    .toList();
+            assertThat(actualAuthorities)
+                    .as("authorities for %s must include only ROLE_ and approved permissions", role)
+                    .containsExactlyInAnyOrderElementsOf(expectedAuthorities);
         }
     }
 

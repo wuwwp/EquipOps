@@ -4,6 +4,7 @@ import java.util.Set;
 
 import jakarta.servlet.http.HttpServletRequest;
 
+import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.security.oauth2.jwt.Jwt;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -13,7 +14,9 @@ import org.springframework.web.bind.annotation.RestController;
 
 import com.equipops.identity.AuthService;
 import com.equipops.identity.CurrentUserProfile;
-import com.equipops.shared.web.ApiException;
+import com.equipops.shared.security.Role;
+import com.equipops.shared.security.WorkOrderAccessPolicy;
+import com.equipops.shared.security.WorkOrderScope;
 import com.equipops.shared.web.StrictQueryParams;
 import com.equipops.workorder.query.WorkOrderQueryService;
 import com.equipops.workorder.query.WorkOrderQueryService.WorkOrderDetailData;
@@ -40,6 +43,7 @@ public class WorkOrderQueryController {
     }
 
     @GetMapping
+    @PreAuthorize("hasAuthority('work_order:read')")
     public Object listWorkOrders(@AuthenticationPrincipal Jwt jwt, HttpServletRequest request) {
         CurrentUserProfile user = authService.currentUser(jwt);
         StrictQueryParams params = StrictQueryParams.parse(request, LIST_PARAMS);
@@ -50,29 +54,23 @@ public class WorkOrderQueryController {
         String slaClass = params.enumValue("sla_class", SLA_CLASSES);
         int page = params.intValue("page", 1, 1, Integer.MAX_VALUE);
         int size = params.intValue("size", 20, 1, 100);
+        Role role = WorkOrderViewProjection.requireRole(user.role());
+        WorkOrderScope scope = WorkOrderAccessPolicy.scopeFor(role, user.id(), user.workshop());
         WorkOrderPage result = workOrderQueryService.list(
-                status, equipmentId, assignedTo, faultTypeCode, slaClass,
-                user.role(), user.id(), user.workshop(), page, size);
-        if ("storekeeper".equals(user.role())) {
-            return WorkOrderListStorekeeperResponse.from(result);
-        }
-        return WorkOrderListFullResponse.from(result);
+                status, equipmentId, assignedTo, faultTypeCode, slaClass, scope, page, size);
+        return WorkOrderViewProjection.list(result, role);
     }
 
     @GetMapping("/{id}")
+    @PreAuthorize("hasAuthority('work_order:read')")
     public Object getWorkOrder(@PathVariable("id") long workOrderId,
                                @AuthenticationPrincipal Jwt jwt,
                                HttpServletRequest request) {
         CurrentUserProfile user = authService.currentUser(jwt);
         StrictQueryParams.parse(request, DETAIL_PARAMS);
-        WorkOrderDetailData data = workOrderQueryService.detail(
-                workOrderId, user.role(), user.id(), user.workshop());
-        return switch (user.role()) {
-            case "supervisor" -> WorkOrderDetailSupervisorResponse.from(data);
-            case "operator" -> WorkOrderDetailOperatorResponse.from(data);
-            case "technician" -> WorkOrderDetailTechnicianResponse.from(data);
-            case "storekeeper" -> WorkOrderDetailStorekeeperResponse.from(data);
-            default -> throw ApiException.forbidden("无权限执行该操作");
-        };
+        Role role = WorkOrderViewProjection.requireRole(user.role());
+        WorkOrderScope scope = WorkOrderAccessPolicy.scopeFor(role, user.id(), user.workshop());
+        WorkOrderDetailData data = workOrderQueryService.detail(workOrderId, scope);
+        return WorkOrderViewProjection.detail(data, role);
     }
 }

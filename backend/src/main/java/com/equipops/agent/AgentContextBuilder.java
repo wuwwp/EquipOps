@@ -29,6 +29,10 @@ import com.equipops.inventory.InventoryRepository.SparePartRecord;
 import com.equipops.repair.RepairRepository;
 import com.equipops.repair.RepairRepository.RepairCycleRecord;
 import com.equipops.repair.RepairRepository.RepairRecordRecord;
+import com.equipops.shared.security.Role;
+import com.equipops.shared.security.WorkOrderAccessPolicy;
+import com.equipops.shared.security.WorkOrderScope;
+import com.equipops.shared.security.WorkOrderScopeSql;
 import com.equipops.telemetry.TelemetryProperties;
 import com.equipops.telemetry.TelemetryQueryService;
 import com.equipops.telemetry.web.TelemetryItemResponse;
@@ -345,6 +349,14 @@ public class AgentContextBuilder {
 
     private List<Map<String, Object>> buildHistory(WorkOrderRow row, long actorId, SanitizeTracker tracker) {
         List<Map<String, Object>> history = new ArrayList<>();
+        WorkOrderScope ownerScope = WorkOrderAccessPolicy.scopeFor(Role.TECHNICIAN, actorId, null);
+        WorkOrderScopeSql.Fragment ownerPredicate = WorkOrderScopeSql.predicate(
+                ownerScope, "e.workshop", "wo.reporter_id", "wo.assigned_to", "wo.id");
+        List<Object> args = new ArrayList<>();
+        args.add(row.id());
+        args.addAll(ownerPredicate.args());
+        args.add(row.equipmentId());
+        args.add(row.faultTypeCode());
         List<Map<String, Object>> rows = jdbcTemplate.query(
                 "select wo.order_no, wo.closed_at, rr.cause, rr.measures, rr.test_result "
                         + "from work_order wo "
@@ -353,7 +365,7 @@ public class AgentContextBuilder {
                         + "  order by rr2.submitted_at desc, rr2.id desc limit 1"
                         + ") "
                         + "where wo.status = 'completed' and wo.id <> ? "
-                        + "and (wo.assigned_to = ? or wo.reporter_id = ?) "
+                        + "and " + ownerPredicate.sql() + " "
                         + "and (wo.equipment_id = ? or wo.fault_type_code = ?) "
                         + "order by coalesce(wo.closed_at, wo.updated_at) desc limit 5",
                 (rs, rowNum) -> {
@@ -366,7 +378,7 @@ public class AgentContextBuilder {
                     item.put("test_result", rs.getString("test_result"));
                     return item;
                 },
-                row.id(), actorId, actorId, row.equipmentId(), row.faultTypeCode());
+                args.toArray());
         for (Map<String, Object> raw : rows) {
             Map<String, Object> item = new LinkedHashMap<>();
             item.put("source_work_order_no", raw.get("source_work_order_no"));

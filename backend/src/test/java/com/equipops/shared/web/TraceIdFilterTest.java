@@ -28,7 +28,8 @@ class TraceIdFilterTest {
     @BeforeEach
     void setUp() {
         mockMvc = MockMvcBuilders.standaloneSetup(new TestController())
-                .setControllerAdvice(new GlobalExceptionHandler())
+                .setControllerAdvice(new GlobalExceptionHandler(
+                        new com.equipops.shared.security.AuthzDenialLogger()))
                 .addFilters(new TraceIdFilter())
                 .build();
     }

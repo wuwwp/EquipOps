@@ -36,7 +36,7 @@ public class AuditLogController {
     }
 
     @GetMapping("/audit-logs")
-    @PreAuthorize("hasRole('SUPERVISOR')")
+    @PreAuthorize("hasAuthority('audit_log:read')")
     public AuditLogListResponse listAuditLogs(@AuthenticationPrincipal Jwt jwt, HttpServletRequest request) {
         CurrentUserProfile user = authService.currentUser(jwt);
         StrictQueryParams params = StrictQueryParams.parse(request, QUERY_PARAMS);

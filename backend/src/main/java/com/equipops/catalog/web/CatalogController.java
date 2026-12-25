@@ -1,5 +1,6 @@
 package com.equipops.catalog.web;
 
+import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.security.oauth2.jwt.Jwt;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -25,12 +26,14 @@ public class CatalogController {
     }
 
     @GetMapping("/scan/{token}")
+    @PreAuthorize("hasAuthority('equipment:scan')")
     public ScanResponse scan(@AuthenticationPrincipal Jwt jwt, @PathVariable String token) {
         CurrentUserProfile user = authService.currentUser(jwt);
         return ScanResponse.from(catalogService.scan(token, user.role(), user.id(), user.workshop()));
     }
 
     @GetMapping("/equipment")
+    @PreAuthorize("hasAuthority('equipment:read')")
     public EquipmentListResponse listEquipment(
             @RequestParam(name = "page", defaultValue = "1") int page,
             @RequestParam(name = "size", defaultValue = "20") int size) {
@@ -38,11 +41,13 @@ public class CatalogController {
     }
 
     @GetMapping("/equipment/{id}")
+    @PreAuthorize("hasAuthority('equipment:read')")
     public EquipmentResponse getEquipment(@PathVariable long id) {
         return EquipmentResponse.from(catalogService.getEquipment(id));
     }
 
     @GetMapping("/fault-types")
+    @PreAuthorize("hasAuthority('fault_type:read')")
     public FaultTypeListResponse listFaultTypes() {
         return FaultTypeListResponse.from(catalogService.listFaultTypes());
     }

@@ -25,6 +25,9 @@ import com.equipops.inventory.SparePartReceiveOperation.ReceiveOutcome;
 import com.equipops.shared.audit.AuditEntry;
 import com.equipops.shared.audit.AuditRecorder;
 import com.equipops.shared.idempotency.TransactionLockRetry;
+import com.equipops.shared.security.Role;
+import com.equipops.shared.security.WorkOrderAccessPolicy;
+import com.equipops.shared.security.WorkOrderScope;
 import com.equipops.shared.web.ApiException;
 import com.equipops.shared.web.StrictJson;
 import com.equipops.shared.web.StrictRequestBody;
@@ -127,9 +130,7 @@ public class InventoryService {
 
         WorkOrderActionState state = workOrderRepository.findByIdForUpdate(workOrderId)
                 .orElseThrow(() -> ApiException.notFound("工单不存在"));
-        if (state.assignedTo() == null || !state.assignedTo().equals(actor.userId())) {
-            throw ApiException.notFound("工单不存在");
-        }
+        requireAssignedTechnician(actor, state);
         if (!RESERVABLE_STATUSES.contains(state.status())) {
             throw new InvalidTransitionException(
                     workOrderId, state.status(), ACTION_RESERVE, EXPECTED_RESERVATION_STATES,
@@ -374,30 +375,21 @@ public class InventoryService {
         if (workOrderId < 1) {
             throw ApiException.badRequest("工单 ID 不合法");
         }
-        WorkOrderScopeRecord scope = inventoryRepository.findWorkOrderScope(workOrderId)
+        WorkOrderScopeRecord record = inventoryRepository.findWorkOrderScope(workOrderId)
                 .orElseThrow(() -> ApiException.notFound("工单不存在"));
-        boolean reporter = Long.valueOf(actor.userId()).equals(scope.reporterId());
-        switch (actor.role()) {
-            case "operator" -> {
-                boolean sameWorkshop = scope.workshop() != null && scope.workshop().equals(actor.workshop());
-                if (!sameWorkshop && !reporter) {
-                    throw ApiException.notFound("工单不存在");
-                }
-            }
-            case "technician" -> {
-                boolean assigned = Long.valueOf(actor.userId()).equals(scope.assignedTo());
-                if (!assigned && !reporter) {
-                    throw ApiException.notFound("工单不存在");
-                }
-            }
-            case "supervisor", "storekeeper" -> {
-            }
-            default -> throw ApiException.forbidden("无权限执行该操作");
+        Role role = Role.fromClaim(actor.role()).orElseThrow(() -> ApiException.forbidden("无权限执行该操作"));
+        WorkOrderScope scope = WorkOrderAccessPolicy.scopeFor(role, actor.userId(), actor.workshop());
+        boolean storekeeper = scope.kind() == WorkOrderScope.Kind.SPARE_PART_LINKED;
+        if (!storekeeper && !WorkOrderAccessPolicy.canView(
+                scope, record.workshop(), record.reporterId(), record.assignedTo(), false)) {
+            throw ApiException.outOfScope("工单不存在");
         }
         List<ReservationRecord> reservations = inventoryRepository.findReservationsByWorkOrderId(workOrderId);
         List<StockMovementRecord> movements = inventoryRepository.findMovementsByWorkOrderId(workOrderId);
-        if ("storekeeper".equals(actor.role()) && reservations.isEmpty() && movements.isEmpty()) {
-            throw ApiException.notFound("工单不存在");
+        if (storekeeper && !WorkOrderAccessPolicy.canView(
+                scope, record.workshop(), record.reporterId(), record.assignedTo(),
+                !reservations.isEmpty() || !movements.isEmpty())) {
+            throw ApiException.outOfScope("工单不存在");
         }
         return new ReservationView(reservations, movements);
     }
@@ -453,6 +445,12 @@ public class InventoryService {
     private static void requireRole(InventoryActor actor, Set<String> roles) {
         if (actor == null || !roles.contains(actor.role())) {
             throw ApiException.forbidden("无权限执行该操作");
+        }
+    }
+
+    private static void requireAssignedTechnician(InventoryActor actor, WorkOrderActionState state) {
+        if (!WorkOrderAccessPolicy.isAssignedTo(actor.userId(), state.assignedTo())) {
+            throw ApiException.outOfScope("工单不存在");
         }
     }
 

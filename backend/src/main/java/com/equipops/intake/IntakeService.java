@@ -37,6 +37,7 @@ import com.equipops.shared.audit.AuditEntry;
 import com.equipops.shared.audit.AuditRecorder;
 import com.equipops.shared.canonical.CanonicalizationException;
 import com.equipops.shared.canonical.HashService;
+import com.equipops.shared.security.WorkOrderAccessPolicy;
 import com.equipops.shared.web.ApiException;
 import com.equipops.shared.web.StrictJson;
 import com.equipops.shared.web.TraceIdFilter;
@@ -1035,10 +1036,9 @@ public class IntakeService {
     }
 
     private static void requireEquipmentScope(IntakeActor actor, EquipmentRecord equipment) {
-        if ("operator".equals(actor.role())) {
-            if (actor.workshop() == null || !actor.workshop().equals(equipment.workshop())) {
-                throw ApiException.notFound("设备不存在");
-            }
+        if ("operator".equals(actor.role())
+                && !WorkOrderAccessPolicy.sameWorkshop(actor.workshop(), equipment.workshop())) {
+            throw ApiException.outOfScope("设备不存在");
         }
     }
 

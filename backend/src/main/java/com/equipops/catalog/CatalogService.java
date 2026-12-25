@@ -8,7 +8,8 @@ import com.equipops.catalog.CatalogRepository.ActiveDowntimeRecord;
 import com.equipops.catalog.CatalogRepository.EquipmentRecord;
 import com.equipops.catalog.CatalogRepository.FaultTypeRecord;
 import com.equipops.catalog.CatalogRepository.OpenWorkOrderRecord;
-import com.equipops.shared.security.WorkOrderVisibility;
+import com.equipops.shared.security.WorkOrderAccessPolicy;
+import com.equipops.shared.security.WorkOrderScope;
 import com.equipops.shared.web.ApiException;
 
 @Service
@@ -29,10 +30,11 @@ public class CatalogService {
         EquipmentRecord equipment = catalogRepository.findEquipmentByActiveQrToken(token)
                 .orElseThrow(() -> ApiException.notFound("设备不存在或二维码无效"));
         ActiveDowntimeRecord activeDowntime = catalogRepository.findActiveDowntime(equipment.id()).orElse(null);
+        WorkOrderScope scope = WorkOrderAccessPolicy.scopeFor(role, actorId, actorWorkshop);
         List<OpenWorkOrderRecord> openWorkOrders = catalogRepository.findOpenWorkOrders(equipment.id())
                 .stream()
-                .filter(order -> WorkOrderVisibility.canView(
-                        role, actorId, actorWorkshop, equipment.workshop(),
+                .filter(order -> WorkOrderAccessPolicy.canView(
+                        scope, equipment.workshop(),
                         order.reporterId(), order.assignedTo(), order.sparePartLinked()))
                 .toList();
         return new ScanResult(equipment, activeDowntime, openWorkOrders);

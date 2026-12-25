@@ -94,8 +94,9 @@ public class JwtSecurityConfig {
     }
 
     @Bean
-    public RestAccessDeniedHandler accessDeniedHandler(JsonMapper jsonMapper) {
-        return new RestAccessDeniedHandler(jsonMapper);
+    public RestAccessDeniedHandler accessDeniedHandler(JsonMapper jsonMapper,
+                                                       AuthzDenialLogger authzDenialLogger) {
+        return new RestAccessDeniedHandler(jsonMapper, authzDenialLogger);
     }
 
     @Bean
@@ -212,7 +213,14 @@ public class JwtSecurityConfig {
             return List.of();
         }
         return Role.fromClaim(roleCode)
-                .<Collection<GrantedAuthority>>map(role -> List.of(new SimpleGrantedAuthority(role.authority())))
+                .<Collection<GrantedAuthority>>map(role -> {
+                    List<GrantedAuthority> authorities = new ArrayList<>();
+                    authorities.add(new SimpleGrantedAuthority(role.authority()));
+                    for (Permission permission : RolePermissions.permissions(role)) {
+                        authorities.add(new SimpleGrantedAuthority(permission.code()));
+                    }
+                    return authorities;
+                })
                 .orElse(List.of());
     }
 }

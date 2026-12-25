@@ -10,6 +10,8 @@ import java.util.Optional;
 
 import com.equipops.catalog.CatalogRepository.FaultTypeDetailRecord;
 import com.equipops.catalog.CatalogRepository.EquipmentRecord;
+import com.equipops.shared.security.WorkOrderAccessPolicy;
+import com.equipops.shared.security.WorkOrderScope;
 import com.equipops.workorder.WorkOrderRepository.WorkOrderActionState;
 import com.equipops.workorder.WorkOrderRepository.WorkOrderLifecycleState;
 import com.equipops.workorder.WorkOrderRepository.WorkOrderRecord;
@@ -30,10 +32,10 @@ public class InMemoryWorkOrderQueryRepository implements WorkOrderQueryRepositor
     }
 
     @Override
-    public List<WorkOrderRow> findWorkOrders(WorkOrderFilter filter, int page, int size) {
+    public List<WorkOrderRow> findWorkOrders(WorkOrderFilter filter, WorkOrderScope scope, int page, int size) {
         List<WorkOrderRow> matching = rows().stream()
                 .filter(row -> matchesFilter(row, filter))
-                .filter(row -> matchesScope(row, filter))
+                .filter(row -> matchesScope(row, scope))
                 .sorted(Comparator
                         .comparing(WorkOrderRow::createdAt, Comparator.nullsLast(Comparator.reverseOrder()))
                         .thenComparing(Comparator.comparingLong(WorkOrderRow::id).reversed()))
@@ -48,10 +50,10 @@ public class InMemoryWorkOrderQueryRepository implements WorkOrderQueryRepositor
     }
 
     @Override
-    public long countWorkOrders(WorkOrderFilter filter) {
+    public long countWorkOrders(WorkOrderFilter filter, WorkOrderScope scope) {
         return rows().stream()
                 .filter(row -> matchesFilter(row, filter))
-                .filter(row -> matchesScope(row, filter))
+                .filter(row -> matchesScope(row, scope))
                 .count();
     }
 
@@ -76,16 +78,9 @@ public class InMemoryWorkOrderQueryRepository implements WorkOrderQueryRepositor
                 && (filter.slaClass() == null || filter.slaClass().equals(row.slaClass()));
     }
 
-    private boolean matchesScope(WorkOrderRow row, WorkOrderFilter filter) {
-        return switch (filter.role()) {
-            case "supervisor" -> true;
-            case "operator" -> (filter.actorWorkshop() != null && filter.actorWorkshop().equals(row.workshop()))
-                    || Long.valueOf(filter.actorId()).equals(row.reporterId());
-            case "technician" -> Long.valueOf(filter.actorId()).equals(row.assignedTo())
-                    || Long.valueOf(filter.actorId()).equals(row.reporterId());
-            case "storekeeper" -> hasSparePartLink(row.id());
-            default -> throw new IllegalArgumentException("Unsupported role: " + filter.role());
-        };
+    private boolean matchesScope(WorkOrderRow row, WorkOrderScope scope) {
+        return WorkOrderAccessPolicy.canView(
+                scope, row.workshop(), row.reporterId(), row.assignedTo(), hasSparePartLink(row.id()));
     }
 
     private List<WorkOrderRow> rows() {

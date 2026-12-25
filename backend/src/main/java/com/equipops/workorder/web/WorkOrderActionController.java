@@ -48,7 +48,7 @@ public class WorkOrderActionController {
     }
 
     @PostMapping("/{id}/dispatch")
-    @PreAuthorize("hasRole('SUPERVISOR')")
+    @PreAuthorize("hasAuthority('work_order:dispatch')")
     public ResponseEntity<WorkOrderActionResponse> dispatch(
             @PathVariable("id") long workOrderId,
             @RequestHeader(name = IdempotencyConstants.HEADER_NAME, required = false) String idempotencyKey,
@@ -86,7 +86,7 @@ public class WorkOrderActionController {
     }
 
     @PostMapping("/{id}/accept")
-    @PreAuthorize("hasRole('TECHNICIAN')")
+    @PreAuthorize("hasAuthority('work_order:accept')")
     public ResponseEntity<WorkOrderActionResponse> accept(
             @PathVariable("id") long workOrderId,
             @RequestHeader(name = IdempotencyConstants.HEADER_NAME, required = false) String idempotencyKey,

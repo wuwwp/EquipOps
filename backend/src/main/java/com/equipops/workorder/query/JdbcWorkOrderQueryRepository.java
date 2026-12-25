@@ -10,6 +10,9 @@ import java.util.Optional;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Repository;
 
+import com.equipops.shared.security.WorkOrderScope;
+import com.equipops.shared.security.WorkOrderScopeSql;
+
 /**
  * JDBC read model for work-order list/detail projections. All predicates,
  * including role data scope, are pushed into SQL so pagination totals and
@@ -41,8 +44,8 @@ public class JdbcWorkOrderQueryRepository implements WorkOrderQueryRepository {
     }
 
     @Override
-    public List<WorkOrderRow> findWorkOrders(WorkOrderFilter filter, int page, int size) {
-        Predicate predicate = buildPredicate(filter);
+    public List<WorkOrderRow> findWorkOrders(WorkOrderFilter filter, WorkOrderScope scope, int page, int size) {
+        Predicate predicate = buildPredicate(filter, scope);
         long offset = (long) (page - 1) * size;
         List<Object> args = new ArrayList<>(predicate.args());
         args.add(size);
@@ -53,8 +56,8 @@ public class JdbcWorkOrderQueryRepository implements WorkOrderQueryRepository {
     }
 
     @Override
-    public long countWorkOrders(WorkOrderFilter filter) {
-        Predicate predicate = buildPredicate(filter);
+    public long countWorkOrders(WorkOrderFilter filter, WorkOrderScope scope) {
+        Predicate predicate = buildPredicate(filter, scope);
         String sql = "select count(*)" + FROM_JOIN + predicate.whereSql();
         Long total = jdbcTemplate.queryForObject(sql, Long.class, predicate.args().toArray());
         return total == null ? 0L : total;
@@ -73,7 +76,7 @@ public class JdbcWorkOrderQueryRepository implements WorkOrderQueryRepository {
         return count != null && count > 0;
     }
 
-    private Predicate buildPredicate(WorkOrderFilter filter) {
+    private Predicate buildPredicate(WorkOrderFilter filter, WorkOrderScope scope) {
         StringBuilder sql = new StringBuilder("where 1 = 1 ");
         List<Object> args = new ArrayList<>();
         if (filter.status() != null) {
@@ -96,23 +99,11 @@ public class JdbcWorkOrderQueryRepository implements WorkOrderQueryRepository {
             sql.append("and wo.sla_class = ? ");
             args.add(filter.slaClass());
         }
-        switch (filter.role()) {
-            case "supervisor" -> {
-            }
-            case "operator" -> {
-                sql.append("and (e.workshop = ? or wo.reporter_id = ?) ");
-                args.add(filter.actorWorkshop());
-                args.add(filter.actorId());
-            }
-            case "technician" -> {
-                sql.append("and (wo.assigned_to = ? or wo.reporter_id = ?) ");
-                args.add(filter.actorId());
-                args.add(filter.actorId());
-            }
-            case "storekeeper" -> sql.append("and (exists (select 1 from spare_part_reservation spr "
-                    + "where spr.work_order_id = wo.id) or exists (select 1 from stock_movement sm "
-                    + "where sm.work_order_id = wo.id)) ");
-            default -> throw new IllegalArgumentException("Unsupported role: " + filter.role());
+        WorkOrderScopeSql.Fragment scopeSql = WorkOrderScopeSql.predicate(
+                scope, "e.workshop", "wo.reporter_id", "wo.assigned_to", "wo.id");
+        if (!scopeSql.sql().isEmpty()) {
+            sql.append("and ").append(scopeSql.sql()).append(' ');
+            args.addAll(scopeSql.args());
         }
         return new Predicate(sql.toString(), args);
     }

@@ -254,6 +254,43 @@ class WorkOrderProgressHttpIntegrationTest extends InMemoryHttpTestSupport {
     }
 
     @Test
+    void reporterTechnicianCannotExecuteAssignedWritesOnAnotherTechniciansOrder() throws Exception {
+        long workOrderId = 9901L;
+        workOrderRepository.seedExistingOrder(new WorkOrderRecord(
+                workOrderId, "WO-20261217-9901", EQUIPMENT_A, "air_compressor", "A",
+                "manual_report", "overheat", null, "urgent", "accepted",
+                "报修人只读工单", "种子", false, technicianId, T0));
+        workOrderRepository.seedActionState(
+                workOrderId, otherTechnicianId, supervisorId, T0, T0, T0);
+        workOrderRepository.insertInitialStatusHistory(workOrderId, "accepted", technicianId, T0);
+        permitRepository.insertPermit(workOrderId, 1, "full", "RELEASE", T0, supervisorId, T0);
+
+        assertThat(get("/api/work-orders/" + workOrderId, technicianToken).statusCode()).isEqualTo(200);
+        String basePath = "/api/work-orders/" + workOrderId;
+        assertError(postJson(basePath + "/start", startBody(1), technicianToken,
+                "reporter-start-0001", Map.of()), 404, "NOT_FOUND");
+        assertError(postJson(basePath + "/pause", pauseBody(pausePartId, "等待滤芯"), technicianToken,
+                "reporter-pause-0001", Map.of()), 404, "NOT_FOUND");
+        assertError(postJson(basePath + "/continue-repair", startBody(1), technicianToken,
+                "reporter-continue-0001", Map.of()), 404, "NOT_FOUND");
+        assertError(putJson(basePath + "/repair-record",
+                repairRecordBody("原因", "措施", "结果", "1.00"), technicianToken,
+                "reporter-record-0001", Map.of()), 404, "NOT_FOUND");
+
+        WorkOrderActionState unchanged = workOrderRepository.findByIdForUpdate(workOrderId).orElseThrow();
+        assertThat(unchanged.status()).isEqualTo("accepted");
+        assertThat(unchanged.assignedTo()).isEqualTo(otherTechnicianId);
+        assertThat(cyclesFor(workOrderId)).isEmpty();
+        assertThat(pausesFor(workOrderId)).isEmpty();
+        assertThat(auditsWithAction("work_order.start_rejected")).isEmpty();
+        assertThat(auditsWithAction("work_order.transition_rejected")).isEmpty();
+        assertThat(auditsWithAction("work_order.started")).isEmpty();
+        assertThat(auditsWithAction("work_order.paused")).isEmpty();
+        assertThat(idempotencyStore.allRecords()).noneMatch(record ->
+                record.idempotencyKey().startsWith("reporter-"));
+    }
+
+    @Test
     void returnedOrderStartsReworkCycleAndPermitGatesAreEnforced() throws Exception {
         Instant earlier = Instant.parse("2026-12-16T23:00:00Z");
         long returnedOrderId = 700L;

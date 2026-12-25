@@ -27,4 +27,8 @@ final class AgentErrors {
     static ApiException notFound() {
         return ApiException.notFound("资源不存在");
     }
+
+    static ApiException outOfScope() {
+        return ApiException.outOfScope("资源不存在");
+    }
 }

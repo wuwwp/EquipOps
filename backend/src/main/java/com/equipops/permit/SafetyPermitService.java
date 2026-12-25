@@ -22,6 +22,9 @@ import com.equipops.permit.PermitRepository.WorkOrderLockRecord;
 import com.equipops.permit.PermitRepository.WorkOrderScopeRecord;
 import com.equipops.shared.audit.AuditEntry;
 import com.equipops.shared.audit.AuditRecorder;
+import com.equipops.shared.security.Role;
+import com.equipops.shared.security.WorkOrderAccessPolicy;
+import com.equipops.shared.security.WorkOrderScope;
 import com.equipops.shared.web.ApiException;
 import com.equipops.shared.web.StrictJson;
 import com.equipops.shared.web.TraceIdFilter;
@@ -63,7 +66,6 @@ public class SafetyPermitService {
     private static final Set<String> APPROVAL_CHECKS = Set.copyOf(FULL_APPROVAL);
     private static final int MAX_COMMENT_LENGTH = 500;
     private static final int MAX_AUDIT_REVIEW_COMMENT_LENGTH = 500;
-    private static final Set<String> HISTORY_ROLES = Set.of("operator", "technician", "supervisor");
 
     private final PermitRepository permitRepository;
     private final AuditRecorder auditRecorder;
@@ -90,9 +92,7 @@ public class SafetyPermitService {
 
         WorkOrderLockRecord workOrder = permitRepository.lockWorkOrder(workOrderId)
                 .orElseThrow(() -> ApiException.notFound("工单不存在"));
-        if (workOrder.assignedTo() == null || !workOrder.assignedTo().equals(actor.userId())) {
-            throw ApiException.notFound("工单不存在");
-        }
+        requireAssignedTechnician(actor, workOrder);
         if (!isPermitEditableStatus(workOrder.status())) {
             throw new InvalidTransitionException(
                     workOrderId, workOrder.status(), ACTION_CONFIRM, EXPECTED_STATES,
@@ -356,26 +356,19 @@ public class SafetyPermitService {
     }
 
     public PermitHistory history(long workOrderId, PermitActor actor) {
-        if (actor == null || !HISTORY_ROLES.contains(actor.role())) {
+        Role role = actor == null ? null : Role.fromClaim(actor.role()).orElse(null);
+        if (role == null || role == Role.STOREKEEPER) {
             throw ApiException.forbidden("无权限执行该操作");
         }
         if (workOrderId < 1) {
             throw ApiException.badRequest("工单 ID 不合法");
         }
-        WorkOrderScopeRecord scope = permitRepository.findWorkOrderScope(workOrderId)
+        WorkOrderScopeRecord record = permitRepository.findWorkOrderScope(workOrderId)
                 .orElseThrow(() -> ApiException.notFound("工单不存在"));
-        if ("operator".equals(actor.role())) {
-            boolean sameWorkshop = actor.workshop() != null && actor.workshop().equals(scope.workshop());
-            boolean reporter = scope.reporterId() != null && scope.reporterId().equals(actor.userId());
-            if (!sameWorkshop && !reporter) {
-                throw ApiException.notFound("工单不存在");
-            }
-        } else if ("technician".equals(actor.role())) {
-            boolean assigned = scope.assignedTo() != null && scope.assignedTo().equals(actor.userId());
-            boolean reporter = scope.reporterId() != null && scope.reporterId().equals(actor.userId());
-            if (!assigned && !reporter) {
-                throw ApiException.notFound("工单不存在");
-            }
+        WorkOrderScope scope = WorkOrderAccessPolicy.scopeFor(role, actor.userId(), actor.workshop());
+        if (!WorkOrderAccessPolicy.canView(
+                scope, record.workshop(), record.reporterId(), record.assignedTo(), false)) {
+            throw ApiException.outOfScope("工单不存在");
         }
         List<PermitRecord> permits = permitRepository.findAllPermits(workOrderId);
         int latestVersion = permits.isEmpty() ? 0 : permits.getLast().version();
@@ -397,8 +390,8 @@ public class SafetyPermitService {
             return;
         }
         permitRepository.findWorkOrderScope(workOrderId)
-                .filter(scope -> scope.assignedTo() != null
-                        && scope.assignedTo().equals(actor.userId()))
+                .filter(scope -> WorkOrderAccessPolicy.isAssignedTo(
+                        actor.userId(), scope.assignedTo()))
                 .ifPresent(scope -> {
                     String riskLevel = riskLevelFor(scope.slaClass());
                     Set<String> required = new HashSet<>(requiredBlockingFor(riskLevel));
@@ -542,6 +535,12 @@ public class SafetyPermitService {
                 .filter(check -> CHECK_TYPE_APPROVAL.equals(check.checkType()))
                 .allMatch(check -> CHECK_APPROVED.equals(check.status()));
         return approvalsApproved ? RESULT_RELEASE : RESULT_APPROVAL_REQUIRED;
+    }
+
+    private static void requireAssignedTechnician(PermitActor actor, WorkOrderLockRecord workOrder) {
+        if (!WorkOrderAccessPolicy.isAssignedTo(actor.userId(), workOrder.assignedTo())) {
+            throw ApiException.outOfScope("工单不存在");
+        }
     }
 
     private static boolean isPermitEditableStatus(String status) {

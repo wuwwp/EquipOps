@@ -13,6 +13,7 @@ import com.equipops.identity.UserRepository;
 import com.equipops.shared.audit.AuditEntry;
 import com.equipops.shared.audit.AuditRecorder;
 import com.equipops.shared.security.Role;
+import com.equipops.shared.security.WorkOrderAccessPolicy;
 import com.equipops.shared.web.ApiException;
 import com.equipops.shared.web.StrictJson;
 import com.equipops.shared.web.StrictRequestBody;
@@ -124,9 +125,7 @@ public class WorkOrderActionService {
         }
         WorkOrderActionState state = workOrderRepository.findByIdForUpdate(workOrderId)
                 .orElseThrow(() -> ApiException.notFound("工单不存在"));
-        if (state.assignedTo() == null || !state.assignedTo().equals(actor.userId())) {
-            throw ApiException.notFound("工单不存在");
-        }
+        requireAssignedTechnician(actor, state);
         if (!STATUS_ASSIGNED.equals(state.status())) {
             throw invalidTransition(workOrderId, state.status(), ACTION_ACCEPT, STATUS_ASSIGNED,
                     "工单当前状态不允许接单");
@@ -171,6 +170,12 @@ public class WorkOrderActionService {
                 actor.userId(), actor.role(),
                 "work_order.transition_rejected", "work_order", exception.workOrderId(),
                 before, after, TraceIdFilter.currentTraceId(), ip, now));
+    }
+
+    private static void requireAssignedTechnician(WorkOrderActor actor, WorkOrderActionState state) {
+        if (!WorkOrderAccessPolicy.isAssignedTo(actor.userId(), state.assignedTo())) {
+            throw ApiException.outOfScope("工单不存在");
+        }
     }
 
     private DispatchRequest parseDispatchRequest(String rawBody) {

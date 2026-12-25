@@ -48,7 +48,7 @@ public class SourceEventController {
     }
 
     @GetMapping("/source-events")
-    @PreAuthorize("hasRole('SUPERVISOR')")
+    @PreAuthorize("hasAuthority('source_event:read')")
     public SourceEventListResponse listSourceEvents(
             @RequestParam(name = "dedup_review_status", required = false) String dedupReviewStatus,
             @RequestParam(name = "page", defaultValue = "1") int page,
@@ -57,7 +57,7 @@ public class SourceEventController {
     }
 
     @PostMapping("/source-events/{event_row_id}/dedup-review")
-    @PreAuthorize("hasRole('SUPERVISOR')")
+    @PreAuthorize("hasAuthority('source_event:dedup_review')")
     public ResponseEntity<SourceEventReviewResponse> reviewDedupSourceEvent(
             @PathVariable("event_row_id") long eventRowId,
             @RequestHeader(name = IdempotencyConstants.HEADER_NAME, required = false) String idempotencyKey,

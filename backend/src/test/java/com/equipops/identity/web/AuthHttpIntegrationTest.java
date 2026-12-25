@@ -366,6 +366,57 @@ class AuthHttpIntegrationTest extends HttpTestSupport {
         }
     }
 
+    @Test
+    void currentUserEntryRequiresExistenceButKeepsJwtRoleWorkshopAndIgnoresDisabledFlag() throws Exception {
+        long userId = users.addUser("lifecycle_me", "生命周期用户", PASSWORD,
+                Role.OPERATOR, "workshop_1", true);
+        String token = token(userId, "lifecycle_me", Role.OPERATOR, "workshop_1");
+
+        users.replaceAccount(userId, Role.OPERATOR, "workshop_1", false);
+        HttpResponse<String> disabled = get("/api/auth/me", token);
+        assertThat(disabled.statusCode()).isEqualTo(200);
+        JsonAssertions.assertFields(json(disabled),
+                "role", "operator", "workshop", "workshop_1", "display_name", "生命周期用户");
+
+        users.replaceAccount(userId, Role.SUPERVISOR, "workshop_1", true);
+        HttpResponse<String> promotedInDb = get("/api/auth/me", token);
+        assertThat(promotedInDb.statusCode()).isEqualTo(200);
+        assertThat(json(promotedInDb)).containsEntry("role", "operator");
+        assertErrorEnvelope(get("/test/supervisor-only", token), 403, "FORBIDDEN");
+
+        users.replaceAccount(userId, Role.OPERATOR, "workshop_2", true);
+        HttpResponse<String> movedWorkshop = get("/api/auth/me", token);
+        assertThat(movedWorkshop.statusCode()).isEqualTo(200);
+        assertThat(json(movedWorkshop)).containsEntry("workshop", "workshop_1");
+
+        users.removeUser(userId);
+        assertUnauthorizedEnvelope(get("/api/auth/me", token));
+    }
+
+    @Test
+    void directJwtEntryKeepsAuthorizingValidTokenAfterAccountDisabledChangedOrDeleted() throws Exception {
+        users.addUser("lifecycle_tech", "维修工", PASSWORD, Role.TECHNICIAN, "workshop_1", true);
+        long supervisorId = users.addUser("lifecycle_supervisor", "主管", PASSWORD,
+                Role.SUPERVISOR, null, true);
+        String token = token(supervisorId, "lifecycle_supervisor", Role.SUPERVISOR, null);
+
+        HttpResponse<String> initial = get("/api/users?role=technician", token);
+        assertThat(initial.statusCode()).isEqualTo(200);
+        assertThat(mapList(json(initial).get("items")))
+                .extracting(item -> item.get("display_name"))
+                .contains("维修工");
+
+        users.replaceAccount(supervisorId, Role.SUPERVISOR, null, false);
+        assertThat(get("/api/users?role=technician", token).statusCode()).isEqualTo(200);
+
+        users.replaceAccount(supervisorId, Role.OPERATOR, "workshop_9", true);
+        assertThat(get("/api/users?role=technician", token).statusCode()).isEqualTo(200);
+
+        users.removeUser(supervisorId);
+        assertThat(get("/api/users?role=technician", token).statusCode()).isEqualTo(200);
+        assertUnauthorizedEnvelope(get("/api/auth/me", token));
+    }
+
     private String loginToken(String username, String password) throws Exception {
         HttpResponse<String> login = postLogin(credentials(username, password), Map.of());
         assertThat(login.statusCode()).isEqualTo(200);

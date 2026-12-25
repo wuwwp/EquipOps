@@ -17,10 +17,11 @@ import org.springframework.web.bind.annotation.RestController;
 import com.equipops.identity.AuthService;
 import com.equipops.identity.CurrentUserProfile;
 import com.equipops.permit.PermitActor;
-import com.equipops.permit.PermitRepository.PermitRecord;
 import com.equipops.permit.SafetyPermitService;
 import com.equipops.permit.SafetyPermitService.PermitHistory;
 import com.equipops.permit.SafetyPermitService.SafetyPermitActionResult;
+import com.equipops.shared.security.Role;
+import com.equipops.shared.web.ApiException;
 import com.equipops.shared.idempotency.CommandResult;
 import com.equipops.shared.idempotency.IdempotencyConstants;
 import com.equipops.shared.idempotency.IdempotencyKeys;
@@ -56,7 +57,7 @@ public class SafetyPermitController {
     }
 
     @PostMapping("/{id}/safety-confirmations")
-    @PreAuthorize("hasRole('TECHNICIAN')")
+    @PreAuthorize("hasAuthority('permit:submit')")
     public ResponseEntity<SafetyPermitActionResponse> submitSafetyConfirmation(
             @PathVariable("id") long workOrderId,
             @RequestHeader(name = IdempotencyConstants.HEADER_NAME, required = false) String idempotencyKey,
@@ -95,7 +96,7 @@ public class SafetyPermitController {
     }
 
     @PostMapping("/{id}/safety-permits/review")
-    @PreAuthorize("hasRole('SUPERVISOR')")
+    @PreAuthorize("hasAuthority('permit:review')")
     public ResponseEntity<SafetyPermitActionResponse> reviewSafetyPermit(
             @PathVariable("id") long workOrderId,
             @RequestHeader(name = IdempotencyConstants.HEADER_NAME, required = false) String idempotencyKey,
@@ -134,20 +135,15 @@ public class SafetyPermitController {
     }
 
     @GetMapping("/{id}/safety-permits")
-    @PreAuthorize("hasAnyRole('OPERATOR', 'TECHNICIAN', 'SUPERVISOR')")
+    @PreAuthorize("hasAuthority('permit:read')")
     public Object listSafetyPermits(
             @PathVariable("id") long workOrderId,
             @AuthenticationPrincipal Jwt jwt) {
         CurrentUserProfile user = authService.currentUser(jwt);
+        Role role = Role.fromClaim(user.role())
+                .orElseThrow(() -> ApiException.forbidden("无权限执行该操作"));
         PermitHistory history = safetyPermitService.history(
                 workOrderId, new PermitActor(user.id(), user.role(), user.workshop()));
-        if ("operator".equals(user.role())) {
-            PermitRecord latest = history.permits().isEmpty() ? null : history.permits().getLast();
-            return SafetyPermitSummaryResponse.fromLatest(history.latestVersion(), latest);
-        }
-        if ("technician".equals(user.role())) {
-            return SafetyPermitHistoryTechnicianResponse.from(history);
-        }
-        return SafetyPermitHistoryFullResponse.from(history);
+        return SafetyPermitViewProjection.history(history, role);
     }
 }

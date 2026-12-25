@@ -2,6 +2,8 @@ package com.equipops.shared.web;
 
 import java.util.Map;
 
+import jakarta.servlet.http.HttpServletRequest;
+
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.http.HttpHeaders;
@@ -21,13 +23,24 @@ import org.springframework.web.method.annotation.MethodArgumentTypeMismatchExcep
 import org.springframework.web.servlet.NoHandlerFoundException;
 import org.springframework.web.servlet.resource.NoResourceFoundException;
 
+import com.equipops.shared.security.AuthzDenialLogger;
+import com.equipops.shared.security.AuthzDenialReason;
+
 @RestControllerAdvice
 public class GlobalExceptionHandler {
 
     private static final Logger log = LoggerFactory.getLogger(GlobalExceptionHandler.class);
 
+    private final AuthzDenialLogger authzDenialLogger;
+
+    public GlobalExceptionHandler(AuthzDenialLogger authzDenialLogger) {
+        this.authzDenialLogger = authzDenialLogger;
+    }
+
     @ExceptionHandler(ApiException.class)
-    public ResponseEntity<ApiErrorResponse> handleApiException(ApiException exception) {
+    public ResponseEntity<ApiErrorResponse> handleApiException(
+            ApiException exception, HttpServletRequest request) {
+        authzDenialLogger.logDenied(request, exception.denialReason(), exception.status());
         ResponseEntity.BodyBuilder builder = ResponseEntity.status(exception.status())
                 .contentType(MediaType.APPLICATION_JSON);
         if (exception.retryAfterSeconds() != null) {
@@ -59,8 +72,10 @@ public class GlobalExceptionHandler {
     }
 
     @ExceptionHandler(AccessDeniedException.class)
-    public ResponseEntity<ApiErrorResponse> handleAccessDenied(AccessDeniedException exception) {
-        log.warn("Access denied [trace_id={}]", TraceIdFilter.currentTraceId());
+    public ResponseEntity<ApiErrorResponse> handleAccessDenied(
+            AccessDeniedException exception, HttpServletRequest request) {
+        authzDenialLogger.logDenied(
+                request, AuthzDenialReason.PERMISSION_DENIED, HttpStatus.FORBIDDEN);
         return error(HttpStatus.FORBIDDEN, "FORBIDDEN", "无权限执行该操作");
     }
 
@@ -71,7 +86,8 @@ public class GlobalExceptionHandler {
 
     @ExceptionHandler({NoResourceFoundException.class, NoHandlerFoundException.class})
     public ResponseEntity<ApiErrorResponse> handleNotFound(Exception exception) {
-        log.warn("Resource not found [trace_id={}]: {}", TraceIdFilter.currentTraceId(), exception.getMessage());
+        // Do not log the raw request path here: /api/scan/{token} contains a token.
+        log.warn("Resource not found [trace_id={}]", TraceIdFilter.currentTraceId());
         return error(HttpStatus.NOT_FOUND, "NOT_FOUND", "资源不存在");
     }
 

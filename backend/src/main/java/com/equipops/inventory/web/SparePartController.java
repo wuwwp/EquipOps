@@ -51,7 +51,7 @@ public class SparePartController {
     }
 
     @GetMapping
-    @PreAuthorize("hasAnyRole('TECHNICIAN', 'SUPERVISOR', 'STOREKEEPER')")
+    @PreAuthorize("hasAuthority('spare_part:read')")
     public Object listSpareParts(
             @RequestParam(name = "page", defaultValue = "1") int page,
             @RequestParam(name = "size", defaultValue = "20") int size,
@@ -66,7 +66,7 @@ public class SparePartController {
     }
 
     @GetMapping("/return-tasks")
-    @PreAuthorize("hasAnyRole('SUPERVISOR', 'STOREKEEPER')")
+    @PreAuthorize("hasAuthority('spare_part:return_task:read')")
     public ReturnTaskListResponse listReturnTasks(
             @RequestParam(name = "page", defaultValue = "1") int page,
             @RequestParam(name = "size", defaultValue = "20") int size,
@@ -78,7 +78,7 @@ public class SparePartController {
     }
 
     @GetMapping("/{id}/movements")
-    @PreAuthorize("hasAnyRole('SUPERVISOR', 'STOREKEEPER')")
+    @PreAuthorize("hasAuthority('spare_part:movement:read')")
     public StockMovementListResponse listMovements(
             @PathVariable("id") long partId,
             @RequestParam(name = "page", defaultValue = "1") int page,
@@ -91,7 +91,7 @@ public class SparePartController {
     }
 
     @PostMapping("/{id}/receive")
-    @PreAuthorize("hasRole('STOREKEEPER')")
+    @PreAuthorize("hasAuthority('spare_part:receive')")
     public ResponseEntity<StockMutationResponse> receive(
             @PathVariable("id") long partId,
             @RequestHeader(name = IdempotencyConstants.HEADER_NAME, required = false) String idempotencyKey,

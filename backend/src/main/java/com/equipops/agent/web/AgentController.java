@@ -36,7 +36,7 @@ public class AgentController {
     }
 
     @PostMapping("/api/work-orders/{id}/advice")
-    @PreAuthorize("hasRole('TECHNICIAN')")
+    @PreAuthorize("hasAuthority('advice:create')")
     public ResponseEntity<AgentAdviceResponse> advise(
             @PathVariable("id") long workOrderId,
             @RequestHeader(name = IdempotencyConstants.HEADER_NAME, required = false) String idempotencyKey,
@@ -48,13 +48,13 @@ public class AgentController {
         String rawBody = StrictRequestBody.decode(rawBodyBytes);
         String query = agentAdviceService.validateAdviceBody(rawBody);
         IdempotencyResult<AgentAdviceResponse> result = agentAdviceService.advise(
-                workOrderId, user.id(), idempotencyKey, rawBody, query,
+                workOrderId, user, idempotencyKey, rawBody, query,
                 httpRequest.getRequestURI(), httpRequest.getQueryString(), httpRequest.getRemoteAddr());
         return IdempotentResponses.toResponse(result);
     }
 
     @GetMapping("/api/agent-runs/{id}")
-    @PreAuthorize("hasAnyRole('TECHNICIAN','SUPERVISOR')")
+    @PreAuthorize("hasAuthority('agent_run:read')")
     public Map<String, Object> getRun(
             @PathVariable("id") long runId,
             @AuthenticationPrincipal Jwt jwt) {

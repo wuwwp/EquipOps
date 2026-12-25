@@ -316,6 +316,34 @@ class WorkOrderQueryMySqlIntegrationTest extends MySqlTestSupport {
     }
 
     @Test
+    void workshopScopeUsesExactCodeComparisonOnRealMySql() throws Exception {
+        long equipmentA = equipmentId("CP-01-001");
+        long order = insertAssignedOrder(equipmentA);
+        jdbcTemplate.update("update work_order set reporter_id = ?, assigned_to = ? where id = ?",
+                technician1Id, technician2Id, order);
+
+        Map<String, Object> canonical = assertJson(get("/api/work-orders", operator1Token), 200,
+                "WorkOrderListResponse");
+        assertThat(ids(canonical)).containsExactly(order);
+        assertJson(get("/api/work-orders/" + order, operator1Token), 200, "WorkOrderDetailResponse");
+
+        for (String variant : List.of("WORKSHOP_1", "workshop_1 ", "wórkshop_1")) {
+            assertThat(workshopClaimIsInvisible(variant, order))
+                    .as("workshop claim variant %s must not match exact code", variant)
+                    .isTrue();
+        }
+    }
+
+    private boolean workshopClaimIsInvisible(String workshopClaim, long order) throws Exception {
+        String variantToken = token(operator1Id, "operator1", Role.OPERATOR, workshopClaim);
+        Map<String, Object> list = assertJson(get("/api/work-orders", variantToken), 200,
+                "WorkOrderListResponse");
+        assertThat(ids(list)).isEmpty();
+        assertThat(longValue(list, "total")).isZero();
+        return get("/api/work-orders/" + order, variantToken).statusCode() == 404;
+    }
+
+    @Test
     void auditLogQueryFiltersPaginatesAndDesensitizesOnRealMySql() throws Exception {
         jdbcTemplate.update("insert into audit_log "
                 + "(actor_id, actor_role, action, object_type, object_id, `before`, `after`, trace_id, ip, created_at) "

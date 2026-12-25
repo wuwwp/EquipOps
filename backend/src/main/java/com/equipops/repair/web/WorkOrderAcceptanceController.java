@@ -56,7 +56,7 @@ public class WorkOrderAcceptanceController {
     }
 
     @PostMapping("/{id}/submit-acceptance")
-    @PreAuthorize("hasRole('TECHNICIAN')")
+    @PreAuthorize("hasAuthority('acceptance:submit')")
     public ResponseEntity<SubmitAcceptanceResponse> submitAcceptance(
             @PathVariable("id") long workOrderId,
             @RequestHeader(name = IdempotencyConstants.HEADER_NAME, required = false) String idempotencyKey,
@@ -89,7 +89,7 @@ public class WorkOrderAcceptanceController {
     }
 
     @PostMapping("/{id}/acceptance")
-    @PreAuthorize("hasRole('OPERATOR')")
+    @PreAuthorize("hasAuthority('acceptance:decide')")
     public ResponseEntity<AcceptanceResponse> recordAcceptance(
             @PathVariable("id") long workOrderId,
             @RequestHeader(name = IdempotencyConstants.HEADER_NAME, required = false) String idempotencyKey,
@@ -123,7 +123,7 @@ public class WorkOrderAcceptanceController {
     }
 
     @PostMapping("/{id}/close")
-    @PreAuthorize("hasRole('SUPERVISOR')")
+    @PreAuthorize("hasAuthority('work_order:close')")
     public ResponseEntity<CloseWorkOrderResponse> close(
             @PathVariable("id") long workOrderId,
             @RequestHeader(name = IdempotencyConstants.HEADER_NAME, required = false) String idempotencyKey,

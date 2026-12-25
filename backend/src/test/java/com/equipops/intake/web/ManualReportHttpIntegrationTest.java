@@ -257,6 +257,71 @@ class ManualReportHttpIntegrationTest extends InMemoryHttpTestSupport {
     }
 
     @Test
+    void technicianMergingIntoInvisibleOpenOrderKeepsTenFieldContractAndDoesNotExpandAccess() throws Exception {
+        HttpResponse<String> created = postManual("hidden-merge-key-0001",
+                reportBody(EQUIPMENT_CP01_001, "overheat", "操作工初始高温", false, null, null, null),
+                operatorToken, Map.of());
+        Map<String, Object> createdBody = assertJsonStatus(created, 201);
+        long targetOrderId = longValue(createdBody, "work_order_id");
+        String firstSourceEventId = stringValue(createdBody, "source_event_id");
+
+        HttpResponse<String> merged = postManual("hidden-merge-key-0002",
+                reportBody(EQUIPMENT_CP01_001, "overheat", "维修工发现同一高温", true, null, null, null),
+                technicianToken, Map.of());
+
+        assertThat(merged.statusCode()).as(merged.body()).isEqualTo(200);
+        Map<String, Object> mergedBody = json(merged);
+        assertThat(mergedBody.keySet()).containsExactlyInAnyOrder(
+                "work_order_id", "order_no", "status", "source_event_id",
+                "merged", "duplicate", "dedup_review_status", "dedup_review_reason",
+                "alarm_episode_id", "aggregated");
+        String mergedSourceEventId = stringValue(mergedBody, "source_event_id");
+        assertThat(UUID.fromString(mergedSourceEventId).toString()).isEqualTo(mergedSourceEventId);
+        assertThat(mergedSourceEventId).isNotEqualTo(firstSourceEventId);
+        JsonAssertions.assertFields(mergedBody,
+                "work_order_id", targetOrderId, "order_no", "WO-20261217-0001",
+                "status", "pending_dispatch", "merged", true, "duplicate", false,
+                "dedup_review_status", "none", "dedup_review_reason", null,
+                "alarm_episode_id", null, "aggregated", false);
+
+        WorkOrderRecord target = workOrderRepository.allOrders().stream()
+                .filter(order -> order.id() == targetOrderId)
+                .findFirst()
+                .orElseThrow();
+        assertThat(target.reporterId()).isEqualTo(operatorId);
+        assertThat(workOrderRepository.findByIdForUpdate(targetOrderId).orElseThrow().assignedTo()).isNull();
+        assertThat(workOrderRepository.allOrders()).hasSize(1);
+
+        assertThat(intakeRepository.equipmentEvents()).hasSize(2);
+        assertThat(intakeRepository.sourceEvents()).hasSize(2);
+        SourceEventRecord appended = intakeRepository.sourceEvents().get(1);
+        DomainAssertions.assertValues(appended.workOrderId(), targetOrderId,
+                appended.sourceEventId(), mergedSourceEventId,
+                appended.sourceType(), "manual_report", appended.dedupReviewStatus(), "none");
+        assertThat(appended.equipmentEventId())
+                .isEqualTo(intakeRepository.equipmentEvents().get(1).id());
+
+        assertThat(downtimeRepository.downtimes()).hasSize(1);
+        var downtime = downtimeRepository.downtimes().getFirst();
+        DomainAssertions.assertValues(downtime.equipmentId(), EQUIPMENT_CP01_001,
+                downtime.startedAt(), T0, downtime.source(), "manual_report",
+                downtime.status(), "active");
+        assertThat(downtimeRepository.links()).containsExactly(
+                new InMemoryDowntimeRepository.LinkRecord(downtime.id(), targetOrderId, "primary", T0));
+        assertThat(catalogRepository.findEquipmentById(EQUIPMENT_CP01_001).orElseThrow().status())
+                .isEqualTo("down");
+        assertThat(auditRecorder.entries()).extracting(AuditEntry::action)
+                .containsExactly("work_order.created", "work_order.merged");
+        assertThat(auditRecorder.entries().get(1).actorId()).isEqualTo(technicianId);
+
+        assertError(get("/api/work-orders/" + targetOrderId, technicianToken), 404, "NOT_FOUND");
+        assertError(get("/api/work-orders/" + targetOrderId + "/safety-permits", technicianToken),
+                404, "NOT_FOUND");
+        assertError(get("/api/work-orders/" + targetOrderId + "/reservations", technicianToken),
+                404, "NOT_FOUND");
+    }
+
+    @Test
     void timeWindowBoundariesOutOfRangeAndOffsetConversion() throws Exception {
         HttpResponse<String> tooEarly = postManual("window-key-0001",
                 reportBody(EQUIPMENT_CP01_001, "overheat", "过早", true,

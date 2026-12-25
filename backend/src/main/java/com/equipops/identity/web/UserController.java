@@ -24,7 +24,7 @@ public class UserController {
     }
 
     @GetMapping("/users")
-    @PreAuthorize("hasRole('SUPERVISOR')")
+    @PreAuthorize("hasAuthority('user:list_technicians')")
     public UserListResponse listUsers(@RequestParam(name = "role", required = false) String role) {
         if (!TECHNICIAN_ROLE.equals(role)) {
             throw ApiException.badRequest("仅支持 role=technician");

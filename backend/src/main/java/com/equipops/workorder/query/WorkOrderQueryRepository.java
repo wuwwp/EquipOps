@@ -4,9 +4,11 @@ import java.time.Instant;
 import java.util.List;
 import java.util.Optional;
 
+import com.equipops.shared.security.WorkOrderScope;
+
 /**
  * Read-only work-order projection port. Joins equipment and fault type for the
- * frozen basic block and applies the caller's data scope in the query itself.
+ * frozen basic block and applies the trusted scope in the query itself.
  */
 public interface WorkOrderQueryRepository {
 
@@ -47,15 +49,12 @@ public interface WorkOrderQueryRepository {
             Long equipmentId,
             Long assignedTo,
             String faultTypeCode,
-            String slaClass,
-            String role,
-            long actorId,
-            String actorWorkshop) {
+            String slaClass) {
     }
 
-    List<WorkOrderRow> findWorkOrders(WorkOrderFilter filter, int page, int size);
+    List<WorkOrderRow> findWorkOrders(WorkOrderFilter filter, WorkOrderScope scope, int page, int size);
 
-    long countWorkOrders(WorkOrderFilter filter);
+    long countWorkOrders(WorkOrderFilter filter, WorkOrderScope scope);
 
     Optional<WorkOrderRow> findWorkOrderById(long id);
 

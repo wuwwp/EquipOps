@@ -49,7 +49,7 @@ public class ReservationActionController {
     }
 
     @PostMapping("/{id}/issue")
-    @PreAuthorize("hasRole('STOREKEEPER')")
+    @PreAuthorize("hasAuthority('reservation:issue')")
     public ResponseEntity<ReservationMutationResponse> issue(
             @PathVariable("id") long reservationId,
             @RequestHeader(name = IdempotencyConstants.HEADER_NAME, required = false) String idempotencyKey,
@@ -79,7 +79,7 @@ public class ReservationActionController {
     }
 
     @PostMapping("/{id}/return")
-    @PreAuthorize("hasRole('STOREKEEPER')")
+    @PreAuthorize("hasAuthority('reservation:return')")
     public ResponseEntity<ReservationMutationResponse> returnReservation(
             @PathVariable("id") long reservationId,
             @RequestHeader(name = IdempotencyConstants.HEADER_NAME, required = false) String idempotencyKey,
@@ -109,7 +109,7 @@ public class ReservationActionController {
     }
 
     @PostMapping("/{id}/release")
-    @PreAuthorize("hasRole('SUPERVISOR')")
+    @PreAuthorize("hasAuthority('reservation:release')")
     public ResponseEntity<ReservationMutationResponse> release(
             @PathVariable("id") long reservationId,
             @RequestHeader(name = IdempotencyConstants.HEADER_NAME, required = false) String idempotencyKey,

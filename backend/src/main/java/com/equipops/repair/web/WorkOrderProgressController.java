@@ -59,7 +59,7 @@ public class WorkOrderProgressController {
     }
 
     @PostMapping("/{id}/start")
-    @PreAuthorize("hasRole('TECHNICIAN')")
+    @PreAuthorize("hasAuthority('repair:start')")
     public ResponseEntity<StartWorkOrderResponse> startWorkOrder(
             @PathVariable("id") long workOrderId,
             @RequestHeader(name = IdempotencyConstants.HEADER_NAME, required = false) String idempotencyKey,
@@ -94,7 +94,7 @@ public class WorkOrderProgressController {
     }
 
     @PostMapping("/{id}/pause")
-    @PreAuthorize("hasAnyRole('TECHNICIAN', 'SUPERVISOR')")
+    @PreAuthorize("hasAuthority('repair:pause')")
     public ResponseEntity<PauseWorkOrderResponse> pauseWorkOrder(
             @PathVariable("id") long workOrderId,
             @RequestHeader(name = IdempotencyConstants.HEADER_NAME, required = false) String idempotencyKey,
@@ -126,7 +126,7 @@ public class WorkOrderProgressController {
     }
 
     @PostMapping("/{id}/continue-repair")
-    @PreAuthorize("hasAnyRole('TECHNICIAN', 'SUPERVISOR')")
+    @PreAuthorize("hasAuthority('repair:continue')")
     public ResponseEntity<ContinueRepairResponse> continueRepair(
             @PathVariable("id") long workOrderId,
             @RequestHeader(name = IdempotencyConstants.HEADER_NAME, required = false) String idempotencyKey,
@@ -159,7 +159,7 @@ public class WorkOrderProgressController {
     }
 
     @PutMapping("/{id}/repair-record")
-    @PreAuthorize("hasRole('TECHNICIAN')")
+    @PreAuthorize("hasAuthority('repair:record:write')")
     public ResponseEntity<SaveRepairRecordResponse> saveRepairRecord(
             @PathVariable("id") long workOrderId,
             @RequestHeader(name = IdempotencyConstants.HEADER_NAME, required = false) String idempotencyKey,

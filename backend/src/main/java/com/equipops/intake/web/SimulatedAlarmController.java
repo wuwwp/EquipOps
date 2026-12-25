@@ -46,7 +46,7 @@ public class SimulatedAlarmController {
     }
 
     @PostMapping("/{id}/simulated-alarms")
-    @PreAuthorize("hasRole('SUPERVISOR')")
+    @PreAuthorize("hasAuthority('alarm:simulate')")
     public ResponseEntity<IntakeResultResponse> triggerSimulatedAlarm(
             @PathVariable long id,
             @RequestHeader(name = IdempotencyConstants.HEADER_NAME, required = false) String idempotencyKey,

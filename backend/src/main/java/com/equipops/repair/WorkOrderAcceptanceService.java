@@ -27,6 +27,7 @@ import com.equipops.repair.RepairRepository.RepairRecordRecord;
 import com.equipops.shared.audit.AuditEntry;
 import com.equipops.shared.audit.AuditRecorder;
 import com.equipops.shared.time.TimeIntervals;
+import com.equipops.shared.security.WorkOrderAccessPolicy;
 import com.equipops.shared.web.ApiException;
 import com.equipops.shared.web.StrictJson;
 import com.equipops.shared.web.StrictRequestBody;
@@ -103,9 +104,7 @@ public class WorkOrderAcceptanceService {
                 .orElseThrow(() -> ApiException.notFound("设备不存在"));
         WorkOrderLifecycleState state = workOrderRepository.findLifecycleForUpdate(workOrderId)
                 .orElseThrow(() -> ApiException.notFound("工单不存在"));
-        if (state.assignedTo() == null || !state.assignedTo().equals(actor.userId())) {
-            throw ApiException.notFound("工单不存在");
-        }
+        requireAssignedTechnician(actor, state);
         if (!STATUS_IN_PROGRESS.equals(state.status())) {
             throw new InvalidTransitionException(
                     workOrderId, state.status(), ACTION_SUBMIT_ACCEPTANCE, EXPECTED_SUBMIT,
@@ -393,12 +392,19 @@ public class WorkOrderAcceptanceService {
         }
     }
 
+    private static void requireAssignedTechnician(WorkOrderActor actor, WorkOrderLifecycleState state) {
+        if (!WorkOrderAccessPolicy.isAssignedTo(actor.userId(), state.assignedTo())) {
+            throw ApiException.outOfScope("工单不存在");
+        }
+    }
+
     private static void requireOperatorScope(AcceptanceActor actor, EquipmentRecord equipment,
                                              WorkOrderLifecycleState state) {
-        boolean sameWorkshop = actor.workshop() != null && actor.workshop().equals(equipment.workshop());
-        boolean reporter = state.reporterId() != null && state.reporterId().equals(actor.userId());
+        boolean sameWorkshop = WorkOrderAccessPolicy.sameWorkshop(
+                actor.workshop(), equipment.workshop());
+        boolean reporter = WorkOrderAccessPolicy.isReporter(actor.userId(), state.reporterId());
         if (!sameWorkshop && !reporter) {
-            throw ApiException.notFound("工单不存在");
+            throw ApiException.outOfScope("工单不存在");
         }
     }
 

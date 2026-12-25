@@ -67,6 +67,7 @@ paths:
         - Auth
       summary: 当前用户信息
       operationId: getCurrentUser
+      x-equipops-permission: auth:me
       responses:
         "405":
           $ref: "#/components/responses/MethodNotAllowed"
@@ -90,6 +91,7 @@ paths:
         - Catalog
       summary: 扫码解析设备
       operationId: scanQrToken
+      x-equipops-permission: equipment:scan
       parameters:
         - name: token
           in: path
@@ -122,6 +124,7 @@ paths:
         - Catalog
       summary: 设备列表
       operationId: listEquipment
+      x-equipops-permission: equipment:read
       parameters:
         - $ref: "#/components/parameters/Page"
         - $ref: "#/components/parameters/Size"
@@ -142,12 +145,15 @@ paths:
                 $ref: "#/components/schemas/EquipmentListResponse"
         "401":
           $ref: "#/components/responses/Unauthorized"
+        "400":
+          $ref: "#/components/responses/BadRequest"
   /api/equipment/{id}:
     get:
       tags:
         - Catalog
       summary: 设备档案
       operationId: getEquipment
+      x-equipops-permission: equipment:read
       parameters:
         - $ref: "#/components/parameters/PathId"
       responses:
@@ -165,6 +171,8 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/Equipment"
+        "400":
+          $ref: "#/components/responses/BadRequest"
         "401":
           $ref: "#/components/responses/Unauthorized"
         "404":
@@ -175,6 +183,7 @@ paths:
         - Catalog
       summary: 标准故障类型列表
       operationId: listFaultTypes
+      x-equipops-permission: fault_type:read
       responses:
         "405":
           $ref: "#/components/responses/MethodNotAllowed"
@@ -198,6 +207,7 @@ paths:
         - Catalog
       summary: 可选维修工列表
       operationId: listUsers
+      x-equipops-permission: user:list_technicians
       parameters:
         - name: role
           in: query
@@ -234,6 +244,7 @@ paths:
         - Intake
       summary: 人工报修建单
       operationId: createManualWorkOrder
+      x-equipops-permission: work_order:create
       parameters:
         - $ref: "#/components/parameters/IdempotencyKey"
       requestBody:
@@ -280,6 +291,7 @@ paths:
         - WorkOrders
       summary: 工单列表
       operationId: listWorkOrders
+      x-equipops-permission: work_order:read
       parameters:
         - name: status
           in: query
@@ -332,6 +344,7 @@ paths:
         - WorkOrders
       summary: 工单详情
       operationId: getWorkOrder
+      x-equipops-permission: work_order:read
       parameters:
         - $ref: "#/components/parameters/PathId"
       responses:
@@ -349,6 +362,8 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/WorkOrderDetailResponse"
+        "400":
+          $ref: "#/components/responses/BadRequest"
         "401":
           $ref: "#/components/responses/Unauthorized"
         "404":
@@ -359,6 +374,7 @@ paths:
         - WorkOrders
       summary: 派单
       operationId: dispatchWorkOrder
+      x-equipops-permission: work_order:dispatch
       parameters:
         - $ref: "#/components/parameters/PathId"
         - $ref: "#/components/parameters/IdempotencyKey"
@@ -399,6 +415,7 @@ paths:
         - WorkOrders
       summary: 接单
       operationId: acceptWorkOrder
+      x-equipops-permission: work_order:accept
       parameters:
         - $ref: "#/components/parameters/PathId"
         - $ref: "#/components/parameters/IdempotencyKey"
@@ -433,6 +450,7 @@ paths:
         - WorkOrders
       summary: 提交安全确认
       operationId: submitSafetyConfirmation
+      x-equipops-permission: permit:submit
       parameters:
         - $ref: "#/components/parameters/PathId"
         - $ref: "#/components/parameters/IdempotencyKey"
@@ -473,6 +491,7 @@ paths:
         - WorkOrders
       summary: 安全许可审批
       operationId: reviewSafetyPermit
+      x-equipops-permission: permit:review
       parameters:
         - $ref: "#/components/parameters/PathId"
         - $ref: "#/components/parameters/IdempotencyKey"
@@ -513,6 +532,7 @@ paths:
         - WorkOrders
       summary: 安全许可版本
       operationId: listSafetyPermits
+      x-equipops-permission: permit:read
       parameters:
         - $ref: "#/components/parameters/PathId"
       responses:
@@ -530,6 +550,8 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/SafetyPermitResponse"
+        "400":
+          $ref: "#/components/responses/BadRequest"
         "401":
           $ref: "#/components/responses/Unauthorized"
         "403":
@@ -542,6 +564,7 @@ paths:
         - WorkOrders
       summary: 开工/返工重新开工
       operationId: startRepair
+      x-equipops-permission: repair:start
       parameters:
         - $ref: "#/components/parameters/PathId"
         - $ref: "#/components/parameters/IdempotencyKey"
@@ -582,6 +605,7 @@ paths:
         - WorkOrders
       summary: 暂停维修
       operationId: pauseWorkOrder
+      x-equipops-permission: repair:pause
       parameters:
         - $ref: "#/components/parameters/PathId"
         - $ref: "#/components/parameters/IdempotencyKey"
@@ -622,6 +646,7 @@ paths:
         - WorkOrders
       summary: 恢复维修
       operationId: continueRepair
+      x-equipops-permission: repair:continue
       parameters:
         - $ref: "#/components/parameters/PathId"
         - $ref: "#/components/parameters/IdempotencyKey"
@@ -662,6 +687,7 @@ paths:
         - WorkOrders
       summary: 保存维修记录
       operationId: saveRepairRecord
+      x-equipops-permission: repair:record:write
       parameters:
         - $ref: "#/components/parameters/PathId"
         - $ref: "#/components/parameters/IdempotencyKey"
@@ -702,6 +728,7 @@ paths:
         - WorkOrders
       summary: 提交验收
       operationId: submitAcceptance
+      x-equipops-permission: acceptance:submit
       parameters:
         - $ref: "#/components/parameters/PathId"
         - $ref: "#/components/parameters/IdempotencyKey"
@@ -736,6 +763,7 @@ paths:
         - WorkOrders
       summary: 操作工验收
       operationId: recordAcceptance
+      x-equipops-permission: acceptance:decide
       parameters:
         - $ref: "#/components/parameters/PathId"
         - $ref: "#/components/parameters/IdempotencyKey"
@@ -776,6 +804,7 @@ paths:
         - WorkOrders
       summary: 关单
       operationId: closeWorkOrder
+      x-equipops-permission: work_order:close
       parameters:
         - $ref: "#/components/parameters/PathId"
         - $ref: "#/components/parameters/IdempotencyKey"
@@ -810,6 +839,7 @@ paths:
         - WorkOrders
       summary: 取消工单
       operationId: cancelWorkOrder
+      x-equipops-permission: work_order:cancel
       parameters:
         - $ref: "#/components/parameters/PathId"
         - $ref: "#/components/parameters/IdempotencyKey"
@@ -934,6 +964,7 @@ paths:
         - Intake
       summary: 告警周期列表
       operationId: listAlarmEpisodes
+      x-equipops-permission: alarm_episode:read
       parameters:
         - name: status
           in: query
@@ -979,6 +1010,7 @@ paths:
         - Intake
       summary: 后台触发模拟告警
       operationId: triggerSimulatedAlarm
+      x-equipops-permission: alarm:simulate
       parameters:
         - $ref: "#/components/parameters/PathId"
         - $ref: "#/components/parameters/IdempotencyKey"
@@ -1019,6 +1051,7 @@ paths:
         - Telemetry
       summary: 全部设备最新遥测快照
       operationId: getLatestTelemetry
+      x-equipops-permission: telemetry:read
       responses:
         "405":
           $ref: "#/components/responses/MethodNotAllowed"
@@ -1044,6 +1077,7 @@ paths:
         - Telemetry
       summary: 单设备最近遥测序列
       operationId: listEquipmentTelemetry
+      x-equipops-permission: telemetry:read
       parameters:
         - $ref: "#/components/parameters/PathId"
         - name: limit
@@ -1084,6 +1118,7 @@ paths:
         - Intake
       summary: 疑似重复裁决队列
       operationId: listSourceEvents
+      x-equipops-permission: source_event:read
       parameters:
         - name: dedup_review_status
           in: query
@@ -1119,6 +1154,7 @@ paths:
         - Intake
       summary: 疑似重复裁决
       operationId: reviewDedupSourceEvent
+      x-equipops-permission: source_event:dedup_review
       parameters:
         - name: event_row_id
           in: path
@@ -1165,6 +1201,7 @@ paths:
         - SpareParts
       summary: 备件列表
       operationId: listSpareParts
+      x-equipops-permission: spare_part:read
       parameters:
         - $ref: "#/components/parameters/Page"
         - $ref: "#/components/parameters/Size"
@@ -1195,6 +1232,7 @@ paths:
         - SpareParts
       summary: 待退库任务列表
       operationId: listReturnTasks
+      x-equipops-permission: spare_part:return_task:read
       parameters:
         - $ref: "#/components/parameters/Page"
         - $ref: "#/components/parameters/Size"
@@ -1225,6 +1263,7 @@ paths:
         - SpareParts
       summary: 库存流水
       operationId: listStockMovements
+      x-equipops-permission: spare_part:movement:read
       parameters:
         - $ref: "#/components/parameters/PathId"
         - $ref: "#/components/parameters/Page"
@@ -1258,6 +1297,7 @@ paths:
         - SpareParts
       summary: 补货入库
       operationId: receiveSparePart
+      x-equipops-permission: spare_part:receive
       parameters:
         - $ref: "#/components/parameters/PathId"
         - $ref: "#/components/parameters/IdempotencyKey"
@@ -1298,6 +1338,7 @@ paths:
         - SpareParts
       summary: 申请备件预占
       operationId: createReservation
+      x-equipops-permission: reservation:create
       parameters:
         - $ref: "#/components/parameters/PathId"
         - $ref: "#/components/parameters/IdempotencyKey"
@@ -1337,6 +1378,7 @@ paths:
         - SpareParts
       summary: 工单预占
       operationId: listWorkOrderReservations
+      x-equipops-permission: reservation:read
       parameters:
         - $ref: "#/components/parameters/PathId"
       responses:
@@ -1366,6 +1408,7 @@ paths:
         - SpareParts
       summary: 确认发料
       operationId: issueReservation
+      x-equipops-permission: reservation:issue
       parameters:
         - $ref: "#/components/parameters/PathId"
         - $ref: "#/components/parameters/IdempotencyKey"
@@ -1406,6 +1449,7 @@ paths:
         - SpareParts
       summary: 确认退库
       operationId: returnReservation
+      x-equipops-permission: reservation:return
       parameters:
         - $ref: "#/components/parameters/PathId"
         - $ref: "#/components/parameters/IdempotencyKey"
@@ -1446,6 +1490,7 @@ paths:
         - SpareParts
       summary: 释放剩余预占
       operationId: releaseReservation
+      x-equipops-permission: reservation:release
       parameters:
         - $ref: "#/components/parameters/PathId"
         - $ref: "#/components/parameters/IdempotencyKey"
@@ -1480,6 +1525,7 @@ paths:
         - Audit
       summary: 审计日志查询
       operationId: listAuditLogs
+      x-equipops-permission: audit_log:read
       parameters:
         - name: object_type
           in: query
@@ -1541,6 +1587,7 @@ paths:
         succeeded/degraded/failed 均视为已完成幂等记录；权限与当前状态优先于同键回放。
         失败/降级时 suggestions/citations/local_excerpts 为空数组，具体原因由 display_reason 受控枚举表达。
       operationId: createWorkOrderAdvice
+      x-equipops-permission: advice:create
       parameters:
         - $ref: "#/components/parameters/PathId"
         - $ref: "#/components/parameters/IdempotencyKey"
@@ -1586,6 +1633,7 @@ paths:
         完整当前建议（view=full）；否则在仍有权读取该工单时只返回只读摘要（view=summary）；
         数据范围外 404。工单完成后不向维修工提供历史 AI 全文。
       operationId: getAgentRun
+      x-equipops-permission: agent_run:read
       parameters:
         - $ref: "#/components/parameters/PathId"
       responses:

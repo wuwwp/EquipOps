@@ -45,7 +45,7 @@ public class ManualReportController {
     }
 
     @PostMapping("/work-orders")
-    @PreAuthorize("hasAnyRole('OPERATOR', 'TECHNICIAN', 'SUPERVISOR')")
+    @PreAuthorize("hasAuthority('work_order:create')")
     public ResponseEntity<IntakeResultResponse> createManualWorkOrder(
             @RequestHeader(name = IdempotencyConstants.HEADER_NAME, required = false) String idempotencyKey,
             @RequestBody(required = false) byte[] rawBodyBytes,

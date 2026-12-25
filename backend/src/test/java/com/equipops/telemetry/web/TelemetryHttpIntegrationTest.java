@@ -13,6 +13,7 @@ import java.net.http.HttpResponse;
 import java.net.http.WebSocket;
 import java.net.http.WebSocketHandshakeException;
 import java.nio.charset.StandardCharsets;
+import java.time.Duration;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
@@ -336,9 +337,11 @@ class TelemetryHttpIntegrationTest extends InMemoryHttpTestSupport {
     // ---------- WebSocket 握手鉴权与实时帧 ----------
 
     @Test
-    void webSocketRejectsMissingOrInvalidTokenWith401() {
+    void webSocketRejectsMissingInvalidOrExpiredTokenWith401() {
         assertHandshakeUnauthorized("ws://localhost:" + port + "/ws/telemetry");
         assertHandshakeUnauthorized("ws://localhost:" + port + "/ws/telemetry?token=not-a-jwt");
+        clock.advance(Duration.ofSeconds(1861));
+        assertHandshakeUnauthorized(wsUri(operatorToken).toString());
     }
 
     private static void assertHandshakeUnauthorized(String url) {
