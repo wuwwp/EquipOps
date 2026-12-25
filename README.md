@@ -126,7 +126,7 @@ equipops/
 
 ## 路线图
 
-1. **已完成**：设计基线与编码前放行门；第一阶段 Java 后端核心闭环（#01~#25）；第一阶段前端 F0–F5 与真实后端 E2E；第二阶段当前步骤三项业务修正（V7/V8）；第二阶段工业数据接入与实时推送（V9：MQTT 模拟器、阈值告警/聚合/恢复、WebSocket 与实时大屏）；第三阶段只读 AI 辅助诊断（V10/V11：SQLite FTS5 检索、生成前充分性裁判、只读卡片、v3 70 题评测与 20 条人工语义对齐）；Docker Compose 一键演示栈（11 服务，含可观测性三件套：Prometheus/Alertmanager/Grafana，告警 record-only）。
+1. **已完成**：设计基线与编码前放行门；第一阶段 Java 后端核心闭环（#01~#25）；第一阶段前端 F0–F5 与真实后端 E2E；第二阶段当前步骤三项业务修正（V7/V8）；第二阶段工业数据接入与实时推送（V9：MQTT 模拟器、阈值告警/聚合/恢复、WebSocket 与实时大屏）；第三阶段只读 AI 辅助诊断（V10/V11：SQLite FTS5 检索、生成前充分性裁判、只读卡片、v3 70 题评测与 20 条人工语义对齐）；Docker Compose 一键演示栈（11 服务，含可观测性三件套：Prometheus/Alertmanager/Grafana，告警 record-only）；全项目 Playwright E2E（7 spec / 25 用例，覆盖桌面端、移动端、扫码页与监控 UI，VM 干净库 25/25 通过）。
 2. **第二阶段后续**：报表/通知/SLA 计算、附件/转单/更正、真实 PLC/SCADA（OPC UA、Modbus TCP）扩展。
 3. **第三阶段后续**：`agent_review` 主管复核队列/重开/通知；危险词后果描述误报已修复并完成 v2 固定备件目录 70 题复跑（60/60 + 10/10、21 条有效建议/18 题、0 丢弃/0 完整性违规，见 `agent/data/parts_70_runtime_20261225_v2_summary.json`），VM `agent`/`backend` 镜像已重建并完成真实 `/advise` run #27 复验（`succeeded/sufficient/OK`；run #28 定向探针安全拒答；见 `agent/data/vm_unsafe_fix_regression_20261225.json`）；如继续提升引用逐条严格支持度，可另建未参与设计的留出题集或强化引用约束。
 4. **持续**：HTTPS/WSS、MQTT 认证与 TLS、镜像 digest 固定、可观测性后续（外部告警通知、OpenTelemetry/Jaeger、Loki 集中日志）与负载/内存检查。

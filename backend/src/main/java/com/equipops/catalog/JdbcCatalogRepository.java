@@ -37,10 +37,13 @@ public class JdbcCatalogRepository implements CatalogRepository {
     private static final String COUNT_EQUIPMENT = "select count(*) from equipment";
     private static final String SELECT_ACTIVE_DOWNTIME = "select id, started_at, reason, status from downtime "
             + "where equipment_id = ? and status = 'active' order by id desc limit 1";
-    private static final String SELECT_OPEN_WORK_ORDERS = "select id, order_no, status, fault_type_code "
-            + "from work_order where equipment_id = ? and status in ("
+    private static final String SELECT_OPEN_WORK_ORDERS = "select wo.id, wo.order_no, wo.status, "
+            + "wo.fault_type_code, wo.reporter_id, wo.assigned_to, "
+            + "(exists (select 1 from spare_part_reservation spr where spr.work_order_id = wo.id) "
+            + "or exists (select 1 from stock_movement sm where sm.work_order_id = wo.id)) as spare_part_linked "
+            + "from work_order wo where wo.equipment_id = ? and wo.status in ("
             + "'pending_dispatch', 'assigned', 'accepted', 'in_progress', 'paused', "
-            + "'pending_acceptance', 'returned') order by id asc";
+            + "'pending_acceptance', 'returned') order by wo.id asc";
     private static final String SELECT_ACTIVE_FAULT_TYPES = "select code, name, default_priority, equipment_type "
             + "from fault_type where active = 1 order by code asc";
     private static final String SELECT_ACTIVE_FAULT_TYPE_DETAIL = "select " + FAULT_TYPE_DETAIL_COLUMNS
@@ -130,7 +133,10 @@ public class JdbcCatalogRepository implements CatalogRepository {
                         resultSet.getLong("id"),
                         resultSet.getString("order_no"),
                         resultSet.getString("status"),
-                        resultSet.getString("fault_type_code")), equipmentId);
+                        resultSet.getString("fault_type_code"),
+                        resultSet.getObject("reporter_id", Long.class),
+                        resultSet.getObject("assigned_to", Long.class),
+                        resultSet.getBoolean("spare_part_linked")), equipmentId);
     }
 
     @Override

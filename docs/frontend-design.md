@@ -311,6 +311,7 @@ H5 路由：
   3. 操作工登录 → 查看工单 → 验收通过/退回（退回时显示返工原因）；
   4. 主管关单/取消，备件员补货、发料、退库、释放；
   5. 401/403/404/409 错误页面与幂等重复提交处理。
+- 全项目 E2E 扩展（2026-12-25）：`frontend/e2e/` 共 7 个 spec / 25 用例，覆盖登录/角色首页/403/404、核心闭环、桌面端工单/备件/分析/审计/大屏/AI 诊断卡、移动端首页/工单列表/手工报修/退回返工/只读区块、扫码页与设备台账、Prometheus/Alertmanager/Grafana 监控 UI；运行环境与结果见 [testing.md](testing.md) §13。
 
 ### 8.2 验收标准
 
@@ -332,6 +333,7 @@ H5 路由：
 | F5 大屏、分析与验收 | 已完成 | 工厂设备监控大屏（实时时钟、当前值班、6 项指标卡、按车间设备卡片含开放工单摘要、设备状态 ECharts 环图、开放工单摘要列表、主管待复核来源事件入口、实时遥测待接入说明）；运维分析页（设备状态分布、工单状态分布、故障类型 TOP8 的 ECharts 图表，备件库存概况与低库存清单，正式指标待接入清单）；新增 ECharts 按需注册封装；新增 4 组 Vitest 单元测试（十进制数量与分时换算、幂等键与 useIdempotentAction 生命周期、API 错误归一化、StatusPill 与状态标签映射）；新增 Playwright 真实后端 E2E（`frontend/e2e/core-flow.spec.ts` 3 个用例：核心闭环报修→派单→接单→五项安全确认与主管审批→开工→预占/发料→维修记录→操作工验收→主管关单；备件员补货/流水、审计/分析/大屏真实数据加载；暂停缺料明细→部分发料后继续维修缺料提示→取消不退库→备件页待退库任务与退库核销） | `npm run test` 24 个用例通过；`vue-tsc --noEmit`、`vite build` 通过；VM 后端 + MySQL 8.4 真实库联调与 Playwright Chrome E2E 3/3 通过；演示账号 `operator1`/`technician1`/`supervisor1`/`storekeeper1`，密码由运行时环境变量 `DEMO_PASSWORD` 提供（仓库不存明文）；大屏来源事件队列按后端权限仅主管可查 |
 | F6 第二阶段实时遥测大屏 | 已完成 | `api/realtime/telemetrySocket.ts`（同源 ws/wss、JWT query、指数退避 1→2→4→8→10s、`snapshot`/`telemetry`/`alarm` 分发、组件卸载关闭）；大屏顶部连接状态条与“遥测在线”指标卡；实时遥测面板（设备选择器、四项指标瓦片与阈值高亮、ECharts 单指标最近 60 点趋势、首屏历史接口 + WebSocket 追加、`模拟设备遥测（MQTT）` 标识、断开保留最后帧与离线提示）；右侧实时告警流（最新 20 条触发/聚合/恢复，可跳转工单）；设备卡片遥测摘要；`vite.config.ts` 增加 `/ws` 代理；新增 `tests/telemetry-socket.spec.ts` 3 个单测并更新 E2E 大屏断言 | `npm run test` 5 文件 27 用例通过；`vue-tsc --noEmit`、`vite build` 通过；VM Mosquitto + Python 模拟器 + 后端 `MQTT_ENABLED=true` + Chrome 真实链路验证连接状态、实时参数/曲线、告警流触发→聚合→恢复与正常态 `活跃告警 0 条` |
 | F6+ Compose/Nginx 部署 | 已完成 | `frontend/Dockerfile`（Node 22 构建 → Nginx 1.27 运行，非 root 静态资源）；`frontend/nginx.conf` 同源静态、`/api`、`/ws`、SPA 回退、安全头、`noquery` 日志、`/actuator/**` 404；`vite.config.ts` 插件移除 Vant 外部字体 CDN 回退；Compose 中仅 `frontend` 发布宿主端口 | 本地 `npm run test` 27 通过、`typecheck`/`build` 通过；VM Compose Nginx 入口 Chrome 大屏触发→恢复 `consoleErrors: []`；容器化 Playwright E2E 3/3（49.2s），详见 [部署设计](deployment.md) §10 |
+| F7 全项目 E2E 补齐 | 已完成 | 新增 `e2e/helpers.ts` 与 5 个 spec（认证导航、扫码与设备、桌面操作、移动端页面、监控三件套），连同既有 `core-flow`/`observability` 共 7 spec / 25 用例；修复扫码开放工单可见范围（后端共享 `WorkOrderVisibility`）与操作工手工报修设备范围过滤 | VM 干净库全量 `npx playwright test`：25 passed (2.7m)；本地 `npm run build` 通过，详见 [testing.md](testing.md) §13 |
 
 ## 9. 后续扩展设计
 

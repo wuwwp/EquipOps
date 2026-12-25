@@ -7,6 +7,7 @@ import { normalizeApiError } from '@/api/client'
 import type { CreateWorkOrderRequest, Equipment, IntakeResult } from '@/api/types'
 import StatusPill from '@/components/StatusPill.vue'
 import { useIdempotentAction } from '@/composables/useIdempotentAction'
+import { useAuthStore } from '@/stores/auth'
 import { useDictionaryStore } from '@/stores/dictionary'
 import { formatDateTime, localInputValue, toOffsetIsoString } from '@/utils/format'
 import {
@@ -16,6 +17,7 @@ import {
 
 const route = useRoute()
 const router = useRouter()
+const auth = useAuthStore()
 const dictionary = useDictionaryStore()
 const action = useIdempotentAction()
 
@@ -23,6 +25,14 @@ const equipmentOptions = ref<Equipment[]>([])
 const loadingOptions = ref(false)
 const errorMessage = ref('')
 const formError = ref('')
+
+// 与后端 IntakeService.requireEquipmentScope 一致：操作工仅可为本车间设备报修
+const visibleEquipmentOptions = computed(() => {
+  if (auth.role !== 'operator') return equipmentOptions.value
+  const workshop = auth.user?.workshop
+  if (!workshop) return []
+  return equipmentOptions.value.filter((item) => item.workshop === workshop)
+})
 
 const form = reactive<{
   equipment_id: number | undefined
@@ -39,7 +49,7 @@ const form = reactive<{
 })
 
 const selectedEquipment = computed(
-  () => equipmentOptions.value.find((item) => item.id === form.equipment_id) ?? null,
+  () => visibleEquipmentOptions.value.find((item) => item.id === form.equipment_id) ?? null,
 )
 
 watch(form, () => action.resetKey(), { deep: true })
@@ -51,7 +61,7 @@ async function loadOptions(): Promise<void> {
     const [equipment] = await Promise.all([listAllEquipment(), dictionary.loadFaultTypes()])
     equipmentOptions.value = equipment
     const preset = Number(route.query.equipment_id)
-    if (Number.isInteger(preset) && preset > 0 && equipment.some((item) => item.id === preset)) {
+    if (Number.isInteger(preset) && preset > 0 && visibleEquipmentOptions.value.some((item) => item.id === preset)) {
       form.equipment_id = preset
     }
   } catch (error) {
@@ -154,7 +164,7 @@ onMounted(loadOptions)
           :loading="loadingOptions"
         >
           <el-option
-            v-for="item in equipmentOptions"
+            v-for="item in visibleEquipmentOptions"
             :key="item.id"
             :label="`${item.asset_code} · ${item.name}`"
             :value="item.id"
@@ -178,7 +188,7 @@ onMounted(loadOptions)
           <template v-if="selectedEquipment.location"> · {{ selectedEquipment.location }}</template>
         </div>
       </div>
-      <p v-if="!loadingOptions && equipmentOptions.length === 0" class="mobile-hint">
+      <p v-if="!loadingOptions && visibleEquipmentOptions.length === 0" class="mobile-hint">
         当前数据范围内没有可选择设备，请联系维修主管确认设备档案。
       </p>
     </section>

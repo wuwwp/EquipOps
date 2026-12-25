@@ -81,7 +81,9 @@ class CatalogHttpIntegrationTest extends HttpTestSupport {
         EquipmentRecord equipment = equipment(10L, "CP-01-001", "1号空压机", "workshop_1");
         catalogRepository.addEquipment(equipment);
         catalogRepository.addQrToken("token-active", 10L, true);
-        String operatorToken = token(1L, "operator1", Role.OPERATOR, "workshop_1");
+        long operatorId = userRepository.addUser(
+                "operator1", "操作工", "DemoPass123", Role.OPERATOR, "workshop_1", true);
+        String operatorToken = token(operatorId, "operator1", Role.OPERATOR, "workshop_1");
 
         HttpResponse<String> noDowntime = get("/api/scan/token-active", operatorToken);
         assertThat(noDowntime.statusCode()).isEqualTo(200);
@@ -121,6 +123,64 @@ class CatalogHttpIntegrationTest extends HttpTestSupport {
         HttpResponse<String> newToken = get("/api/scan/token-new", operatorToken);
         assertThat(newToken.statusCode()).isEqualTo(200);
         assertThat(json(newToken).get("equipment")).isInstanceOf(Map.class);
+    }
+
+    @Test
+    void scanOnlyReturnsOpenOrdersVisibleToCurrentRole() throws Exception {
+        EquipmentRecord equipment = equipment(10L, "CP-01-001", "1号空压机", "workshop_1");
+        catalogRepository.addEquipment(equipment);
+        catalogRepository.addQrToken("token-visible", 10L, true);
+        long sameWorkshopOperator = userRepository.addUser(
+                "operator_same", "同车间操作工", "DemoPass123", Role.OPERATOR, "workshop_1", true);
+        long otherWorkshopOperator = userRepository.addUser(
+                "operator_other", "他车间操作工", "DemoPass123", Role.OPERATOR, "workshop_2", true);
+        long reporterOperator = userRepository.addUser(
+                "operator_reporter", "报修操作工", "DemoPass123", Role.OPERATOR, "workshop_2", true);
+        long assignedTechnician = userRepository.addUser(
+                "tech_assigned", "指派维修工", "DemoPass123", Role.TECHNICIAN, "workshop_1", true);
+        long otherTechnician = userRepository.addUser(
+                "tech_other", "其他维修工", "DemoPass123", Role.TECHNICIAN, "workshop_1", true);
+        long storekeeper = userRepository.addUser(
+                "storekeeper1", "备件员", "DemoPass123", Role.STOREKEEPER, null, true);
+        long supervisor = userRepository.addUser(
+                "supervisor1", "主管", "DemoPass123", Role.SUPERVISOR, null, true);
+        catalogRepository.addOpenWorkOrder(10L,
+                new OpenWorkOrderRecord(20L, "WO-20261217-0001", "in_progress", "overheat",
+                        reporterOperator, assignedTechnician, false));
+        catalogRepository.addOpenWorkOrder(10L,
+                new OpenWorkOrderRecord(21L, "WO-20261217-0002", "assigned", "noise",
+                        sameWorkshopOperator, null, true));
+
+        Map<String, String> tokens = Map.ofEntries(
+                Map.entry("operator_same_workshop", token(sameWorkshopOperator, "operator_same", Role.OPERATOR, "workshop_1")),
+                Map.entry("operator_other_workshop", token(otherWorkshopOperator, "operator_other", Role.OPERATOR, "workshop_2")),
+                Map.entry("operator_reporter", token(reporterOperator, "operator_reporter", Role.OPERATOR, "workshop_2")),
+                Map.entry("technician_assigned", token(assignedTechnician, "tech_assigned", Role.TECHNICIAN, "workshop_1")),
+                Map.entry("technician_other", token(otherTechnician, "tech_other", Role.TECHNICIAN, "workshop_1")),
+                Map.entry("storekeeper", token(storekeeper, "storekeeper1", Role.STOREKEEPER, null)),
+                Map.entry("supervisor", token(supervisor, "supervisor1", Role.SUPERVISOR, null)));
+
+        assertThat(openOrderIds(get("/api/scan/token-visible", tokens.get("operator_same_workshop"))))
+                .containsExactly(20L, 21L);
+        assertThat(openOrderIds(get("/api/scan/token-visible", tokens.get("operator_other_workshop"))))
+                .isEmpty();
+        assertThat(openOrderIds(get("/api/scan/token-visible", tokens.get("operator_reporter"))))
+                .containsExactly(20L);
+        assertThat(openOrderIds(get("/api/scan/token-visible", tokens.get("technician_assigned"))))
+                .containsExactly(20L);
+        assertThat(openOrderIds(get("/api/scan/token-visible", tokens.get("technician_other"))))
+                .isEmpty();
+        assertThat(openOrderIds(get("/api/scan/token-visible", tokens.get("storekeeper"))))
+                .containsExactly(21L);
+        assertThat(openOrderIds(get("/api/scan/token-visible", tokens.get("supervisor"))))
+                .containsExactly(20L, 21L);
+    }
+
+    private List<Long> openOrderIds(HttpResponse<String> response) {
+        assertThat(response.statusCode()).isEqualTo(200);
+        return mapList(json(response).get("open_work_orders")).stream()
+                .map(item -> longValue(item, "id"))
+                .toList();
     }
 
     @Test
@@ -219,11 +279,19 @@ class CatalogHttpIntegrationTest extends HttpTestSupport {
         catalogRepository.addQrToken("token-all-roles", 10L, true);
         catalogRepository.addFaultType(
                 new FaultTypeRecord("overheat", "排气温度高", "urgent", "air_compressor"), true);
+        long operatorId = userRepository.addUser(
+                "operator1", "操作工", "DemoPass123", Role.OPERATOR, "workshop_1", true);
+        long technicianId = userRepository.addUser(
+                "technician1", "维修工", "DemoPass123", Role.TECHNICIAN, "workshop_1", true);
+        long supervisorId = userRepository.addUser(
+                "supervisor1", "主管", "DemoPass123", Role.SUPERVISOR, null, true);
+        long storekeeperId = userRepository.addUser(
+                "storekeeper1", "备件员", "DemoPass123", Role.STOREKEEPER, null, true);
         Map<String, String> tokens = Map.of(
-                "operator", token(1L, "operator1", Role.OPERATOR, "workshop_1"),
-                "technician", token(2L, "technician1", Role.TECHNICIAN, "workshop_1"),
-                "supervisor", token(3L, "supervisor1", Role.SUPERVISOR, null),
-                "storekeeper", token(4L, "storekeeper1", Role.STOREKEEPER, null));
+                "operator", token(operatorId, "operator1", Role.OPERATOR, "workshop_1"),
+                "technician", token(technicianId, "technician1", Role.TECHNICIAN, "workshop_1"),
+                "supervisor", token(supervisorId, "supervisor1", Role.SUPERVISOR, null),
+                "storekeeper", token(storekeeperId, "storekeeper1", Role.STOREKEEPER, null));
         for (Map.Entry<String, String> entry : tokens.entrySet()) {
             assertThat(get("/api/scan/token-all-roles", entry.getValue()).statusCode())
                     .as(entry.getKey() + " scan").isEqualTo(200);

@@ -23,6 +23,7 @@ import com.equipops.repair.RepairRepository.PausePartRecord;
 import com.equipops.repair.RepairRepository.PauseRecord;
 import com.equipops.repair.RepairRepository.RepairCycleRecord;
 import com.equipops.repair.RepairRepository.RepairRecordRecord;
+import com.equipops.shared.security.WorkOrderVisibility;
 import com.equipops.shared.web.ApiException;
 import com.equipops.workorder.query.WorkOrderQueryRepository.WorkOrderFilter;
 import com.equipops.workorder.query.WorkOrderQueryRepository.WorkOrderRow;
@@ -152,15 +153,11 @@ public class WorkOrderQueryService {
     }
 
     private boolean canView(WorkOrderRow row, String role, long actorId, String workshop) {
-        return switch (role) {
-            case "supervisor" -> true;
-            case "operator" -> (workshop != null && workshop.equals(row.workshop()))
-                    || Long.valueOf(actorId).equals(row.reporterId());
-            case "technician" -> Long.valueOf(actorId).equals(row.assignedTo())
-                    || Long.valueOf(actorId).equals(row.reporterId());
-            case "storekeeper" -> workOrderQueryRepository.hasSparePartLink(row.id());
-            default -> false;
-        };
+        boolean hasSparePartLink = "storekeeper".equals(role)
+                && workOrderQueryRepository.hasSparePartLink(row.id());
+        return WorkOrderVisibility.canView(
+                role, actorId, workshop, row.workshop(),
+                row.reporterId(), row.assignedTo(), hasSparePartLink);
     }
 
     public record WorkOrderPage(List<WorkOrderRow> items, int page, int size, long total) {

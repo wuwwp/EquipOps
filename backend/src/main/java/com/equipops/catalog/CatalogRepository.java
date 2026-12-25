@@ -27,7 +27,18 @@ public interface CatalogRepository {
     record ActiveDowntimeRecord(long id, Instant startedAt, String reason, String status) {
     }
 
-    record OpenWorkOrderRecord(long id, String orderNo, String status, String faultTypeCode) {
+    record OpenWorkOrderRecord(
+            long id,
+            String orderNo,
+            String status,
+            String faultTypeCode,
+            Long reporterId,
+            Long assignedTo,
+            boolean sparePartLinked) {
+
+        public OpenWorkOrderRecord(long id, String orderNo, String status, String faultTypeCode) {
+            this(id, orderNo, status, faultTypeCode, null, null, false);
+        }
     }
 
     record FaultTypeRecord(String code, String name, String defaultPriority, String equipmentType) {

@@ -1,5 +1,7 @@
 package com.equipops.catalog.web;
 
+import org.springframework.security.core.annotation.AuthenticationPrincipal;
+import org.springframework.security.oauth2.jwt.Jwt;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.RequestMapping;
@@ -7,20 +9,25 @@ import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
 import com.equipops.catalog.CatalogService;
+import com.equipops.identity.AuthService;
+import com.equipops.identity.CurrentUserProfile;
 
 @RestController
 @RequestMapping("/api")
 public class CatalogController {
 
     private final CatalogService catalogService;
+    private final AuthService authService;
 
-    public CatalogController(CatalogService catalogService) {
+    public CatalogController(CatalogService catalogService, AuthService authService) {
         this.catalogService = catalogService;
+        this.authService = authService;
     }
 
     @GetMapping("/scan/{token}")
-    public ScanResponse scan(@PathVariable String token) {
-        return ScanResponse.from(catalogService.scan(token));
+    public ScanResponse scan(@AuthenticationPrincipal Jwt jwt, @PathVariable String token) {
+        CurrentUserProfile user = authService.currentUser(jwt);
+        return ScanResponse.from(catalogService.scan(token, user.role(), user.id(), user.workshop()));
     }
 
     @GetMapping("/equipment")
