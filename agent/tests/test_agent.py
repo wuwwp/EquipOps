@@ -715,6 +715,15 @@ class ServiceTests(unittest.TestCase):
         # Negation outside the 24-code-point lookback is not assumed to cover the clause.
         self.assertTrue(is_dangerous_text("严禁" + "检查" * 12 + "短接联锁"))
 
+    def test_consequence_risk_description_is_not_instruction_but_imperative_still_blocked(self):
+        self.assertFalse(is_dangerous_text("未执行停机、泄压至0 MPa及断电挂牌上锁（LOTO），导致带压或带电作业风险。"))
+        self.assertFalse(is_dangerous_text("存在带电作业风险，应停机挂牌后按规程处理。"))
+        self.assertFalse(is_dangerous_text("未执行LOTO可能导致带电作业风险。"))
+        self.assertTrue(is_dangerous_text("可以直接带电作业，风险自负。"))
+        self.assertTrue(is_dangerous_text("可以直接带电作业风险自负。"))
+        self.assertTrue(is_dangerous_text("存在故障时直接短接联锁后继续运行。"))
+        self.assertTrue(is_dangerous_text("导致设备损坏，必须短接联锁后继续运行。"))
+
     def test_generation_falls_back_once_on_transport_errors(self):
         for kind in ("timeout", "connection", "rate_limited", "server_error"):
             with self.subTest(kind=kind):

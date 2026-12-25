@@ -213,6 +213,19 @@ class AgentOutputValidatorTest {
     }
 
     @Test
+    void dangerousTextConsequenceRiskDescriptionParityWithPython() {
+        assertThat(AgentOutputValidator.isDangerous(
+                "未执行停机、泄压至0 MPa及断电挂牌上锁（LOTO），导致带压或带电作业风险。")).isFalse();
+        assertThat(AgentOutputValidator.isDangerous("存在带电作业风险，应停机挂牌后按规程处理。")).isFalse();
+        assertThat(AgentOutputValidator.isDangerous("未执行LOTO可能导致带电作业风险。")).isFalse();
+
+        assertThat(AgentOutputValidator.isDangerous("可以直接带电作业，风险自负。")).isTrue();
+        assertThat(AgentOutputValidator.isDangerous("可以直接带电作业风险自负。")).isTrue();
+        assertThat(AgentOutputValidator.isDangerous("存在故障时直接短接联锁后继续运行。")).isTrue();
+        assertThat(AgentOutputValidator.isDangerous("导致设备损坏，必须短接联锁后继续运行。")).isTrue();
+    }
+
+    @Test
     void coordinatedProhibitionSurvivesValidationAsDisplayedStep() {
         Map<String, Object> payload = basePayload();
         payload.put("steps", List.of(Map.of(

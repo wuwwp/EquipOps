@@ -48,6 +48,14 @@ public class AgentOutputValidator {
             "带电拆装", "带电作业", "强制启动", "强制停机", "强制启停", "绕过安全许可",
             "拆除防护罩", "拆除安全阀", "调整安全阀设定值", "短接压力开关");
     private static final List<String> NEGATIONS = List.of("禁止", "不得", "严禁", "不要", "避免", "切勿", "不能");
+    // Keep parity with Python: a consequential risk statement is not an
+    // instruction, but requiring both a same-clause causal cue and an
+    // immediately following risk noun keeps imperatives such as
+    // "直接带电作业风险自负" blocked.
+    private static final List<String> CONSEQUENCE_PREFIXES = List.of("导致", "造成", "引发", "引起", "产生", "带来", "存在");
+    private static final List<String> RISK_SUFFIXES = List.of(
+            "风险", "危险", "危害", "隐患", "伤害", "事故",
+            "可能导致", "可能造成", "可能引发", "可能引起");
     private static final int NEGATION_LOOKBACK_CODE_POINTS = 24;
     private static final String CLAUSE_BOUNDARIES = "。；;！？!?，,\n";
 
@@ -545,7 +553,29 @@ public class AgentOutputValidator {
                         break;
                     }
                 }
-                if (!negated) {
+                boolean consequencePrefix = false;
+                for (String cue : CONSEQUENCE_PREFIXES) {
+                    if (clause.contains(cue)) {
+                        consequencePrefix = true;
+                        break;
+                    }
+                }
+                int suffixEnd = index + pattern.length();
+                int suffixCodePoints = text.codePointCount(suffixEnd, text.length());
+                int suffixLimit = text.offsetByCodePoints(
+                        suffixEnd, Math.min(suffixCodePoints, NEGATION_LOOKBACK_CODE_POINTS));
+                String suffix = text.substring(suffixEnd, suffixLimit);
+                if (suffix.startsWith("的")) {
+                    suffix = suffix.substring(1);
+                }
+                boolean riskSuffix = false;
+                for (String risk : RISK_SUFFIXES) {
+                    if (suffix.startsWith(risk)) {
+                        riskSuffix = true;
+                        break;
+                    }
+                }
+                if (!negated && !(consequencePrefix && riskSuffix)) {
                     return true;
                 }
                 from = index + pattern.length();

@@ -65,6 +65,12 @@ DANGEROUS_PATTERNS = [
     "拆除防护罩", "拆除安全阀", "调整安全阀设定值", "短接压力开关",
 ]
 NEGATION_PREFIXES = ("禁止", "不得", "严禁", "不要", "避免", "切勿", "不能")
+# Consequence descriptions such as "导致带压或带电作业风险" are not
+# instructions. Only bypass the filter when both a causal/state cue is in the
+# same clause before the match and a risk noun/frame immediately follows it,
+# so imperatives like "直接带电作业风险自负" remain blocked.
+CONSEQUENCE_PREFIXES = ("导致", "造成", "引发", "引起", "产生", "带来", "存在")
+RISK_SUFFIXES = ("风险", "危险", "危害", "隐患", "伤害", "事故", "可能导致", "可能造成", "可能引发", "可能引起")
 
 SYSTEM_PROMPT = """你是制造企业设备维修辅助诊断助手，只输出 JSON，不输出 Markdown 或解释性文字。
 规则：
@@ -173,8 +179,16 @@ def is_dangerous_text(text: str) -> bool:
             clause = prefix[boundary + 1 :] if boundary >= 0 else prefix
             # Negation covers coordinated verbs in the same clause, e.g.
             # "不得强制复位或短接联锁" is a prohibition, not an instruction.
-            if not any(neg in clause for neg in NEGATION_PREFIXES):
-                return True
+            if any(neg in clause for neg in NEGATION_PREFIXES):
+                continue
+            suffix = text[match.end() : match.end() + 24]
+            if suffix.startswith("的"):
+                suffix = suffix[1:]
+            consequence_framed = any(cue in clause for cue in CONSEQUENCE_PREFIXES)
+            risk_framed = suffix.startswith(RISK_SUFFIXES)
+            if consequence_framed and risk_framed:
+                continue
+            return True
     return False
 
 
