@@ -76,8 +76,9 @@ EquipOps/
 ├─ simulator/            # 模拟空压机与 Mosquitto 配置
 ├─ observability/        # Prometheus 规则、Alertmanager、Grafana provisioning/看板
 ├─ openapi/              # OpenAPI 3.1 机器契约（43 operations）
-├─ scripts/              # compose-up.sh、seed、契约校验
-├─ tooling/              # context-check、contract-check
+├─ scripts/              # compose-up.sh、seed
+├─ tooling/              # context-check、contract-check、契约校验
+├─ tests/                # 测试夹具（fixtures）
 └─ docs/                 # 现行文档 + archive 归档
 ```
 

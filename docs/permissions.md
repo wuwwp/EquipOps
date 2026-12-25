@@ -107,7 +107,7 @@
 | 资源不存在 / 不在自己数据范围 | `404`（不暴露是否存在） |
 | 参数校验失败 / 缺少 Idempotency-Key / 缺少 expected_version / 缺少 expected_permit_version / 缺少 new_agent_run_id / 数量 ≤ 0 | `400` |
 | 事件时间越界（不在 `[now-24h, now+5min]`） | `400`（`EVENT_TIME_OUT_OF_RANGE`，不落库） |
-| 故障类型未知或映射不唯一 / 附件归属不匹配 | `400`（`FAULT_TYPE_UNKNOWN` / `FAULT_TYPE_AMBIGUOUS` / `ATTACHMENT_OWNER_MISMATCH`） |
+| 故障类型未知或映射不唯一 | `400`（`FAULT_TYPE_UNKNOWN` / `FAULT_TYPE_AMBIGUOUS`）；`ATTACHMENT_OWNER_MISMATCH` 属后续附件功能错误码，当前不在 OpenAPI 枚举中 |
 | 状态不允许（非法迁移、已完成/已取消再改、非 accepted/returned 提交许可） | `409` |
 | 并发冲突（已被别人接单、库存不足、超额退库、关单时仍有活跃预占、恢复条件不满足） | `409`（含 `RETURN_EXCEEDED`） |
 | 幂等冲突（同 key 不同 body / 租约内处理中 / 接管后旧请求） | `409`（`IDEMPOTENCY_KEY_CONFLICT` / `IDEMPOTENCY_IN_PROGRESS` / `IDEMPOTENCY_OWNER_LOST`） |
@@ -117,7 +117,7 @@
 
 ## 4. 幂等约定（全写操作）
 
-- **要求 `Idempotency-Key` 的接口**：除 `POST /api/auth/login`、`POST /api/integrations/alarms` 与 `POST /api/integrations/alarms/recovery`（来源事件天然幂等）、通知标记已读（天然幂等）外，**所有业务写接口**（POST/PUT/PATCH/DELETE）一律要求，包括：创建工单、上传附件（multipart 哈希含 owner/文件 sha256/MIME/大小）、派单、接单、转单申请、转单审批、提交安全确认、安全许可审批、开始维修、暂停、恢复维修、保存维修记录、提交验收、操作工验收、关单、取消、更正、疑似重复裁决、预占、发料、退库、释放预占、补货入库、触发 AI 建议（可选 query）、AI 复核、AI 复核重开（`reopen`）、后台模拟告警；`GET /api/attachments/{id}` 是读取接口，不需要 `Idempotency-Key`。
+- **要求 `Idempotency-Key` 的接口**：除 `POST /api/auth/login`、`POST /api/integrations/alarms` 与 `POST /api/integrations/alarms/recovery`（来源事件天然幂等）外，**现行业务写接口**（POST/PUT/PATCH/DELETE）一律要求，包括：创建工单、派单、接单、提交安全确认、安全许可审批、开始维修、暂停、恢复维修、保存维修记录、提交验收、操作工验收、关单、取消、疑似重复裁决、预占、发料、退库、释放预占、补货入库、触发 AI 建议（可选 query）、后台模拟告警。以下 v14 设计项**后续未实现**：上传附件（multipart 哈希含 owner/文件 sha256/MIME/大小）、转单申请/审批、更正、通知标记已读、AI 复核、AI 复核重开（`reopen`）；`GET /api/attachments/{id}` 同样未实现。
 - 作用域：`(操作人, 接口, Idempotency-Key)`；保留 24 小时。
 - 相同 key + 相同请求体 → 回放第一次的响应（状态码与 body 相同，响应头 `Idempotent-Replay: true`），不重复生效。**例外**：安全许可审批在 claim 前对最新版已决定项的非法请求可返回 400（不增加 claim）；AI 建议的旧键回放须核对原运行绑定与当前快照，快照不一致/无法确认时返回 409 `INVALID_TRANSITION`，不回放历史正文、不带成功回放头（详见设计文档 §6.4）。
 - 相同 key + 不同请求体 → `409 IDEMPOTENCY_KEY_CONFLICT`。
@@ -138,10 +138,10 @@
 ## 6. 权限与幂等测试
 
 - 角色 × 操作矩阵：允许 2xx，不允许 403；未登录 401；越界资源 404；登录失败/锁定 401/429；错误 `iss`/`aud` 或过期 token 401；密钥轮换期间旧 token 可用、移除旧密钥后 401。
-- 基础接口权限：`/api/fault-types` 所有已登录角色可读；`/api/users`、`/api/transfers`、`/api/source-events`、`/api/audit-logs`、`/api/alarm-episodes` 仅维修主管（其他角色 403）；`/api/spare-parts/return-tasks` 仅维修主管与备件员（其他角色 403）；工单子资源（safety-permits/reservations/transfers）按 §2 投影与数据范围裁剪；维修工可读自己报的工单及其附件（即使已转派他人）。
-- 越权：操作工调派工 → 403；维修工调审批 → 403；备件员调关单 → 403；维修工看别人的工单 → 404；备件员看维修记录 → 404/403；维修工/备件员调用 `GET /api/transfers` 或 `/cancel` → 403；操作工查本车间/自己报的工单预占 → 200，查其他车间/他人 → 404。
-- 查询接口参数校验：`GET /api/users` 仅支持 `?role=technician`，缺省或非法值 → 400 `VALIDATION_ERROR`；`GET /api/source-events`（`dedup_review_status`）与 `GET /api/transfers`（`status`）缺省默认 `pending`，仅不支持的取值 → 400 `VALIDATION_ERROR`。
-- 附件权限矩阵：`report` 上传=操作工（自己报的）/维修工（被指派给自己的或自己报的）/主管；`repair_record` 上传=当前负责维修工（in_progress 当前周期）；`acceptance_record` 上传=操作工（scope；仅在验收记录生成后）；`POST /acceptance` 不接收附件；备件员上传/下载 → 403/404；附件下载按工单数据范围，越界 404；上传/下载写审计。维修工对自己报的他人工单只读查看 + 可上传/下载 `report` 报修附件，不可接单/执行其他操作。附件上传事务锁 `work_order` 行，每归属对象 ≤5 张（含 `pending`+`stored`，不含 `missing`）。
+- 基础接口权限：`/api/fault-types` 所有已登录角色可读；`/api/users`、`/api/source-events`、`/api/audit-logs`、`/api/alarm-episodes` 仅维修主管（其他角色 403）；`/api/spare-parts/return-tasks` 仅维修主管与备件员（其他角色 403）；工单子资源中的 `safety-permits`/`reservations` 按 §2 投影与数据范围裁剪。以下为后续未实现设计：`/api/transfers` 仅维修主管，工单子资源 `transfers` 与附件按 §2 投影与数据范围裁剪。
+- 越权：操作工调派工 → 403；维修工调审批 → 403；备件员调关单 → 403；维修工看别人的工单 → 404；备件员看维修记录 → 404/403；维修工/备件员调用 `POST /api/work-orders/{id}/cancel` → 403（`GET /api/transfers` 为后续未实现设计，预期 403）；操作工查本车间/自己报的工单预占 → 200，查其他车间/他人 → 404。
+- 查询接口参数校验：`GET /api/users` 仅支持 `?role=technician`，缺省或非法值 → 400 `VALIDATION_ERROR`；`GET /api/source-events` 的 `dedup_review_status` 缺省默认 `pending`，仅不支持的取值 → 400 `VALIDATION_ERROR`。`GET /api/transfers`（`status` 缺省默认 `pending`，非法值 400）为后续未实现设计。
+- 附件权限矩阵（后续未实现）：`report` 上传=操作工（自己报的）/维修工（被指派给自己的或自己报的）/主管；`repair_record` 上传=当前负责维修工（in_progress 当前周期）；`acceptance_record` 上传=操作工（scope；仅在验收记录生成后）；`POST /acceptance` 不接收附件；备件员上传/下载 → 403/404；附件下载按工单数据范围，越界 404；上传/下载写审计。维修工对自己报的他人工单只读查看 + 可上传/下载 `report` 报修附件，不可接单/执行其他操作。附件上传事务锁 `work_order` 行，每归属对象 ≤5 张（含 `pending`+`stored`，不含 `missing`）。
 - 工单详情投影：备件员响应中不含维修记录全文、安全许可检查细节、AI 运行/复核、通知、附件；操作工不含 AI 运行/复核、维修记录全文、审计原文；越权字段不下发。
 - 状态冲突：已接单再次接单（不同 key）→ 409；已完成再改 → 409；库存不足发料 → 409；超额退库 → 409；关单时存在 active/partially_issued 预占 → 409；恢复条件不满足（含缺料明细任一备件未满足）→ 409；非 accepted/returned 提交安全许可 → 409；安全许可 `expected_version`/`expected_permit_version` 过期 → 409；未放行开工/恢复/从已接单暂停 → 409 `SAFETY_PERMIT_NOT_RELEASED`。
 - 第二阶段三项修正权限/行为回归：取消工单不再自动退库，`return-tasks` 仅主管/备件员可读且退库核销后消失；暂停必须带合法 `parts`（缺/空/重复/非法数量/不存在备件 → 400）；`/api/alarm-episodes` 仅主管且支持 status/equipment_id/分页过滤；`/api/integrations/alarms/recovery` 仅接受有效 `X-Alarm-Key`，无活跃周期返回 `recovered=false`。

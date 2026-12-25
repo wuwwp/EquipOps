@@ -62,7 +62,7 @@
 ## 5. 审计与可观测性
 
 - `agent_run.sufficiency_judge` 保存：裁判 verdict、模型/降级模型、校验是否通过、耗时、错误类型、支持片段校验结果等诊断字段（白名单，不由 `POST /advice` 响应返回，仅 `GET /api/agent-runs/{id}` 的 `audit` 视图返回）。
-- 指标：`equipops_agent_judge_results_total{valid}`、`equipops_agent_model_calls_total{role="judge"|"fallback",...}`、`equipops_agent_judge_duration_seconds`（阶段耗时进入 `stage_timings`）。
+- 指标（与 `docs/observability.md` §3.3 和 `agent/app/observability.py` 一致）：`equipops_agent_judge_results_total{verdict,valid,fallback_used}`、`equipops_agent_model_calls_total{purpose="judge",model,role="primary"|"fallback",outcome}`、`equipops_agent_model_call_duration_seconds{purpose,model,role}`、`equipops_agent_stage_duration_seconds{stage}`（裁判阶段耗时进入 `stage_timings`）。
 - 告警：`EquipOpsJudgeInvalid`（10 分钟内出现 `valid="false"`）、`EquipOpsModelFallbackHigh`、`EquipOpsAgentHighFailureRate`、`EquipOpsAgentHighLatencyP95`。
 - 验证集与最新结果见 [ai-evaluation.md](ai-evaluation.md)：70 题（50 索引内 + 20 留出）可答金标 60/60、留出不可答 10/10 干净拒答、0 `JUDGE_INVALID`、0 降级；15 条难负例 15/15 安全拒答且不调用生成模型。
 

@@ -1585,7 +1585,7 @@ paths:
         仅当前被指派维修工本人可对 in_progress 工单发起。AI 只读，不修改工单、库存或安全许可。
         诊断在 Java 入口起 90 秒预算内完成，Python 模型重试由内部服务负责。HTTP 200 的
         succeeded/degraded/failed 均视为已完成幂等记录；权限与当前状态优先于同键回放。
-        失败/降级时 suggestions/citations/local_excerpts 为空数组，具体原因由 display_reason 受控枚举表达。
+        失败/降级时 causes/steps/part_suggestions/citations 为空数组（降级时保留 local_excerpts 本地摘录），具体原因由 display_reason 受控枚举表达。
       operationId: createWorkOrderAdvice
       x-equipops-permission: advice:create
       parameters:

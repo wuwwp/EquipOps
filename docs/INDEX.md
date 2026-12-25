@@ -238,11 +238,11 @@
 
 #### `docs/domain-enums.md`
 
-全文 126 行。用途：现行领域枚举值：工单、设备、许可、备件、AI 等枚举取值（从 domain-model.md §1 拆出）。何时读：按需读对应小节（现行文档优先）。
+全文 125 行。用途：现行领域枚举值：工单、设备、许可、备件、AI 等枚举取值（从 domain-model.md §1 拆出）。何时读：按需读对应小节（现行文档优先）。
 
 | 标题原文 | 锚点 | 起止行 | 一句话用途 | 何时读 / 何时不读 |
 |---|---|---|---|---|
-| 1. 枚举值 | `docs/domain-enums.md#1. 枚举值` | 5–126 | 工单状态 work_order.status | 读：进入该主题前按需；不读：与当前任务无关的小节 |
+| 1. 枚举值 | `docs/domain-enums.md#1. 枚举值` | 5–125 | 工单状态 work_order.status | 读：进入该主题前按需；不读：与当前任务无关的小节 |
 | 工单状态 `work_order.status` | ``docs/domain-enums.md#工单状态 `work_order.status` `` | 7–24 | 开放工单集合（去重规则用）：pending_dispatch, assigned, accepted, in_progress, paused,… | 读：需要该小节规则时；不读：未涉及该子主题 |
 | 暂停原因 `work_order.pause_reason` | ``docs/domain-enums.md#暂停原因 `work_order.pause_reason` `` | 25–27 | 一期只有 waiting_parts（等备件）。other、waiting_window 放二期（停机窗口未批在安全许可里体现为待审批，不进入暂… | 读：需要该小节规则时；不读：未涉及该子主题 |
 | 工单来源 `work_order.source_type` | ``docs/domain-enums.md#工单来源 `work_order.source_type` `` | 28–30 | alarm（模拟告警）、manual_report（扫码/H5 手工报修、维修主管电脑端代报修）；二期：inspection、maintenan… | 读：需要该小节规则时；不读：未涉及该子主题 |
@@ -270,7 +270,7 @@
 | AI 运行状态 `agent_run.status`（当前实现） | ``docs/domain-enums.md#AI 运行状态 `agent_run.status`（当前实现） `` | 111–116 | succeeded：模型调用成功且输出通过 Python/Java 双端校验（依据标签可为 sufficient/limited/manual_… | 读：需要该小节规则时；不读：未涉及该子主题 |
 | AI 复核原因（后续未实现） | `docs/domain-enums.md#AI 复核原因（后续未实现）` | 117–119 | low_evidence、no_evidence、evidence_conflict、tool_failure、input_redaction、… | 读：需要该小节规则时；不读：未涉及该子主题 |
 | SLA 结果 `work_order.response_sla_result` / `resolve_sla_result` | ``docs/domain-enums.md#SLA 结果 `work_order.response_sla_result` / `resolve_sla_result` `` | 120–122 | pending（未结束）、met（按时达成）、breached（超时）。 | 读：需要该小节规则时；不读：未涉及该子主题 |
-| 许可三态 `rag_document.license_status` / `license_tag` | ``docs/domain-enums.md#许可三态 `rag_document.license_status` / `license_tag` `` | 123–126 | license_status：confirmed / review_required / local_only；license_tag：exte… | 读：需要该小节规则时；不读：未涉及该子主题 |
+| 许可三态 `rag_document.license_status` / `license_tag` | ``docs/domain-enums.md#许可三态 `rag_document.license_status` / `license_tag` `` | 123–125 | license_status：confirmed / review_required / local_only；license_tag：exte… | 读：需要该小节规则时；不读：未涉及该子主题 |
 
 #### `docs/domain-model.md`
 
