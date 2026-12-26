@@ -1,5 +1,11 @@
 # AGENTS.md
 
+## 环境选择硬规则（先看这条）
+
+- 需要真实 MySQL、Docker、全量集成回归、演示栈或前端 E2E 时，使用完整环境 VM：`ssh user-center-vm`（`192.168.216.128`，用户 `wwp`，仓库 `/home/wwp/equipops-ai`，Compose 项目 `equipops-ai`）。
+- 不要用代理环境列表里的 Linux 云主机 `vm` 代替这套环境；它不是项目的完整运行环境。
+- 本机 Windows 无 Docker/MySQL；纯编译和单元测试可在本机跑，涉及真实 MySQL 的测试走 `user-center-vm`。
+
 ## Agent skills
 
 - **Issue tracker**：Issue 与 spec 以 markdown 存放在本仓库 `.scratch/<feature-slug>/`（未跟踪草稿区）。见 `docs/agents/issue-tracker.md`。
