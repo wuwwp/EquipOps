@@ -2,8 +2,10 @@ package com.equipops.permit.web;
 
 import static com.equipops.testsupport.TestValues.timestamp;
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import java.net.http.HttpResponse;
+import java.sql.Timestamp;
 import java.time.Instant;
 import java.time.ZoneOffset;
 import java.util.ArrayList;
@@ -19,6 +21,7 @@ import org.springframework.boot.test.context.TestConfiguration;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Import;
 import org.springframework.context.annotation.Primary;
+import org.springframework.dao.DataAccessException;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
 import org.testcontainers.junit.jupiter.Container;
@@ -565,6 +568,78 @@ class SafetyPermitMySqlIntegrationTest extends MySqlTestSupport {
                 .isEqualTo(1);
     }
 
+    @Test
+    void v13CheckConstraintRejectsHalfFilledOrReversedValidityAndLegacyReleaseIsRejected() throws Exception {
+        long operatorId = userId("operator1");
+        long technicianId = userId("technician1");
+        long supervisorId = userId("supervisor1");
+        String operatorToken = token(operatorId, "operator1", Role.OPERATOR, "workshop_1");
+        String technicianToken = token(technicianId, "technician1", Role.TECHNICIAN, "workshop_1");
+        String supervisorToken = token(supervisorId, "supervisor1", Role.SUPERVISOR, null);
+        Instant shiftEnd = Instant.parse("2026-12-17T08:00:00Z"); // 16:00 +08
+
+        long workOrderId = createAcceptedOrder(operatorToken, supervisorToken, technicianToken,
+                technicianId, "CP-01-002", "noise", "V13 旧放行票");
+
+        // V13 允许双空旧票行存在（成对 CHECK 只禁止半填充）。
+        jdbcTemplate.update("insert into safety_permit "
+                        + "(work_order_id, version, risk_level, result, evaluated_at, created_by) "
+                        + "values (?, 1, 'simplified', 'RELEASE', ?, ?)",
+                workOrderId, Timestamp.from(T0), supervisorId);
+        long legacyPermitId = jdbcTemplate.queryForObject(
+                "select id from safety_permit where work_order_id = ? and version = 1",
+                Long.class, workOrderId);
+        jdbcTemplate.update("insert into safety_permit_check "
+                        + "(permit_id, check_code, check_type, required, status, evidence, submitted_by, submitted_at) "
+                        + "values (?, 'loto', 'blocking', 1, 'satisfied', '旧票证据', ?, ?)",
+                legacyPermitId, technicianId, Timestamp.from(T0));
+
+        HttpResponse<String> legacyStart = postJson("/api/work-orders/" + workOrderId + "/start",
+                "{\"expected_permit_version\":1}", technicianToken,
+                "v13-legacy-start-0001", Map.of());
+        assertError(legacyStart, 409, "SAFETY_PERMIT_NOT_RELEASED");
+        assertThat(jdbcTemplate.queryForObject(
+                "select status from work_order where id = ?", String.class, workOrderId))
+                .isEqualTo("accepted");
+
+        assertThatThrownBy(() -> jdbcTemplate.update("insert into safety_permit "
+                        + "(work_order_id, version, risk_level, result, evaluated_at, created_by, "
+                        + "valid_from, valid_until) values (?, 3, 'simplified', 'HOLD', ?, ?, ?, null)",
+                workOrderId, Timestamp.from(T0), supervisorId, Timestamp.from(T0)))
+                .isInstanceOf(DataAccessException.class).hasMessageContaining("chk_safety_permit_validity");
+        assertThatThrownBy(() -> jdbcTemplate.update("insert into safety_permit "
+                        + "(work_order_id, version, risk_level, result, evaluated_at, created_by, "
+                        + "valid_from, valid_until) values (?, 4, 'simplified', 'HOLD', ?, ?, null, ?)",
+                workOrderId, Timestamp.from(T0), supervisorId, Timestamp.from(shiftEnd)))
+                .isInstanceOf(DataAccessException.class).hasMessageContaining("chk_safety_permit_validity");
+        assertThatThrownBy(() -> jdbcTemplate.update("insert into safety_permit "
+                        + "(work_order_id, version, risk_level, result, evaluated_at, created_by, "
+                        + "valid_from, valid_until) values (?, 5, 'simplified', 'HOLD', ?, ?, ?, ?)",
+                workOrderId, Timestamp.from(T0), supervisorId,
+                Timestamp.from(shiftEnd), Timestamp.from(T0)))
+                .isInstanceOf(DataAccessException.class).hasMessageContaining("chk_safety_permit_validity");
+
+        // 有效成对有效期的新票可以通过开工闸门，说明旧票失败来自有效性而非夹具本身。
+        jdbcTemplate.update("insert into safety_permit "
+                        + "(work_order_id, version, risk_level, result, evaluated_at, created_by, "
+                        + "valid_from, valid_until) values (?, 2, 'simplified', 'RELEASE', ?, ?, ?, ?)",
+                workOrderId, Timestamp.from(T0), supervisorId,
+                Timestamp.from(T0), Timestamp.from(shiftEnd));
+        long validPermitId = jdbcTemplate.queryForObject(
+                "select id from safety_permit where work_order_id = ? and version = 2",
+                Long.class, workOrderId);
+        jdbcTemplate.update("insert into safety_permit_check "
+                        + "(permit_id, check_code, check_type, required, status, evidence, submitted_by, "
+                        + "submitted_at, created_at, updated_at) "
+                        + "values (?, 'loto', 'blocking', 1, 'satisfied', '新票证据', ?, ?, ?, ?)",
+                validPermitId, technicianId, Timestamp.from(T0), Timestamp.from(T0), Timestamp.from(T0));
+        HttpResponse<String> validStart = postJson("/api/work-orders/" + workOrderId + "/start",
+                "{\"expected_permit_version\":2}", technicianToken,
+                "v13-valid-start-0001", Map.of());
+        assertThat(validStart.statusCode()).isEqualTo(200);
+        assertThat(json(validStart).get("status")).isEqualTo("in_progress");
+    }
+
     private static String confirmPath(long workOrderId) {
         return "/api/work-orders/" + workOrderId + "/safety-confirmations";
     }
@@ -735,3 +810,4 @@ class SafetyPermitMySqlIntegrationTest extends MySqlTestSupport {
         }
     }
 }
+

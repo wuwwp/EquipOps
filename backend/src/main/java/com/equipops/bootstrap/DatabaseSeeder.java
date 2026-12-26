@@ -1,5 +1,7 @@
 package com.equipops.bootstrap;
 
+import java.io.IOException;
+import java.io.InputStream;
 import java.math.BigDecimal;
 import java.math.RoundingMode;
 import java.nio.charset.StandardCharsets;
@@ -20,6 +22,15 @@ import java.util.Map;
 
 import javax.sql.DataSource;
 
+import org.apache.ibatis.builder.xml.XMLMapperBuilder;
+import org.apache.ibatis.io.Resources;
+import org.apache.ibatis.mapping.Environment;
+import org.apache.ibatis.session.Configuration;
+import org.apache.ibatis.session.SqlSession;
+import org.apache.ibatis.session.SqlSessionFactory;
+import org.apache.ibatis.session.SqlSessionFactoryBuilder;
+import org.apache.ibatis.transaction.jdbc.JdbcTransactionFactory;
+import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.datasource.SingleConnectionDataSource;
 import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
@@ -30,7 +41,8 @@ import com.equipops.shared.security.Role;
 import com.equipops.inventory.InventoryRepository;
 import com.equipops.inventory.InventoryRepository.SparePartRecord;
 import com.equipops.inventory.InventoryRepository.StockMovementRecord;
-import com.equipops.inventory.JdbcInventoryRepository;
+import com.equipops.inventory.InventoryMapper;
+import com.equipops.inventory.MyBatisInventoryRepository;
 import com.equipops.inventory.SparePartReceiveOperation;
 import com.equipops.shared.audit.AuditEntry;
 import com.equipops.shared.audit.AuditRecorder;
@@ -72,6 +84,7 @@ public final class DatabaseSeeder {
         boolean originalAutoCommit = connection.getAutoCommit();
         int originalIsolation = connection.getTransactionIsolation();
         boolean isolationChanged = false;
+        SqlSession seedSession = null;
         try {
             if (originalIsolation != Connection.TRANSACTION_READ_COMMITTED) {
                 try {
@@ -92,7 +105,8 @@ public final class DatabaseSeeder {
             seedUsers(connection, demoPassword);
             seedEquipmentAndQrTokens(connection);
             seedSpareParts(connection);
-            seedOpeningStock(connection);
+            seedSession = openSeedSqlSession(connection);
+            seedOpeningStock(connection, seedSession);
             connection.commit();
         } catch (SQLException | RuntimeException exception) {
             try {
@@ -102,6 +116,9 @@ public final class DatabaseSeeder {
             }
             throw exception;
         } finally {
+            if (seedSession != null) {
+                seedSession.close();
+            }
             try {
                 connection.setAutoCommit(originalAutoCommit);
             } catch (SQLException ignored) {
@@ -350,24 +367,25 @@ public final class DatabaseSeeder {
         }
     }
 
-    private static void seedOpeningStock(Connection connection) throws SQLException {
+    private static void seedOpeningStock(Connection connection, SqlSession session) throws SQLException {
         Long storekeeperId = findUserId(connection, OPENING_STOCK_STOREKEEPER);
         if (storekeeperId == null) {
             throw new SQLException("Storekeeper user not found after user seed: " + OPENING_STOCK_STOREKEEPER);
         }
         JdbcTemplate jdbcTemplate = new JdbcTemplate(new SingleConnectionDataSource(connection, true));
-        InventoryRepository inventoryRepository = new JdbcInventoryRepository(jdbcTemplate);
         AuditRecorder auditRecorder = new SeedAuditRecorder(
                 new JdbcAuditRecorder(jdbcTemplate, JSON_MAPPER));
-        SparePartReceiveOperation receiveOperation =
-                new SparePartReceiveOperation(inventoryRepository, auditRecorder);
         Instant now = Instant.now().truncatedTo(ChronoUnit.MILLIS);
 
+        InventoryRepository inventoryRepository = new MyBatisInventoryRepository(
+                new StaticMapperProvider<>(session.getMapper(InventoryMapper.class)));
+        SparePartReceiveOperation receiveOperation =
+                new SparePartReceiveOperation(inventoryRepository, auditRecorder);
         for (SeedData.OpeningStock opening : SeedData.OPENING_STOCK) {
             BigDecimal quantity = opening.quantity().setScale(2, RoundingMode.UNNECESSARY);
             long partId = findPartIdByCode(jdbcTemplate, opening.partCode());
             SparePartRecord locked = inventoryRepository.lockSparePartById(partId)
-                    .orElseThrow(() -> new SQLException(
+                    .orElseThrow(() -> new IllegalStateException(
                             "Opening stock spare part not found: " + opening.partCode()));
             List<StockMovementRecord> existing = inventoryRepository
                     .findMovementsByNoteForUpdate(partId, opening.note());
@@ -378,6 +396,34 @@ public final class DatabaseSeeder {
             receiveOperation.receiveLocked(
                     locked, quantity, opening.note(),
                     storekeeperId, "storekeeper", null, null, now);
+        }
+    }
+
+    private static SqlSession openSeedSqlSession(Connection connection) {
+        DataSource dataSource = new SingleConnectionDataSource(connection, true);
+        Environment environment = new Environment("seed", new JdbcTransactionFactory(), dataSource);
+        Configuration configuration = new Configuration(environment);
+        try (InputStream input = Resources.getResourceAsStream("mapper/InventoryMapper.xml")) {
+            new XMLMapperBuilder(input, configuration, "mapper/InventoryMapper.xml",
+                    configuration.getSqlFragments()).parse();
+        } catch (IOException exception) {
+            throw new IllegalStateException("Failed to load InventoryMapper.xml", exception);
+        }
+        SqlSessionFactory factory = new SqlSessionFactoryBuilder().build(configuration);
+        return factory.openSession();
+    }
+
+    private static final class StaticMapperProvider<T> implements ObjectProvider<T> {
+
+        private final T mapper;
+
+        private StaticMapperProvider(T mapper) {
+            this.mapper = mapper;
+        }
+
+        @Override
+        public T getObject() {
+            return mapper;
         }
     }
 

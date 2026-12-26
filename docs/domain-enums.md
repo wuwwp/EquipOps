@@ -9,7 +9,7 @@
 |---|---|---|
 | `pending_dispatch` | 待派单 | 工单刚创建 |
 | `assigned` | 已派单 | 主管已派给维修工 |
-| `accepted` | 已接单 | 维修工已接单；安全许可在此阶段评估 |
+| `accepted` | 已接单 | 维修工已接单；安全许可在此阶段提交确认/审批（`returned`、`paused`、`in_progress` 也允许重新确认/审批） |
 | `in_progress` | 维修中 | 安全许可放行且开始维修；该周期进入时创建周期记录 |
 | `paused` | 暂停 | 一期仅 `waiting_parts`（等备件）；可从已接单或维修中进入 |
 | `pending_acceptance` | 待验收 | 维修工提交验收；维修周期在此结束 |
@@ -45,7 +45,7 @@
 - 停机结束时设备重算为 `running`（无活跃停机）；`retired` 为终态，永不被任何停机/工单联动覆盖。
 
 ### 安全许可结果 `safety_permit.result`
-`HOLD`（阻断）、`APPROVAL_REQUIRED`（待审批）、`RELEASE`（放行）。
+`HOLD`（阻断）、`APPROVAL_REQUIRED`（待审批）、`RELEASE`（放行）。精简有效期：仅 `RELEASE` 版本写入 `valid_from=放行时刻`、`valid_until=当前上海班次结束`，开工/恢复闸门按半开区间 `[valid_from, valid_until)` 判定；`HOLD`/`APPROVAL_REQUIRED` 为双空；V13 前旧双空票保留但不可开工/恢复。
 
 ### 安全许可检查项 `safety_permit_check.check_code`
 完整检查（A/B 类）：
@@ -117,8 +117,8 @@
 ### AI 复核原因（后续未实现）
 `low_evidence`、`no_evidence`、`evidence_conflict`、`tool_failure`、`input_redaction`、`license_violation` 及 `agent_review.status`（`pending`/`approved`/`rejected`/`needs_more_evidence`）均为后续未建表设计，当前无 `agent_review` 表与接口。
 
-### SLA 结果 `work_order.response_sla_result` / `resolve_sla_result`（列已建，自动计算后续未实现）
-`pending`（未结束）、`met`（按时达成）、`breached`（超时）。
+### SLA 结果 `work_order.response_sla_result` / `resolve_sla_result`（简化实现已落地）
+`pending`（未结束）、`met`（按时达成）、`breached`（超时）。建单写入 `due_response_at`/`due_resolve_at`；接单（或 30 分钟响应期限到达时由扫描）即时判定响应结果，首次提交验收（或修复期限到达时由扫描）即时判定修复结果，判定后终值不改；响应计时不扣暂停，修复计时扣除首次提交前全部暂停区间；严格超时（已用时长 > 目标）才判 `breached`；旧数据空 `due_*` 跳过且不计入 SLA 报表。详见 [operations-rules.md](operations-rules.md) §1、§3。
 
 ### 许可三态 `rag_document.license_status` / `license_tag`
 `license_status`：`confirmed` / `review_required` / `local_only`；`license_tag`：`external_ok` / `local_only`。

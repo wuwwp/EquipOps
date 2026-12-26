@@ -11,6 +11,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 
@@ -32,6 +33,7 @@ import com.equipops.shared.web.ApiException;
 import com.equipops.shared.web.StrictJson;
 import com.equipops.shared.web.StrictRequestBody;
 import com.equipops.shared.web.TraceIdFilter;
+import com.equipops.sla.SlaService;
 import com.equipops.workorder.InvalidTransitionException;
 import com.equipops.workorder.WorkOrderActor;
 import com.equipops.workorder.WorkOrderRepository;
@@ -72,6 +74,7 @@ public class WorkOrderAcceptanceService {
     private final DowntimeRepository downtimeRepository;
     private final AuditRecorder auditRecorder;
     private final Clock clock;
+    private final SlaService slaService;
 
     public WorkOrderAcceptanceService(WorkOrderRepository workOrderRepository,
                                       CatalogRepository catalogRepository,
@@ -81,6 +84,20 @@ public class WorkOrderAcceptanceService {
                                       DowntimeRepository downtimeRepository,
                                       AuditRecorder auditRecorder,
                                       Clock clock) {
+        this(workOrderRepository, catalogRepository, repairRepository, safetyPermitService,
+                inventoryRepository, downtimeRepository, auditRecorder, clock, null);
+    }
+
+    @Autowired
+    public WorkOrderAcceptanceService(WorkOrderRepository workOrderRepository,
+                                      CatalogRepository catalogRepository,
+                                      RepairRepository repairRepository,
+                                      SafetyPermitService safetyPermitService,
+                                      InventoryRepository inventoryRepository,
+                                      DowntimeRepository downtimeRepository,
+                                      AuditRecorder auditRecorder,
+                                      Clock clock,
+                                      SlaService slaService) {
         this.workOrderRepository = workOrderRepository;
         this.catalogRepository = catalogRepository;
         this.repairRepository = repairRepository;
@@ -89,6 +106,7 @@ public class WorkOrderAcceptanceService {
         this.downtimeRepository = downtimeRepository;
         this.auditRecorder = auditRecorder;
         this.clock = clock;
+        this.slaService = slaService;
     }
 
     public SubmitAcceptanceResult submitAcceptance(long workOrderId, String rawBody,
@@ -139,6 +157,9 @@ public class WorkOrderAcceptanceService {
             throw new InvalidTransitionException(
                     workOrderId, state.status(), ACTION_SUBMIT_ACCEPTANCE, EXPECTED_SUBMIT,
                     "工单当前状态不允许提交验收");
+        }
+        if (slaService != null) {
+            slaService.recordResolveAtFirstSubmission(workOrderId);
         }
         EquipmentStatusRules.recalculateAfterLeavingInProgress(catalogRepository, downtimeRepository,
                 preLock.equipmentId(), lockedEquipment.status(), workOrderId, now);

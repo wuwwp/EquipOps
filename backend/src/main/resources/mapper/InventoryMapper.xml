@@ -1,0 +1,351 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.equipops.inventory.InventoryMapper">
+
+    <resultMap id="sparePartMap" type="com.equipops.inventory.InventoryRepository$SparePartRecord">
+        <constructor>
+            <arg column="id" javaType="_long"/>
+            <arg column="part_code" javaType="java.lang.String"/>
+            <arg column="name" javaType="java.lang.String"/>
+            <arg column="specification" javaType="java.lang.String"/>
+            <arg column="unit" javaType="java.lang.String"/>
+            <arg column="warehouse" javaType="java.lang.String"/>
+            <arg column="on_hand_quantity" javaType="java.math.BigDecimal"
+                 typeHandler="com.equipops.shared.persistence.Scale2BigDecimalTypeHandler"/>
+            <arg column="reserved_quantity" javaType="java.math.BigDecimal"
+                 typeHandler="com.equipops.shared.persistence.Scale2BigDecimalTypeHandler"/>
+            <arg column="available_quantity" javaType="java.math.BigDecimal"
+                 typeHandler="com.equipops.shared.persistence.Scale2BigDecimalTypeHandler"/>
+            <arg column="issued_quantity" javaType="java.math.BigDecimal"
+                 typeHandler="com.equipops.shared.persistence.Scale2BigDecimalTypeHandler"/>
+            <arg column="returned_quantity" javaType="java.math.BigDecimal"
+                 typeHandler="com.equipops.shared.persistence.Scale2BigDecimalTypeHandler"/>
+            <arg column="safety_stock" javaType="java.math.BigDecimal"
+                 typeHandler="com.equipops.shared.persistence.Scale2BigDecimalTypeHandler"/>
+            <arg column="currency" javaType="java.lang.String"/>
+            <arg column="unit_price" javaType="java.math.BigDecimal"
+                 typeHandler="com.equipops.shared.persistence.Scale2BigDecimalTypeHandler"/>
+            <arg column="created_at" javaType="java.time.Instant"
+                 typeHandler="com.equipops.shared.persistence.UtcInstantTypeHandler"/>
+            <arg column="updated_at" javaType="java.time.Instant"
+                 typeHandler="com.equipops.shared.persistence.UtcInstantTypeHandler"/>
+        </constructor>
+    </resultMap>
+
+    <resultMap id="reservationMap" type="com.equipops.inventory.InventoryRepository$ReservationRecord">
+        <constructor>
+            <arg column="id" javaType="_long"/>
+            <arg column="work_order_id" javaType="_long"/>
+            <arg column="part_id" javaType="_long"/>
+            <arg column="part_code" javaType="java.lang.String"/>
+            <arg column="name" javaType="java.lang.String"/>
+            <arg column="unit" javaType="java.lang.String"/>
+            <arg column="quantity" javaType="java.math.BigDecimal"
+                 typeHandler="com.equipops.shared.persistence.Scale2BigDecimalTypeHandler"/>
+            <arg column="issued_quantity" javaType="java.math.BigDecimal"
+                 typeHandler="com.equipops.shared.persistence.Scale2BigDecimalTypeHandler"/>
+            <arg column="released_quantity" javaType="java.math.BigDecimal"
+                 typeHandler="com.equipops.shared.persistence.Scale2BigDecimalTypeHandler"/>
+            <arg column="returned_quantity" javaType="java.math.BigDecimal"
+                 typeHandler="com.equipops.shared.persistence.Scale2BigDecimalTypeHandler"/>
+            <arg column="status" javaType="java.lang.String"/>
+            <arg column="created_by" javaType="_long"/>
+            <arg column="created_at" javaType="java.time.Instant"
+                 typeHandler="com.equipops.shared.persistence.UtcInstantTypeHandler"/>
+            <arg column="updated_at" javaType="java.time.Instant"
+                 typeHandler="com.equipops.shared.persistence.UtcInstantTypeHandler"/>
+            <arg column="unit_price" javaType="java.math.BigDecimal"
+                 typeHandler="com.equipops.shared.persistence.Scale2BigDecimalTypeHandler"/>
+            <arg column="currency" javaType="java.lang.String"/>
+        </constructor>
+    </resultMap>
+
+    <resultMap id="movementMap" type="com.equipops.inventory.InventoryRepository$StockMovementRecord">
+        <constructor>
+            <arg column="id" javaType="_long"/>
+            <arg column="part_id" javaType="_long"/>
+            <arg column="work_order_id" javaType="java.lang.Long"/>
+            <arg column="reservation_id" javaType="java.lang.Long"/>
+            <arg column="type" javaType="java.lang.String"/>
+            <arg column="quantity" javaType="java.math.BigDecimal"
+                 typeHandler="com.equipops.shared.persistence.Scale2BigDecimalTypeHandler"/>
+            <arg column="operator_id" javaType="_long"/>
+            <arg column="note" javaType="java.lang.String"/>
+            <arg column="created_at" javaType="java.time.Instant"
+                 typeHandler="com.equipops.shared.persistence.UtcInstantTypeHandler"/>
+        </constructor>
+    </resultMap>
+
+    <resultMap id="workOrderScopeMap"
+               type="com.equipops.inventory.InventoryRepository$WorkOrderScopeRecord">
+        <constructor>
+            <arg column="id" javaType="_long"/>
+            <arg column="assigned_to" javaType="java.lang.Long"/>
+            <arg column="reporter_id" javaType="java.lang.Long"/>
+            <arg column="equipment_id" javaType="_long"/>
+            <arg column="workshop" javaType="java.lang.String"/>
+        </constructor>
+    </resultMap>
+
+    <resultMap id="pendingReturnMap"
+               type="com.equipops.inventory.InventoryRepository$PendingReturnRecord">
+        <constructor>
+            <arg column="reservation_id" javaType="_long"/>
+            <arg column="work_order_id" javaType="_long"/>
+            <arg column="order_no" javaType="java.lang.String"/>
+            <arg column="cancelled_at" javaType="java.time.Instant"
+                 typeHandler="com.equipops.shared.persistence.UtcInstantTypeHandler"/>
+            <arg column="part_id" javaType="_long"/>
+            <arg column="part_code" javaType="java.lang.String"/>
+            <arg column="part_name" javaType="java.lang.String"/>
+            <arg column="unit" javaType="java.lang.String"/>
+            <arg column="issued_quantity" javaType="java.math.BigDecimal"
+                 typeHandler="com.equipops.shared.persistence.Scale2BigDecimalTypeHandler"/>
+            <arg column="returned_quantity" javaType="java.math.BigDecimal"
+                 typeHandler="com.equipops.shared.persistence.Scale2BigDecimalTypeHandler"/>
+            <arg column="pending_return_quantity" javaType="java.math.BigDecimal"
+                 typeHandler="com.equipops.shared.persistence.Scale2BigDecimalTypeHandler"/>
+        </constructor>
+    </resultMap>
+
+    <sql id="sparePartColumns">
+        id, part_code, name, specification, unit, warehouse, on_hand_quantity, reserved_quantity,
+        available_quantity, issued_quantity, returned_quantity, safety_stock, currency, unit_price,
+        created_at, updated_at
+    </sql>
+
+    <sql id="movementColumns">
+        id, part_id, work_order_id, reservation_id, `type`, quantity, operator_id, note, created_at
+    </sql>
+
+    <sql id="reservationColumns">
+        r.id, r.work_order_id, r.part_id, p.part_code, p.name, p.unit, r.quantity, r.issued_quantity,
+        r.released_quantity, r.returned_quantity, r.status, r.created_by, r.created_at, r.updated_at,
+        p.unit_price, p.currency
+    </sql>
+
+    <select id="findPendingReturns" resultMap="pendingReturnMap">
+        select r.id as reservation_id, r.work_order_id, w.order_no, w.updated_at as cancelled_at,
+               r.part_id, p.part_code, p.name as part_name, p.unit, r.issued_quantity,
+               r.returned_quantity, r.issued_quantity - r.returned_quantity as pending_return_quantity
+        from spare_part_reservation r
+        join work_order w on w.id = r.work_order_id
+        join spare_part p on p.id = r.part_id
+        where w.status = 'cancelled' and r.issued_quantity - r.returned_quantity &gt; 0
+        order by w.updated_at desc, r.id asc
+        limit #{limit} offset #{offset}
+    </select>
+
+    <select id="countPendingReturns" resultType="long">
+        select count(*)
+        from spare_part_reservation r
+        join work_order w on w.id = r.work_order_id
+        where w.status = 'cancelled' and r.issued_quantity - r.returned_quantity &gt; 0
+    </select>
+
+    <select id="findSparePartById" resultMap="sparePartMap">
+        select <include refid="sparePartColumns"/> from spare_part where id = #{id}
+    </select>
+
+    <select id="lockSparePartById" resultMap="sparePartMap">
+        select <include refid="sparePartColumns"/> from spare_part where id = #{id} for update
+    </select>
+
+    <select id="findSpareParts" resultMap="sparePartMap">
+        select <include refid="sparePartColumns"/>
+        from spare_part
+        order by created_at desc, id asc
+        limit #{limit} offset #{offset}
+    </select>
+
+    <select id="countSpareParts" resultType="long">
+        select count(*) from spare_part
+    </select>
+
+    <update id="incrementOnHand">
+        update spare_part
+        set on_hand_quantity = on_hand_quantity + #{quantity},
+            updated_at = #{updatedAt,typeHandler=com.equipops.shared.persistence.UtcInstantTypeHandler}
+        where id = #{partId}
+    </update>
+
+    <update id="reserveQuantity">
+        update spare_part
+        set reserved_quantity = reserved_quantity + #{quantity},
+            updated_at = #{updatedAt,typeHandler=com.equipops.shared.persistence.UtcInstantTypeHandler}
+        where id = #{partId} and on_hand_quantity - reserved_quantity &gt;= #{quantity}
+    </update>
+
+    <insert id="insertStockMovement" parameterType="map" useGeneratedKeys="true" keyProperty="id">
+        insert into stock_movement
+            (part_id, work_order_id, reservation_id, `type`, quantity, operator_id, note, created_at)
+        values
+            (#{partId}, #{workOrderId,jdbcType=BIGINT}, #{reservationId,jdbcType=BIGINT}, #{type},
+             #{quantity}, #{operatorId}, #{note,jdbcType=VARCHAR},
+             #{createdAt,typeHandler=com.equipops.shared.persistence.UtcInstantTypeHandler})
+    </insert>
+
+    <insert id="insertReservation" parameterType="map" useGeneratedKeys="true" keyProperty="id">
+        insert into spare_part_reservation
+            (work_order_id, part_id, quantity, issued_quantity, released_quantity, returned_quantity,
+             status, created_by, created_at, updated_at)
+        values
+            (#{workOrderId}, #{partId}, #{quantity}, 0, 0, 0, 'active', #{createdBy},
+             #{createdAt,typeHandler=com.equipops.shared.persistence.UtcInstantTypeHandler},
+             #{updatedAt,typeHandler=com.equipops.shared.persistence.UtcInstantTypeHandler})
+    </insert>
+
+    <select id="findMovementsByPartId" resultMap="movementMap">
+        select <include refid="movementColumns"/>
+        from stock_movement
+        where part_id = #{partId}
+        order by created_at desc, id desc
+        limit #{limit} offset #{offset}
+    </select>
+
+    <select id="findAllMovementsByPartId" resultMap="movementMap">
+        select <include refid="movementColumns"/>
+        from stock_movement
+        where part_id = #{partId}
+        order by id asc
+    </select>
+
+    <select id="findMovementsByNoteForUpdate" resultMap="movementMap">
+        select <include refid="movementColumns"/>
+        from stock_movement
+        where part_id = #{partId} and note = #{note}
+        order by id asc
+        for update
+    </select>
+
+    <select id="countMovementsByPartId" resultType="long">
+        select count(*) from stock_movement where part_id = #{partId}
+    </select>
+
+    <select id="findReservationsByPartId" resultMap="reservationMap">
+        select <include refid="reservationColumns"/>
+        from spare_part_reservation r
+        join spare_part p on p.id = r.part_id
+        where r.part_id = #{partId}
+        order by r.id asc
+    </select>
+
+    <select id="findReservationsByWorkOrderId" resultMap="reservationMap">
+        select <include refid="reservationColumns"/>
+        from spare_part_reservation r
+        join spare_part p on p.id = r.part_id
+        where r.work_order_id = #{workOrderId}
+        order by r.id asc
+    </select>
+
+    <select id="lockReservationsByWorkOrderId" resultMap="reservationMap">
+        select <include refid="reservationColumns"/>
+        from spare_part_reservation r
+        join spare_part p on p.id = r.part_id
+        where r.work_order_id = #{workOrderId}
+          and r.status in ('active', 'partially_issued', 'issued', 'released')
+        order by r.id asc
+        for update of r
+    </select>
+
+    <select id="findMovementsByWorkOrderId" resultMap="movementMap">
+        select <include refid="movementColumns"/>
+        from stock_movement
+        where work_order_id = #{workOrderId}
+        order by id asc
+    </select>
+
+    <select id="findLatestIssueMovementId" resultType="long">
+        select coalesce(max(id), 0)
+        from stock_movement
+        where work_order_id = #{workOrderId} and `type` = 'issue'
+    </select>
+
+    <select id="findWorkOrderScope" resultMap="workOrderScopeMap">
+        select w.id, w.assigned_to, w.reporter_id, w.equipment_id, e.workshop
+        from work_order w
+        join equipment e on e.id = w.equipment_id
+        where w.id = #{workOrderId}
+    </select>
+
+    <select id="findReservationById" resultMap="reservationMap">
+        select <include refid="reservationColumns"/>
+        from spare_part_reservation r
+        join spare_part p on p.id = r.part_id
+        where r.id = #{id}
+    </select>
+
+    <select id="lockReservationById" resultMap="reservationMap">
+        select <include refid="reservationColumns"/>
+        from spare_part_reservation r
+        join spare_part p on p.id = r.part_id
+        where r.id = #{id}
+        for update
+    </select>
+
+    <update id="issueReservation">
+        update spare_part_reservation
+        set status = case when issued_quantity + released_quantity + #{quantity} = quantity
+                          then 'issued' else 'partially_issued' end,
+            issued_quantity = issued_quantity + #{quantity},
+            updated_at = #{updatedAt,typeHandler=com.equipops.shared.persistence.UtcInstantTypeHandler}
+        where id = #{reservationId}
+          and status in ('active', 'partially_issued')
+          and quantity - issued_quantity - released_quantity &gt;= #{quantity}
+    </update>
+
+    <update id="issueStock">
+        update spare_part
+        set on_hand_quantity = on_hand_quantity - #{quantity},
+            reserved_quantity = reserved_quantity - #{quantity},
+            issued_quantity = issued_quantity + #{quantity},
+            updated_at = #{updatedAt,typeHandler=com.equipops.shared.persistence.UtcInstantTypeHandler}
+        where id = #{partId} and on_hand_quantity &gt;= #{quantity}
+    </update>
+
+    <update id="returnReservation">
+        update spare_part_reservation
+        set status = case when returned_quantity + #{quantity} = issued_quantity
+                          then 'returned' else status end,
+            released_quantity = released_quantity + #{releaseRemaining},
+            returned_quantity = returned_quantity + #{quantity},
+            updated_at = #{updatedAt,typeHandler=com.equipops.shared.persistence.UtcInstantTypeHandler}
+        where id = #{reservationId}
+          and status in ('issued', 'partially_issued', 'released')
+          and issued_quantity &gt; 0
+          and issued_quantity - returned_quantity &gt;= #{quantity}
+    </update>
+
+    <update id="returnStock">
+        update spare_part
+        set on_hand_quantity = on_hand_quantity + #{quantity},
+            returned_quantity = returned_quantity + #{quantity},
+            reserved_quantity = reserved_quantity - #{reservedRelease},
+            updated_at = #{updatedAt,typeHandler=com.equipops.shared.persistence.UtcInstantTypeHandler}
+        where id = #{partId}
+          and returned_quantity + #{quantity} &lt;= issued_quantity
+          and reserved_quantity &gt;= #{reservedRelease}
+    </update>
+
+    <update id="releaseReservation">
+        update spare_part_reservation
+        set released_quantity = released_quantity + #{remainingQuantity},
+            status = 'released',
+            updated_at = #{updatedAt,typeHandler=com.equipops.shared.persistence.UtcInstantTypeHandler}
+        where id = #{reservationId}
+          and status in ('active', 'partially_issued')
+          and quantity - issued_quantity - released_quantity = #{remainingQuantity}
+    </update>
+
+    <update id="reduceReserved">
+        update spare_part
+        set reserved_quantity = reserved_quantity - #{quantity},
+            updated_at = #{updatedAt,typeHandler=com.equipops.shared.persistence.UtcInstantTypeHandler}
+        where id = #{partId} and reserved_quantity &gt;= #{quantity}
+    </update>
+
+    <select id="countActiveReservations" resultType="long">
+        select count(*) from spare_part_reservation
+        where work_order_id = #{workOrderId} and status in ('active', 'partially_issued')
+    </select>
+</mapper>

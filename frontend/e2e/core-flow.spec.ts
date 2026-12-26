@@ -307,6 +307,9 @@ test('暂停缺料明细、继续维修缺料提示、取消不退库与备件�
 
     await technicianPage.reload()
     await technicianPage.locator('.mobile-dock').getByRole('button', { name: '继续维修', exact: true }).click()
+    const resumeConfirm = technicianPage.locator('.el-message-box:visible')
+    await expect(resumeConfirm).toContainText('恢复维修确认')
+    await resumeConfirm.getByRole('button', { name: '确认恢复', exact: true }).click()
     await expect(technicianPage.locator('.mobile-error[role="alert"]')).toContainText('仍缺备件：SP-FILTER-001')
 
     // 4. 备件员再发空气滤芯（不具备恢复操作时主流程只验证取消）：主管取消，已发两项不自动退库

@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onMounted, reactive, ref, watch } from 'vue'
+import { computed, onMounted, onUnmounted, reactive, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import {
@@ -105,6 +105,26 @@ const latestPermit = computed<SafetyPermitVersionTechnician | null>(() => {
 })
 const latestPermitResult = computed(() => latestPermit.value?.result ?? null)
 const latestPermitVersion = computed(() => latestPermit.value?.version ?? 0)
+const latestPermitValidUntil = computed(() => latestPermit.value?.valid_until ?? null)
+const clockNow = ref(Date.now())
+const permitExpired = computed(
+  () =>
+    latestPermitResult.value === 'RELEASE' &&
+    (!latestPermitValidUntil.value || Date.parse(latestPermitValidUntil.value) <= clockNow.value),
+)
+const safetyFormOpen = ref(false)
+const safetyEditableStatus = computed(() =>
+  ['accepted', 'returned', 'paused', 'in_progress'].includes(status.value ?? ''),
+)
+let clockTimer: number | undefined
+onMounted(() => {
+  clockTimer = window.setInterval(() => {
+    clockNow.value = Date.now()
+  }, 15000)
+})
+onUnmounted(() => {
+  if (clockTimer) window.clearInterval(clockTimer)
+})
 
 const repairCycles = computed(() => detail.value?.repair_cycles ?? [])
 const currentCycle = computed(() => {
@@ -140,16 +160,38 @@ const safetyRejected = computed(
 const showSafetyForm = computed(
   () =>
     isTechnician.value &&
-    (status.value === 'accepted' || status.value === 'returned') &&
-    (latestPermitResult.value === null ||
+    safetyEditableStatus.value &&
+    (((status.value === 'accepted' || status.value === 'returned') &&
+      (latestPermitResult.value === null ||
+        latestPermitResult.value === 'HOLD' ||
+        safetyRejected.value ||
+        permitExpired.value)) ||
+      ((status.value === 'paused' || status.value === 'in_progress') &&
+        (safetyFormOpen.value ||
+          permitExpired.value ||
+          latestPermitResult.value === 'HOLD' ||
+          safetyRejected.value))),
+)
+
+const canResubmitSafety = computed(
+  () =>
+    isTechnician.value &&
+    safetyEditableStatus.value &&
+    !showSafetyForm.value &&
+    (permitExpired.value ||
+      latestPermitResult.value === 'APPROVAL_REQUIRED' ||
       latestPermitResult.value === 'HOLD' ||
       safetyRejected.value),
 )
 
+function openSafetyForm(): void {
+  safetyFormOpen.value = true
+}
+
 const waitingSafetyApproval = computed(
   () =>
     isTechnician.value &&
-    (status.value === 'accepted' || status.value === 'returned') &&
+    safetyEditableStatus.value &&
     latestPermitResult.value === 'APPROVAL_REQUIRED',
 )
 
@@ -158,6 +200,7 @@ const canStartRepair = computed(
     isTechnician.value &&
     (status.value === 'accepted' || status.value === 'returned') &&
     latestPermitResult.value === 'RELEASE' &&
+    !permitExpired.value &&
     latestPermitVersion.value > 0,
 )
 
@@ -228,6 +271,7 @@ const canContinue = computed(
     isTechnician.value &&
     status.value === 'paused' &&
     latestPermitResult.value === 'RELEASE' &&
+    !permitExpired.value &&
     latestPermitVersion.value > 0,
 )
 const canPause = computed(
@@ -366,6 +410,8 @@ async function load(): Promise<void> {
   try {
     const response = await getWorkOrder(workOrderId.value)
     detail.value = response as unknown as WorkOrderDetailView
+    clockNow.value = Date.now()
+    safetyFormOpen.value = false
   } catch (error) {
     detail.value = null
     errorMessage.value = normalizeApiError(error).message
@@ -431,6 +477,7 @@ async function submitSafety(): Promise<void> {
     } else {
       ElMessage.warning('安全确认已提交，但仍有阻断项未满足，请补充后重新提交')
     }
+    safetyFormOpen.value = false
     await load()
   } catch (error) {
     setError(error)
@@ -529,11 +576,29 @@ async function submitPause(): Promise<void> {
 async function continueWork(): Promise<void> {
   if (continueAction.pending.value) return
   actionError.value = ''
+  const pauseId = detail.value?.pause?.pause_id
+  if (!pauseId) {
+    actionError.value = '缺少当前暂停编号，请刷新工单后重试'
+    return
+  }
+  try {
+    await ElMessageBox.confirm(
+      '请确认自安全确认以来现场作业条件未发生变化，且当前安全许可仍在有效期内。恢复后将继续使用原维修周期。',
+      '恢复维修确认',
+      { confirmButtonText: '确认恢复', cancelButtonText: '取消', type: 'warning' },
+    )
+  } catch {
+    return
+  }
   try {
     await continueAction.run((key) =>
       continueRepair(
         workOrderId.value,
-        { expected_permit_version: latestPermitVersion.value },
+        {
+          expected_permit_version: latestPermitVersion.value,
+          expected_pause_id: pauseId,
+          conditions_unchanged: true,
+        },
         continueAction.options(key),
       ),
     )
@@ -776,6 +841,12 @@ watch(workOrderId, async () => {
           </span>
         </div>
         <div class="mobile-card-pad">
+          <div v-if="latestPermitResult === 'RELEASE' && permitExpired" class="guide-inline wait" style="margin-bottom: 10px">
+            <strong>安全许可已失效</strong>
+            <span>
+              当前许可已不在有效班次内，请停止施工并重新确认安全检查；重新提交后由主管审批放行，放行前不能开工或继续维修。
+            </span>
+          </div>
           <div v-if="showSafetyForm" class="safety-form">
             <div class="form-intro">
               <strong>提交安全确认</strong>
@@ -803,14 +874,31 @@ watch(workOrderId, async () => {
 
           <div v-else-if="waitingSafetyApproval" class="guide-inline wait">
             <strong>等待维修主管审批</strong>
-            <span>当前许可状态为「待审批」，主管审批后刷新工单，放行即可开工。</span>
+            <span>
+              当前许可状态为「待审批」，主管审批后刷新工单，放行即可开工。
+              若审批跨班，需先重新确认安全检查，再由主管重新审批。
+            </span>
           </div>
           <div v-else-if="canStartRepair" class="guide-inline ok">
             <strong>安全许可已放行</strong>
-            <span>许可版本 v{{ latestPermitVersion }}，可点击底部「{{ detail.status === 'returned' ? '返工开工' : '开始维修' }}」。</span>
+            <span>
+              许可版本 v{{ latestPermitVersion }}<template v-if="latestPermitValidUntil">，有效期至 {{ formatDateTime(latestPermitValidUntil) }}</template>，
+              可点击底部「{{ detail.status === 'returned' ? '返工开工' : '开始维修' }}」。
+            </span>
+          </div>
+          <div v-if="canResubmitSafety" class="safety-form" style="margin-top: 10px">
+            <el-button
+              size="large"
+              type="primary"
+              plain
+              :disabled="safetyAction.pending.value"
+              @click="openSafetyForm"
+            >
+              重新确认安全检查
+            </el-button>
           </div>
 
-          <div :class="{ 'permit-history-gap': showSafetyForm || waitingSafetyApproval || canStartRepair }">
+          <div :class="{ 'permit-history-gap': showSafetyForm || waitingSafetyApproval || canStartRepair || canResubmitSafety }">
             <PermitHistory :permits="permits" />
           </div>
         </div>
@@ -824,6 +912,10 @@ watch(workOrderId, async () => {
         </div>
         <div class="mobile-card-pad">
           <div v-if="detail.status === 'in_progress'" class="repair-form">
+            <div v-if="permitExpired" class="guide-inline wait" style="margin-bottom: 10px">
+              <strong>许可已失效</strong>
+              <span>本班次许可有效期已结束，请停止施工并在上方重新确认安全许可，主管审批放行后再继续维修。</span>
+            </div>
             <div class="mobile-field">
               <label for="repair-cause">故障原因</label>
               <el-input
@@ -887,8 +979,8 @@ watch(workOrderId, async () => {
           <div v-else-if="detail.status === 'paused'" class="guide-inline wait">
             <strong>暂停等备件中</strong>
             <span>
-              恢复维修需要同时满足：安全许可最新版本为已放行，且本次暂停缺少的备件均已足量发料。
-              请等待备件员按缺料明细发料后再点击底部「继续维修」。
+              恢复维修需要同时满足：安全许可最新版本为已放行且在当班有效期内，且本次暂停缺少的备件均已足量发料。
+              请等待备件员按缺料明细发料；若许可已失效，请先在上方重新确认安全许可并由主管审批。
             </span>
             <div v-if="detail.pause?.parts?.length" class="pause-parts">
               <div v-for="part in detail.pause.parts" :key="part.part_id" class="pause-part-row">

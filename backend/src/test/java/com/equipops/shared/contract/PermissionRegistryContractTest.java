@@ -91,7 +91,7 @@ class PermissionRegistryContractTest {
         Set<String> expectedCodes = EXPECTED_OPERATIONS.stream()
                 .map(ExpectedOperation::permission)
                 .collect(Collectors.toCollection(TreeSet::new));
-        assertThat(expectedCodes).hasSize(37);
+        assertThat(expectedCodes).hasSize(38);
 
         List<String> actualCodes = Arrays.stream(Permission.values())
                 .map(Permission::code)
@@ -99,7 +99,7 @@ class PermissionRegistryContractTest {
         assertThat(actualCodes)
                 .doesNotHaveDuplicates()
                 .containsExactlyInAnyOrderElementsOf(expectedCodes);
-        assertThat(Permission.values()).hasSize(37);
+        assertThat(Permission.values()).hasSize(38);
     }
 
     @Test
@@ -126,7 +126,7 @@ class PermissionRegistryContractTest {
 
         assertThat(RolePermissions.permissions(Role.OPERATOR)).hasSize(10);
         assertThat(RolePermissions.permissions(Role.TECHNICIAN)).hasSize(20);
-        assertThat(RolePermissions.permissions(Role.SUPERVISOR)).hasSize(26);
+        assertThat(RolePermissions.permissions(Role.SUPERVISOR)).hasSize(27);
         assertThat(RolePermissions.permissions(Role.STOREKEEPER)).hasSize(13);
 
         Map<Role, Long> allowedOperationsByRole = new EnumMap<>(Role.class);
@@ -138,15 +138,15 @@ class PermissionRegistryContractTest {
         }
         assertThat(allowedOperationsByRole.get(Role.OPERATOR)).isEqualTo(13L);
         assertThat(allowedOperationsByRole.get(Role.TECHNICIAN)).isEqualTo(23L);
-        assertThat(allowedOperationsByRole.get(Role.SUPERVISOR)).isEqualTo(29L);
+        assertThat(allowedOperationsByRole.get(Role.SUPERVISOR)).isEqualTo(30L);
         assertThat(allowedOperationsByRole.get(Role.STOREKEEPER)).isEqualTo(16L);
 
         long totalAllowed = allowedOperationsByRole.values().stream().mapToLong(Long::longValue).sum();
         long totalCells = (long) EXPECTED_OPERATIONS.size() * Role.values().length;
-        assertThat(EXPECTED_OPERATIONS).hasSize(40);
-        assertThat(totalCells).isEqualTo(160L);
-        assertThat(totalAllowed).isEqualTo(81L);
-        assertThat(totalCells - totalAllowed).isEqualTo(79L);
+        assertThat(EXPECTED_OPERATIONS).hasSize(41);
+        assertThat(totalCells).isEqualTo(164L);
+        assertThat(totalAllowed).isEqualTo(82L);
+        assertThat(totalCells - totalAllowed).isEqualTo(82L);
 
         for (Permission permission : Permission.values()) {
             boolean ownedBySomeRole = Arrays.stream(Role.values())
@@ -161,7 +161,7 @@ class PermissionRegistryContractTest {
     @SuppressWarnings("unchecked")
     void openApiDeclaresExactlyOnePermissionExtensionForEachIndependentJwtOperation() {
         Map<String, Map<String, Object>> operations = readContractOperations();
-        assertThat(operations).hasSize(44);
+        assertThat(operations).hasSize(45);
 
         Set<String> expectedKeys = expectedJwtKeys();
         for (ExpectedOperation expected : EXPECTED_OPERATIONS) {

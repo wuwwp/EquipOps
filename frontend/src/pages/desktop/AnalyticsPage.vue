@@ -1,10 +1,11 @@
 <script setup lang="ts">
 import { computed, onMounted, reactive, ref } from 'vue'
-import { listAllEquipment, listSpareParts, listWorkOrders } from '@/api/endpoints'
+import { getSlaReport, listAllEquipment, listSpareParts, listWorkOrders } from '@/api/endpoints'
 import { normalizeApiError } from '@/api/client'
 import type {
   Equipment,
   EquipmentStatus,
+  SlaReportResponse,
   SparePartFull,
   WorkOrderBasicFull,
   WorkOrderBasicStorekeeper,
@@ -70,7 +71,51 @@ const errors = reactive({
   equipment: '',
   workOrders: '',
   spareParts: '',
+  sla: '',
 })
+const slaReport = ref<SlaReportResponse | null>(null)
+const slaFrom = ref('')
+const slaTo = ref('')
+const slaLoading = ref(false)
+
+function formatLocalMinute(date: Date): string {
+  const pad = (value: number) => String(value).padStart(2, '0')
+  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}T${pad(date.getHours())}:${pad(date.getMinutes())}`
+}
+
+function toShanghaiIso(value: string): string {
+  return value.length === 16 ? `${value}:00+08:00` : `${value}+08:00`
+}
+
+function formatRate(rate: number | null): string {
+  if (rate === null) return '—'
+  return `${(rate * 100).toFixed(2)}%`
+}
+
+function initSlaRange(): void {
+  if (slaFrom.value && slaTo.value) return
+  const now = new Date()
+  const from = new Date(now.getTime() - 30 * 24 * 60 * 60 * 1000)
+  slaFrom.value = formatLocalMinute(from)
+  slaTo.value = formatLocalMinute(now)
+}
+
+async function loadSlaSection(): Promise<void> {
+  if (!slaFrom.value || !slaTo.value) return
+  slaLoading.value = true
+  try {
+    slaReport.value = await getSlaReport({
+      from: toShanghaiIso(slaFrom.value),
+      to: toShanghaiIso(slaTo.value),
+    })
+    errors.sla = ''
+  } catch (error) {
+    slaReport.value = null
+    errors.sla = normalizeApiError(error).message
+  } finally {
+    slaLoading.value = false
+  }
+}
 
 const openOrderCount = computed(
   () => workOrders.value.filter((order) => order.status !== 'completed' && order.status !== 'cancelled').length,
@@ -255,7 +300,8 @@ async function loadSparePartSection(): Promise<void> {
 
 async function load(): Promise<void> {
   loading.value = true
-  await Promise.all([loadEquipmentSection(), loadWorkOrderSection(), loadSparePartSection()])
+  initSlaRange()
+  await Promise.all([loadEquipmentSection(), loadWorkOrderSection(), loadSparePartSection(), loadSlaSection()])
   loadedAt.value = new Date()
   loading.value = false
 }
@@ -269,7 +315,7 @@ onMounted(load)
       <div>
         <h1 class="page-title">运维分析</h1>
         <p class="page-subtitle">
-          基于当前接口可见数据的设备、工单与备件基础汇总；正式报表指标待后端接口接入，不用分页列表伪造全量指标。
+          基于当前接口可见数据的设备、工单与备件基础汇总，以及后端正式 SLA 超时率报表；其余未接入指标明确标注待接入，不用分页列表伪造全量指标。
         </p>
       </div>
       <div class="page-actions">
@@ -401,10 +447,66 @@ onMounted(load)
       </section>
     </div>
 
+    <section class="panel" style="margin-bottom: 16px">
+      <div class="panel-head">
+        <h2 class="panel-title">SLA 超时率</h2>
+        <span class="panel-meta">{{ slaReport?.timezone || 'Asia/Shanghai' }} · 创建时间区间 [from, to)</span>
+      </div>
+      <div class="panel-body">
+        <div class="scope-note" style="display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-bottom: 12px">
+          <label>
+            开始
+            <el-date-picker
+              v-model="slaFrom"
+              type="datetime"
+              value-format="YYYY-MM-DDTHH:mm"
+              format="YYYY-MM-DD HH:mm"
+              size="small"
+              :clearable="false"
+            />
+          </label>
+          <label>
+            结束
+            <el-date-picker
+              v-model="slaTo"
+              type="datetime"
+              value-format="YYYY-MM-DDTHH:mm"
+              format="YYYY-MM-DD HH:mm"
+              size="small"
+              :clearable="false"
+            />
+          </label>
+          <el-button size="small" :loading="slaLoading" @click="loadSlaSection">查询 SLA</el-button>
+          <span class="panel-meta">区间最长 366 天；无有效样本显示 —</span>
+        </div>
+        <div v-if="errors.sla" class="error-banner" role="alert">
+          {{ errors.sla }}
+          <el-button text type="primary" @click="loadSlaSection">重新加载</el-button>
+        </div>
+        <div v-else class="summary-strip" style="margin-bottom: 0">
+          <div class="summary-card">
+            <span>响应超时率</span>
+            <strong class="mono-num">{{ slaReport ? formatRate(slaReport.response.overdueRate) : '—' }}</strong>
+            <span v-if="slaReport" class="mono-num">
+              超时 {{ slaReport.response.breachedCount }} / 有效 {{ slaReport.response.validCount }}
+            </span>
+          </div>
+          <div class="summary-card">
+            <span>首次提交验收超时率</span>
+            <strong class="mono-num">{{ slaReport ? formatRate(slaReport.resolve.overdueRate) : '—' }}</strong>
+            <span v-if="slaReport" class="mono-num">
+              超时 {{ slaReport.resolve.breachedCount }} / 有效 {{ slaReport.resolve.validCount }}
+            </span>
+          </div>
+        </div>
+        <p v-if="slaReport" class="scope-note" style="margin-top: 10px">{{ slaReport.definition }}</p>
+      </div>
+    </section>
+
     <section class="panel pending-panel">
       <div class="panel-head">
         <h2 class="panel-title">正式指标（待接入）</h2>
-        <span class="panel-meta">后端报表接口完成后按 docs/operations-rules.md 口径接入</span>
+        <span class="panel-meta">其余正式指标待后续接口接入后按 docs/operations-rules.md 口径展示</span>
       </div>
       <div class="panel-body">
         <div class="pending-grid">
@@ -413,7 +515,6 @@ onMounted(load)
             { name: 'MTTR', desc: '平均修复时长，需按维修周期与停机区间汇总' },
             { name: '停机时长 / 停机率', desc: '需停机事件与统计时间范围汇总接口' },
             { name: '备件消耗', desc: '按工单或维修周期统计已发料消耗' },
-            { name: 'SLA 达成率', desc: '需 SLA 时限与达成判定结果接口' },
           ]" :key="item.name" class="pending-item">
             <div class="pending-head">
               <strong>{{ item.name }}</strong>

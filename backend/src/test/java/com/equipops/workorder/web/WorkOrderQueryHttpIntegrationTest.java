@@ -76,7 +76,7 @@ class WorkOrderQueryHttpIntegrationTest extends InMemoryHttpTestSupport {
     private static final Set<String> SOURCE_EVENT_BRIEF_FIELDS = Set.of("source_type", "event_time");
     private static final Set<String> PERMIT_VERSION_FIELDS = Set.of(
             "id", "work_order_id", "version", "risk_level", "result", "evaluated_at", "created_by",
-            "created_at", "checks");
+            "created_at", "valid_from", "valid_until", "checks");
     private static final Set<String> PERMIT_CHECK_FULL_FIELDS = Set.of(
             "id", "permit_id", "check_code", "check_type", "required", "status", "evidence",
             "submitted_by", "submitted_at", "reviewed_by", "reviewed_at", "review_comment",

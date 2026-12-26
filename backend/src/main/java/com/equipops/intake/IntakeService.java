@@ -41,6 +41,7 @@ import com.equipops.shared.security.WorkOrderAccessPolicy;
 import com.equipops.shared.web.ApiException;
 import com.equipops.shared.web.StrictJson;
 import com.equipops.shared.web.TraceIdFilter;
+import com.equipops.sla.SlaProperties;
 import com.equipops.workorder.DuplicateDedupKeyException;
 import com.equipops.workorder.OrderNoAllocator;
 import com.equipops.workorder.WorkOrderRepository;
@@ -91,6 +92,7 @@ public class IntakeService {
     private final JsonMapper jsonMapper;
     private final java.time.Clock clock;
     private final Duration aggregationWindow;
+    private final SlaProperties slaProperties;
 
     public IntakeService(CatalogRepository catalogRepository,
                          IntakeRepository intakeRepository,
@@ -101,7 +103,8 @@ public class IntakeService {
                          JsonMapper jsonMapper,
                          java.time.Clock clock) {
         this(catalogRepository, intakeRepository, workOrderRepository, orderNoAllocator,
-                downtimeService, auditRecorder, jsonMapper, clock, Duration.ofMinutes(5));
+                downtimeService, auditRecorder, jsonMapper, clock, Duration.ofMinutes(5),
+                new SlaProperties());
     }
 
     @Autowired
@@ -113,7 +116,8 @@ public class IntakeService {
                          AuditRecorder auditRecorder,
                          JsonMapper jsonMapper,
                          java.time.Clock clock,
-                         @Value("${equipops.alarm.aggregation-window:PT5M}") Duration aggregationWindow) {
+                         @Value("${equipops.alarm.aggregation-window:PT5M}") Duration aggregationWindow,
+                         SlaProperties slaProperties) {
         this.catalogRepository = catalogRepository;
         this.intakeRepository = intakeRepository;
         this.workOrderRepository = workOrderRepository;
@@ -124,6 +128,7 @@ public class IntakeService {
         this.clock = clock;
         this.aggregationWindow = aggregationWindow == null || aggregationWindow.isNegative()
                 || aggregationWindow.isZero() ? Duration.ofMinutes(5) : aggregationWindow;
+        this.slaProperties = slaProperties == null ? new SlaProperties() : slaProperties;
     }
 
     public IntakeResult handleManualReport(IntakeActor actor, String rawBody, String ip) {
@@ -648,13 +653,17 @@ public class IntakeService {
     private IntakeResult createNew(EventContext context, long equipmentEventId) {
         String orderNo = orderNoAllocator.next(context.now());
         String dedupKey = context.equipment().id() + ":" + context.faultType().code();
+        String slaClass = context.equipment().criticality();
+        Instant createdAt = context.now();
+        Instant dueResponseAt = createdAt.plus(slaProperties.responseDuration(slaClass));
+        Instant dueResolveAt = createdAt.plus(slaProperties.resolveDuration(slaClass));
         long workOrderId;
         try {
             workOrderId = workOrderRepository.insert(new NewWorkOrder(
                     orderNo,
                     context.equipment().id(),
                     context.equipment().equipmentType(),
-                    context.equipment().criticality(),
+                    slaClass,
                     context.sourceType(),
                     context.faultType().code(),
                     context.sourceFaultCode(),
@@ -665,8 +674,10 @@ public class IntakeService {
                     context.isDowntime(),
                     context.reporterId(),
                     dedupKey,
-                    context.now(),
-                    context.now()));
+                    dueResponseAt,
+                    dueResolveAt,
+                    createdAt,
+                    createdAt));
         } catch (DuplicateDedupKeyException exception) {
             WorkOrderRecord existing = workOrderRepository
                     .findOpenByDedupKeyForUpdate(context.equipment().id(), context.faultType().code())

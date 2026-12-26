@@ -1,6 +1,6 @@
 # EquipOps 部署与运维手册（Docker Compose）
 
-> 状态：2026-12-26 按 `compose.yaml`、`.env.example`、`scripts/compose-up.sh`、会话认证改造与 VM 实测核对。历史部署设计与逐日验收记录归档在 [archive/design/deployment-design-and-acceptance-2026-12-25.md](archive/design/deployment-design-and-acceptance-2026-12-25.md)。
+> 状态：2026-12-27 按 `compose.yaml`、`.env.example`、`scripts/compose-up.sh`、V13 迁移与 VM 干净栈实测核对。历史部署设计与逐日验收记录归档在 [archive/design/deployment-design-and-acceptance-2026-12-25.md](archive/design/deployment-design-and-acceptance-2026-12-25.md)。
 > 定位：单机 Docker Compose 一键演示栈（本地 / 内网面试演示），不是生产高可用方案。组件与端口总览见 [architecture.md](architecture.md)，监控细节见 [observability.md](observability.md)，测试见 [testing.md](testing.md)。
 
 ## 1. 前置条件与范围
@@ -18,7 +18,7 @@ Compose 共 11 个服务：9 个常驻 + 2 个一次性任务（`seed`、`rag-in
 |---|---|---|---|---|---:|
 | `frontend` | 构建 `node:22-alpine`，运行 `nginx:1.27-alpine` | 宿主 `${HTTP_PORT:-80}:80` | 同源静态资源、`/api` 反代（透传 Cookie/CSRF/Actor）、`/ws` 升级（Cookie/Origin/外部 host:port）、SPA 回退、安全头、无 query 日志、`/actuator/**` 404 | `wget /` | 64 MB |
 | `backend` | 构建 `maven:3.9-eclipse-temurin-21`，运行 `eclipse-temurin:21-jre-noble` | 内网 `8080` | Spring Boot：REST、MySQL 服务端会话 Cookie + Header-only CSRF、Flyway、MQTT/WebSocket、AI 编排与幂等/审计 | `/actuator/health=UP` | 640 MB |
-| `mysql` | `mysql:8.4` | 内网 `3306` | 业务库（Flyway V0–V12，28 表，V12 新增 `user_session`），命名卷持久化 | `mysqladmin ping` | 768 MB |
+| `mysql` | `mysql:8.4` | 内网 `3306` | 业务库（Flyway V0–V13，28 表，V12 新增 `user_session`、V13 增加 `safety_permit` 有效期列），命名卷持久化 | `mysqladmin ping` | 768 MB |
 | `mosquitto` | `eclipse-mosquitto:2` | 内网 `1883` | MQTT broker（演示匿名明文，不持久化） | `mosquitto_pub` 探针 | 64 MB |
 | `simulator` | 构建 `python:3.12-alpine` | 无 | 模拟空压机周期上报遥测 | 无 | 64 MB |
 | `seed` | 复用 backend 镜像 | 无 | 一次性幂等种子：3 车间、4 账号、12 设备、2 备件、0 工单 | 退出码 0 | 256 MB 短暂 |
@@ -33,7 +33,7 @@ Compose 共 11 个服务：9 个常驻 + 2 个一次性任务（`seed`、`rag-in
 ## 3. 启动顺序
 
 1. `mysql`、`mosquitto` healthy 后启动 `backend`；`backend` 不等 `rag-index`（allowlist 缺失时 AI fail-closed，核心业务不受影响；若 backend 早于 allowlist 启动，可重启 backend 一次加载 allowlist）。
-2. `backend` 启动时执行 Flyway `V0`–`V12`（V12 新增 `user_session`），并连接 `tcp://mosquitto:1883` 订阅 `equipops/telemetry/+`。
+2. `backend` 启动时执行 Flyway `V0`–`V13`（V13 只给 `safety_permit` 增加可空有效期列与成对 CHECK，仍为 28 张表），并连接 `tcp://mosquitto:1883` 订阅 `equipops/telemetry/+`。
 3. `rag-index` 一次性建索引，退出码 0 后 `agent` 启动；`backend` healthy 后 `seed` 执行（重复 seed 不更新已有用户密码；仅当角色/车间/启用状态实际变化时吊销该用户全部会话，不踢未变账号）；`frontend` 与 `simulator` 等 `seed` 成功后再启动，避免登录失败与“设备不存在”遥测拒绝。
 4. `prometheus` 等 `backend`/`agent` healthy；`alertmanager` 先行；`grafana` 等两者 healthy。监控三件套不在核心业务依赖链上。
 5. `seed` 幂等：重复执行不更新已有用户密码、不重复写基础数据。`seed`/`rag-index` 失败时 `compose-up.sh` 打印日志并返回非零。

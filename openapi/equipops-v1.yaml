@@ -1729,6 +1729,49 @@ paths:
           $ref: "#/components/responses/Forbidden"
         "404":
           $ref: "#/components/responses/NotFound"
+  /api/reports/sla:
+    get:
+      tags:
+        - Reports
+      summary: 查询全厂 SLA 超时率汇总
+      description: >-
+        仅维修主管可访问。from/to 必填且为带时区偏移的 ISO-8601 日期时间，按上海时区解释为 [from,to)，
+        区间最长 366 天。只统计创建时间在区间内、查询时未取消且对应 due_* 非空的工单；
+        响应超时率与首次提交验收超时率分别返回 breachedCount、validCount、overdueRate（0–1 小数，最多 4 位，无有效样本为 null）。
+      operationId: getSlaReport
+      x-equipops-permission: report:sla:read
+      parameters:
+        - name: from
+          in: query
+          required: true
+          schema:
+            $ref: "#/components/schemas/DateTime"
+        - name: to
+          in: query
+          required: true
+          schema:
+            $ref: "#/components/schemas/DateTime"
+      responses:
+        "405":
+          $ref: "#/components/responses/MethodNotAllowed"
+        "406":
+          $ref: "#/components/responses/NotAcceptable"
+        "415":
+          $ref: "#/components/responses/UnsupportedMediaType"
+        "500":
+          $ref: "#/components/responses/InternalError"
+        "200":
+          description: SLA 超时率汇总
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SlaReportResponse"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
 components:
   securitySchemes:
     cookieAuth:
@@ -2921,6 +2964,14 @@ components:
           format: int64
         created_at:
           $ref: "#/components/schemas/DateTime"
+        valid_from:
+          oneOf:
+            - $ref: "#/components/schemas/DateTime"
+            - type: "null"
+        valid_until:
+          oneOf:
+            - $ref: "#/components/schemas/DateTime"
+            - type: "null"
         checks:
           type: array
           items:
@@ -2959,6 +3010,14 @@ components:
           format: int64
         created_at:
           $ref: "#/components/schemas/DateTime"
+        valid_from:
+          oneOf:
+            - $ref: "#/components/schemas/DateTime"
+            - type: "null"
+        valid_until:
+          oneOf:
+            - $ref: "#/components/schemas/DateTime"
+            - type: "null"
         checks:
           type: array
           items:
@@ -3591,15 +3650,70 @@ components:
         expected_permit_version:
           type: integer
           minimum: 0
+    SlaReportResponse:
+      type: object
+      additionalProperties: false
+      required:
+        - from
+        - to
+        - timezone
+        - definition
+        - response
+        - resolve
+      properties:
+        from:
+          type: string
+        to:
+          type: string
+        timezone:
+          type: string
+          enum:
+            - Asia/Shanghai
+        definition:
+          type: string
+        response:
+          $ref: "#/components/schemas/SlaCounts"
+        resolve:
+          $ref: "#/components/schemas/SlaCounts"
+    SlaCounts:
+      type: object
+      additionalProperties: false
+      required:
+        - breachedCount
+        - validCount
+        - overdueRate
+      properties:
+        breachedCount:
+          type: integer
+          minimum: 0
+        validCount:
+          type: integer
+          minimum: 0
+        overdueRate:
+          oneOf:
+            - type: number
+              minimum: 0
+              maximum: 1
+            - type: "null"
     ContinueRepairRequest:
       type: object
       additionalProperties: false
       required:
         - expected_permit_version
+        - expected_pause_id
+        - conditions_unchanged
       properties:
         expected_permit_version:
           type: integer
           minimum: 0
+        expected_pause_id:
+          type: integer
+          format: int64
+          minimum: 1
+        conditions_unchanged:
+          type: boolean
+          enum:
+            - true
     PauseRequest:
       type: object
       additionalProperties: false

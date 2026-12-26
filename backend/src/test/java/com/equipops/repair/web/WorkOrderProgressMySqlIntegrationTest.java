@@ -667,15 +667,14 @@ class WorkOrderProgressMySqlIntegrationTest extends MySqlTestSupport {
                         + "order by version desc limit 1", workOrderId);
         if ("in_progress".equals(status)) {
             assertThat(startResponse.statusCode()).isEqualTo(200);
-            assertThat(confirmResponse.statusCode()).isEqualTo(409);
-            assertThat(json(confirmResponse).get("code")).isEqualTo("INVALID_TRANSITION");
-            assertThat(intValue(latestPermit, "version")).isEqualTo(2);
-            assertThat(latestPermit.get("result")).isEqualTo("RELEASE");
+            assertThat(confirmResponse.statusCode()).isEqualTo(200);
+            assertThat(intValue(latestPermit, "version")).isEqualTo(3);
+            assertThat(latestPermit.get("result")).isEqualTo("APPROVAL_REQUIRED");
             assertThat(countWhere("repair_cycle", "work_order_id = " + workOrderId)).isEqualTo(1);
             assertThat(countWhere("audit_log",
                     "action = 'work_order.started' and object_id = " + workOrderId)).isEqualTo(1);
             assertThat(countWhere("audit_log",
-                    "action = 'work_order.safety_confirmed' and object_id = " + workOrderId)).isEqualTo(1);
+                    "action = 'work_order.safety_confirmed' and object_id = " + workOrderId)).isEqualTo(2);
         } else {
             assertThat(status).isEqualTo("accepted");
             assertThat(confirmResponse.statusCode()).isEqualTo(200);
@@ -873,17 +872,25 @@ class WorkOrderProgressMySqlIntegrationTest extends MySqlTestSupport {
                 "action = 'work_order.paused' and object_id = " + workOrderId)).isEqualTo(1);
 
         String continuePath = "/api/work-orders/" + workOrderId + "/continue-repair";
-        HttpResponse<String> missingContinueKey = postJson(continuePath, startBody(1),
+        HttpResponse<String> missingContinueKey = postJson(continuePath, continueBody(pauseId, 1),
                 technicianToken, null, Map.of());
         assertError(missingContinueKey, 400, "IDEMPOTENCY_KEY_REQUIRED");
-        assertValidationRejected(List.of("{}", "{\"expected_permit_version\":-1}",
-                        "{\"expected_permit_version\":2,\"extra\":true}"),
+        assertValidationRejected(List.of("{}",
+                        "{\"expected_permit_version\":-1,\"expected_pause_id\":" + pauseId
+                                + ",\"conditions_unchanged\":true}",
+                        "{\"expected_permit_version\":1,\"expected_pause_id\":0,"
+                                + "\"conditions_unchanged\":true}",
+                        "{\"expected_permit_version\":1,\"expected_pause_id\":" + pauseId + "}",
+                        "{\"expected_permit_version\":1,\"expected_pause_id\":" + pauseId
+                                + ",\"conditions_unchanged\":false}",
+                        "{\"expected_permit_version\":1,\"expected_pause_id\":" + pauseId
+                                + ",\"conditions_unchanged\":true,\"extra\":true}"),
                 false, continuePath, technicianToken, "mysql-continue-invalid-0001");
-        HttpResponse<String> wrongVersion = postJson(continuePath, startBody(0), technicianToken,
-                "mysql-continue-wrong-0001", Map.of());
+        HttpResponse<String> wrongVersion = postJson(continuePath, continueBody(pauseId, 0),
+                technicianToken, "mysql-continue-wrong-0001", Map.of());
         assertError(wrongVersion, 409, "PERMIT_VERSION_CONFLICT");
-        HttpResponse<String> noIssue = postJson(continuePath, startBody(1), technicianToken,
-                "mysql-continue-noissue-0001", Map.of());
+        HttpResponse<String> noIssue = postJson(continuePath, continueBody(pauseId, 1),
+                technicianToken, "mysql-continue-noissue-0001", Map.of());
         assertError(noIssue, 409, "CONTINUE_CONDITION_NOT_MET");
         assertThat(countWhere("repair_cycle", "work_order_id = " + workOrderId)).isZero();
         assertThat(countWhere("idempotency_record",
@@ -896,8 +903,8 @@ class WorkOrderProgressMySqlIntegrationTest extends MySqlTestSupport {
         assertThat(received.statusCode()).isEqualTo(200);
         assertThat(orderStatus(workOrderId)).isEqualTo("paused");
         assertThat(equipmentStatus(equipmentId)).isEqualTo("down");
-        HttpResponse<String> receiveNoIssue = postJson(continuePath, startBody(1), technicianToken,
-                "mysql-continue-noissue-0002", Map.of());
+        HttpResponse<String> receiveNoIssue = postJson(continuePath, continueBody(pauseId, 1),
+                technicianToken, "mysql-continue-noissue-0002", Map.of());
         assertError(receiveNoIssue, 409, "CONTINUE_CONDITION_NOT_MET");
 
         HttpResponse<String> reserved = postJson("/api/work-orders/" + workOrderId + "/reservations",
@@ -911,8 +918,8 @@ class WorkOrderProgressMySqlIntegrationTest extends MySqlTestSupport {
         assertThat(orderStatus(workOrderId)).isEqualTo("paused");
 
         clock.setInstant(T2);
-        HttpResponse<String> continued = postJson(continuePath, startBody(1), technicianToken,
-                "mysql-continue-0001", Map.of("X-Trace-Id", "trace-mysql-continue-0001"));
+        HttpResponse<String> continued = postJson(continuePath, continueBody(pauseId, 1),
+                technicianToken, "mysql-continue-0001", Map.of("X-Trace-Id", "trace-mysql-continue-0001"));
         assertThat(continued.statusCode()).isEqualTo(200);
         Map<String, Object> continuedBody = json(continued);
         assertWorkOrderEnvelope(continuedBody, workOrderId, "in_progress",
@@ -976,12 +983,17 @@ class WorkOrderProgressMySqlIntegrationTest extends MySqlTestSupport {
         assertThat(parseJson(resumeAudit.get("before"))).containsEntry("status", "paused").hasSize(1);
         Map<String, Object> resumeAfter = parseJson(resumeAudit.get("after"));
         assertThat(resumeAfter.keySet()).containsExactlyInAnyOrder(
-                "status", "pause_ended_at", "cycle_no", "pause_seconds", "start_repair_at",
+                "status", "pause_id", "confirmed_by", "conditions_unchanged", "permit_version",
+                "pause_ended_at", "cycle_no", "pause_seconds", "start_repair_at",
                 "parts_fulfilled");
         assertThat(intValue(resumeAfter, "cycle_no")).isEqualTo(1);
+        assertThat(intValue(resumeAfter, "pause_id")).isEqualTo(pauseId);
+        assertThat(intValue(resumeAfter, "confirmed_by")).isEqualTo(technicianId);
+        assertThat(intValue(resumeAfter, "permit_version")).isEqualTo(1);
         assertThat(longValue(resumeAfter, "pause_seconds")).isZero();
         assertThat(resumeAfter)
                 .containsEntry("status", "in_progress")
+                .containsEntry("conditions_unchanged", true)
                 .containsEntry("pause_ended_at", "2026-12-17T01:10:00Z")
                 .containsEntry("start_repair_at", "2026-12-17T01:10:00Z");
         assertThat((List<?>) resumeAfter.get("parts_fulfilled")).hasSize(1);
@@ -993,20 +1005,24 @@ class WorkOrderProgressMySqlIntegrationTest extends MySqlTestSupport {
                 technicianId, "POST /api/work-orders/{id}/continue-repair", "mysql-continue-0001");
         assertThat(continueIdempotency.get("state")).isEqualTo("completed");
         assertThat(continueIdempotency.get("request_hash")).isEqualTo(
-                HashService.requestHash("POST", continuePath, null, startBody(1)));
+                HashService.requestHash("POST", continuePath, null, continueBody(pauseId, 1)));
         assertThat(intValue(continueIdempotency, "response_status")).isEqualTo(200);
         HttpResponse<String> continueReplay = postJson(continuePath,
-                "{\"expected_permit_version\" : 1}", technicianToken, "mysql-continue-0001", Map.of());
+                "{\"conditions_unchanged\" : true, \"expected_pause_id\" : " + pauseId
+                        + ", \"expected_permit_version\" : 1}",
+                technicianToken, "mysql-continue-0001", Map.of());
         assertThat(continueReplay.statusCode()).isEqualTo(200);
         assertThat(continueReplay.headers().firstValue("Idempotent-Replay")).contains("true");
         assertThat(json(continueReplay)).isEqualTo(continuedBody);
         assertThat(countWhere("repair_cycle", "work_order_id = " + workOrderId)).isEqualTo(1);
         assertThat(countWhere("audit_log",
                 "action = 'work_order.resumed' and object_id = " + workOrderId)).isEqualTo(1);
-        HttpResponse<String> continueConflict = postJson(continuePath, startBody(0), technicianToken,
+        HttpResponse<String> continueConflict = postJson(continuePath, continueBody(pauseId, 0),
+                technicianToken,
                 "mysql-continue-0001", Map.of());
         assertError(continueConflict, 409, "IDEMPOTENCY_KEY_CONFLICT");
-        HttpResponse<String> secondContinue = postJson(continuePath, startBody(1), technicianToken,
+        HttpResponse<String> secondContinue = postJson(continuePath, continueBody(pauseId, 1),
+                technicianToken,
                 "mysql-continue-0002", Map.of());
         assertError(secondContinue, 409, "INVALID_TRANSITION");
         assertThat(countWhere("audit_log",
@@ -1120,24 +1136,31 @@ class WorkOrderProgressMySqlIntegrationTest extends MySqlTestSupport {
                 "select pause_seconds from repair_cycle where id = ?", Long.class, cycleId)).isZero();
 
         String continuePath = "/api/work-orders/" + workOrderId + "/continue-repair";
-        assertThat(postJson(continuePath, startBody(3), null,
+        assertThat(postJson(continuePath, continueBody(pauseId, 3), null,
                 "mysql-p2-c-unauth-0001", Map.of()).statusCode()).isEqualTo(401);
         for (String forbiddenToken : List.of(operatorToken, storekeeperToken)) {
-            HttpResponse<String> forbidden = postJson(continuePath, startBody(3), forbiddenToken,
-                    "mysql-p2-c-forbid-0001", Map.of());
+            HttpResponse<String> forbidden = postJson(continuePath, continueBody(pauseId, 3),
+                    forbiddenToken, "mysql-p2-c-forbid-0001", Map.of());
             assertError(forbidden, 403, "FORBIDDEN");
         }
-        assertThat(postJson(continuePath, startBody(3), otherTechnicianToken,
+        assertThat(postJson(continuePath, continueBody(pauseId, 3), otherTechnicianToken,
                 "mysql-p2-c-other-0001", Map.of()).statusCode()).isEqualTo(404);
-        assertThat(postJson("/api/work-orders/99999/continue-repair", startBody(3),
+        assertThat(postJson("/api/work-orders/99999/continue-repair", continueBody(pauseId, 3),
                 technicianToken, "mysql-p2-c-missing-0001", Map.of()).statusCode()).isEqualTo(404);
-        assertThat(postJson("/api/work-orders/0/continue-repair", startBody(3),
+        assertThat(postJson("/api/work-orders/0/continue-repair", continueBody(pauseId, 3),
                 technicianToken, "mysql-p2-c-zero-0001", Map.of()).statusCode()).isEqualTo(400);
-        assertThat(postJson(continuePath, startBody(3), technicianToken, null, Map.of()).statusCode())
-                .isEqualTo(400);
-        assertValidationRejected(List.of("{}", "{\"expected_permit_version\":-1}",
-                        "{\"expected_permit_version\":\"3\"}",
-                        "{\"expected_permit_version\":3,\"extra\":true}"),
+        assertThat(postJson(continuePath, continueBody(pauseId, 3), technicianToken, null, Map.of())
+                .statusCode()).isEqualTo(400);
+        assertValidationRejected(List.of("{}",
+                        "{\"expected_permit_version\":-1,\"expected_pause_id\":" + pauseId
+                                + ",\"conditions_unchanged\":true}",
+                        "{\"expected_permit_version\":3,\"expected_pause_id\":0,"
+                                + "\"conditions_unchanged\":true}",
+                        "{\"expected_permit_version\":3,\"expected_pause_id\":" + pauseId + "}",
+                        "{\"expected_permit_version\":3,\"expected_pause_id\":" + pauseId
+                                + ",\"conditions_unchanged\":false}",
+                        "{\"expected_permit_version\":3,\"expected_pause_id\":" + pauseId
+                                + ",\"conditions_unchanged\":true,\"extra\":true}"),
                 false, continuePath, technicianToken, "mysql-p2-c-invalid-0001");
         assertThat(countWhere("audit_log",
                 "action = 'work_order.resumed' and object_id = " + workOrderId)).isZero();
@@ -1145,14 +1168,17 @@ class WorkOrderProgressMySqlIntegrationTest extends MySqlTestSupport {
                 "action = 'work_order.paused' and object_id = " + workOrderId)).isEqualTo(1);
 
         clock.setInstant(T2);
-        HttpResponse<String> holdContinue = postJson(continuePath, startBody(3), technicianToken,
+        HttpResponse<String> holdContinue = postJson(continuePath, continueBody(pauseId, 3),
+                technicianToken,
                 "mysql-p2-continue-hold-0001", Map.of());
         assertError(holdContinue, 409, "SAFETY_PERMIT_NOT_RELEASED");
-        HttpResponse<String> staleContinue = postJson(continuePath, startBody(2), technicianToken,
+        HttpResponse<String> staleContinue = postJson(continuePath, continueBody(pauseId, 2),
+                technicianToken,
                 "mysql-p2-continue-stale-0001", Map.of());
         assertError(staleContinue, 409, "PERMIT_VERSION_CONFLICT");
-        insertPermit(workOrderId, 4, "RELEASE", T2, supervisorId);
-        HttpResponse<String> noIssue = postJson(continuePath, startBody(4), technicianToken,
+        insertCompleteReleasedPermit(workOrderId, 4, T2, technicianId, supervisorId);
+        HttpResponse<String> noIssue = postJson(continuePath, continueBody(pauseId, 4),
+                technicianToken,
                 "mysql-p2-continue-noissue-0001", Map.of());
         assertError(noIssue, 409, "CONTINUE_CONDITION_NOT_MET");
         assertThat(orderStatus(workOrderId)).isEqualTo("paused");
@@ -1160,7 +1186,8 @@ class WorkOrderProgressMySqlIntegrationTest extends MySqlTestSupport {
                 "select ended_at from work_order_pause where id = ?", pauseId).get("ended_at")).isNull();
 
         reserveAndIssue(technicianToken, storekeeperToken, workOrderId, partId, "mysql-p2-first");
-        HttpResponse<String> firstContinue = postJson(continuePath, startBody(4), technicianToken,
+        HttpResponse<String> firstContinue = postJson(continuePath, continueBody(pauseId, 4),
+                technicianToken,
                 "mysql-p2-continue-0001", Map.of("X-Trace-Id", "trace-mysql-p2-continue-0001"));
         assertThat(firstContinue.statusCode()).isEqualTo(200);
         Map<String, Object> firstContinueBody = json(firstContinue);
@@ -1194,12 +1221,17 @@ class WorkOrderProgressMySqlIntegrationTest extends MySqlTestSupport {
         assertThat(firstResumeAudit.get("trace_id")).isEqualTo("trace-mysql-p2-continue-0001");
         Map<String, Object> firstResumeAfter = parseJson(firstResumeAudit.get("after"));
         assertThat(firstResumeAfter.keySet()).containsExactlyInAnyOrder(
-                "status", "pause_ended_at", "cycle_no", "pause_seconds", "start_repair_at",
+                "status", "pause_id", "confirmed_by", "conditions_unchanged", "permit_version",
+                "pause_ended_at", "cycle_no", "pause_seconds", "start_repair_at",
                 "parts_fulfilled");
         assertThat(intValue(firstResumeAfter, "cycle_no")).isEqualTo(1);
+        assertThat(intValue(firstResumeAfter, "pause_id")).isEqualTo(pauseId);
+        assertThat(intValue(firstResumeAfter, "confirmed_by")).isEqualTo(technicianId);
+        assertThat(intValue(firstResumeAfter, "permit_version")).isEqualTo(4);
         assertThat(longValue(firstResumeAfter, "pause_seconds")).isEqualTo(300L);
         assertThat(firstResumeAfter)
                 .containsEntry("status", "in_progress")
+                .containsEntry("conditions_unchanged", true)
                 .containsEntry("pause_ended_at", "2026-12-17T01:10:00Z")
                 .containsEntry("start_repair_at", "2026-12-17T01:10:00Z");
         assertThat((List<?>) firstResumeAfter.get("parts_fulfilled")).hasSize(1);
@@ -1231,7 +1263,8 @@ class WorkOrderProgressMySqlIntegrationTest extends MySqlTestSupport {
 
         clock.setInstant(T0.plusSeconds(690));
         reserveAndIssue(technicianToken, storekeeperToken, workOrderId, partId, "mysql-p2-second");
-        HttpResponse<String> secondContinue = postJson(continuePath, startBody(4), technicianToken,
+        HttpResponse<String> secondContinue = postJson(continuePath, continueBody(secondPauseId, 4),
+                technicianToken,
                 "mysql-p2-continue-0002", Map.of());
         assertThat(secondContinue.statusCode()).isEqualTo(200);
         Map<String, Object> secondCycleBody = map(json(secondContinue).get("repair_cycle"));
@@ -1256,7 +1289,12 @@ class WorkOrderProgressMySqlIntegrationTest extends MySqlTestSupport {
         Map<String, Object> secondResumeAfter = parseJson(secondResumeAudit.get("after"));
         assertThat(intValue(secondResumeAfter, "cycle_no")).isEqualTo(1);
         assertThat(longValue(secondResumeAfter, "pause_seconds")).isEqualTo(390L);
+        assertThat(intValue(secondResumeAfter, "pause_id")).isEqualTo(secondPauseId);
+        assertThat(intValue(secondResumeAfter, "confirmed_by")).isEqualTo(technicianId);
+        assertThat(intValue(secondResumeAfter, "permit_version")).isEqualTo(4);
         assertThat(secondResumeAfter)
+                .containsEntry("status", "in_progress")
+                .containsEntry("conditions_unchanged", true)
                 .containsEntry("pause_ended_at", "2026-12-17T01:11:30Z")
                 .containsEntry("start_repair_at", "2026-12-17T01:11:30Z");
         assertThat(equipmentStatus(equipmentId)).isEqualTo("maintenance");
@@ -1298,8 +1336,10 @@ class WorkOrderProgressMySqlIntegrationTest extends MySqlTestSupport {
                 .isEqualTo(4);
 
         reserveAndIssue(technicianToken, storekeeperToken, workOrderId, partId, "mysql-c-issue");
+        long pauseId = jdbcTemplate.queryForObject(
+                "select id from work_order_pause where work_order_id = ?", Long.class, workOrderId);
         String continuePath = "/api/work-orders/" + workOrderId + "/continue-repair";
-        String continueBody = startBody(2);
+        String continueBody = continueBody(pauseId, 2);
         List<HttpResponse<String>> continueResponses = runConcurrently(2, index ->
                 () -> postJson(continuePath, continueBody, technicianToken,
                         index == 0 ? "mysql-c-continue-0001" : "mysql-c-continue-0002", Map.of()));
@@ -1756,6 +1796,39 @@ class WorkOrderProgressMySqlIntegrationTest extends MySqlTestSupport {
 
     private String startBody(int expectedPermitVersion) {
         return "{\"expected_permit_version\":" + expectedPermitVersion + "}";
+    }
+
+    private String continueBody(long pauseId, int expectedPermitVersion) {
+        return "{\"expected_permit_version\":" + expectedPermitVersion
+                + ",\"expected_pause_id\":" + pauseId + ",\"conditions_unchanged\":true}";
+    }
+
+    private void insertCompleteReleasedPermit(long workOrderId, int version, Instant at,
+                                              long assignedTo, long reviewerId) {
+        LocalDateTime atLocal = LocalDateTime.ofInstant(at, ZoneOffset.UTC);
+        LocalDateTime validUntil = LocalDateTime.ofInstant(at.plus(Duration.ofHours(1)), ZoneOffset.UTC);
+        jdbcTemplate.update("insert into safety_permit "
+                        + "(work_order_id, version, risk_level, result, evaluated_at, created_by, "
+                        + "valid_from, valid_until, created_at) "
+                        + "values (?, ?, 'full', 'RELEASE', ?, ?, ?, ?, ?)",
+                workOrderId, version, atLocal, reviewerId, atLocal, validUntil, atLocal);
+        Long permitId = jdbcTemplate.queryForObject(
+                "select id from safety_permit where work_order_id = ? and version = ?",
+                Long.class, workOrderId, version);
+        for (String code : FULL_BLOCKING) {
+            jdbcTemplate.update("insert into safety_permit_check "
+                            + "(permit_id, check_code, check_type, required, status, evidence, submitted_by, "
+                            + "submitted_at, reviewed_by, reviewed_at, review_comment, created_at, updated_at) "
+                            + "values (?, ?, 'blocking', 1, 'satisfied', ?, ?, ?, null, null, null, ?, ?)",
+                    permitId, code, code + "-证据", assignedTo, atLocal, atLocal, atLocal);
+        }
+        for (String code : List.of("shutdown_window", "emergency_work_escalation")) {
+            jdbcTemplate.update("insert into safety_permit_check "
+                            + "(permit_id, check_code, check_type, required, status, evidence, submitted_by, "
+                            + "submitted_at, reviewed_by, reviewed_at, review_comment, created_at, updated_at) "
+                            + "values (?, ?, 'approval', 1, 'approved', null, null, null, ?, ?, null, ?, ?)",
+                    permitId, code, reviewerId, atLocal, atLocal, atLocal);
+        }
     }
 
     private Map<String, Object> check(String code, boolean satisfied, String evidence) {

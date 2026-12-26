@@ -14,6 +14,8 @@ public record SafetyPermitVersionFullResponse(
         Instant evaluated_at,
         Long created_by,
         Instant created_at,
+        Instant valid_from,
+        Instant valid_until,
         List<SafetyPermitCheckFullResponse> checks) {
 
     public static SafetyPermitVersionFullResponse from(PermitRecord permit) {
@@ -26,6 +28,8 @@ public record SafetyPermitVersionFullResponse(
                 permit.evaluatedAt(),
                 permit.createdBy(),
                 permit.createdAt(),
+                permit.validFrom(),
+                permit.validUntil(),
                 permit.checks().stream().map(SafetyPermitCheckFullResponse::from).toList());
     }
 }

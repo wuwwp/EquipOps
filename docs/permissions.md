@@ -1,7 +1,7 @@
-# EquipOps 角色权限矩阵（一期 v14）
+# EquipOps 角色权限矩阵（一期 v15）
 
-> **实现状态（2026-12-26，P0–P5 与会话认证已完成）**：可执行权限以 `openapi/equipops-v1.yaml` 44 个 operation、`Permission` 37 个用户权限码、40 个业务权限 Handler 单一 `hasAuthority` 与后端代码为准（登录/登出与 2 个机器接口无用户权限注解）。P0–P5 已完成：AI 契约修复、权限码注册、Handler 统一门禁、工单读取 Scope/投影、写操作归属、内部拒绝原因与去重脱敏 `authz_denied` 结构化日志；随后完成会话认证改造：MySQL 服务端会话 Cookie + Header-only CSRF + 21 个业务写 `X-EquipOps-Actor-Id` 身份一致性 + WebSocket Cookie/Origin 鉴权，详见 [session-auth-design.md](session-auth-design.md)。重构设计、阶段进度与逐项验收证据已归档至 [authorization-design-v4-2026-12-26.md](archive/design/authorization-design-v4-2026-12-26.md)；现行测试基线见 [testing.md](testing.md)，运行态日志字段见 [observability.md](observability.md)。
-> **当前实现范围（2026-12-26）**：以 `openapi/equipops-v1.yaml` 44 个 operation 为准；附件、转单、更正、通知、报表、SLA 结果、设备履历、AI 复核队列/重开仅保留为后续设计，不生效。其余注记见下一段。
+> **实现状态（2026-12-27，精简版 SLA 与许可有效期已实现）**：可执行权限以 `openapi/equipops-v1.yaml` 45 个 operation、`Permission` 38 个用户权限码、41 个业务权限 Handler 单一 `hasAuthority` 与后端代码为准（登录/登出与 2 个机器接口无用户权限注解）。P0–P5 已完成：AI 契约修复、权限码注册、Handler 统一门禁、工单读取 Scope/投影、写操作归属、内部拒绝原因与去重脱敏 `authz_denied` 结构化日志；随后完成会话认证改造：MySQL 服务端会话 Cookie + Header-only CSRF + 21 个业务写 `X-EquipOps-Actor-Id` 身份一致性 + WebSocket Cookie/Origin 鉴权，详见 [session-auth-design.md](session-auth-design.md)。精简版重构（2026-12-27）已实现安全许可当班有效、暂停/在修期间可重提审批、复工闸门 `expected_pause_id` + `conditions_unchanged`、精简 SLA 判定与 `GET /api/reports/sla`（新增权限码 `report:sla:read`，仅维修主管）。重构设计、阶段进度与逐项验收证据已归档至 [authorization-design-v4-2026-12-26.md](archive/design/authorization-design-v4-2026-12-26.md)；现行测试基线见 [testing.md](testing.md)，运行态日志字段见 [observability.md](observability.md)。
+> **当前实现范围（2026-12-27）**：以 `openapi/equipops-v1.yaml` 45 个 operation 为准；附件、转单、更正、通知、SLA 其余报表（MTTR/停机/故障排行/备件消耗/工作台快照）、设备履历、AI 复核队列/重开仅保留为后续设计，不生效；`GET /api/reports/sla` 已生效。其余注记见下一段。
 
 > 配套：[设计基线](design.md)、[领域数据模型](domain-model.md)、[API 契约](api.md)、[SLA、通知与报表口径](operations-rules.md)、[测试设计](testing.md)。**第一阶段范围注记（2026-12-20）**：Java 核心闭环已按 #01~#25 验收；附件上传/下载、转单申请/审批、更正、通知标记、报表、AI 复核/重开与设备履历读取等权限行随对应功能后置，第一阶段不实现；第一阶段已实现接口的权限以 `openapi/equipops-v1.yaml`、`docs/contracts/phase1-decisions.md` 与后端校验为准。下表角色职责为全量产品口径，涉及后置功能的权限行随对应阶段接入。**第三阶段只读 AI 注记（2026-12-23）**：新增 `POST /api/work-orders/{id}/advice`（仅当前被指派维修工本人且工单 `in_progress`；数据范围外 404，状态/非当前指派 409）与 `GET /api/agent-runs/{id}`（维修主管 `view=audit`；维修工仅当为发起该运行记录的维修工本人、仍为当前被指派、`in_progress` 且快照一致时 `view=full`；非发起人即使当前被指派且快照一致也只有 `view=summary`；发起人仍有工单查看资格但已暂停、完成或快照不一致时 `view=summary`；原发起人已失去工单查看资格或工单不可见时 404；操作工、备件员 403）。AI 只读，不授予修改工单/库存/安全许可权限；`agent_review` 复核队列/重开/通知权限行属后续阶段，MVP 不启用。**第二阶段注记（2026-12-23）**：当前步骤已补充取消不自动退库、待退库任务（`GET /api/spare-parts/return-tasks`，备件员/维修主管）、告警恢复（`X-Alarm-Key`）与告警周期列表（仅维修主管）。
 
@@ -11,7 +11,7 @@
 |---|---|---|
 | `operator` 操作工 | 现场发现异常、报修、验收 | 手机 H5 |
 | `technician` 维修工 | 接单、安全确认、开始/暂停/恢复维修、维修记录、申请备件、提交验收 | 手机 H5 |
-| `supervisor` 维修主管 | 派单、疑似重复裁决、安全许可审批、关单、取消、代报修、AI `audit` 查看（转单审批、更正、AI 复核、报表为后续未实现） | 电脑 Web |
+| `supervisor` 维修主管 | 派单、疑似重复裁决、安全许可审批、关单、取消、代报修、AI `audit` 查看、SLA 超时率报表（转单审批、更正、AI 复核为后续未实现） | 电脑 Web |
 | `storekeeper` 备件员 | 库存、确认发料、退库、补货入库、看库存/流水/备件消耗 | 电脑 Web |
 
 二期：`production_manager`、`admin`。一期一个账号只有一个角色。
@@ -41,12 +41,12 @@
 | 申请转单（仅已派单/已接单，后续未实现） | — | 后续设计 | — | — |
 | 转单审批（后续未实现） | — | — | ✓（后续设计） | — |
 | 疑似重复裁决 | — | — | ✓（`resolved_separate` = 经核实不属于原工单故障/非重复；判定为不同问题 ≠ 自动建单，不迁移来源事件，来源事件仍挂原工单追溯，需按正确 `fault_type_code` 由报修人重新报修；`review_comment` 必填） | — |
-| 查看安全许可版本 | 本车间/自己报的（只读，仅当前结果摘要 result/version/evaluated_at） | 受派人或报修人（只读；自己报的他人工单也可读） | ✓ | — |
-| 提交安全确认 | — | own | — | — |
-| 安全许可审批（逐项批准/拒绝） | — | — | ✓ | — |
+| 查看安全许可版本 | 本车间/自己报的（只读，仅当前结果摘要 result/version/evaluated_at） | 受派人或报修人（只读；自己报的他人工单也可读；含版本有效期 valid_from/valid_until） | ✓ | — |
+| 提交安全确认 | — | own（仅 `accepted`/`returned`/`paused`/`in_progress` 可提交；按当前工单等级标准集合校验） | — | — |
+| 安全许可审批（逐项批准/拒绝） | — | — | ✓（仅 `accepted`/`returned`/`paused`/`in_progress`；跨班需重新确认后审批） | — |
 | 开始维修 / 返工重新开工（带 `expected_permit_version`） | — | own | — | — |
 | 暂停（等备件；请求必填缺料备件与数量；从已接单暂停前须已放行） | — | own | ✓ | — |
-| 恢复维修（带 `expected_permit_version`，按缺料明细逐项满足发料数量） | — | own | ✓ | — |
+| 恢复维修（带 `expected_permit_version`、`expected_pause_id`、`conditions_unchanged=true`，按缺料明细逐项满足发料数量且许可当班有效） | — | own | ✓ | — |
 | 填写/修改维修记录 | — | own（`in_progress` 时） | — | — |
 | 上传维修照片/完成证据（`repair_record`，后续未实现） | — | 后续设计 | — | — |
 | 上传验收附件（`acceptance_record`，后续未实现） | 后续设计 | — | — | — |
@@ -71,7 +71,7 @@
 | 关单 | — | — | ✓（仅不允许存在 `active`/`partially_issued` 未发剩余预占；`issued`/`released` 已发未退部分视为已消耗，不强制退库、不自动退库） | — |
 | 取消工单（待派单/已派单/已接单，或暂停且无维修周期；只释放剩余预占，不自动退库，已发未退转待退库任务） | — | — | ✓ | — |
 | 更正已完成工单（追加更正记录，后续未实现） | — | — | 后续设计 | — |
-| 查看报表（后续未实现） | — | — | 后续设计 | 后续设计 |
+| 查看 SLA 超时率报表（`GET /api/reports/sla`，权限码 `report:sla:read`；其他报表后续未实现） | — | — | ✓ | — |
 | 查看/标记自己的通知（后续未实现） | 后续设计 | 后续设计 | 后续设计 | 后续设计 |
 | 修改基础数据 | — | — | 一期种子数据预置；二期管理员 | — |
 
@@ -115,8 +115,8 @@
 | 参数校验失败 / 缺少 Idempotency-Key / 缺少 expected_version / 缺少 expected_permit_version / 数量 ≤ 0 | `400`（`new_agent_run_id` 属于后续未实现的复核重开） |
 | 事件时间越界（不在 `[now-24h, now+5min]`） | `400`（`EVENT_TIME_OUT_OF_RANGE`，不落库） |
 | 故障类型未知或映射不唯一 | `400`（`FAULT_TYPE_UNKNOWN` / `FAULT_TYPE_AMBIGUOUS`）；`ATTACHMENT_OWNER_MISMATCH` 属后续附件功能错误码，当前不在 OpenAPI 枚举中 |
-| 状态不允许（非法迁移、已完成/已取消再改、非 accepted/returned 提交许可） | `409` |
-| 并发冲突（已被别人接单、库存不足、超额退库、关单时仍有活跃预占、恢复条件不满足） | `409`（含 `RETURN_EXCEEDED`） |
+| 状态不允许（非法迁移、已完成/已取消再改、非 accepted/returned/paused/in_progress 提交许可或审批） | `409` |
+| 并发冲突（已被别人接单、库存不足、超额退库、关单时仍有活跃预占、恢复条件不满足、恢复时暂停编号已变化） | `409`（含 `RETURN_EXCEEDED`、`INVALID_TRANSITION`） |
 | 幂等冲突（同 key 不同 body / 租约内处理中 / 接管后旧请求） | `409`（`IDEMPOTENCY_KEY_CONFLICT` / `IDEMPOTENCY_IN_PROGRESS` / `IDEMPOTENCY_OWNER_LOST`） |
 | 安全许可版本冲突 / 未放行 | `409`（`PERMIT_VERSION_CONFLICT` / `SAFETY_PERMIT_NOT_RELEASED`） |
 | 来源事件同 ID 不同内容 | `409`（`SOURCE_EVENT_CONFLICT`） |
@@ -131,14 +131,14 @@
 - 同一 key 并发处理中（5 分钟租约内）→ `409 IDEMPOTENCY_IN_PROGRESS`；只缓存 2xx 响应，失败删除记录允许同 key 重试；AI 失败/降级走 HTTP 200 时仍按成功记录保存，原请求同键回放原状态码与响应。
 - 租约到期后允许接管（更换所有者令牌）；原请求晚到提交时因令牌不匹配整体回滚并返回 `409 IDEMPOTENCY_OWNER_LOST`，不会双写。
 - 幂等回放不算“重复提交冲突”；真正的状态冲突返回 `409`。
-- 安全许可提交/审批额外要求 body 带 `expected_version`（当前最新版本号；首次为 0），不一致 `409 PERMIT_VERSION_CONFLICT`；开始/返工重新开工/恢复维修要求 `expected_permit_version`，版本不一致 `409 PERMIT_VERSION_CONFLICT`，非 `RELEASE` `409 SAFETY_PERMIT_NOT_RELEASED`。
+- 安全许可提交/审批额外要求 body 带 `expected_version`（当前最新版本号；首次为 0），不一致 `409 PERMIT_VERSION_CONFLICT`；开始/返工重新开工/恢复维修要求 `expected_permit_version`，版本不一致 `409 PERMIT_VERSION_CONFLICT`，非 `RELEASE`、旧票缺有效期、许可过期或人员/检查依据不满足 `409 SAFETY_PERMIT_NOT_RELEASED`。恢复维修还要求 `expected_pause_id`（正整数）与 `conditions_unchanged=true`，缺失或非法在 claim 前返回 `400 VALIDATION_ERROR`（不写幂等记录）；新幂等键携带非当前暂停编号返回 `409 INVALID_TRANSITION`，不闭合暂停；同键同体重放返回首次缓存 `200` 且不重复执行。
 
 ## 5. 数据范围
 
 - 一期单工厂；无多租户。
 - 操作工：`user.workshop` 对应车间设备 + 自己报的工单；可验收本车间设备或自己报的工单。
 - 维修工：被指派给自己的工单 + 自己报的工单。自己报的工单若已指派他人：仅只读查看（不可接单、不可执行状态操作如开工/暂停/恢复/提交验收/维修记录/申请预占/AI 建议）；转单批准后归新维修工为后续未实现设计。设备履历、报修附件上传/下载同属后续未实现；当前仅设备公开档案（设备台账/详情）与扫码返回的当前活跃停机信息可见，历史停机记录、备件更换汇总属于后续设备履历设计，当前未实现。
-- 维修主管：全部工单、设备、备件、审计与 AI `audit` 查看；报表、复核队列、转单审批、更正为后续未实现。
+- 维修主管：全部工单、设备、备件、审计、AI `audit` 查看与 `GET /api/reports/sla`；其余报表、复核队列、转单审批、更正为后续未实现。
 - 备件员：备件库存、预占、发料、退库、补货入库、流水；不看维修记录全文、不派工、不关单。
 - 权限在后端校验，前端隐藏按钮不算安全措施。
 
@@ -146,11 +146,11 @@
 
 - 角色 × 操作矩阵：允许 2xx，不允许 403；未登录/会话过期/吊销/禁用 401；越界资源 404；登录失败/锁定 401/429；CSRF 缺/错 403 `CSRF_INVALID`（登录/登出/业务写），Actor 缺/非法 400、不匹配 403 `ACTOR_MISMATCH`；登录后旧 CSRF Header 失效；响应与请求链路无 `JSESSIONID`；机器告警接口与 health/prometheus 不查会话、不生成 CSRF Cookie。
 - 会话与吊销：`AuthHttpIntegrationTest` 覆盖状态矩阵；`SessionServiceTest`/`SessionAuthenticationFilterTest`/`SessionCleanupJobTest`/`SessionSecuritySettingsTest` 与真实 MySQL `AuthMySqlIntegrationTest`、`SessionMySqlIntegrationTest` 覆盖会话哈希落库、空闲/绝对过期、被动请求不续期、登出吊销、禁用/重置/提权吊销、重复 seed 不吊销与属性变化吊销、清理任务幂等；WebSocket 握手与 Hub 状态机由 `TelemetryHttpIntegrationTest`、`TelemetryHandshakeInterceptorTest`、`TelemetryWebSocketHubTest` 覆盖。
-- 基础接口权限：`/api/fault-types` 所有已登录角色可读；`/api/users`、`/api/source-events`、`/api/audit-logs`、`/api/alarm-episodes` 仅维修主管（其他角色 403）；`/api/spare-parts/return-tasks` 仅维修主管与备件员（其他角色 403）；工单子资源中的 `safety-permits`/`reservations` 按 §2 投影与数据范围裁剪。以下为后续未实现设计：`/api/transfers` 仅维修主管，工单子资源 `transfers` 与附件按 §2 投影与数据范围裁剪。
+- 基础接口权限：`/api/fault-types` 所有已登录角色可读；`/api/users`、`/api/source-events`、`/api/audit-logs`、`/api/alarm-episodes`、`/api/reports/sla` 仅维修主管（其他角色 403）；`/api/spare-parts/return-tasks` 仅维修主管与备件员（其他角色 403）；工单子资源中的 `safety-permits`/`reservations` 按 §2 投影与数据范围裁剪。以下为后续未实现设计：`/api/transfers` 仅维修主管，工单子资源 `transfers` 与附件按 §2 投影与数据范围裁剪。
 - 越权：操作工调派工 → 403；维修工调审批 → 403；备件员调关单 → 403；维修工看别人的工单 → 404；备件员看维修记录 → 404/403；维修工/备件员调用 `POST /api/work-orders/{id}/cancel` → 403（`GET /api/transfers` 为后续未实现设计，预期 403）；操作工查本车间/自己报的工单预占 → 200，查其他车间/他人 → 404。
 - 查询接口参数校验：`GET /api/users` 仅支持 `?role=technician`，缺省或非法值 → 400 `VALIDATION_ERROR`；`GET /api/source-events` 的 `dedup_review_status` 缺省默认 `pending`，仅不支持的取值 → 400 `VALIDATION_ERROR`。`GET /api/transfers`（`status` 缺省默认 `pending`，非法值 400）为后续未实现设计。
 - 附件权限矩阵（后续未实现）：`report` 上传=操作工（自己报的）/维修工（被指派给自己的或自己报的）/主管；`repair_record` 上传=当前负责维修工（in_progress 当前周期）；`acceptance_record` 上传=操作工（scope；仅在验收记录生成后）；`POST /acceptance` 不接收附件；备件员上传/下载 → 403/404；附件下载按工单数据范围，越界 404；上传/下载写审计。维修工对自己报的他人工单只读查看 + 可上传/下载 `report` 报修附件，不可接单/执行其他操作。附件上传事务锁 `work_order` 行，每归属对象 ≤5 张（含 `pending`+`stored`，不含 `missing`）。
 - 工单详情投影：备件员响应中不含维修记录全文、安全许可检查细节、AI 运行/复核、通知、附件；操作工不含 AI 运行/复核、维修记录全文、审计原文；越权字段不下发。
-- 状态冲突：已接单再次接单（不同 key）→ 409；已完成再改 → 409；库存不足发料 → 409；超额退库 → 409；关单时存在 active/partially_issued 预占 → 409；恢复条件不满足（含缺料明细任一备件未满足）→ 409；非 accepted/returned 提交安全许可 → 409；安全许可 `expected_version`/`expected_permit_version` 过期 → 409；未放行开工/恢复/从已接单暂停 → 409 `SAFETY_PERMIT_NOT_RELEASED`。
+- 状态冲突：已接单再次接单（不同 key）→ 409；已完成再改 → 409；库存不足发料 → 409；超额退库 → 409；关单时存在 active/partially_issued 预占 → 409；恢复条件不满足（含缺料明细任一备件未满足）→ 409；非 accepted/returned/paused/in_progress 提交/审批安全许可 → 409；安全许可 `expected_version`/`expected_permit_version` 过期 → 409；未放行、旧票缺有效期、许可过期、人员或检查依据不符开工/恢复/从已接单暂停 → 409 `SAFETY_PERMIT_NOT_RELEASED`。
 - 第二阶段三项修正权限/行为回归：取消工单不再自动退库，`return-tasks` 仅主管/备件员可读且退库核销后消失；暂停必须带合法 `parts`（缺/空/重复/非法数量/不存在备件 → 400）；`/api/alarm-episodes` 仅主管且支持 status/equipment_id/分页过滤；`/api/integrations/alarms/recovery` 仅接受有效 `X-Alarm-Key`，无活跃周期返回 `recovered=false`。
 - 幂等：每一类业务写接口至少一条同 key 同 body 回放（不重复生效，补货不重复加库存、发料不重复扣库存、审批不重复产生版本）与同 key 不同 body 409 的测试；另测租约接管后旧请求回滚（`IDEMPOTENCY_OWNER_LOST`）。

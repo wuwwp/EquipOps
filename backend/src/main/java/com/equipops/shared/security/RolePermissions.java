@@ -74,7 +74,8 @@ public final class RolePermissions {
                 Permission.RESERVATION_RELEASE,
                 Permission.AUDIT_LOG_READ,
                 Permission.TELEMETRY_READ,
-                Permission.AGENT_RUN_READ));
+                Permission.AGENT_RUN_READ,
+                Permission.REPORT_SLA_READ));
         map.put(Role.STOREKEEPER, setOf(
                 Permission.AUTH_ME,
                 Permission.EQUIPMENT_SCAN,

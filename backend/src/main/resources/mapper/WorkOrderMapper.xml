@@ -1,0 +1,235 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.equipops.workorder.mapper.WorkOrderMapper">
+
+    <resultMap id="workOrderRecordMap" type="com.equipops.workorder.WorkOrderRepository$WorkOrderRecord">
+        <constructor>
+            <arg column="id" javaType="_long"/>
+            <arg column="order_no" javaType="java.lang.String"/>
+            <arg column="equipment_id" javaType="_long"/>
+            <arg column="equipment_type" javaType="java.lang.String"/>
+            <arg column="sla_class" javaType="java.lang.String"/>
+            <arg column="source_type" javaType="java.lang.String"/>
+            <arg column="fault_type_code" javaType="java.lang.String"/>
+            <arg column="source_fault_code" javaType="java.lang.String"/>
+            <arg column="priority" javaType="java.lang.String"/>
+            <arg column="status" javaType="java.lang.String"/>
+            <arg column="title" javaType="java.lang.String"/>
+            <arg column="description" javaType="java.lang.String"/>
+            <arg column="is_downtime" javaType="_boolean"/>
+            <arg column="reporter_id" javaType="java.lang.Long"/>
+            <arg column="created_at" javaType="java.time.Instant"
+                 typeHandler="com.equipops.shared.persistence.UtcInstantTypeHandler"/>
+        </constructor>
+    </resultMap>
+
+    <resultMap id="workOrderActionStateMap" type="com.equipops.workorder.WorkOrderRepository$WorkOrderActionState">
+        <constructor>
+            <arg column="id" javaType="_long"/>
+            <arg column="order_no" javaType="java.lang.String"/>
+            <arg column="status" javaType="java.lang.String"/>
+            <arg column="assigned_to" javaType="java.lang.Long"/>
+            <arg column="assigned_by" javaType="java.lang.Long"/>
+            <arg column="assigned_at" javaType="java.time.Instant"
+                 typeHandler="com.equipops.shared.persistence.UtcInstantTypeHandler"/>
+            <arg column="accepted_at" javaType="java.time.Instant"
+                 typeHandler="com.equipops.shared.persistence.UtcInstantTypeHandler"/>
+            <arg column="start_repair_at" javaType="java.time.Instant"
+                 typeHandler="com.equipops.shared.persistence.UtcInstantTypeHandler"/>
+            <arg column="updated_at" javaType="java.time.Instant"
+                 typeHandler="com.equipops.shared.persistence.UtcInstantTypeHandler"/>
+            <arg column="paused_from_status" javaType="java.lang.String"/>
+            <arg column="pause_reason" javaType="java.lang.String"/>
+            <arg column="pause_note" javaType="java.lang.String"/>
+            <arg column="pause_started_at" javaType="java.time.Instant"
+                 typeHandler="com.equipops.shared.persistence.UtcInstantTypeHandler"/>
+            <arg column="pause_ended_at" javaType="java.time.Instant"
+                 typeHandler="com.equipops.shared.persistence.UtcInstantTypeHandler"/>
+        </constructor>
+    </resultMap>
+
+    <resultMap id="workOrderLifecycleStateMap"
+               type="com.equipops.workorder.WorkOrderRepository$WorkOrderLifecycleState">
+        <constructor>
+            <arg column="id" javaType="_long"/>
+            <arg column="order_no" javaType="java.lang.String"/>
+            <arg column="equipment_id" javaType="_long"/>
+            <arg column="sla_class" javaType="java.lang.String"/>
+            <arg column="status" javaType="java.lang.String"/>
+            <arg column="assigned_to" javaType="java.lang.Long"/>
+            <arg column="reporter_id" javaType="java.lang.Long"/>
+            <arg column="submit_acceptance_at" javaType="java.time.Instant"
+                 typeHandler="com.equipops.shared.persistence.UtcInstantTypeHandler"/>
+            <arg column="first_submitted_at" javaType="java.time.Instant"
+                 typeHandler="com.equipops.shared.persistence.UtcInstantTypeHandler"/>
+            <arg column="accepted_acceptance_at" javaType="java.time.Instant"
+                 typeHandler="com.equipops.shared.persistence.UtcInstantTypeHandler"/>
+            <arg column="closed_at" javaType="java.time.Instant"
+                 typeHandler="com.equipops.shared.persistence.UtcInstantTypeHandler"/>
+            <arg column="closed_by" javaType="java.lang.Long"/>
+        </constructor>
+    </resultMap>
+
+    <sql id="workOrderColumns">
+        id, order_no, equipment_id, equipment_type, sla_class, source_type, fault_type_code,
+        source_fault_code, priority, status, title, description, is_downtime, reporter_id, created_at
+    </sql>
+
+    <select id="findOpenByDedupKeyForUpdate" resultMap="workOrderRecordMap">
+        select <include refid="workOrderColumns"/>
+        from work_order
+        where equipment_id = #{equipmentId}
+          and fault_type_code = #{faultTypeCode}
+          and status in ('pending_dispatch', 'assigned', 'accepted', 'in_progress',
+                         'paused', 'pending_acceptance', 'returned')
+        order by id asc
+        limit 1
+        for update
+    </select>
+
+    <select id="selectWorkOrderRecordById" resultMap="workOrderRecordMap">
+        select <include refid="workOrderColumns"/> from work_order where id = #{id}
+    </select>
+
+    <select id="findActionStateForUpdate" resultMap="workOrderActionStateMap">
+        select id, order_no, status, assigned_to, assigned_by, assigned_at, accepted_at,
+               start_repair_at, updated_at, paused_from_status, pause_reason, pause_note,
+               pause_started_at, pause_ended_at
+        from work_order
+        where id = #{id}
+        for update
+    </select>
+
+    <select id="findLifecycleForUpdate" resultMap="workOrderLifecycleStateMap">
+        select id, order_no, equipment_id, sla_class, status, assigned_to, reporter_id,
+               submit_acceptance_at, first_submitted_at, accepted_acceptance_at, closed_at, closed_by
+        from work_order
+        where id = #{id}
+        for update
+    </select>
+
+    <update id="updateDispatched">
+        update work_order
+        set status = 'assigned', assigned_to = #{technicianId}, assigned_by = #{assignedBy},
+            assigned_at = #{assignedAt,typeHandler=com.equipops.shared.persistence.UtcInstantTypeHandler},
+            updated_at = #{updatedAt,typeHandler=com.equipops.shared.persistence.UtcInstantTypeHandler}
+        where id = #{workOrderId} and status = 'pending_dispatch'
+    </update>
+
+    <update id="updateAccepted">
+        update work_order
+        set status = 'accepted',
+            accepted_at = coalesce(accepted_at, #{acceptedAt,typeHandler=com.equipops.shared.persistence.UtcInstantTypeHandler}),
+            updated_at = #{updatedAt,typeHandler=com.equipops.shared.persistence.UtcInstantTypeHandler}
+        where id = #{workOrderId} and status = 'assigned' and assigned_to = #{technicianId}
+    </update>
+
+    <update id="updateStarted">
+        update work_order
+        set status = 'in_progress',
+            start_repair_at = #{startRepairAt,typeHandler=com.equipops.shared.persistence.UtcInstantTypeHandler},
+            updated_at = #{updatedAt,typeHandler=com.equipops.shared.persistence.UtcInstantTypeHandler}
+        where id = #{workOrderId} and status = #{fromStatus}
+    </update>
+
+    <update id="updatePaused">
+        update work_order
+        set status = 'paused', paused_from_status = #{fromStatus}, pause_reason = #{reason},
+            pause_note = #{note},
+            pause_started_at = #{pauseStartedAt,typeHandler=com.equipops.shared.persistence.UtcInstantTypeHandler},
+            pause_ended_at = null,
+            updated_at = #{updatedAt,typeHandler=com.equipops.shared.persistence.UtcInstantTypeHandler}
+        where id = #{workOrderId} and status = #{fromStatus}
+    </update>
+
+    <update id="updateResumed">
+        update work_order
+        set status = 'in_progress',
+            pause_ended_at = #{pauseEndedAt,typeHandler=com.equipops.shared.persistence.UtcInstantTypeHandler},
+            start_repair_at = #{startRepairAt,typeHandler=com.equipops.shared.persistence.UtcInstantTypeHandler},
+            updated_at = #{updatedAt,typeHandler=com.equipops.shared.persistence.UtcInstantTypeHandler}
+        where id = #{workOrderId} and status = 'paused'
+    </update>
+
+    <update id="updateSubmittedForAcceptance">
+        update work_order
+        set status = 'pending_acceptance',
+            submit_acceptance_at = #{submitAcceptanceAt,typeHandler=com.equipops.shared.persistence.UtcInstantTypeHandler},
+            first_submitted_at = coalesce(first_submitted_at,
+                #{submitAcceptanceAt,typeHandler=com.equipops.shared.persistence.UtcInstantTypeHandler}),
+            updated_at = #{updatedAt,typeHandler=com.equipops.shared.persistence.UtcInstantTypeHandler}
+        where id = #{workOrderId} and status = 'in_progress'
+    </update>
+
+    <update id="updateAcceptancePassed">
+        update work_order
+        set status = 'pending_close',
+            accepted_acceptance_at = #{acceptedAcceptanceAt,typeHandler=com.equipops.shared.persistence.UtcInstantTypeHandler},
+            updated_at = #{updatedAt,typeHandler=com.equipops.shared.persistence.UtcInstantTypeHandler}
+        where id = #{workOrderId} and status = 'pending_acceptance'
+    </update>
+
+    <update id="updateAcceptanceRejected">
+        update work_order
+        set status = 'returned',
+            accepted_acceptance_at = #{acceptedAcceptanceAt,typeHandler=com.equipops.shared.persistence.UtcInstantTypeHandler},
+            updated_at = #{updatedAt,typeHandler=com.equipops.shared.persistence.UtcInstantTypeHandler}
+        where id = #{workOrderId} and status = 'pending_acceptance'
+    </update>
+
+    <update id="updateClosed">
+        update work_order
+        set status = 'completed', closed_at = #{closedAt,typeHandler=com.equipops.shared.persistence.UtcInstantTypeHandler},
+            closed_by = #{closedBy},
+            updated_at = #{updatedAt,typeHandler=com.equipops.shared.persistence.UtcInstantTypeHandler}
+        where id = #{workOrderId} and status = 'pending_close'
+    </update>
+
+    <update id="updateCancelled">
+        update work_order
+        set status = 'cancelled', cancel_reason = #{cancelReason},
+            pause_ended_at = coalesce(
+                #{pauseEndedAt,typeHandler=com.equipops.shared.persistence.UtcInstantTypeHandler},
+                pause_ended_at),
+            updated_at = #{updatedAt,typeHandler=com.equipops.shared.persistence.UtcInstantTypeHandler}
+        where id = #{workOrderId} and status = #{fromStatus}
+    </update>
+
+    <update id="closeCurrentStatusHistory">
+        update work_order_status_history
+        set left_at = #{leftAt,typeHandler=com.equipops.shared.persistence.UtcInstantTypeHandler}
+        where work_order_id = #{workOrderId}
+          and left_at is null
+          and entered_at &lt;= #{leftAt,typeHandler=com.equipops.shared.persistence.UtcInstantTypeHandler}
+    </update>
+
+    <insert id="insertInitialStatusHistory">
+        insert into work_order_status_history
+            (work_order_id, from_status, to_status, operator_id, reason, entered_at, left_at)
+        values
+            (#{workOrderId}, null, #{toStatus}, #{operatorId}, null,
+             #{enteredAt,typeHandler=com.equipops.shared.persistence.UtcInstantTypeHandler}, null)
+    </insert>
+
+    <insert id="insertStatusHistory">
+        insert into work_order_status_history
+            (work_order_id, from_status, to_status, operator_id, reason, entered_at, left_at)
+        values
+            (#{workOrderId}, #{fromStatus}, #{toStatus}, #{operatorId}, null,
+             #{enteredAt,typeHandler=com.equipops.shared.persistence.UtcInstantTypeHandler}, null)
+    </insert>
+
+    <insert id="insertSequenceRowIfAbsent">
+        insert into work_order_no_seq (biz_date, last_seq)
+        values (#{bizDate}, 0)
+        on duplicate key update last_seq = last_seq
+    </insert>
+
+    <select id="selectSequenceForUpdate" resultType="java.lang.Integer">
+        select last_seq from work_order_no_seq where biz_date = #{bizDate} for update
+    </select>
+
+    <update id="updateSequence">
+        update work_order_no_seq set last_seq = #{lastSeq} where biz_date = #{bizDate}
+    </update>
+</mapper>

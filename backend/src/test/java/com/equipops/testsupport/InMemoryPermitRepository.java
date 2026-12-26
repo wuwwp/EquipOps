@@ -87,10 +87,12 @@ public class InMemoryPermitRepository implements PermitRepository, TestTransacti
 
     @Override
     public synchronized long insertPermit(long workOrderId, int version, String riskLevel, String result,
-                                          Instant evaluatedAt, Long createdBy, Instant createdAt) {
+                                          Instant evaluatedAt, Long createdBy, Instant createdAt,
+                                          Instant validFrom, Instant validUntil) {
         long id = permitIds.getAndIncrement();
         permits.put(id, new PermitRecord(
-                id, workOrderId, version, riskLevel, result, evaluatedAt, createdBy, createdAt, List.of()));
+                id, workOrderId, version, riskLevel, result, evaluatedAt, createdBy, createdAt,
+                validFrom, validUntil, List.of()));
         checksByPermit.put(id, new ArrayList<>());
         return id;
     }
@@ -117,7 +119,8 @@ public class InMemoryPermitRepository implements PermitRepository, TestTransacti
                 checksByPermit.getOrDefault(permit.id(), List.of()));
         return new PermitRecord(
                 permit.id(), permit.workOrderId(), permit.version(), permit.riskLevel(),
-                permit.result(), permit.evaluatedAt(), permit.createdBy(), permit.createdAt(), checks);
+                permit.result(), permit.evaluatedAt(), permit.createdBy(), permit.createdAt(),
+                permit.validFrom(), permit.validUntil(), checks);
     }
 
     @Override

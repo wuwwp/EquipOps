@@ -4,6 +4,7 @@ import static com.equipops.testsupport.TestValues.jsonWithInvalidUtf8Byte;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import java.net.http.HttpResponse;
+import java.time.Instant;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -144,7 +145,7 @@ class SafetyPermitHttpIntegrationTest extends InMemoryHttpTestSupport {
         Map<String, Object> version1 = map(confirmedBody.get("permit"));
         assertThat(version1.keySet()).containsExactlyInAnyOrder(
                 "id", "work_order_id", "version", "risk_level", "result",
-                "evaluated_at", "created_by", "created_at", "checks");
+                "evaluated_at", "created_by", "created_at", "valid_from", "valid_until", "checks");
         long permitId1 = longValue(version1, "id");
         JsonAssertions.assertFields(version1,
                 "work_order_id", workOrderId, "version", 1,
@@ -600,7 +601,7 @@ class SafetyPermitHttpIntegrationTest extends InMemoryHttpTestSupport {
         assertThat(rejectedAudits.get(0).before()).containsEntry("status", "assigned");
         assertThat(rejectedAudits.get(0).after())
                 .containsEntry("attempted_action", "safety_confirm")
-                .containsEntry("expected_from", "accepted/returned")
+                .containsEntry("expected_from", "accepted/returned/paused/in_progress")
                 .containsEntry("error_code", "INVALID_TRANSITION");
         assertThat(rejectedAudits.get(1).after())
                 .containsEntry("attempted_action", "safety_review");
@@ -609,7 +610,9 @@ class SafetyPermitHttpIntegrationTest extends InMemoryHttpTestSupport {
                 technicianId, operatorId);
         HttpResponse<String> inProgressConfirm = postJson(confirmPath(inProgressOrderId),
                 fullConfirmBody(0, fullSatisfiedChecks()), technicianToken, "validate-state-0003", Map.of());
-        assertError(inProgressConfirm, 409, "INVALID_TRANSITION");
+        assertThat(inProgressConfirm.statusCode()).isEqualTo(200);
+        assertThat(json(inProgressConfirm).get("status")).isEqualTo("in_progress");
+        assertThat(map(json(inProgressConfirm).get("permit")).get("version")).isEqualTo(1);
 
         assertError(get(listPath, storekeeperToken), 403, "FORBIDDEN");
         HttpResponse<String> unauth = get(listPath, null);
@@ -941,6 +944,137 @@ class SafetyPermitHttpIntegrationTest extends InMemoryHttpTestSupport {
         assertThat(auditsWithAction("work_order.safety_reviewed"))
                 .hasSize(reviewAuditsAfterSuccess);
         assertThat(workOrderRepository.findById(workOrderId).orElseThrow().status())
+                .isEqualTo("accepted");
+    }
+
+    @Test
+    void permitValidityShiftBoundaryResubmitAndCrossShiftApprovalRules() throws Exception {
+        Instant at1550 = Instant.parse("2026-12-17T07:50:00Z"); // 15:50 +08
+        Instant at1559 = Instant.parse("2026-12-17T07:59:00Z"); // 15:59 +08
+        Instant at1600 = Instant.parse("2026-12-17T08:00:00Z"); // 16:00 +08
+        Instant nextMidnight = Instant.parse("2026-12-17T16:00:00Z"); // 00:00 +08 next day
+        clock.setInstant(at1550);
+
+        long inProgressOrderId = prepareAcceptedOrder(EQUIPMENT_C, "noise", "15:59 可开工",
+                operatorToken, technicianId, technicianToken);
+        long acceptedOrderId = prepareAcceptedOrder(EQUIPMENT_C, "overheat", "16:00 旧票拒绝",
+                operatorToken, technicianId, technicianToken);
+        long crossShiftOrderId = prepareAcceptedOrder(EQUIPMENT_A, "overheat", "跨班审批",
+                operatorToken, technicianId, technicianToken);
+
+        HttpResponse<String> inProgressRelease = postJson(confirmPath(inProgressOrderId),
+                cConfirmBody(0, true, "已挂牌"), technicianToken, "validity-ip-confirm-0001", Map.of());
+        assertThat(inProgressRelease.statusCode()).isEqualTo(200);
+        Map<String, Object> inProgressPermit = map(json(inProgressRelease).get("permit"));
+        assertThat(inProgressPermit.get("result")).isEqualTo("RELEASE");
+        assertThat(inProgressPermit.get("valid_from")).isEqualTo(at1550.toString());
+        assertThat(inProgressPermit.get("valid_until")).isEqualTo(at1600.toString());
+
+        HttpResponse<String> acceptedRelease = postJson(confirmPath(acceptedOrderId),
+                cConfirmBody(0, true, "已挂牌"), technicianToken, "validity-ac-confirm-0001", Map.of());
+        assertThat(acceptedRelease.statusCode()).isEqualTo(200);
+        assertThat(map(json(acceptedRelease).get("permit")).get("valid_until"))
+                .isEqualTo(at1600.toString());
+
+        HttpResponse<String> crossShiftConfirm = postJson(confirmPath(crossShiftOrderId),
+                fullConfirmBody(0, fullSatisfiedChecks()), technicianToken,
+                "validity-cross-confirm-0001", Map.of());
+        assertThat(crossShiftConfirm.statusCode()).isEqualTo(200);
+        assertThat(map(json(crossShiftConfirm).get("permit")).get("result"))
+                .isEqualTo("APPROVAL_REQUIRED");
+
+        clock.setInstant(at1559);
+        HttpResponse<String> startedBeforeBoundary = postJson(
+                "/api/work-orders/" + inProgressOrderId + "/start",
+                "{\"expected_permit_version\":1}", technicianToken,
+                "validity-ip-start-0001", Map.of());
+        assertThat(startedBeforeBoundary.statusCode()).isEqualTo(200);
+        assertThat(json(startedBeforeBoundary).get("status")).isEqualTo("in_progress");
+
+        clock.setInstant(at1600);
+        HttpResponse<String> expiredStart = postJson(
+                "/api/work-orders/" + acceptedOrderId + "/start",
+                "{\"expected_permit_version\":1}", technicianToken,
+                "validity-ac-start-0001", Map.of());
+        assertError(expiredStart, 409, "SAFETY_PERMIT_NOT_RELEASED");
+        assertThat(workOrderRepository.findById(acceptedOrderId).orElseThrow().status())
+                .isEqualTo("accepted");
+
+        HttpResponse<String> crossShiftReview = postJson(reviewPath(crossShiftOrderId),
+                reviewBody(1, List.of(
+                        decision("shutdown_window", "approve", null),
+                        decision("emergency_work_escalation", "approve", null))),
+                supervisorToken, "validity-cross-review-0001", Map.of());
+        assertError(crossShiftReview, 409, "INVALID_TRANSITION");
+        assertThat(permitRepository.findLatestPermit(crossShiftOrderId).orElseThrow().version())
+                .isEqualTo(1);
+        assertThat(permitRepository.findLatestPermit(crossShiftOrderId).orElseThrow().result())
+                .isEqualTo("APPROVAL_REQUIRED");
+
+        // 16:00 在修跨班旧票失效后，允许保持 in_progress 原状态重新确认。
+        HttpResponse<String> inProgressReconfirm = postJson(confirmPath(inProgressOrderId),
+                cConfirmBody(1, true, "跨班重新挂牌"), technicianToken,
+                "validity-ip-confirm-0002", Map.of());
+        assertThat(inProgressReconfirm.statusCode()).isEqualTo(200);
+        Map<String, Object> inProgressReconfirmBody = json(inProgressReconfirm);
+        assertThat(inProgressReconfirmBody.get("status")).isEqualTo("in_progress");
+        Map<String, Object> secondInProgressPermit = map(inProgressReconfirmBody.get("permit"));
+        assertThat(intValue(secondInProgressPermit, "version")).isEqualTo(2);
+        assertThat(secondInProgressPermit.get("result")).isEqualTo("RELEASE");
+        assertThat(secondInProgressPermit.get("valid_from")).isEqualTo(at1600.toString());
+        assertThat(secondInProgressPermit.get("valid_until")).isEqualTo(nextMidnight.toString());
+
+        // 16:00 新放行有效到次日 00:00，可正常开工。
+        HttpResponse<String> newShiftRelease = postJson(confirmPath(acceptedOrderId),
+                cConfirmBody(1, true, "16 点重新挂牌"), technicianToken,
+                "validity-ac-confirm-0002", Map.of());
+        assertThat(newShiftRelease.statusCode()).isEqualTo(200);
+        Map<String, Object> newShiftPermit = map(json(newShiftRelease).get("permit"));
+        assertThat(intValue(newShiftPermit, "version")).isEqualTo(2);
+        assertThat(newShiftPermit.get("valid_from")).isEqualTo(at1600.toString());
+        assertThat(newShiftPermit.get("valid_until")).isEqualTo(nextMidnight.toString());
+        HttpResponse<String> newShiftStart = postJson(
+                "/api/work-orders/" + acceptedOrderId + "/start",
+                "{\"expected_permit_version\":2}", technicianToken,
+                "validity-ac-start-0002", Map.of());
+        assertThat(newShiftStart.statusCode()).isEqualTo(200);
+
+        // 跨班后需维修工重新确认，主管才能重新审批放行。
+        HttpResponse<String> reconfirmed = postJson(confirmPath(crossShiftOrderId),
+                fullConfirmBody(1, fullSatisfiedChecks()), technicianToken,
+                "validity-cross-confirm-0002", Map.of());
+        assertThat(reconfirmed.statusCode()).isEqualTo(200);
+        assertThat(map(json(reconfirmed).get("permit")).get("result")).isEqualTo("APPROVAL_REQUIRED");
+        HttpResponse<String> reviewedAfterReconfirm = postJson(reviewPath(crossShiftOrderId),
+                reviewBody(2, List.of(
+                        decision("shutdown_window", "approve", null),
+                        decision("emergency_work_escalation", "approve", null))),
+                supervisorToken, "validity-cross-review-0002", Map.of());
+        assertThat(reviewedAfterReconfirm.statusCode()).isEqualTo(200);
+        Map<String, Object> reapprovedPermit = map(json(reviewedAfterReconfirm).get("permit"));
+        assertThat(intValue(reapprovedPermit, "version")).isEqualTo(3);
+        assertThat(reapprovedPermit.get("result")).isEqualTo("RELEASE");
+        assertThat(reapprovedPermit.get("valid_from")).isEqualTo(at1600.toString());
+        assertThat(reapprovedPermit.get("valid_until")).isEqualTo(nextMidnight.toString());
+
+        // 16:00 新票到次日 00:00 即拒绝，半开区间 [valid_from, valid_until)。
+        catalogRepository.addEquipment(equipment(210L, "CP-01-009", "备用空压机", "C"));
+        long midnightOrderId = prepareAcceptedOrder(210L, "noise", "到点拒绝",
+                operatorToken, technicianId, technicianToken);
+        HttpResponse<String> midnightRelease = postJson(confirmPath(midnightOrderId),
+                cConfirmBody(0, true, "16 点放行"), technicianToken,
+                "validity-midnight-confirm-0001", Map.of());
+        assertThat(midnightRelease.statusCode()).isEqualTo(200);
+        assertThat(map(json(midnightRelease).get("permit")).get("valid_until"))
+                .isEqualTo(nextMidnight.toString());
+        clock.setInstant(nextMidnight);
+        String midnightTechnicianToken = token(technicianId, "technician1", Role.TECHNICIAN, "workshop_1");
+        HttpResponse<String> midnightStart = postJson(
+                "/api/work-orders/" + midnightOrderId + "/start",
+                "{\"expected_permit_version\":1}", midnightTechnicianToken,
+                "validity-midnight-start-0001", Map.of());
+        assertError(midnightStart, 409, "SAFETY_PERMIT_NOT_RELEASED");
+        assertThat(workOrderRepository.findById(midnightOrderId).orElseThrow().status())
                 .isEqualTo("accepted");
     }
 

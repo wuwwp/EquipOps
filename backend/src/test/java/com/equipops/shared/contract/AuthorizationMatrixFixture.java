@@ -68,7 +68,8 @@ public final class AuthorizationMatrixFixture {
             op("GET", "/api/telemetry/latest", "telemetry:read", Role.values()),
             op("GET", "/api/equipment/{id}/telemetry", "telemetry:read", Role.values()),
             op("POST", "/api/work-orders/{id}/advice", "advice:create", Role.TECHNICIAN),
-            op("GET", "/api/agent-runs/{id}", "agent_run:read", Role.TECHNICIAN, Role.SUPERVISOR));
+            op("GET", "/api/agent-runs/{id}", "agent_run:read", Role.TECHNICIAN, Role.SUPERVISOR),
+            op("GET", "/api/reports/sla", "report:sla:read", Role.SUPERVISOR));
 
     private AuthorizationMatrixFixture() {
     }

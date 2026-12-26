@@ -726,6 +726,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/reports/sla": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * 查询全厂 SLA 超时率汇总
+         * @description 仅维修主管可访问。from/to 必填且为带时区偏移的 ISO-8601 日期时间，按上海时区解释为 [from,to)， 区间最长 366 天。只统计创建时间在区间内、查询时未取消且对应 due_* 非空的工单； 响应超时率与首次提交验收超时率分别返回 breachedCount、validCount、overdueRate（0–1 小数，最多 4 位，无有效样本为 null）。
+         */
+        get: operations["getSlaReport"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -1108,6 +1128,8 @@ export interface components {
             /** Format: int64 */
             created_by?: number | null;
             created_at?: components["schemas"]["DateTime"];
+            valid_from?: components["schemas"]["DateTime"] | null;
+            valid_until?: components["schemas"]["DateTime"] | null;
             checks: components["schemas"]["SafetyPermitCheckFull"][];
         };
         SafetyPermitVersionTechnician: {
@@ -1122,6 +1144,8 @@ export interface components {
             /** Format: int64 */
             created_by?: number | null;
             created_at?: components["schemas"]["DateTime"];
+            valid_from?: components["schemas"]["DateTime"] | null;
+            valid_until?: components["schemas"]["DateTime"] | null;
             checks: components["schemas"]["SafetyPermitCheckTechnician"][];
         };
         SafetyPermitSummary: {
@@ -1339,8 +1363,26 @@ export interface components {
         StartRequest: {
             expected_permit_version: number;
         };
+        SlaReportResponse: {
+            from: string;
+            to: string;
+            /** @enum {string} */
+            timezone: "Asia/Shanghai";
+            definition: string;
+            response: components["schemas"]["SlaCounts"];
+            resolve: components["schemas"]["SlaCounts"];
+        };
+        SlaCounts: {
+            breachedCount: number;
+            validCount: number;
+            overdueRate: number | null;
+        };
         ContinueRepairRequest: {
             expected_permit_version: number;
+            /** Format: int64 */
+            expected_pause_id: number;
+            /** @enum {boolean} */
+            conditions_unchanged: true;
         };
         PauseRequest: {
             reason: components["schemas"]["PauseReason"];
@@ -3477,6 +3519,36 @@ export interface operations {
             401: components["responses"]["Unauthorized"];
             403: components["responses"]["Forbidden"];
             404: components["responses"]["NotFound"];
+            405: components["responses"]["MethodNotAllowed"];
+            406: components["responses"]["NotAcceptable"];
+            415: components["responses"]["UnsupportedMediaType"];
+            500: components["responses"]["InternalError"];
+        };
+    };
+    getSlaReport: {
+        parameters: {
+            query: {
+                from: components["schemas"]["DateTime"];
+                to: components["schemas"]["DateTime"];
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description SLA 超时率汇总 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SlaReportResponse"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
             405: components["responses"]["MethodNotAllowed"];
             406: components["responses"]["NotAcceptable"];
             415: components["responses"]["UnsupportedMediaType"];

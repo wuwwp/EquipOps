@@ -119,13 +119,13 @@ public class WorkOrderProgressService {
                     workOrderId, state.status(), ACTION_START, EXPECTED_START_STATES,
                     "工单当前状态不允许开工");
         }
+        Instant now = currentTime();
         PermitRecord permit;
         try {
-            permit = safetyPermitService.requireReleased(workOrderId, expectedPermitVersion);
+            permit = safetyPermitService.requireReleased(workOrderId, expectedPermitVersion, now);
         } catch (PermitGateException exception) {
             throw new StartRejectedException(workOrderId, state.status(), exception);
         }
-        Instant now = currentTime();
 
         boolean rework = STATUS_RETURNED.equals(state.status());
         int cycleNo;
@@ -272,7 +272,9 @@ public class WorkOrderProgressService {
         if (workOrderId < 1) {
             throw ApiException.badRequest("工单 ID 不合法");
         }
-        int expectedPermitVersion = parseExpectedPermitVersion(rawBody);
+        ValidatedContinue continueRequest = parseContinueRepairRequest(rawBody);
+        int expectedPermitVersion = continueRequest.expectedPermitVersion();
+        long expectedPauseId = continueRequest.expectedPauseId();
 
         WorkOrderRecord preLock = workOrderRepository.findById(workOrderId)
                 .orElseThrow(() -> ApiException.notFound("工单不存在"));
@@ -286,11 +288,16 @@ public class WorkOrderProgressService {
                     workOrderId, state.status(), ACTION_CONTINUE_REPAIR, EXPECTED_CONTINUE_STATES,
                     "工单当前状态不允许恢复维修");
         }
-        safetyPermitService.requireReleased(workOrderId, expectedPermitVersion);
+        Instant now = currentTime();
+        PermitRecord permit = safetyPermitService.requireReleased(workOrderId, expectedPermitVersion, now);
         PauseRecord openPause = repairRepository.findOpenPauseForUpdate(workOrderId)
                 .orElseThrow(() -> new ApiException(
                         HttpStatus.CONFLICT, "INVALID_TRANSITION",
                         "工单缺少打开的暂停区间", Map.of(), null));
+        if (openPause.id() != expectedPauseId) {
+            throw new ApiException(HttpStatus.CONFLICT, "INVALID_TRANSITION",
+                    "暂停已变化，请刷新后重试", Map.of(), null);
+        }
         List<PausePartRecord> pauseParts = repairRepository.findPauseParts(openPause.id());
         List<Map<String, Object>> partsFulfilled = new ArrayList<>();
         if (pauseParts.isEmpty()) {
@@ -335,7 +342,6 @@ public class WorkOrderProgressService {
                         "暂停等待的备件尚未满足，不能恢复维修", details, null);
             }
         }
-        Instant now = currentTime();
         long durationSeconds = TimeIntervals.durationSeconds(
                 openPause.startedAt(), now,
                 "work_order_pause id=" + openPause.id() + " work_order_id=" + workOrderId);
@@ -378,6 +384,10 @@ public class WorkOrderProgressService {
         before.put("status", STATUS_PAUSED);
         Map<String, Object> after = new LinkedHashMap<>();
         after.put("status", STATUS_IN_PROGRESS);
+        after.put("pause_id", openPause.id());
+        after.put("confirmed_by", actor.userId());
+        after.put("conditions_unchanged", true);
+        after.put("permit_version", permit.version());
         after.put("pause_ended_at", now);
         after.put("cycle_no", cycle.cycleNo());
         after.put("pause_seconds", cycle.pauseSeconds());
@@ -457,7 +467,7 @@ public class WorkOrderProgressService {
 
     public void validateContinueRepairRequest(long workOrderId, String rawBody) {
         requirePositiveWorkOrderId(workOrderId);
-        parseExpectedPermitVersion(rawBody);
+        parseContinueRepairRequest(rawBody);
     }
 
     public void validateRepairRecordRequest(long workOrderId, String rawBody) {
@@ -478,6 +488,22 @@ public class WorkOrderProgressService {
             throw ApiException.badRequest("expected_permit_version 不合法");
         }
         return value;
+    }
+
+    private ValidatedContinue parseContinueRepairRequest(String rawBody) {
+        ContinueRepairRequest request = StrictJson.bind(rawBody, ContinueRepairRequest.class);
+        int expectedPermitVersion = request.expected_permit_version();
+        if (expectedPermitVersion < 0) {
+            throw ApiException.badRequest("expected_permit_version 不合法");
+        }
+        Long expectedPauseId = request.expected_pause_id();
+        if (expectedPauseId == null || expectedPauseId < 1) {
+            throw ApiException.badRequest("expected_pause_id 不合法");
+        }
+        if (!Boolean.TRUE.equals(request.conditions_unchanged())) {
+            throw ApiException.badRequest("conditions_unchanged 必须为 true");
+        }
+        return new ValidatedContinue(expectedPermitVersion, expectedPauseId);
     }
 
     private ValidatedPause parsePauseRequest(String rawBody) {
@@ -688,5 +714,8 @@ public class WorkOrderProgressService {
     }
 
     private record ValidatedPausePart(long partId, BigDecimal quantity) {
+    }
+
+    private record ValidatedContinue(int expectedPermitVersion, long expectedPauseId) {
     }
 }

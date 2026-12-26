@@ -4,7 +4,7 @@ import java.util.Arrays;
 import java.util.Optional;
 
 /**
- * User-facing interface permissions. Phase 1 has exactly 37 codes; machine
+ * User-facing interface permissions. Phase 1 has exactly 38 codes; machine
  * alarm endpoints use {@code X-Alarm-Key} and are intentionally absent.
  */
 public enum Permission {
@@ -44,7 +44,8 @@ public enum Permission {
     AUDIT_LOG_READ("audit_log:read"),
     TELEMETRY_READ("telemetry:read"),
     ADVICE_CREATE("advice:create"),
-    AGENT_RUN_READ("agent_run:read");
+    AGENT_RUN_READ("agent_run:read"),
+    REPORT_SLA_READ("report:sla:read");
 
     private final String code;
 

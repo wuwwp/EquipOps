@@ -54,6 +54,8 @@ public interface PermitRepository {
             Instant evaluatedAt,
             Long createdBy,
             Instant createdAt,
+            Instant validFrom,
+            Instant validUntil,
             List<PermitCheckRecord> checks) {
     }
 
@@ -83,7 +85,14 @@ public interface PermitRepository {
     List<PermitRecord> findAllPermits(long workOrderId);
 
     long insertPermit(long workOrderId, int version, String riskLevel, String result,
-                      Instant evaluatedAt, Long createdBy, Instant createdAt);
+                      Instant evaluatedAt, Long createdBy, Instant createdAt,
+                      Instant validFrom, Instant validUntil);
+
+    default long insertPermit(long workOrderId, int version, String riskLevel, String result,
+                              Instant evaluatedAt, Long createdBy, Instant createdAt) {
+        return insertPermit(workOrderId, version, riskLevel, result, evaluatedAt, createdBy,
+                createdAt, null, null);
+    }
 
     long insertPermitCheck(long permitId, NewPermitCheck check);
 }

@@ -25,6 +25,7 @@ import org.junit.jupiter.api.Test;
 import com.equipops.catalog.CatalogRepository.ActiveDowntimeRecord;
 import com.equipops.catalog.CatalogRepository.EquipmentRecord;
 import com.equipops.inventory.InventoryService;
+import com.equipops.permit.PermitRepository;
 import com.equipops.permit.SafetyPermitService;
 import com.equipops.testsupport.InMemoryCatalogRepository;
 import com.equipops.testsupport.InMemoryDowntimeRepository;
@@ -159,9 +160,10 @@ class TimeOrderingInterleavingTest {
             gatedClock.gateCurrentThread();
             try {
                 return gatedProgress.continueRepair(WORK_ORDER_ID,
-                        "{\"expected_permit_version\":1}", technician, "127.0.0.1");
+                        "{\"expected_permit_version\":1,\"expected_pause_id\":1,\"conditions_unchanged\":true}",
+                        technician, "127.0.0.1");
             } finally {
-                fixture.workOrders.releaseRowLock();
+                fixture.workOrders.releaseAllRowLocks();
             }
         });
         assertThat(gatedClock.awaitGatedTime()).isTrue();
@@ -239,7 +241,11 @@ class TimeOrderingInterleavingTest {
             workOrders.seedActionState(WORK_ORDER_ID, TECHNICIAN_ID, SUPERVISOR_ID,
                     T0, T0, T0);
             workOrders.insertInitialStatusHistory(WORK_ORDER_ID, "accepted", OPERATOR_ID, T0);
-            permits.insertPermit(WORK_ORDER_ID, 1, "simplified", "RELEASE", T0, SUPERVISOR_ID, T0);
+            long permitId = permits.insertPermit(WORK_ORDER_ID, 1, "simplified", "RELEASE", T0,
+                    SUPERVISOR_ID, T0, T0, T0.plusSeconds(24 * 3600));
+            permits.insertPermitCheck(permitId, new PermitRepository.NewPermitCheck(
+                    "loto", "blocking", true, "satisfied", "loto-证据",
+                    TECHNICIAN_ID, T0, null, null, null, T0, T0));
         }
 
         private GatedClock gatedClock() {

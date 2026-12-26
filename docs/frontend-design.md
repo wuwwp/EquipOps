@@ -2,7 +2,7 @@
 
 > 状态：第一阶段前端设计基线；第二阶段 MQTT/WebSocket 实时遥测大屏与 Docker Compose Nginx 生产化部署已实施（2026-12-23）；第三阶段只读 AI 辅助诊断卡片已实施（2026-12-24 已接入生成前充分性裁判）；会话认证前端改造已实施（2026-12-26：HttpOnly Cookie 会话 + Header-only CSRF + `authEpoch` + Actor/passive Header + WS Cookie/Origin，无本地 token；见 [session-auth-design.md](session-auth-design.md) §8）。
 > 依据：[设计基线](design.md)、[API 契约](api.md)、[角色权限矩阵](permissions.md)、[领域数据模型](domain-model.md)、[工业数据接入与实时推送](industrial-iot.md)、[OpenAPI 契约](../openapi/equipops-v1.yaml)、[测试策略](testing.md)、[AI 辅助诊断](ai-assistant.md)。
-> 范围：桌面端管理界面与手机 H5；第一阶段历史基线覆盖 36 个 OpenAPI operation，第二阶段已同步暂停缺料明细/继续维修缺料提示、取消不自动退库提示、备件页待退库任务，以及 MQTT 实时遥测与 WebSocket 大屏；当前机器契约 44 个 operation / 20 个 JSON 请求体路由；第三阶段 AI 辅助诊断只读卡片已落地（见 [frontend-pages.md](frontend-pages.md) §2.2 AI 辅助诊断）。
+> 范围：桌面端管理界面与手机 H5；第一阶段历史基线覆盖 36 个 OpenAPI operation，第二阶段已同步暂停缺料明细/继续维修缺料提示、取消不自动退库提示、备件页待退库任务，以及 MQTT 实时遥测与 WebSocket 大屏；当前机器契约 45 个 operation / 20 个 JSON 请求体路由；第三阶段 AI 辅助诊断只读卡片已落地（见 [frontend-pages.md](frontend-pages.md) §2.2 AI 辅助诊断）；精简版重构新增移动端继续维修确认弹窗与分析页 SLA 超时率/待接入指标区。
 
 ## 1. 目标与边界
 

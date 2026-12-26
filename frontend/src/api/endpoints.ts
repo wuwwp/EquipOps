@@ -36,6 +36,7 @@ import type {
   SafetyReviewRequest,
   ScanResponse,
   SimulatedAlarmRequest,
+  SlaReportResponse,
   SourceEventListResponse,
   SourceEventQuery,
   SourceEventReviewResponse,
@@ -488,6 +489,14 @@ export async function createWorkOrderAdvice(
 
 export async function getAgentRun(runId: number): Promise<AgentRunView> {
   const { data } = await http.get<AgentRunView>(`/api/agent-runs/${runId}`)
+  return data
+}
+
+export async function getSlaReport(params: {
+  from: string
+  to: string
+}): Promise<SlaReportResponse> {
+  const { data } = await http.get<SlaReportResponse>('/api/reports/sla', { params })
   return data
 }
 

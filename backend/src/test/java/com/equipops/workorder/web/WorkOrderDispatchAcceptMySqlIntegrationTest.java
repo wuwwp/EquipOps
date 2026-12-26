@@ -106,7 +106,7 @@ class WorkOrderDispatchAcceptMySqlIntegrationTest extends MySqlTestSupport {
                 "status", "assigned", "assigned_to", technicianId,
                 "assigned_by", supervisorId, "assigned_at", T0,
                 "accepted_at", null, "updated_at", T0,
-                "due_response_at", null, "due_resolve_at", null,
+                "due_response_at", T0.plusSeconds(30 * 60), "due_resolve_at", T0.plusSeconds(240 * 60),
                 "response_sla_result", "pending", "resolve_sla_result", "pending");
 
         List<Map<String, Object>> histories = historyRows(workOrderId);
@@ -186,7 +186,7 @@ class WorkOrderDispatchAcceptMySqlIntegrationTest extends MySqlTestSupport {
         JdbcRowAssertions.assertFields(acceptedOrder,
                 "status", "accepted", "assigned_to", technicianId,
                 "accepted_at", T0, "updated_at", T0,
-                "response_sla_result", "pending");
+                "response_sla_result", "met");
 
         List<Map<String, Object>> historiesAfterAccept = historyRows(workOrderId);
         assertThat(historiesAfterAccept).hasSize(3);

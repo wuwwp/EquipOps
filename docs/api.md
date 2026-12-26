@@ -1,7 +1,7 @@
 # EquipOps API 契约（v14 全量设计 + 现行实现口径）
 
 > 配套：[设计基线](design.md)、[领域数据模型](domain-model.md)、[领域枚举值](domain-enums.md)、[角色权限矩阵](permissions.md)、[SLA、通知与报表口径](operations-rules.md)、[测试策略](testing.md)、[AI 辅助诊断](ai-assistant.md)、[充分性裁判](ai-sufficiency-judge.md)。
-> 一期后端：Java（Spring Boot 4.2.1）+ 独立 Python Agent 服务。**当前实现状态（2026-12-26）**：机器契约与实现以 `openapi/equipops-v1.yaml` 的 **44 个 operation**（19 读 + 25 写；增补 `POST /api/auth/logout`）为准（20 个 JSON 请求体路由：19 POST + 1 PUT；含 `/api/work-orders/{id}/advice`、`/api/agent-runs/{id}`），Flyway 迁移至 **V12**（V10 新增 `agent_run`，V11 增加 `sufficiency_judge` 列，V12 新增 `user_session`，共 28 张表）。登录认证为 **MySQL 服务端会话 + HttpOnly Cookie + Header-only CSRF**（详见 [会话认证设计](session-auth-design.md)），不再签发 JWT。P5 内部拒绝原因/`authz_denied` 日志不改变对外响应字段或 404 文案。本文保留 v14 全量产品设计作为规则参考，但**未出现在 OpenAPI 中的接口/表/通知/SLA/报表/复核队列均为后续阶段，未实现**：设备履历、转单、附件、更正、通知中心、报表、`agent_review`、`overdue` 过滤等。
+> 一期后端：Java（Spring Boot 4.2.1）+ 独立 Python Agent 服务。**当前实现状态（2026-12-27，精简版重构）**：机器契约与实现以 `openapi/equipops-v1.yaml` 的 **45 个 operation**（20 读 + 25 写；增补 `POST /api/auth/logout`、`GET /api/reports/sla`）为准（20 个 JSON 请求体路由：19 POST + 1 PUT；含 `/api/work-orders/{id}/advice`、`/api/agent-runs/{id}`），Flyway 迁移至 **V13**（V10 新增 `agent_run`，V11 增加 `sufficiency_judge` 列，V12 新增 `user_session`，V13 为 `safety_permit` 增加 `valid_from/valid_until` 与成对 CHECK，共 28 张表）。登录认证为 **MySQL 服务端会话 + HttpOnly Cookie + Header-only CSRF**（详见 [会话认证设计](session-auth-design.md)），不再签发 JWT。精简版已实现：安全许可当班有效（`valid_from/valid_until`）、暂停/在修期间可重提审批、复工闸门 `expected_pause_id` + `conditions_unchanged=true`、建单写 `due_response_at/due_resolve_at`、接单/首提即时判定、每分钟 SLA 扫描与 `GET /api/reports/sla`。本文保留 v14 全量产品设计作为规则参考，但**未出现在 OpenAPI 中的接口/表/通知/其他报表/复核队列均为后续阶段，未实现**：设备履历、转单、附件、更正、通知中心、MTTR/停机/故障排行/备件消耗/工作台快照报表、`agent_review`、`overdue` 过滤等。
 > 阅读约定：§4 表格中未实现的接口行已标注“后续未实现”；实现接口说明里的“通知 XX”是 v14 设计措辞，当前通知中心未实现，实际只写 `audit_log`；第三阶段与 v14 的差异（权限优先重放、暂停/完成不回放全文、无 `agent_review`、`display_reason`/`context_summary`/`snapshot_stale`、`CONTEXT_OVERFLOW`、原告警码默认不外发、`sufficiency_judge` 仅审计视图返回、`part_suggestions` 受固定备件目录约束）以 [ai-assistant.md](ai-assistant.md)、[ai-sufficiency-judge.md](ai-sufficiency-judge.md) 与 OpenAPI 为准。
 
 ## 1. 通用约定
@@ -11,7 +11,7 @@
 - 角色权限见 [角色权限矩阵](permissions.md)；角色不允许 → 403；资源不存在或不在数据范围 → 404（不暴露是否存在）。
 - 分页：`page`（从 1 开始）、`size`（默认 20，最大 100）；列表按 `created_at desc` 排序；返回 `{items, page, size, total}`。
 - ID 与参数校验：路径 ID 必须为正整数，格式错误或非正数 → 400 `VALIDATION_ERROR`；正数但不存在或越界 → 404 `NOT_FOUND`；非法分页 → 400。`GET /api/equipment`、`/api/equipment/{id}`、`/api/work-orders/{id}`、`/api/work-orders/{id}/safety-permits`、`/api/agent-runs/{id}` 已在 OpenAPI 声明 400，并由 `contract-check` 强制校验。
-- 报表区间（后续未实现）：`from`、`to` 必填，区间 ≤ 366 天，非法（缺失/格式错/倒置/超长）→ 400 `VALIDATION_ERROR`。
+- 报表区间：`GET /api/reports/sla` 的 `from`、`to` 必填，带时区偏移 ISO-8601，按上海时区解释为 `[from, to)`，区间 ≤ 366 天，非法（缺失/格式错/倒置/超长）→ 400 `VALIDATION_ERROR`。
 - 统一错误体：
 ```json
 { "code": "INVALID_TRANSITION", "message": "工单当前状态不允许该操作", "details": {}, "trace_id": "..." }
@@ -71,7 +71,7 @@
 - 作用域：`(actor_id, endpoint, Idempotency-Key)`；endpoint = `METHOD + 路由模板`（如 `POST /api/work-orders/{id}/accept`）。MySQL 中 `idempotency_record.endpoint`、`idempotency_key`、`owner_token` 由 `V2__idempotency_ascii_binary.sql` 改为 `ascii` + `ascii_bin` 排序规则，按字节大小写敏感比较（例如 `Report-0101` 与 `report-0101` 为不同作用域）；内存实现保持同一语义。
   - JSON 请求：`request_hash = sha256(method + path + 规范化 query + 规范化 JSON body)`（各段按固定顺序用 `\n` 连接）。其中 `path` 是**实际请求路径**（含具体资源 id、不含 query 串）；幂等作用域的 `endpoint` 仍是 `METHOD + 路由模板`。所有哈希统一 64 位**小写**十六进制 `[0-9a-f]{64}`，输入按 UTF-8 无 BOM 编码。
   - **规范化 JSON（`request_hash` 与 `equipment_event.payload_hash` 共用同一实现）**：UTF-8 无 BOM；对象键按 Unicode 码点升序递归排序；无多余空白；整数十进制无前导零；小数去尾随零、整数值写整数形式（`1.0`→`1`）；不使用指数表示；禁止超出列精度；禁止 `-0`（`-0`/`-0.0` 归一为 `0`）；字符串按 RFC 8259 最小转义；数组保序、`null` 保留，未提供的字段不补。**规范化 query**：按 key 升序（同名 key 保留原顺序）以 `k=v` 用 `&` 连接，value 按 RFC 3986 百分号编码（空格为 `%20`，UTF-8）。**哈希输入字节汇总**：`payload_hash = sha256(规范化 JSON(payload))`；`text_hash = sha256(切片文本规范化后 UTF-8)`；`file_hash/file_sha256 = sha256(原始文件字节流)`；`excerpt_hash = sha256(规范化 excerpt 的 UTF-8)`；`prompt_hash = sha256(prompt 规范化消息 JSON 的 UTF-8)`；`response_hash = sha256(模型原始响应体 UTF-8)`。编码前须发布 canonicalization 规范与 ≥20 组跨语言 golden vectors（[设计基线](design.md) §9 放行门）。
-  - **multipart 附件上传（v14 后续设计，当前未实现；现行 44 operations 无附件路径）**：`request_hash = sha256(method + path + owner_type + owner_id + file_sha256 + mime_type + size_bytes)`（原始文件名不参与哈希；`file_sha256` 为上传字节的 SHA-256）。流程：
+  - **multipart 附件上传（v14 后续设计，当前未实现；现行 45 operations 无附件路径）**：`request_hash = sha256(method + path + owner_type + owner_id + file_sha256 + mime_type + size_bytes)`（原始文件名不参与哈希；`file_sha256` 为上传字节的 SHA-256）。流程：
     1. 字节先写入**随机临时文件**（随机上传实例名，不复用 `tmp/{request_hash}.part`；fsync），流式计算 `file_sha256`/size/MIME，再计算 `request_hash`；
     2. 以 `(actor_id, endpoint, Idempotency-Key)` 插入 `processing` 记录占位（已存在按幂等规则回放/409）；**占位先于附件落定/占位**；占位成功后把临时文件重命名为含幂等记录 id 与随机上传实例的临时路径（`tmp/{idempotency_record_id}-{upload_instance}.part`）；
     3. 业务事务内校验 `owner_type` 上传角色/归属与 `owner_token` fencing，插入 `attachment` 行（`storage_status='pending'`、`temp_key`、`storage_key`、`stored_at=null`），同事务写幂等 `completed`；
@@ -89,7 +89,7 @@
   - 无 body 接口：`logout`/`accept`/`submit-acceptance`/`close`/`release` 的幂等请求体固定为 `null`（`logout` 不在幂等范围）；同 key 同空体重放，任何非空原始字节（无论 Content-Type；含表单/multipart/chunked 原始流非空）在过滤器/MVC 绑定前 400 且不占用 key；真正零字节（含 chunked 零字节）下游视为空体。
   - 保留 24 小时（过期后同 key 视为新请求）。
 - 涉及库存的写操作（`receive`、`issue`、`return`、`release`、预占）必须同时满足幂等、行锁顺序与数据库条件原子更新，三者缺一不可（见 §6）。
-- 安全许可的提交/审批在幂等之外还要求 body 带 `expected_version`（见 4.4）；`/start`、`/continue-repair` 要求 `expected_permit_version`。
+- 安全许可的提交/审批在幂等之外还要求 body 带 `expected_version`（见 4.4）；`/start` 要求 `expected_permit_version`，`/continue-repair` 要求 `expected_permit_version`、`expected_pause_id`、`conditions_unchanged=true`。
 
 ## 4. 接口清单
 
@@ -121,7 +121,7 @@
 - 停机关联规则：先锁设备行；若已有活跃停机 → 不论本次 `is_downtime` 是否勾选，一律关联为 `linked`（若 `occurred_at` 早于 `started_at` 且不早于 `now-24h`，则把 `started_at` 回拨为该更早时间；最大回拨 24h，更早事件已被窗口拒绝）；若无活跃停机且 `is_downtime=true`（或告警标记停机类）→ 新建停机，本工单为 `primary`；否则不建停机。新停机/回拨的有效开始时间 = `min(occurred_at, 锁后 now)`，绝不写入未来 `started_at`（R-01）。
 
 ### 4.2 工单
-> 说明：当前实现范围为 OpenAPI 已列出的 44 个 operation；下表中 `transfers`、`attachments`、`corrections` 为**后续未实现**设计，实现接口描述中的“通知 XX”当前只写审计、不发送通知。取消工单只释放剩余预占、不自动退库，已发未退由待退库任务核销（见 §4.3）。
+> 说明：当前实现范围为 OpenAPI 已列出的 45 个 operation；下表中 `transfers`、`attachments`、`corrections` 为**后续未实现**设计，实现接口描述中的“通知 XX”当前只写审计、不发送通知。取消工单只释放剩余预占、不自动退库，已发未退由待退库任务核销（见 §4.3）。
 | 方法 | 路径 | 谁 | 幂等 | 说明 |
 |---|---|---|---|---|
 | POST | `/api/work-orders` | 操作工、维修工、维修主管 | 是 | 人工报修创建：`{equipment_id, fault_type_code, description, is_downtime, occurred_at?, priority?, title?}`；`fault_type_code` 必填（标准 code，来自下拉列表）；`description` ≤ 500 字符；`occurred_at` 缺省 `now`，带偏移 ISO-8601，合法窗口 `[now-24h, now+5min]`，越界 400 `EVENT_TIME_OUT_OF_RANGE` 且不落库；操作工限本车间设备；服务端生成 `source_event_id`（UUID），同一事务写 `equipment_event(manual_report)` + `work_order_source_event` + 工单（新建或并入），`reporter_id=当前用户`，`title`/`priority` 默认 `"{asset_code} {fault_type.name}"` / `fault_type.default_priority`；返回 201 新建 / 200 并入或重复来源事件（`duplicate`/`merged` 标记 + `work_order_id` + `source_event_id`） |
@@ -133,12 +133,12 @@
 | GET | `/api/work-orders/{id}/transfers` | 维修主管（全部）；维修工（仅返回自己发起的与涉及自己的记录；工单不在其数据范围或记录与其无关 → 404） | — | **（后续未实现）** 该工单转单申请列表（id、from/to、reason、status、审批信息），供主管取 `transfer_id` |
 | GET | `/api/transfers` | 维修主管 | — | **（后续未实现）** 转单待审批队列：`?status=pending`（缺省默认 `pending`），跨工单返回待审批申请与 `transfer_id`；仅不支持的 status 值 → 400 `VALIDATION_ERROR` |
 | POST | `/api/work-orders/{id}/transfers/{transfer_id}/review` | 维修主管 | 是 | **（后续未实现）** `{decision: "approved"|"rejected", to_technician_id?, comment}`；最终接手人必须是启用维修工且 ≠ 原负责维修工，审批后接手人仍为空 → 400 `VALIDATION_ERROR`；批准后改派、状态回 `assigned`、安全许可新建重置版本（HOLD）；**预占不随转单转移**：遗留预占保留在原工单（仍绑定工单），新负责维修工可见并可基于既有预占继续申请发料（`issue` 仍按原规则只校验预占/库存条件），主管可释放剩余预占 |
-| POST | `/api/work-orders/{id}/safety-confirmations` | 维修工 own（当前负责人） | 是 | 仅 `accepted`/`returned`；`{expected_version, checks:[{check_code, satisfied, evidence}]}`；`checks` 必须严格等于该设备等级要求的检查项集合（A/B 5 项，C 1 项 `loto`），未知/审批项/重复/缺失 → 400 `VALIDATION_ERROR`；静态与按设备等级的阻断项集合完整性校验在 claim 前完成（仅当工单存在且当前维修工为受派人时执行等级集合校验，不存在/越界统一由锁内路径 404；复用已完成成功键提交非法集合同样 400，不增 claim）；锁工单行后再次权威校验；生成新许可版本；通知主管（若待审批） |
-| POST | `/api/work-orders/{id}/safety-permits/review` | 维修主管 | 是 | 仅 `accepted`/`returned`；`{expected_version, decisions:[{check_code, decision:"approve"|"reject", comment}]}`；`decisions` 必须非空、仅针对最新版本待审批项、不得含阻断项/未知/重复 code，否则 400 `VALIDATION_ERROR`；静态校验及最新版本已批准/已拒绝项重复决策在 claim 前 400（版本不一致时仍由锁内返回 409 冲突，已完成成功键原请求精确重放）；C 类设备（无审批项）调用 → 409 `INVALID_TRANSITION`；锁工单行后权威复核；生成新许可版本；通知维修工 |
-| GET | `/api/work-orders/{id}/safety-permits` | 按数据范围 | — | 许可版本历史 + 每版检查项（提交人/审批人/时间） |
-| POST | `/api/work-orders/{id}/start` | 维修工 own | 是 | **开工/返工重新开工**：`accepted → in_progress`（创建 `repair_cycle(cycle_no=1, is_rework=false)`）或 `returned → in_progress`（创建 `cycle_no = 当前最大+1, is_rework=true`）；body `{expected_permit_version}`；锁工单行后校验最新许可版本一致且 `RELEASE`（否则 409 `PERMIT_VERSION_CONFLICT` / `SAFETY_PERMIT_NOT_RELEASED`）；仅当工单关联活跃停机时将设备重算为 `maintenance`（`retired` 不变） |
+| POST | `/api/work-orders/{id}/safety-confirmations` | 维修工 own（当前负责人） | 是 | 仅 `accepted`/`returned`/`paused`/`in_progress`；`{expected_version, checks:[{check_code, satisfied, evidence}]}`；`checks` 必须严格等于该设备等级标准阻断项集合（A/B 5 项，C 1 项 `loto`），未知/审批项/重复/缺失 → 400 `VALIDATION_ERROR`；阻断项 `submitted_by` 必须等于当前受派人；锁工单行后生成新许可版本（`RELEASE` 写 `valid_from=now`、`valid_until=当前班次结束`）；暂停/在修期间重提不改变工单状态、不结束暂停、不清缺料 |
+| POST | `/api/work-orders/{id}/safety-permits/review` | 维修主管 | 是 | 仅 `accepted`/`returned`/`paused`/`in_progress`；`{expected_version, decisions:[{check_code, decision:"approve"|"reject", comment}]}`；`decisions` 必须非空、仅针对最新版本待审批项、不得含阻断项/未知/重复 code，否则 400 `VALIDATION_ERROR`；若放行需要但阻断项或审批项跨班，则 409 `INVALID_TRANSITION` 并提示重新确认；全满足生成 `RELEASE` 并写当班有效期 |
+| GET | `/api/work-orders/{id}/safety-permits` | 按数据范围 | — | 许可版本历史 + 每版检查项（提交人/审批人/时间）；完整/维修工视图含 `valid_from`、`valid_until`（仅 `RELEASE` 非空，旧票为空） |
+| POST | `/api/work-orders/{id}/start` | 维修工 own | 是 | **开工/返工重新开工**：`accepted → in_progress`（创建 `repair_cycle(cycle_no=1, is_rework=false)`）或 `returned → in_progress`（创建 `cycle_no = 当前最大+1, is_rework=true`）；body `{expected_permit_version}`；锁工单行后以同一操作时刻校验最新许可版本一致、`RELEASE`、`valid_from <= now < valid_until`、按当前 `sla_class` 标准集合的阻断项均由当前 `assigned_to` 于评估班次提交且审批项于评估班次审批，否则 409 `PERMIT_VERSION_CONFLICT` / `SAFETY_PERMIT_NOT_RELEASED`；仅当工单关联活跃停机时将设备重算为 `maintenance`（`retired` 不变） |
 | POST | `/api/work-orders/{id}/pause` | 维修工 own、维修主管 | 是 | `{reason:"waiting_parts", note?, parts:[{part_id, quantity}]}`：`note` 可选 ≤200 字；`parts` 必填 1–20 项且 `part_id` 不重复，每项 `quantity` 为十进制字符串 >0、≤`9999999999.99`、最多两位小数，备件不存在 400；`accepted/in_progress → paused`；**从 `accepted` 进入时必须最新安全许可为 `RELEASE`**，否则 409 `SAFETY_PERMIT_NOT_RELEASED`；锁工单行后按 `part_id` 升序锁备件，写 `work_order_pause`（含 `note` 与 `issue_baseline_movement_id`=当时最大 `issue` 流水 ID）+ `work_order_pause_part` + 工单快照 `pause_note/pause_reason/paused_from_status/pause_started_at`，`note` 与 `parts` 进审计 after；响应在工单信封上新增 `parts`（`part_id/part_code/part_name/unit/required_quantity`）；通知备件员+主管；未关联停机不改变设备状态 |
-| POST | `/api/work-orders/{id}/continue-repair` | 维修工 own、维修主管 | 是 | `paused → in_progress`；body `{expected_permit_version}`；锁工单行后校验：最新许可版本一致且 `RELEASE`（否则 409 `PERMIT_VERSION_CONFLICT` / `SAFETY_PERMIT_NOT_RELEASED`）；有缺料明细时按暂停基线逐项统计该工单该备件的 `issue` 流水（`stock_movement.id > issue_baseline_movement_id`），任一项 `issued_quantity < required_quantity` → 409 `CONTINUE_CONDITION_NOT_MET`，details `{pause_id, missing_parts:[{part_id, part_code, required_quantity, issued_quantity, shortage}]}`；全部满足或历史无明细暂停满足“最大 issue 流水 ID 严格大于基线”才恢复；无周期则建 `cycle_no=1`，有周期则累加 `pause_seconds`；审计 `work_order.resumed` after 在有明细时增加 `parts_fulfilled:[{part_id, part_code, required_quantity, issued_quantity}]`；通知报修人+主管；未关联停机不改变设备状态 |
+| POST | `/api/work-orders/{id}/continue-repair` | 维修工 own、维修主管 | 是 | `paused → in_progress`；body `{expected_permit_version, expected_pause_id, conditions_unchanged:true}`；缺/非法 `expected_pause_id` 或缺失/false `conditions_unchanged` 在 claim 前 400 `VALIDATION_ERROR` 且不写幂等记录；锁工单行后以同一时刻校验最新许可版本一致、`RELEASE`、当班有效且人员/检查依据满足（否则 409 `PERMIT_VERSION_CONFLICT` / `SAFETY_PERMIT_NOT_RELEASED`）；打开暂停编号与 `expected_pause_id` 不一致（新幂等键）→ 409 `INVALID_TRANSITION`，不闭合暂停；同键同体重放返回首次缓存 200、不重复执行；有缺料明细时按暂停基线逐项核对已发数量，不足 → 409 `CONTINUE_CONDITION_NOT_MET`；全部满足闭合暂停并续/建周期；审计 `work_order.resumed` after 记 `pause_id`、`conditions_unchanged:true`、`confirmed_by`、`permit_version`；无周期建 `cycle_no=1`，有周期累加 `pause_seconds`；未关联停机不改设备状态 |
 | PUT | `/api/work-orders/{id}/repair-record` | 维修工 own | 是 | `{cause, measures, test_result, labor_hours}`；仅 `in_progress` 且当前维修周期未提交验收；upsert 当前周期记录；媒体过滤器按 `PUT` 登记并在 claim 前对非 JSON `Content-Type` 返回 415（第五轮 P2-02） |
 | POST | `/api/work-orders/{id}/attachments` | 按 `owner_type` 矩阵（见 §4.7）：`report`→操作工（仅自己报的）、维修工（被指派给自己的或自己报的）、维修主管；`repair_record`→仅当前负责维修工（`in_progress` 当前周期）；`acceptance_record`→操作工（本车间设备/自己报的；仅在验收记录生成后，`passed→pending_close` 或 `rejected→returned`） | 是 | **（后续未实现）** `multipart`：`file`、`owner_type`（`report`/`repair_record`/`acceptance_record`）、`owner_id`；`owner_type=report` 时 `owner_id` 必须等于工单 id；`repair_record`/`acceptance_record` 时 `owner_id` 必须是对应记录且属于本工单（否则 400 `ATTACHMENT_OWNER_MISMATCH`）；jpeg/png/webp ≤5MB；每个归属对象 ≤5 张（上传事务先锁 `work_order` 行后计数，计数含 `pending`+`stored`、不含 `missing`，超过返回 409）；临时文件路径含幂等记录 id/随机上传实例，先占位再落盘（详见 §3）；`storage_status=pending` 提交后落盘；成功上传写 `audit_log(action='attachment.uploaded')`；返回 `{id, file_name, mime_type, size_bytes, storage_status}` |
 | GET | `/api/attachments/{id}` | 操作工（本车间 + 自己报的）、维修工（own 或自己报的工单）、维修主管；备件员不可 | — | **（后续未实现）** 下载/预览附件；越界 404；`storage_status != stored` 或文件缺失 → 409 `ATTACHMENT_NOT_AVAILABLE`；成功下载写 `audit_log(action='attachment.downloaded')`（读取接口，不需要幂等键） |
@@ -153,7 +153,7 @@
 - 报修创建：如果 `description` 同时命中其他故障类型别名而 `fault_type_code` 明确指向已有开放工单（或原本就命中同 code 开放工单）→ 并入该唯一开放工单并标记 `content_conflict`（pending）；若调用方未给 `fault_type_code`（仅告警或自由文本）且映射不唯一 → 400 `FAULT_TYPE_AMBIGUOUS`，不建单、不写来源事件。
 - 报修创建遇到同设备同 `fault_type_code` 开放工单：不新建，写 `equipment_event` + `work_order_source_event`，返回 200 `{merged:true, work_order_id, order_no, dedup_review_status}`；并发创建首个 201、其余 200（`active_dedup_key` 唯一键捕获后查回原单）。
 - 重复来源事件：同 `(source_type, source_event_id)` 同 hash → 200 `{duplicate:true, work_order_id}`；不同 hash → 409 `SOURCE_EVENT_CONFLICT`。
-- `start`/`continue-repair` 都先锁 `work_order` 行，再读最新安全许可并与 `expected_permit_version` 比较，杜绝“读到旧 RELEASE 后被并发改成 HOLD 仍开工”。
+- `start`/`continue-repair` 都先锁 `work_order` 行，再读最新安全许可，以同一操作时刻 `now` 校验版本、有效期与当前班次检查项/人员，杜绝“读到旧 RELEASE 后被并发改成 HOLD 或已过班次仍开工”。
 
 ### 4.3 备件
 | 方法 | 路径 | 谁 | 幂等 | 说明 |
@@ -169,7 +169,7 @@
 | POST | `/api/reservations/{id}/release` | 维修主管 | 是 | 无 body（仅空体，非空 400）；锁工单→备件→预占（全局顺序）；仅 `active`/`partially_issued`；首次快照在静态校验后、claim 前固化、跨整事务重试复用、锁后快照变化 → 409 `INVALID_TRANSITION`；预占不存在同样仅在获得幂等执行权后 404（成功键冲突 409 优先）；释放剩余预占（`reserved -= 剩余`、`released_quantity += 剩余`、`released`）；已发料不退，走退库（`released → returned` 路径）；取消工单只释放剩余，不自动退库，已发未退转由 `/api/spare-parts/return-tasks` 跟踪 |
 
 ### 4.4 安全许可版本示例
-`POST /api/work-orders/{id}/safety-confirmations`（仅 `accepted`/`returned`）：
+`POST /api/work-orders/{id}/safety-confirmations`（`accepted`/`returned`/`paused`/`in_progress`）：
 ```json
 {
   "expected_version": 0,
@@ -187,12 +187,12 @@
 - `expected_version` 必须是当前 `latest_version`（无记录为 0）；不一致 409 `PERMIT_VERSION_CONFLICT`；主管审批要求 `latest_version >= 1`。
 - 维修工重新提交安全确认时审批项重置为 `pending`；主管只改被决策的审批项。转单批准、验收不通过时若 `latest=0` 生成 `version=1`，否则 `latest+1`，检查项按设备等级生成后全部 `pending`、`result=HOLD`。
 - C 类设备（`criticality=C`）：提交只接受 `loto` 一项；返回版本 `risk_level="simplified"`，满足即 `RELEASE`，无需主管审批。
-- `start` / `continue-repair` 示例 body：`{"expected_permit_version": 2}`；版本不一致 409 `PERMIT_VERSION_CONFLICT`，版本一致但结果非 `RELEASE` 409 `SAFETY_PERMIT_NOT_RELEASED`。
+- `start` 示例 body：`{"expected_permit_version": 2}`；`continue-repair` 示例 body：`{"expected_permit_version": 2, "expected_pause_id": 12, "conditions_unchanged": true}`。版本不一致 409 `PERMIT_VERSION_CONFLICT`；版本一致但结果非 `RELEASE`、旧票缺有效期、已过有效期、人员或检查依据不满足 409 `SAFETY_PERMIT_NOT_RELEASED`；`continue-repair` 新键携带非当前暂停编号 409 `INVALID_TRANSITION`。
 - `accepted` 状态下未放行就 `pause` → 409 `SAFETY_PERMIT_NOT_RELEASED`。
 
 ### 4.5 AI 助手
 
-> **第三阶段当前实现（2026-12-26）**：只实现 `POST /api/work-orders/{id}/advice` 与 `GET /api/agent-runs/{id}`（OpenAPI `createWorkOrderAdvice`/`getAgentRun`）；**不实现** `agent_review` 复核队列、重开、版本并发和通知接口，表中相关行标“后续未实现”。**P0 已完成、P1 已完成、P2 已完成、P3 已完成、P4 已完成、P5 已完成**：`getRun` 的 `requested_by` 全文资格、从 `agent_run.output` 读取 `causes`/`steps`、`advise` 旧键回放绑定原运行与当前快照（不一致 409 `INVALID_TRANSITION`）已在代码落地并有单元测试与 VM 真实 MySQL 集成测试覆盖（`AgentAdviceMySqlIntegrationTest` 5/5，含相似历史三层与三视图字段白名单）；P1 权限码注册、37 个权限码与 40 个业务权限 operation 扩展完成；P2 40 个业务权限 Handler 使用单一 `hasAuthority('权限码')` 并通过严格契约、40 例方法安全与 160 格 HTTP 矩阵；P3 读取范围/投影收口并采用精确车间编码匹配；P4 写操作归属收口，同角色跨用户与报修人只读跨用户写拒绝测试通过；P5 完成 AI 越界访问内部 reason 标记与脱敏 `authz_denied` 日志、会话认证状态矩阵与安全边界验证；当前认证为服务端会话 Cookie + Header-only CSRF + WebSocket Cookie/Origin 鉴权（无 JWT）。
+> **第三阶段当前实现（2026-12-26）**：只实现 `POST /api/work-orders/{id}/advice` 与 `GET /api/agent-runs/{id}`（OpenAPI `createWorkOrderAdvice`/`getAgentRun`）；**不实现** `agent_review` 复核队列、重开、版本并发和通知接口，表中相关行标“后续未实现”。**P0 已完成、P1 已完成、P2 已完成、P3 已完成、P4 已完成、P5 已完成**：`getRun` 的 `requested_by` 全文资格、从 `agent_run.output` 读取 `causes`/`steps`、`advise` 旧键回放绑定原运行与当前快照（不一致 409 `INVALID_TRANSITION`）已在代码落地并有单元测试与 VM 真实 MySQL 集成测试覆盖（`AgentAdviceMySqlIntegrationTest` 5/5，含相似历史三层与三视图字段白名单）；P1 权限码注册、38 个权限码与 41 个业务权限 operation 扩展完成；P2 41 个业务权限 Handler 使用单一 `hasAuthority('权限码')` 并通过严格契约与 164 格 HTTP 权限矩阵（82 允许/82 拒绝）；P3 读取范围/投影收口并采用精确车间编码匹配；P4 写操作归属收口，同角色跨用户与报修人只读跨用户写拒绝测试通过；P5 完成 AI 越界访问内部 reason 标记与脱敏 `authz_denied` 日志、会话认证状态矩阵与安全边界验证；当前认证为服务端会话 Cookie + Header-only CSRF + WebSocket Cookie/Origin 鉴权（无 JWT）。
 > - `POST` 仅当前被指派维修工本人且工单 `in_progress` 可调用；要求 `Idempotency-Key`；body 可选 `{query}`（≤500 字）；权限/当前状态校验先于同键回放，暂停/完成/转派后不回放完整正文（409 `INVALID_TRANSITION`，数据范围外 404）。已完成旧键回放须从缓存 `agent_run_id` 绑定原运行并核对当前快照（`work_order_id`、`requested_by`、`request_hash`、`idempotency_record_id`、原 `snapshot_stale=false`、状态历史/周期/许可版本）；不一致、原运行缺失或无法确认时 409 `INVALID_TRANSITION`，不回正文、无成功回放头、不重新调用模型，保留原 completed 记录；超过 24 小时按新请求处理。首次调用过程中快照失效仍返回 HTTP 200、`snapshot_stale=true`、`display_reason=STALE_SNAPSHOT`、正文数组清空。
 > - 响应字段以 `AgentAdviceResponse` 为准：`agent_run_id`、`status`、`evidence_label`、`evidence_conflict`、`display_reason`、`input_redacted`、`redacted_fields`、`context_summary`、`snapshot_stale`、`causes`、`steps`、`part_suggestions`、`citations`、`local_excerpts`、`review_required`；失败/降级 HTTP 200 仍完成幂等记录。`review_required` 仅前端提示，不创建复核任务。
 > - 90 秒端到端预算由 Java 入口计算，向 Python 传 `budget_ms` 并预留 `JAVA_FINISH_RESERVE_MS`（默认 10s）；模型调用异常（timeout/connection/429/5xx）由 Python 降级一次 `LLM_GENERATION_FALLBACK_MODEL`（线上 `qwen3.7-flash`）；充分性裁判 `JUDGE_INVALID` fail-closed。
@@ -219,7 +219,7 @@
 
 ### 4.6 通知与报表
 
-> **（后续未实现）** 本节接口/通知中心/SLA/报表均未进入 OpenAPI、未建表、未实现；仅保留 v14 产品口径供后续阶段参考。
+> **现状（2026-12-27）**：`GET /api/reports/sla` 与既有 `/api/audit-logs` 已实现并进入 OpenAPI；通知中心、`/api/reports/dashboard`、`/api/reports/summary`、`/api/reports/spare-consumption` 仍未实现，仅保留 v14 产品口径供后续阶段参考。
 
 | 方法 | 路径 | 谁 | 幂等 | 说明 |
 |---|---|---|---|---|
@@ -228,11 +228,11 @@
 | POST | `/api/notifications/read-all` | 本人 | 天然幂等 | 全部已读 |
 | GET | `/api/reports/dashboard` | 维修主管 | — | 工作台实时快照（见口径 3.7）；“当前超时工单数”统计 `status not in ('completed','cancelled')` 且已超时未达成的工单 |
 | GET | `/api/reports/summary?from=&to=` | 维修主管 | — | 一次返回 MTTR、停机、故障排行、备件消耗、SLA 达成率；`from`/`to` 必填且区间 ≤366 天，非法 400 `VALIDATION_ERROR` |
-| GET | `/api/reports/sla?from=&to=` | 维修主管 | — | SLA 达成率明细；`from`/`to` 必填且区间 ≤366 天 |
+| GET | `/api/reports/sla?from=&to=` | 维修主管 | — | **已实现**；仅统计创建时间在 `[from,to)`、查询时未取消且 `due_*` 非空的工单，返回 `from/to/timezone/definition` 与 `response`/`resolve` 的 `{breachedCount, validCount, overdueRate}`（0–1 小数最多 4 位，无有效样本 null）；`from`/`to` 必填带偏移 ISO-8601，按上海时区解释，区间 ≤366 天 |
 | GET | `/api/reports/spare-consumption?from=&to=` | 维修主管、备件员 | — | 备件净消耗；`from`/`to` 必填且区间 ≤366 天 |
 | GET | `/api/audit-logs` | 维修主管 | — | 审计查询：`object_type`、`object_id`、`actor_id`、`action`、`from`、`to`、`page/size`，按 `created_at` 倒序；对应工单详情投影中的“主管审计页” |
 
-报表口径以 [SLA、通知与报表口径](operations-rules.md) 为准，统一采用**当前主数据快照口径（非历史时点复原）**：历史区间报表按查询时当前 `work_order.status`/设备在册状态过滤；返回体带 `from`、`to`、`timezone`、`definition` 字段，其中 `definition` 明示该口径及“区间后取消/报废会改变历史结果”的已声明限制。
+报表口径以 [SLA与运营规则](operations-rules.md) 为准：当前已实现的 `GET /api/reports/sla` 只统计 `due_*` 非空的工单，响应体带 `from`、`to`、`timezone`、`definition`，其中 `definition` 明示 `[from,to)`、查询时未取消、暂停扣除与终值不可改等口径，以及区间后取消会改变历史结果的已声明限制；其余后续报表仍统一按查询时当前主数据快照（非历史时点复原）口径设计。
 
 ### 4.7 工单详情与附件按角色投影（DTO，冻结）
 

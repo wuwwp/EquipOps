@@ -26,6 +26,7 @@ import com.equipops.downtime.DowntimeRepository.DowntimeRecord;
 import com.equipops.inventory.InventoryRepository.ReservationRecord;
 import com.equipops.inventory.InventoryRepository.SparePartRecord;
 import com.equipops.inventory.InventoryRepository.StockMovementRecord;
+import com.equipops.permit.PermitRepository;
 import com.equipops.repair.RepairRepository.PauseRecord;
 import com.equipops.repair.RepairRepository.RepairCycleRecord;
 import com.equipops.shared.audit.AuditEntry;
@@ -271,7 +272,7 @@ class WorkOrderProgressHttpIntegrationTest extends InMemoryHttpTestSupport {
                 "reporter-start-0001", Map.of()), 404, "NOT_FOUND");
         assertError(postJson(basePath + "/pause", pauseBody(pausePartId, "等待滤芯"), technicianToken,
                 "reporter-pause-0001", Map.of()), 404, "NOT_FOUND");
-        assertError(postJson(basePath + "/continue-repair", startBody(1), technicianToken,
+        assertError(postJson(basePath + "/continue-repair", continueBody(1, 1), technicianToken,
                 "reporter-continue-0001", Map.of()), 404, "NOT_FOUND");
         assertError(putJson(basePath + "/repair-record",
                 repairRecordBody("原因", "措施", "结果", "1.00"), technicianToken,
@@ -875,7 +876,7 @@ class WorkOrderProgressHttpIntegrationTest extends InMemoryHttpTestSupport {
                 pauseBody(partId, "等滤芯"), technicianToken,
                 "continue-setup-pause-0001", Map.of()).statusCode()).isEqualTo(200);
         String continuePath = "/api/work-orders/" + workOrderId + "/continue-repair";
-        String continueBody = startBody(2);
+        String continueBody = continueBodyFor(workOrderId, 2);
 
         assertOrderEndpointAccessRules(false, continuePath, "continue-repair", continueBody,
                 "continue", List.of(operatorToken, storekeeperToken), true, true);
@@ -904,23 +905,23 @@ class WorkOrderProgressHttpIntegrationTest extends InMemoryHttpTestSupport {
         assertThat(idempotencyStore.allRecords()).noneMatch(
                 record -> record.endpoint().equals("POST /api/work-orders/{id}/continue-repair"));
 
-        HttpResponse<String> wrongVersion = postJson(continuePath, startBody(1), technicianToken,
+        HttpResponse<String> wrongVersion = postJson(continuePath, continueBodyFor(workOrderId, 1), technicianToken,
                 "continue-version-0001", Map.of());
         assertError(wrongVersion, 409, "PERMIT_VERSION_CONFLICT");
         assertWorkOrderStatus(workOrderId, "paused");
         assertThat(cyclesFor(workOrderId)).isEmpty();
 
         permitRepository.insertPermit(workOrderId, 3, "full", "HOLD", T0, supervisorId, T0);
-        HttpResponse<String> holdContinue = postJson(continuePath, startBody(3), technicianToken,
+        HttpResponse<String> holdContinue = postJson(continuePath, continueBodyFor(workOrderId, 3), technicianToken,
                 "continue-hold-0001", Map.of());
         assertError(holdContinue, 409, "SAFETY_PERMIT_NOT_RELEASED");
         assertWorkOrderStatus(workOrderId, "paused");
         assertThat(cyclesFor(workOrderId)).isEmpty();
 
-        permitRepository.insertPermit(workOrderId, 4, "full", "RELEASE", T0, supervisorId, T0);
+        insertCompletePermit(workOrderId, 4, "RELEASE", T0, "full", technicianId);
         inventoryRepository.insertStockMovement(partId, null, null, "receive",
                 new BigDecimal("2.00"), storekeeperId, "补货", T0);
-        HttpResponse<String> noIssue = postJson(continuePath, startBody(4), technicianToken,
+        HttpResponse<String> noIssue = postJson(continuePath, continueBodyFor(workOrderId, 4), technicianToken,
                 "continue-noissue-0001", Map.of());
         assertError(noIssue, 409, "CONTINUE_CONDITION_NOT_MET");
         assertWorkOrderStatus(workOrderId, "paused");
@@ -933,7 +934,7 @@ class WorkOrderProgressHttpIntegrationTest extends InMemoryHttpTestSupport {
                 new BigDecimal("1.00"), storekeeperId, null, T0);
         Instant continueAt = T0.plusSeconds(120);
         clock.setInstant(continueAt);
-        String finalContinueBody = startBody(4);
+        String finalContinueBody = continueBodyFor(workOrderId, 4);
         HttpResponse<String> continued = postJson(continuePath, finalContinueBody, technicianToken,
                 "continue-key-0001", Map.of("X-Trace-Id", "trace-continue-0001"));
         assertThat(continued.statusCode()).isEqualTo(200);
@@ -989,10 +990,15 @@ class WorkOrderProgressHttpIntegrationTest extends InMemoryHttpTestSupport {
         assertAuditHeader(resumedAudit, technicianId, "technician", workOrderId, "trace-continue-0001");
         assertThat(resumedAudit.before()).containsExactlyInAnyOrderEntriesOf(Map.of("status", "paused"));
         assertThat(resumedAudit.after().keySet()).containsExactlyInAnyOrder(
-                "status", "pause_ended_at", "cycle_no", "pause_seconds", "start_repair_at",
+                "status", "pause_id", "confirmed_by", "conditions_unchanged", "permit_version",
+                "pause_ended_at", "cycle_no", "pause_seconds", "start_repair_at",
                 "parts_fulfilled");
         assertThat(resumedAudit.after())
                 .containsEntry("status", "in_progress")
+                .containsEntry("pause_id", pauseRow.id())
+                .containsEntry("confirmed_by", technicianId)
+                .containsEntry("conditions_unchanged", true)
+                .containsEntry("permit_version", 4)
                 .containsEntry("pause_ended_at", continueAt)
                 .containsEntry("cycle_no", 1)
                 .containsEntry("pause_seconds", 0L)
@@ -1002,7 +1008,7 @@ class WorkOrderProgressHttpIntegrationTest extends InMemoryHttpTestSupport {
         assertIdempotencyRecord("POST /api/work-orders/{id}/continue-repair", "continue-key-0001",
                 technicianId, "POST", continuePath, finalContinueBody);
 
-        HttpResponse<String> replay = postJson(continuePath, "{\"expected_permit_version\" : 4}",
+        HttpResponse<String> replay = postJson(continuePath, finalContinueBody,
                 technicianToken, "continue-key-0001", Map.of());
         assertThat(replay.statusCode()).isEqualTo(200);
         assertThat(replay.headers().firstValue("Idempotent-Replay")).contains("true");
@@ -1042,7 +1048,7 @@ class WorkOrderProgressHttpIntegrationTest extends InMemoryHttpTestSupport {
         inventoryRepository.insertStockMovement(partId, supervisorOrderId, null, "issue",
                 new BigDecimal("1.00"), storekeeperId, null, continueAt);
         HttpResponse<String> supervisorContinue = postJson(
-                "/api/work-orders/" + supervisorOrderId + "/continue-repair", startBody(1),
+                "/api/work-orders/" + supervisorOrderId + "/continue-repair", continueBodyFor(supervisorOrderId, 1),
                 supervisorToken, "continue-supervisor-0001", Map.of());
         assertThat(supervisorContinue.statusCode()).isEqualTo(200);
         assertThat(json(supervisorContinue).get("status")).isEqualTo("in_progress");
@@ -1050,6 +1056,129 @@ class WorkOrderProgressHttpIntegrationTest extends InMemoryHttpTestSupport {
         assertThat(supervisorAudit.actorId()).isEqualTo(supervisorId);
         assertThat(supervisorAudit.actorRole()).isEqualTo("supervisor");
         assertThat(supervisorAudit.objectId()).isEqualTo(supervisorOrderId);
+    }
+
+    @Test
+    void continuousPauseKeepsOpenSecondPauseAndContinueValidatesPauseIdWithReplay() throws Exception {
+        long workOrderId = prepareAcceptedOrder(EQUIPMENT_C, "noise", "连续暂停与复工防重",
+                false, true, 0);
+        String pausePath = "/api/work-orders/" + workOrderId + "/pause";
+        String continuePath = "/api/work-orders/" + workOrderId + "/continue-repair";
+
+        HttpResponse<String> firstPause = postJson(pausePath,
+                pauseBody(pausePartId, "第一次等件"), technicianToken,
+                "two-pause-p0001", Map.of());
+        assertThat(firstPause.statusCode()).isEqualTo(200);
+        long firstPauseId = longValue(json(firstPause), "pause_id");
+
+        // 暂停期间可重新确认并生成新版本，但不结束暂停、不清缺料、不建周期。
+        HttpResponse<String> reconfirmed = postJson(
+                "/api/work-orders/" + workOrderId + "/safety-confirmations",
+                cConfirmBody(1, true, "已挂牌"), technicianToken,
+                "two-pause-confirm-0001", Map.of());
+        assertThat(reconfirmed.statusCode()).isEqualTo(200);
+        Map<String, Object> reconfirmedBody = json(reconfirmed);
+        assertThat(reconfirmedBody.get("status")).isEqualTo("paused");
+        Map<String, Object> reconfirmedPermit = map(reconfirmedBody.get("permit"));
+        assertThat(intValue(reconfirmedPermit, "version")).isEqualTo(2);
+        assertThat(reconfirmedPermit.get("result")).isEqualTo("RELEASE");
+        assertThat(reconfirmedPermit.get("valid_from")).isEqualTo(T0.toString());
+        assertThat(reconfirmedPermit.get("valid_until"))
+                .isEqualTo(Instant.parse("2026-12-17T08:00:00Z").toString());
+        assertWorkOrderStatus(workOrderId, "paused");
+        assertThat(pausesFor(workOrderId)).hasSize(1);
+        assertThat(pausesFor(workOrderId).getFirst().endedAt()).isNull();
+        assertThat(cyclesFor(workOrderId)).isEmpty();
+
+        clock.setInstant(T0.plusSeconds(60));
+        HttpResponse<String> missingIssue = postJson(continuePath, continueBodyFor(workOrderId, 2),
+                technicianToken, "two-pause-noissue-0001", Map.of());
+        assertError(missingIssue, 409, "CONTINUE_CONDITION_NOT_MET");
+        assertWorkOrderStatus(workOrderId, "paused");
+        assertThat(pausesFor(workOrderId).getFirst().endedAt()).isNull();
+        assertThat(cyclesFor(workOrderId)).isEmpty();
+
+        inventoryRepository.insertStockMovement(pausePartId, null, null, "receive",
+                new BigDecimal("5.00"), storekeeperId, "补货", T0);
+        Instant firstContinueAt = T0.plusSeconds(120);
+        clock.setInstant(firstContinueAt);
+        inventoryRepository.insertStockMovement(pausePartId, workOrderId, null, "issue",
+                new BigDecimal("1.00"), storekeeperId, null, firstContinueAt);
+        String firstContinueBody = continueBodyFor(workOrderId, 2);
+        HttpResponse<String> firstContinue = postJson(continuePath, firstContinueBody,
+                technicianToken, "two-pause-continue-0001", Map.of());
+        assertThat(firstContinue.statusCode()).isEqualTo(200);
+        Map<String, Object> firstContinueBodyJson = json(firstContinue);
+        assertWorkOrderEnvelope(firstContinueBodyJson, workOrderId, "in_progress",
+                firstContinueAt.toString(), "repair_cycle");
+        assertThat(cyclesFor(workOrderId)).hasSize(1);
+        assertThat(auditsWithAction("work_order.resumed")).hasSize(1);
+
+        Instant secondPauseAt = T0.plusSeconds(300);
+        clock.setInstant(secondPauseAt);
+        HttpResponse<String> secondPause = postJson(pausePath,
+                pauseBody(pausePartId, "第二次等件"), technicianToken,
+                "two-pause-p0002", Map.of());
+        assertThat(secondPause.statusCode()).isEqualTo(200);
+        long secondPauseId = longValue(json(secondPause), "pause_id");
+        assertThat(secondPauseId).isNotEqualTo(firstPauseId);
+        assertThat(pausesFor(workOrderId)).hasSize(2);
+        assertThat(pausesFor(workOrderId).get(1).endedAt()).isNull();
+
+        List<String> invalidKeys = List.of(
+                "two-pause-invalid-missing-pause",
+                "two-pause-invalid-zero-pause",
+                "two-pause-invalid-missing-confirm",
+                "two-pause-invalid-false-confirm");
+        List<String> invalidBodies = List.of(
+                "{\"expected_permit_version\":2,\"conditions_unchanged\":true}",
+                "{\"expected_permit_version\":2,\"expected_pause_id\":0,\"conditions_unchanged\":true}",
+                "{\"expected_permit_version\":2,\"expected_pause_id\":" + secondPauseId + "}",
+                "{\"expected_permit_version\":2,\"expected_pause_id\":" + secondPauseId
+                        + ",\"conditions_unchanged\":false}");
+        for (int i = 0; i < invalidBodies.size(); i++) {
+            HttpResponse<String> invalid = postJson(continuePath, invalidBodies.get(i),
+                    technicianToken, invalidKeys.get(i), Map.of());
+            assertError(invalid, 400, "VALIDATION_ERROR");
+        }
+        assertThat(idempotencyStore.allRecords())
+                .noneMatch(record -> invalidKeys.contains(record.idempotencyKey()));
+        assertWorkOrderStatus(workOrderId, "paused");
+        assertThat(pausesFor(workOrderId).get(1).endedAt()).isNull();
+        assertThat(cyclesFor(workOrderId)).hasSize(1);
+
+        HttpResponse<String> stalePauseId = postJson(continuePath,
+                continueBody(firstPauseId, 2), technicianToken,
+                "two-pause-stale-0001", Map.of());
+        assertError(stalePauseId, 409, "INVALID_TRANSITION");
+        assertWorkOrderStatus(workOrderId, "paused");
+        assertThat(pausesFor(workOrderId).get(1).endedAt()).isNull();
+        assertThat(cyclesFor(workOrderId)).hasSize(1);
+        assertThat(auditsWithAction("work_order.resumed")).hasSize(1);
+
+        // 第一次暂停的旧请求同键同体重放：返回缓存，不闭合第二次暂停。
+        HttpResponse<String> replay = postJson(continuePath, firstContinueBody,
+                technicianToken, "two-pause-continue-0001", Map.of());
+        assertThat(replay.statusCode()).isEqualTo(200);
+        assertThat(replay.headers().firstValue("Idempotent-Replay")).contains("true");
+        assertThat(json(replay)).isEqualTo(firstContinueBodyJson);
+        assertWorkOrderStatus(workOrderId, "paused");
+        assertThat(pausesFor(workOrderId).get(1).endedAt()).isNull();
+        assertThat(cyclesFor(workOrderId)).hasSize(1);
+        assertThat(auditsWithAction("work_order.resumed")).hasSize(1);
+
+        Instant secondContinueAt = T0.plusSeconds(600);
+        clock.setInstant(secondContinueAt);
+        inventoryRepository.insertStockMovement(pausePartId, workOrderId, null, "issue",
+                new BigDecimal("1.00"), storekeeperId, null, secondContinueAt);
+        HttpResponse<String> secondContinue = postJson(continuePath,
+                continueBody(secondPauseId, 2), technicianToken,
+                "two-pause-continue-0002", Map.of());
+        assertThat(secondContinue.statusCode()).isEqualTo(200);
+        assertThat(json(secondContinue).get("status")).isEqualTo("in_progress");
+        assertThat(cyclesFor(workOrderId)).hasSize(1);
+        assertThat(pausesFor(workOrderId).get(1).endedAt()).isEqualTo(secondContinueAt);
+        assertThat(auditsWithAction("work_order.resumed")).hasSize(2);
     }
 
     @Test
@@ -1099,7 +1228,7 @@ class WorkOrderProgressHttpIntegrationTest extends InMemoryHttpTestSupport {
         inventoryRepository.insertStockMovement(partA, workOrderId, null, "issue",
                 new BigDecimal("1.00"), storekeeperId, null, T0);
         String continuePath = "/api/work-orders/" + workOrderId + "/continue-repair";
-        Map<String, Object> firstBlocked = assertError(postJson(continuePath, startBody(2),
+        Map<String, Object> firstBlocked = assertError(postJson(continuePath, continueBodyFor(workOrderId, 2),
                 technicianToken, "parts-detail-continue-0001", Map.of()),
                 409, "CONTINUE_CONDITION_NOT_MET");
         Map<String, Object> firstDetails = map(firstBlocked.get("details"));
@@ -1123,7 +1252,7 @@ class WorkOrderProgressHttpIntegrationTest extends InMemoryHttpTestSupport {
 
         inventoryRepository.insertStockMovement(partB, workOrderId, null, "issue",
                 new BigDecimal("1.00"), storekeeperId, null, T0);
-        Map<String, Object> secondBlocked = assertError(postJson(continuePath, startBody(2),
+        Map<String, Object> secondBlocked = assertError(postJson(continuePath, continueBodyFor(workOrderId, 2),
                 technicianToken, "parts-detail-continue-0002", Map.of()),
                 409, "CONTINUE_CONDITION_NOT_MET");
         Map<String, Object> secondDetails = map(secondBlocked.get("details"));
@@ -1137,7 +1266,7 @@ class WorkOrderProgressHttpIntegrationTest extends InMemoryHttpTestSupport {
         List<?> satisfiedParts = (List<?>) map(json(get(
                 "/api/work-orders/" + workOrderId, technicianToken)).get("pause")).get("parts");
         assertThat(satisfiedParts).allSatisfy(item -> assertThat(map(item).get("satisfied")).isEqualTo(true));
-        HttpResponse<String> resumed = postJson(continuePath, startBody(2),
+        HttpResponse<String> resumed = postJson(continuePath, continueBodyFor(workOrderId, 2),
                 technicianToken, "parts-detail-continue-0003", Map.of());
         assertThat(resumed.statusCode()).isEqualTo(200);
         assertWorkOrderStatus(workOrderId, "in_progress");
@@ -1211,16 +1340,15 @@ class WorkOrderProgressHttpIntegrationTest extends InMemoryHttpTestSupport {
         inventoryRepository.insertStockMovement(partId, workOrderId, null, "issue",
                 new BigDecimal("1.00"), storekeeperId, null, firstContinueAt);
         HttpResponse<String> wrongPermit = postJson(
-                "/api/work-orders/" + workOrderId + "/continue-repair", startBody(3),
+                "/api/work-orders/" + workOrderId + "/continue-repair", continueBodyFor(workOrderId, 3),
                 technicianToken, "inprog-continue-hold-0001", Map.of());
         assertError(wrongPermit, 409, "SAFETY_PERMIT_NOT_RELEASED");
         assertWorkOrderStatus(workOrderId, "paused");
         assertThat(pausesFor(workOrderId).getFirst().endedAt()).isNull();
 
-        permitRepository.insertPermit(workOrderId, 4, "full", "RELEASE", firstContinueAt, supervisorId,
-                firstContinueAt);
+        insertCompletePermit(workOrderId, 4, "RELEASE", firstContinueAt, "full", technicianId);
         HttpResponse<String> firstContinue = postJson(
-                "/api/work-orders/" + workOrderId + "/continue-repair", startBody(4),
+                "/api/work-orders/" + workOrderId + "/continue-repair", continueBodyFor(workOrderId, 4),
                 technicianToken, "inprog-continue-0001", Map.of("X-Trace-Id", "trace-inprog-continue-0001"));
         assertThat(firstContinue.statusCode()).isEqualTo(200);
         Map<String, Object> firstContinueBody = json(firstContinue);
@@ -1255,10 +1383,15 @@ class WorkOrderProgressHttpIntegrationTest extends InMemoryHttpTestSupport {
         AuditEntry firstResumeAudit = auditsWithAction("work_order.resumed").getFirst();
         assertThat(firstResumeAudit.before()).containsExactlyInAnyOrderEntriesOf(Map.of("status", "paused"));
         assertThat(firstResumeAudit.after().keySet()).containsExactlyInAnyOrder(
-                "status", "pause_ended_at", "cycle_no", "pause_seconds", "start_repair_at",
+                "status", "pause_id", "confirmed_by", "conditions_unchanged", "permit_version",
+                "pause_ended_at", "cycle_no", "pause_seconds", "start_repair_at",
                 "parts_fulfilled");
         assertThat(firstResumeAudit.after())
                 .containsEntry("status", "in_progress")
+                .containsEntry("pause_id", closedFirstPause.id())
+                .containsEntry("confirmed_by", technicianId)
+                .containsEntry("conditions_unchanged", true)
+                .containsEntry("permit_version", 4)
                 .containsEntry("pause_ended_at", firstContinueAt)
                 .containsEntry("cycle_no", 1)
                 .containsEntry("pause_seconds", 180L)
@@ -1297,7 +1430,7 @@ class WorkOrderProgressHttpIntegrationTest extends InMemoryHttpTestSupport {
         inventoryRepository.insertStockMovement(partId, workOrderId, null, "issue",
                 new BigDecimal("1.00"), storekeeperId, null, secondContinueAt);
         HttpResponse<String> secondContinue = postJson(
-                "/api/work-orders/" + workOrderId + "/continue-repair", startBody(4),
+                "/api/work-orders/" + workOrderId + "/continue-repair", continueBodyFor(workOrderId, 4),
                 technicianToken, "inprog-continue-0002", Map.of());
         assertThat(secondContinue.statusCode()).isEqualTo(200);
         Map<String, Object> secondContinueBody = json(secondContinue);
@@ -1388,7 +1521,7 @@ class WorkOrderProgressHttpIntegrationTest extends InMemoryHttpTestSupport {
         Instant continueAt = T0.plusSeconds(720);
         clock.setInstant(continueAt);
         HttpResponse<String> continued = postJson("/api/work-orders/" + workOrderId + "/continue-repair",
-                "{\"expected_permit_version\":1}", technicianToken, "e2e-continue-0001",
+                continueBodyFor(workOrderId, 1), technicianToken, "e2e-continue-0001",
                 Map.of("X-Trace-Id", "trace-e2e-continue-0001"));
         assertThat(continued.statusCode()).isEqualTo(200);
         Map<String, Object> continuedBody = json(continued);
@@ -1685,7 +1818,7 @@ class WorkOrderProgressHttpIntegrationTest extends InMemoryHttpTestSupport {
         long firstIssueId = inventoryRepository.insertStockMovement(partId, workOrderId, null, "issue",
                 new BigDecimal("1.00"), storekeeperId, null, T0);
         HttpResponse<String> firstContinue = postJson(
-                "/api/work-orders/" + workOrderId + "/continue-repair", startBody(2),
+                "/api/work-orders/" + workOrderId + "/continue-repair", continueBodyFor(workOrderId, 2),
                 technicianToken, "same-ms-continue-0001", Map.of());
         assertThat(firstContinue.statusCode()).isEqualTo(200);
         PauseRecord firstClosed = pausesFor(workOrderId).getFirst();
@@ -1700,7 +1833,7 @@ class WorkOrderProgressHttpIntegrationTest extends InMemoryHttpTestSupport {
         assertThat(secondPauseRow.issueBaselineMovementId()).isEqualTo(firstIssueId);
 
         HttpResponse<String> blockedContinue = postJson(
-                "/api/work-orders/" + workOrderId + "/continue-repair", startBody(2),
+                "/api/work-orders/" + workOrderId + "/continue-repair", continueBodyFor(workOrderId, 2),
                 technicianToken, "same-ms-continue-0002", Map.of());
         assertError(blockedContinue, 409, "CONTINUE_CONDITION_NOT_MET");
         assertThat(pausesFor(workOrderId).get(1).endedAt()).isNull();
@@ -1709,7 +1842,7 @@ class WorkOrderProgressHttpIntegrationTest extends InMemoryHttpTestSupport {
                 new BigDecimal("1.00"), storekeeperId, null, T0);
         assertThat(secondIssueId).isGreaterThan(firstIssueId);
         HttpResponse<String> secondContinue = postJson(
-                "/api/work-orders/" + workOrderId + "/continue-repair", startBody(2),
+                "/api/work-orders/" + workOrderId + "/continue-repair", continueBodyFor(workOrderId, 2),
                 technicianToken, "same-ms-continue-0003", Map.of());
         assertThat(secondContinue.statusCode()).isEqualTo(200);
         PauseRecord secondClosed = pausesFor(workOrderId).get(1);
@@ -1736,7 +1869,7 @@ class WorkOrderProgressHttpIntegrationTest extends InMemoryHttpTestSupport {
                 .isEqualTo(prePauseIssueId);
 
         HttpResponse<String> blocked = postJson(
-                "/api/work-orders/" + workOrderId + "/continue-repair", startBody(2),
+                "/api/work-orders/" + workOrderId + "/continue-repair", continueBodyFor(workOrderId, 2),
                 technicianToken, "pre-issue-continue-0001", Map.of());
         assertError(blocked, 409, "CONTINUE_CONDITION_NOT_MET");
         assertThat(pausesFor(workOrderId).getFirst().endedAt()).isNull();
@@ -1747,7 +1880,7 @@ class WorkOrderProgressHttpIntegrationTest extends InMemoryHttpTestSupport {
                 storekeeperId, null, T0);
         assertThat(postPauseIssueId).isGreaterThan(prePauseIssueId);
         HttpResponse<String> resumed = postJson(
-                "/api/work-orders/" + workOrderId + "/continue-repair", startBody(2),
+                "/api/work-orders/" + workOrderId + "/continue-repair", continueBodyFor(workOrderId, 2),
                 technicianToken, "pre-issue-continue-0002", Map.of());
         assertThat(resumed.statusCode()).isEqualTo(200);
         assertThat(pausesFor(workOrderId).getFirst().endedAt()).isEqualTo(T0);
@@ -1788,7 +1921,7 @@ class WorkOrderProgressHttpIntegrationTest extends InMemoryHttpTestSupport {
         inventoryRepository.insertStockMovement(partId, workOrderId, null, "issue",
                 new BigDecimal("1.00"), storekeeperId, null, T0);
         HttpResponse<String> resumed = postJson(
-                "/api/work-orders/" + workOrderId + "/continue-repair", startBody(1),
+                "/api/work-orders/" + workOrderId + "/continue-repair", continueBodyFor(workOrderId, 1),
                 technicianToken, "maint-continue-0001", Map.of());
         assertThat(resumed.statusCode()).isEqualTo(200);
         assertEquipmentStatus(EQUIPMENT_C, "maintenance");
@@ -1874,7 +2007,7 @@ class WorkOrderProgressHttpIntegrationTest extends InMemoryHttpTestSupport {
                 retiredOrderId, technicianId, supervisorId, T0, T0, T0);
         workOrderRepository.insertInitialStatusHistory(retiredOrderId, "accepted", null, T0);
         catalogRepository.linkActiveDowntimeWorkOrder(EQUIPMENT_B, retiredOrderId);
-        permitRepository.insertPermit(retiredOrderId, 1, "full", "RELEASE", T0, supervisorId, T0);
+        insertCompletePermit(retiredOrderId, 1, "RELEASE", T0, "full", technicianId);
         HttpResponse<String> retiredStart = postJson(
                 "/api/work-orders/" + retiredOrderId + "/start", startBody(1),
                 technicianToken, "alarm-retired-start-0001", Map.of());
@@ -1892,7 +2025,7 @@ class WorkOrderProgressHttpIntegrationTest extends InMemoryHttpTestSupport {
         workOrderRepository.seedActionState(
                 unlinkedOrderId, technicianId, supervisorId, T0, T0, T0);
         workOrderRepository.insertInitialStatusHistory(unlinkedOrderId, "accepted", null, T0);
-        permitRepository.insertPermit(unlinkedOrderId, 1, "full", "RELEASE", T0, supervisorId, T0);
+        insertCompletePermit(unlinkedOrderId, 1, "RELEASE", T0, "full", technicianId);
         catalogRepository.updateEquipmentStatus(EQUIPMENT_B, "running", T0);
         catalogRepository.addActiveDowntime(EQUIPMENT_B,
                 new ActiveDowntimeRecord(77L, T0, "其他工单停机", "active"));
@@ -2152,6 +2285,45 @@ class WorkOrderProgressHttpIntegrationTest extends InMemoryHttpTestSupport {
 
     private String startBody(int expectedPermitVersion) {
         return "{\"expected_permit_version\":" + expectedPermitVersion + "}";
+    }
+
+    private String continueBody(long pauseId, int expectedPermitVersion) {
+        return "{\"expected_permit_version\":" + expectedPermitVersion
+                + ",\"expected_pause_id\":" + pauseId + ",\"conditions_unchanged\":true}";
+    }
+
+    private String continueBodyFor(long workOrderId, int expectedPermitVersion) {
+        return continueBody(openPauseId(workOrderId), expectedPermitVersion);
+    }
+
+    private long openPauseId(long workOrderId) {
+        return pausesFor(workOrderId).stream()
+                .filter(pause -> pause.endedAt() == null)
+                .reduce((first, second) -> second)
+                .orElseThrow()
+                .id();
+    }
+
+    private void insertCompletePermit(long workOrderId, int version, String result, Instant at,
+                                      String riskLevel, long assignedTo) {
+        Instant validUntil = "RELEASE".equals(result) ? at.plus(Duration.ofHours(23)) : null;
+        Instant validFrom = "RELEASE".equals(result) ? at : null;
+        long permitId = permitRepository.insertPermit(
+                workOrderId, version, riskLevel, result, at, supervisorId, at, validFrom, validUntil);
+        List<String> blocking = "simplified".equals(riskLevel)
+                ? List.of("loto") : FULL_BLOCKING;
+        for (String code : blocking) {
+            permitRepository.insertPermitCheck(permitId, new PermitRepository.NewPermitCheck(
+                    code, "blocking", true, "satisfied", code + "-证据",
+                    assignedTo, at, null, null, null, at, at));
+        }
+        if ("full".equals(riskLevel)) {
+            for (String code : List.of("shutdown_window", "emergency_work_escalation")) {
+                permitRepository.insertPermitCheck(permitId, new PermitRepository.NewPermitCheck(
+                        code, "approval", true, "approved", null,
+                        null, null, supervisorId, at, null, at, at));
+            }
+        }
     }
 
     private Map<String, Object> check(String code, boolean satisfied, String evidence) {

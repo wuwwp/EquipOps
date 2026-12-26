@@ -14,6 +14,8 @@ public record SafetyPermitVersionTechnicianResponse(
         Instant evaluated_at,
         Long created_by,
         Instant created_at,
+        Instant valid_from,
+        Instant valid_until,
         List<SafetyPermitCheckTechnicianResponse> checks) {
 
     public static SafetyPermitVersionTechnicianResponse from(PermitRecord permit) {
@@ -26,6 +28,8 @@ public record SafetyPermitVersionTechnicianResponse(
                 permit.evaluatedAt(),
                 permit.createdBy(),
                 permit.createdAt(),
+                permit.validFrom(),
+                permit.validUntil(),
                 permit.checks().stream().map(SafetyPermitCheckTechnicianResponse::from).toList());
     }
 }

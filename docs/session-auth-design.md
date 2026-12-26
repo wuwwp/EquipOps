@@ -26,7 +26,7 @@
 3. 主动登出、账号安全变更吊销、过期清理、WebSocket 关闭与重连复核形成闭环。
 4. Cookie 模式具备 Spring Security Header-only CSRF 防护；机器告警、健康检查、Prometheus 不受会话或 CSRF 拦截。
 5. 业务 API 路径、JSON 请求体、幂等语义、权限码、数据范围策略、错误信封和 `authz_denied` 日志字段保持不变。
-6. 契约冻结：44 operations（19 读 + 25 写）/ 20 JSON 请求体 / 37 权限码 / 40 业务权限 operation / 160 权限矩阵 / 21 幂等业务写 / 2 机器接口 / 23 强制 CSRF 写（21 业务写 + login + logout）/ 5 无请求体写 / 21 业务写身份一致性 Header / 27 错误码。
+6. 契约冻结（2026-12-26 会话认证改造时点）：44 operations（19 读 + 25 写）/ 20 JSON 请求体 / 37 权限码 / 40 业务权限 operation / 160 权限矩阵 / 21 幂等业务写 / 2 机器接口 / 23 强制 CSRF 写（21 业务写 + login + logout）/ 5 无请求体写 / 21 业务写身份一致性 Header / 27 错误码。**v10 精简重构后（2026-12-27）当前口径**：45 operations（新增 `GET /api/reports/sla`，20 读 + 25 写）、38 权限码、41 业务权限 Handler、164 权限矩阵；其余不变，见 [api.md](api.md)、[permissions.md](permissions.md)。
 
 ### 2.2 非目标
 
@@ -259,7 +259,7 @@
 - `POST /api/auth/logout`：`security: []`，响应 204/400/403 与公共 405/406/415/500，必填 `X-XSRF-TOKEN` Header。
 - 21 个业务写接口：必填 `X-XSRF-TOKEN` 与 `X-EquipOps-Actor-Id` Header；说明 `details.reason=CSRF_INVALID`/`ACTOR_MISMATCH`。
 - 登录响应 schema 移除 `access_token/token_type/expires_in`，仅保留 `user`。
-- 数量冻结：44 operations / 20 JSON 请求体 / 37 权限码 / 40 业务权限 operation / 160 权限矩阵 / 21 幂等业务写 / 2 机器接口 / 23 CSRF 写 / 5 无请求体写 / 27 错误码。
+- 数量冻结（2026-12-26 会话认证改造时点）：44 operations / 20 JSON 请求体 / 37 权限码 / 40 业务权限 operation / 160 权限矩阵 / 21 幂等业务写 / 2 机器接口 / 23 CSRF 写 / 5 无请求体写 / 27 错误码。**当前（v10，2026-12-27）**：45 operations（新增 `GET /api/reports/sla`）/ 38 权限码 / 41 业务权限 Handler / 164 权限矩阵，其余计数不变，见 [api.md](api.md)、[permissions.md](permissions.md)。
 
 ## 10. 测试、验收与上线回滚
 

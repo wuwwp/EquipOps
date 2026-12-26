@@ -95,6 +95,8 @@ export type ReservationListResponse = SchemaMap['ReservationListResponse']
 export type StockMovementListResponse = SchemaMap['StockMovementListResponse']
 export type SparePartListResponse = SchemaMap['SparePartListResponse']
 export type AuditLogListResponse = SchemaMap['AuditLogListResponse']
+export type SlaReportResponse = SchemaMap['SlaReportResponse']
+export type SlaCounts = SchemaMap['SlaCounts']
 
 export type TelemetryRunStatus = SchemaMap['TelemetryRunStatus']
 export type TelemetryItem = SchemaMap['TelemetryItem']

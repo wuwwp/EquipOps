@@ -74,6 +74,8 @@ public interface WorkOrderRepository {
             boolean isDowntime,
             Long reporterId,
             String dedupKey,
+            Instant dueResponseAt,
+            Instant dueResolveAt,
             Instant createdAt,
             Instant updatedAt) {
     }

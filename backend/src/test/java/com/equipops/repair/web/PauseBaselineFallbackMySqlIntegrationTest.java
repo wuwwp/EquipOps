@@ -10,6 +10,7 @@ import java.sql.SQLException;
 import java.time.Instant;
 import java.time.LocalDateTime;
 import java.time.ZoneOffset;
+import java.util.List;
 
 import org.flywaydb.core.Flyway;
 import org.flywaydb.core.api.configuration.FluentConfiguration;
@@ -68,9 +69,10 @@ class PauseBaselineFallbackMySqlIntegrationTest extends MySqlTestSupport {
 
         String technicianToken = token(2L, "tech_fallback", Role.TECHNICIAN, null);
         String storekeeperToken = token(4L, "storekeeper_fallback", Role.STOREKEEPER, null);
+        insertCompleteReleasedPermit(600, 2, T0, 2L, 7L);
 
         HttpResponse<String> blocked = postJson("/api/work-orders/600/continue-repair",
-                "{\"expected_permit_version\":1}", technicianToken, "fallback-continue-0001");
+                continueBody(1001L, 2), technicianToken, "fallback-continue-0001");
         assertError(blocked, 409, "CONTINUE_CONDITION_NOT_MET");
         assertThat(queryString("select status from work_order where id = 600")).isEqualTo("paused");
         assertThat(queryInt("select count(*) from audit_log where action = 'work_order.resumed'"))
@@ -87,7 +89,7 @@ class PauseBaselineFallbackMySqlIntegrationTest extends MySqlTestSupport {
         assertThat(latestIssueId).isGreaterThan(2001L);
 
         HttpResponse<String> resumed = postJson("/api/work-orders/600/continue-repair",
-                "{\"expected_permit_version\":1}", technicianToken, "fallback-continue-0002");
+                continueBody(1001L, 2), technicianToken, "fallback-continue-0002");
         assertThat(resumed.statusCode()).isEqualTo(200);
         assertThat(queryString("select status from work_order where id = 600")).isEqualTo("in_progress");
         assertThat(jdbcTemplate.queryForObject(
@@ -99,6 +101,40 @@ class PauseBaselineFallbackMySqlIntegrationTest extends MySqlTestSupport {
 
     private String queryString(String sql) {
         return jdbcTemplate.queryForObject(sql, String.class);
+    }
+
+    private String continueBody(long pauseId, int expectedPermitVersion) {
+        return "{\"expected_permit_version\":" + expectedPermitVersion
+                + ",\"expected_pause_id\":" + pauseId + ",\"conditions_unchanged\":true}";
+    }
+
+    private void insertCompleteReleasedPermit(long workOrderId, int version, Instant at,
+                                              long assignedTo, long reviewerId) {
+        LocalDateTime atLocal = LocalDateTime.ofInstant(at, ZoneOffset.UTC);
+        LocalDateTime validUntil = LocalDateTime.ofInstant(at.plusSeconds(3600), ZoneOffset.UTC);
+        jdbcTemplate.update("insert into safety_permit "
+                        + "(work_order_id, version, risk_level, result, evaluated_at, created_by, "
+                        + "valid_from, valid_until, created_at) "
+                        + "values (?, ?, 'full', 'RELEASE', ?, ?, ?, ?, ?)",
+                workOrderId, version, atLocal, reviewerId, atLocal, validUntil, atLocal);
+        Long permitId = jdbcTemplate.queryForObject(
+                "select id from safety_permit where work_order_id = ? and version = ?",
+                Long.class, workOrderId, version);
+        for (String code : List.of("loto", "energy_isolation", "technician_qualified",
+                "work_instruction_approved", "key_equipment_permit")) {
+            jdbcTemplate.update("insert into safety_permit_check "
+                            + "(permit_id, check_code, check_type, required, status, evidence, submitted_by, "
+                            + "submitted_at, reviewed_by, reviewed_at, review_comment, created_at, updated_at) "
+                            + "values (?, ?, 'blocking', 1, 'satisfied', ?, ?, ?, null, null, null, ?, ?)",
+                    permitId, code, code + "-证据", assignedTo, atLocal, atLocal, atLocal);
+        }
+        for (String code : List.of("shutdown_window", "emergency_work_escalation")) {
+            jdbcTemplate.update("insert into safety_permit_check "
+                            + "(permit_id, check_code, check_type, required, status, evidence, submitted_by, "
+                            + "submitted_at, reviewed_by, reviewed_at, review_comment, created_at, updated_at) "
+                            + "values (?, ?, 'approval', 1, 'approved', null, null, null, ?, ?, null, ?, ?)",
+                    permitId, code, reviewerId, atLocal, atLocal, atLocal);
+        }
     }
 
     private int queryInt(String sql) {

@@ -14,6 +14,7 @@ import org.junit.jupiter.api.Test;
 
 import com.equipops.catalog.CatalogRepository.EquipmentRecord;
 import com.equipops.inventory.InventoryService;
+import com.equipops.permit.PermitRepository;
 import com.equipops.permit.SafetyPermitService;
 import com.equipops.shared.security.Role;
 import com.equipops.testsupport.InMemoryCatalogRepository;
@@ -107,7 +108,8 @@ class StatusHistoryClockGuardTest {
         WorkOrderActor technician = new WorkOrderActor(TECHNICIAN_ID, "technician");
         fixture.assertRollsBackThenSucceeds("paused",
                 () -> fixture.progress.continueRepair(WORK_ORDER_ID,
-                        "{\"expected_permit_version\":1}", technician, "127.0.0.1"),
+                        "{\"expected_permit_version\":1,\"expected_pause_id\":1,\"conditions_unchanged\":true}",
+                        technician, "127.0.0.1"),
                 "in_progress",
                 () -> {
                     assertThat(fixture.repairs.allCycles()).isEmpty();
@@ -235,7 +237,15 @@ class StatusHistoryClockGuardTest {
         }
 
         private void seedPermit(String result) {
-            permits.insertPermit(WORK_ORDER_ID, 1, "simplified", result, T0, SUPERVISOR_ID, T0);
+            Instant validFrom = "RELEASE".equals(result) ? T0.minusSeconds(3600) : null;
+            Instant validUntil = "RELEASE".equals(result) ? T0.plusSeconds(24 * 3600) : null;
+            long permitId = permits.insertPermit(WORK_ORDER_ID, 1, "simplified", result, T0,
+                    SUPERVISOR_ID, T0, validFrom, validUntil);
+            if ("RELEASE".equals(result)) {
+                permits.insertPermitCheck(permitId, new PermitRepository.NewPermitCheck(
+                        "loto", "blocking", true, "satisfied", "loto-证据",
+                        TECHNICIAN_ID, T0, null, null, null, T0, T0));
+            }
         }
 
         private void assertRollsBackThenSucceeds(String currentStatus, Supplier<Object> action,

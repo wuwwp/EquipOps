@@ -32,7 +32,7 @@
 | 安全许可、停机、验收 | `docs/design.md#4.2 安全许可闸门`；`docs/design.md#4.4 停机与验收`；`docs/domain-model.md#2.3 安全许可`；`docs/domain-model.md#2.5 停机` |
 | 冻结契约决策 | `docs/contracts/phase1-decisions.md#3. 审计 action 命名与 before/after 结构（#03）`；`docs/contracts/phase1-decisions.md#4. 时间戳更新语义（#04）`；`docs/contracts/phase1-decisions.md#5. 第一阶段工单投影 DTO（#05）`；`docs/contracts/canonicalization.md#6. 哈希类型汇总` |
 | 测试与验收 | `docs/testing.md#1. 测试分层与当前基线`；`docs/testing.md#2. Playwright 全项目 E2E（干净库基准）`；`docs/testing.md#3. 本地与 VM 运行命令`；`docs/design.md#9. 编码前放行门（v13 建立，v14 沿用）` |
-| SLA、通知、报表（后置未实现） | `docs/operations-rules.md`；`docs/design.md#4.6 SLA、通知与报表（冻结）` |
+| SLA、报表与通知 | `docs/operations-rules.md`（精简 SLA 与 `GET /api/reports/sla` 已实现；通知中心及其他报表未实现）；`docs/design.md#4.6 SLA、通知与报表（冻结）` |
 | Docker Compose 部署与排障 | `docs/deployment.md#2. 容器清单`；`docs/deployment.md#5. 日常操作`；`docs/deployment.md#6. 监控三件套访问`；`docs/deployment.md#8. 常见问题` |
 | 可观测性/监控/告警 | `docs/observability.md#2.1 组件拓扑`；`docs/observability.md#3.1 通用约束`；`docs/observability.md#4. 日志与 trace 关联`；`docs/observability.md#5. 告警与看板`；`docs/observability.md#7. 验证与回归` |
 | 只读 AI 与充分性裁判 | `docs/ai-assistant.md#2. 组件与链路`；`docs/ai-assistant.md#3. 模型与运行配置`；`docs/ai-sufficiency-judge.md#1. 目的与位置`；`docs/ai-evaluation.md#4. 人工语义对齐`；`docs/data-license.md` |
@@ -50,10 +50,11 @@
 
 ## 项目运行记忆（本地开发与联调环境）
 
-### 当前阶段（2026-12-26）
+### 当前阶段（2026-12-27）
 
-- 核心闭环、工业遥测/大屏、只读 AI 诊断 + 充分性裁判 + 备件建议、Compose 11 服务（含 Prometheus/Alertmanager/Grafana）、权限体系重构 P0–P5、会话认证改造（MySQL 服务端会话 Cookie + Header-only CSRF + Actor 一致性 + WebSocket Cookie/Origin 鉴权，V12 `user_session`，44 operations）均已完成并部署 VM；P5 新增内部拒绝原因、去重脱敏 `authz_denied` 结构化日志与机器接口/Python 内部 token 边界验证。
-- 当前实现边界与后置能力（附件、转单、更正、通知、SLA/报表、`agent_review`、真实 PLC/SCADA、HTTPS/WSS、MQTT 认证、外部告警通知）以 [docs/architecture.md](docs/architecture.md) §5 为准。
+- 核心闭环、工业遥测/大屏、只读 AI 诊断 + 充分性裁判 + 备件建议、Compose 11 服务（含 Prometheus/Alertmanager/Grafana）、权限体系重构 P0–P5、会话认证改造（MySQL 服务端会话 Cookie + Header-only CSRF + Actor 一致性 + WebSocket Cookie/Origin 鉴权，V12 `user_session`）均已完成并部署 VM。
+- **v10 精简重构 WP1–WP5 已完成**：四个核心仓储迁移为 MyBatis-Plus 3.5.19 + Mapper XML；V13 给 `safety_permit` 增加 `valid_from/valid_until` 与成对 CHECK，放行绑定上海班次有效期，`paused`/`in_progress` 可重提审批，复工要求 `expected_pause_id` + `conditions_unchanged=true`；简化 SLA 建单写 `due_*`、接单/首提即时判定、每分钟扫描严格超时、修复扣暂停、终值不改，`GET /api/reports/sla`（`report:sla:read`）供主管查询响应/首次提交验收超时率；当前契约 45 operations / 38 权限码 / 41 业务权限 Handler / 27 错误码，测试基线 800 用例 / 90 类。
+- 当前实现边界与后置能力（附件、转单、更正、通知中心/80% 提醒、MTTR/停机/故障排行/备件消耗等其他报表、`agent_review`、真实 PLC/SCADA、HTTPS/WSS、MQTT 认证、外部告警通知）以 [docs/architecture.md](docs/architecture.md) §5 为准。
 - 历史设计、权限体系重构 v4 设计（含 P0–P5 进度与验收证据）及日期报告已归档到 `docs/archive/`，不要恢复为顶层现行文档；现行权限以 [docs/permissions.md](docs/permissions.md) 与 OpenAPI 为准。
 
 ### 本机工具路径（Windows / PowerShell）
@@ -62,6 +63,7 @@
 - Node/npm：`D:\nodejs\node.exe`、`D:\nodejs\npm.cmd`；前端命令前可 `$env:Path='D:\nodejs;' + $env:Path`。
 - Git：`D:\Git\cmd\git.exe`；push：`git -c http.proxy=http://127.0.0.1:7890 push origin main`。
 - SSH：`ssh user-center-vm`（`192.168.216.128`，用户 `wwp`，密钥 `~/.ssh/id_ed25519`）。
+- VM 全套执行环境（不要误以为 VM 只有外部数据库）：JDK `/opt/jdk-21`、Maven `/opt/maven/bin/mvn`、Node `/opt/node22`、Docker 29.9（Testcontainers MySQL 8.4 可直接跑全量后端测试）；无 `unzip`，用 `python3 -m zipfile -e`。临时验收目录 `/tmp/equipops-wp`（或 `/tmp/equipops-old`），全量后端命令示例：`cd /tmp/equipops-wp/backend && JAVA_HOME=/opt/jdk-21 /opt/maven/bin/mvn test`；不要覆盖 `/home/wwp/equipops-ai` 的 `.env`、`backups/` 与语料原始字节。
 - 本机无 Docker/MySQL；涉及 MySQL 语义的测试用 VM。
 
 ### VM 演示栈（`/home/wwp/equipops-ai`，`-p equipops-ai`）
@@ -82,8 +84,8 @@
 ### 前端与验证命令
 
 - 前端目录 `D:\AIProject\EquipOps\frontend`；`npm run typecheck`、`npm run test`（Vitest 43 用例）、`npm run build`、`npm run test:e2e`。
-- Playwright：`frontend/e2e` 共 7 spec / 25 tests，2026-12-26 会话认证后 VM Docker Compose 干净栈 + 本机 Chrome 经 SSH 隧道全量 **25 passed (3.3m)**（含监控 UI 4 条与真实 AI 诊断 1 条，无 skipped/未执行）。全量前重建干净库并设置 `E2E_BASE_URL`、`E2E_DEMO_PASSWORD`、`E2E_SCAN_TOKEN`、`E2E_SCAN_TOKEN_OPEN`、`PROMETHEUS_E2E_URL`、`ALERTMANAGER_E2E_URL`、`GRAFANA_E2E_URL`、`GRAFANA_ADMIN_PASSWORD`；命令与环境说明见 `docs/testing.md` §2–§3。
-- 后端：`backend` 下 `.\mvnw.cmd -q test`（本机 775 tests，86 个测试类，无 Docker 时 MySQL 集成用例 skip；Linux VM 真实 MySQL 全量 **775 passed / 0 skipped**）；Python：`agent` 下 `.\.venv\Scripts\python.exe -m unittest discover -s tests` → 61 tests OK。前端：`frontend` 下 `npm run test` → 43 tests + `npm run build`。E2E 与最近验收数字见 `docs/testing.md`。
+- Playwright：`frontend/e2e` 共 7 spec / 25 tests，2026-12-27 v10 重构后 VM Docker Compose 干净栈 + 本机 Chrome 经 SSH 隧道全量 **25 passed (2.7m)**（含监控 UI 4 条与真实 AI 诊断 1 条，无 skipped/未执行）。全量前重建干净库并设置 `E2E_BASE_URL`、`E2E_DEMO_PASSWORD`、`E2E_SCAN_TOKEN`、`E2E_SCAN_TOKEN_OPEN`、`PROMETHEUS_E2E_URL`、`ALERTMANAGER_E2E_URL`、`GRAFANA_E2E_URL`、`GRAFANA_ADMIN_PASSWORD`；命令与环境说明见 `docs/testing.md` §2–§3。
+- 后端：`backend` 下 `.\mvnw.cmd -q test`（本机 800 tests，90 个测试类，无 Docker 时 104 个 MySQL/探针用例 skip；Linux VM 真实 MySQL 全量 **800 tests / 0 fail / 0 error / 3 skipped**，3 skipped 为已单独 3/3 通过的 WP1 探针）；Python：`agent` 下 `.\.venv\Scripts\python.exe -m unittest discover -s tests` → 61 tests OK。前端：`frontend` 下 `npm run test` → 43 tests + `npm run build`。E2E 与最近验收数字见 `docs/testing.md`。
 - 文档/契约校验：仓库根运行 `D:\nodejs\node.exe tooling/context-check/check.mjs` 与 `D:\nodejs\node.exe tooling/contract-check\check.mjs`；增删改文档标题或文件后先运行 `node tooling/docs/build-index.mjs` 重建 `docs/INDEX.md`，再运行 `node tooling/docs/check-links.mjs`、`node --test tooling/docs/tools.test.mjs` 与 `tooling/context-check/check.mjs`。已完成的实施方案归档到 `docs/archive/plans/`，一次性审计/报告归档到 `docs/archive/reports/`，归档后从现行文档移除并更新链接。
 - `.scratch/` 是未跟踪草稿区，不提交；提交时显式列路径，禁止 `git add .`。
 - 后端改动须同步迁移、OpenAPI、权限、幂等与真实 MySQL 测试；架构性/共享策略修复优先于局部补丁。

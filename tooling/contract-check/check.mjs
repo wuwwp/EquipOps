@@ -89,7 +89,8 @@ const expectedOperations = [
   ['GET', '/api/telemetry/latest', 'getLatestTelemetry'],
   ['GET', '/api/equipment/{id}/telemetry', 'listEquipmentTelemetry'],
   ['POST', '/api/work-orders/{id}/advice', 'createWorkOrderAdvice'],
-  ['GET', '/api/agent-runs/{id}', 'getAgentRun']
+  ['GET', '/api/agent-runs/{id}', 'getAgentRun'],
+  ['GET', '/api/reports/sla', 'getSlaReport']
 ];
 
 check(String(doc.openapi || '').startsWith('3.1.'), 'openapi version must be 3.1.x');
@@ -105,7 +106,7 @@ for (const [p, item] of Object.entries(doc.paths || {})) {
     }
   }
 }
-check(contractOps.length === 44, `expected 44 operations, got ${contractOps.length}`);
+check(contractOps.length === 45, `expected 45 operations, got ${contractOps.length}`);
 const expectedKeys = expectedOperations.map(([m, p]) => `${m} ${p}`);
 for (const key of expectedKeys) {
   check(contractOps.includes(key), `missing expected operation ${key}`);
@@ -118,7 +119,7 @@ for (const key of contractOps) {
   check(expectedKeys.includes(key), `unexpected contract operation ${key}`);
 }
 
-const deferredPatterns = ['/attachments', '/transfers', '/notifications', '/reports', '/corrections', '/history'];
+const deferredPatterns = ['/attachments', '/transfers', '/notifications', '/corrections', '/history'];
 for (const p of Object.keys(doc.paths || {})) {
   for (const pattern of deferredPatterns) {
     check(!p.includes(pattern), `deferred path must not be present: ${p}`);
@@ -158,7 +159,7 @@ for (const key of alarmKeyOperations) {
 }
 const cookieOperations = contractOps.filter((key) => !unauthenticatedAuthOperations.includes(key)
   && !alarmKeyOperations.includes(key));
-check(cookieOperations.length === 40, `expected 40 cookieAuth operations, got ${cookieOperations.length}`);
+check(cookieOperations.length === 41, `expected 41 cookieAuth operations, got ${cookieOperations.length}`);
 for (const key of cookieOperations) {
   const effective = opByKey.get(key).security ?? topSecurity;
   check(hasExactSecurity(effective, 'cookieAuth'),

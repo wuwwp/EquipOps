@@ -1,0 +1,147 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.equipops.permit.PermitMapper">
+
+    <resultMap id="workOrderLockMap" type="com.equipops.permit.PermitRepository$WorkOrderLockRecord">
+        <constructor>
+            <arg column="id" javaType="_long"/>
+            <arg column="order_no" javaType="java.lang.String"/>
+            <arg column="status" javaType="java.lang.String"/>
+            <arg column="assigned_to" javaType="java.lang.Long"/>
+            <arg column="sla_class" javaType="java.lang.String"/>
+        </constructor>
+    </resultMap>
+
+    <resultMap id="workOrderScopeMap" type="com.equipops.permit.PermitRepository$WorkOrderScopeRecord">
+        <constructor>
+            <arg column="id" javaType="_long"/>
+            <arg column="order_no" javaType="java.lang.String"/>
+            <arg column="status" javaType="java.lang.String"/>
+            <arg column="assigned_to" javaType="java.lang.Long"/>
+            <arg column="reporter_id" javaType="java.lang.Long"/>
+            <arg column="sla_class" javaType="java.lang.String"/>
+            <arg column="workshop" javaType="java.lang.String"/>
+        </constructor>
+    </resultMap>
+
+    <resultMap id="permitRowMap" type="com.equipops.permit.PermitMapper$PermitRow">
+        <constructor>
+            <arg column="id" javaType="_long"/>
+            <arg column="work_order_id" javaType="_long"/>
+            <arg column="version" javaType="_int"/>
+            <arg column="risk_level" javaType="java.lang.String"/>
+            <arg column="result" javaType="java.lang.String"/>
+            <arg column="evaluated_at" javaType="java.time.Instant"
+                 typeHandler="com.equipops.shared.persistence.UtcInstantTypeHandler"/>
+            <arg column="created_by" javaType="java.lang.Long"/>
+            <arg column="created_at" javaType="java.time.Instant"
+                 typeHandler="com.equipops.shared.persistence.UtcInstantTypeHandler"/>
+            <arg column="valid_from" javaType="java.time.Instant"
+                 typeHandler="com.equipops.shared.persistence.UtcInstantTypeHandler"/>
+            <arg column="valid_until" javaType="java.time.Instant"
+                 typeHandler="com.equipops.shared.persistence.UtcInstantTypeHandler"/>
+        </constructor>
+    </resultMap>
+
+    <resultMap id="permitCheckMap" type="com.equipops.permit.PermitRepository$PermitCheckRecord">
+        <constructor>
+            <arg column="id" javaType="_long"/>
+            <arg column="permit_id" javaType="_long"/>
+            <arg column="check_code" javaType="java.lang.String"/>
+            <arg column="check_type" javaType="java.lang.String"/>
+            <arg column="required" javaType="_boolean"/>
+            <arg column="status" javaType="java.lang.String"/>
+            <arg column="evidence" javaType="java.lang.String"/>
+            <arg column="submitted_by" javaType="java.lang.Long"/>
+            <arg column="submitted_at" javaType="java.time.Instant"
+                 typeHandler="com.equipops.shared.persistence.UtcInstantTypeHandler"/>
+            <arg column="reviewed_by" javaType="java.lang.Long"/>
+            <arg column="reviewed_at" javaType="java.time.Instant"
+                 typeHandler="com.equipops.shared.persistence.UtcInstantTypeHandler"/>
+            <arg column="review_comment" javaType="java.lang.String"/>
+            <arg column="created_at" javaType="java.time.Instant"
+                 typeHandler="com.equipops.shared.persistence.UtcInstantTypeHandler"/>
+            <arg column="updated_at" javaType="java.time.Instant"
+                 typeHandler="com.equipops.shared.persistence.UtcInstantTypeHandler"/>
+        </constructor>
+    </resultMap>
+
+    <sql id="permitColumns">
+        id, work_order_id, version, risk_level, result, evaluated_at, created_by, created_at,
+        valid_from, valid_until
+    </sql>
+
+    <sql id="checkColumns">
+        id, permit_id, check_code, check_type, required, status, evidence, submitted_by, submitted_at,
+        reviewed_by, reviewed_at, review_comment, created_at, updated_at
+    </sql>
+
+    <select id="lockWorkOrder" resultMap="workOrderLockMap">
+        select id, order_no, status, assigned_to, sla_class
+        from work_order
+        where id = #{workOrderId}
+        for update
+    </select>
+
+    <select id="findWorkOrderScope" resultMap="workOrderScopeMap">
+        select w.id, w.order_no, w.status, w.assigned_to, w.reporter_id, w.sla_class, e.workshop
+        from work_order w
+        join equipment e on e.id = w.equipment_id
+        where w.id = #{workOrderId}
+    </select>
+
+    <select id="findWorkOrderSlaClass" resultType="java.lang.String">
+        select sla_class from work_order where id = #{workOrderId}
+    </select>
+
+    <select id="findLatestPermit" resultMap="permitRowMap">
+        select <include refid="permitColumns"/>
+        from safety_permit
+        where work_order_id = #{workOrderId}
+        order by version desc
+        limit 1
+    </select>
+
+    <select id="findAllPermits" resultMap="permitRowMap">
+        select <include refid="permitColumns"/>
+        from safety_permit
+        where work_order_id = #{workOrderId}
+        order by version asc
+    </select>
+
+    <select id="findChecks" resultMap="permitCheckMap">
+        select <include refid="checkColumns"/>
+        from safety_permit_check
+        where permit_id = #{permitId}
+        order by id asc
+    </select>
+
+    <insert id="insertPermit" parameterType="map" useGeneratedKeys="true" keyProperty="id">
+        insert into safety_permit
+            (work_order_id, version, risk_level, result, evaluated_at, created_by, created_at,
+             valid_from, valid_until)
+        values
+            (#{workOrderId}, #{version}, #{riskLevel}, #{result},
+             #{evaluatedAt,typeHandler=com.equipops.shared.persistence.UtcInstantTypeHandler},
+             #{createdBy,jdbcType=BIGINT},
+             #{createdAt,typeHandler=com.equipops.shared.persistence.UtcInstantTypeHandler},
+             #{validFrom,jdbcType=TIMESTAMP,typeHandler=com.equipops.shared.persistence.UtcInstantTypeHandler},
+             #{validUntil,jdbcType=TIMESTAMP,typeHandler=com.equipops.shared.persistence.UtcInstantTypeHandler})
+    </insert>
+
+    <insert id="insertPermitCheck" parameterType="map" useGeneratedKeys="true" keyProperty="id">
+        insert into safety_permit_check
+            (permit_id, check_code, check_type, required, status, evidence, submitted_by, submitted_at,
+             reviewed_by, reviewed_at, review_comment, created_at, updated_at)
+        values
+            (#{permitId}, #{checkCode}, #{checkType}, #{required}, #{status},
+             #{evidence,jdbcType=VARCHAR},
+             #{submittedBy,jdbcType=BIGINT},
+             #{submittedAt,jdbcType=TIMESTAMP,typeHandler=com.equipops.shared.persistence.UtcInstantTypeHandler},
+             #{reviewedBy,jdbcType=BIGINT},
+             #{reviewedAt,jdbcType=TIMESTAMP,typeHandler=com.equipops.shared.persistence.UtcInstantTypeHandler},
+             #{reviewComment,jdbcType=VARCHAR},
+             #{createdAt,typeHandler=com.equipops.shared.persistence.UtcInstantTypeHandler},
+             #{updatedAt,typeHandler=com.equipops.shared.persistence.UtcInstantTypeHandler})
+    </insert>
+</mapper>

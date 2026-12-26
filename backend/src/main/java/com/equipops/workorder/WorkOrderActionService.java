@@ -6,6 +6,7 @@ import java.time.temporal.ChronoUnit;
 import java.util.LinkedHashMap;
 import java.util.Map;
 
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 
 import com.equipops.identity.UserAccount;
@@ -18,6 +19,7 @@ import com.equipops.shared.web.ApiException;
 import com.equipops.shared.web.StrictJson;
 import com.equipops.shared.web.StrictRequestBody;
 import com.equipops.shared.web.TraceIdFilter;
+import com.equipops.sla.SlaService;
 import com.equipops.workorder.WorkOrderRepository.WorkOrderActionState;
 
 /**
@@ -38,15 +40,26 @@ public class WorkOrderActionService {
     private final UserRepository userRepository;
     private final AuditRecorder auditRecorder;
     private final Clock clock;
+    private final SlaService slaService;
 
     public WorkOrderActionService(WorkOrderRepository workOrderRepository,
                                   UserRepository userRepository,
                                   AuditRecorder auditRecorder,
                                   Clock clock) {
+        this(workOrderRepository, userRepository, auditRecorder, clock, null);
+    }
+
+    @Autowired
+    public WorkOrderActionService(WorkOrderRepository workOrderRepository,
+                                  UserRepository userRepository,
+                                  AuditRecorder auditRecorder,
+                                  Clock clock,
+                                  SlaService slaService) {
         this.workOrderRepository = workOrderRepository;
         this.userRepository = userRepository;
         this.auditRecorder = auditRecorder;
         this.clock = clock;
+        this.slaService = slaService;
     }
 
     public WorkOrderActionResult dispatch(long workOrderId, String rawBody, WorkOrderActor actor, String ip) {
@@ -135,6 +148,9 @@ public class WorkOrderActionService {
         if (updated != 1) {
             throw invalidTransition(workOrderId, state.status(), ACTION_ACCEPT, STATUS_ASSIGNED,
                     "工单当前状态不允许接单");
+        }
+        if (slaService != null) {
+            slaService.recordResponseAtAcceptance(workOrderId);
         }
         workOrderRepository.closeCurrentStatusHistory(workOrderId, now);
         workOrderRepository.insertStatusHistory(

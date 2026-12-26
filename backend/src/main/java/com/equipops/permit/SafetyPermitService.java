@@ -11,6 +11,7 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
 
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.dao.DuplicateKeyException;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
@@ -54,7 +55,7 @@ public class SafetyPermitService {
     public static final String CHECK_REJECTED = "rejected";
     public static final String ACTION_CONFIRM = "safety_confirm";
     public static final String ACTION_REVIEW = "safety_review";
-    public static final String EXPECTED_STATES = "accepted/returned";
+    public static final String EXPECTED_STATES = "accepted/returned/paused/in_progress";
 
     private static final List<String> FULL_BLOCKING = List.of(
             "loto", "energy_isolation", "technician_qualified",
@@ -70,13 +71,23 @@ public class SafetyPermitService {
     private final PermitRepository permitRepository;
     private final AuditRecorder auditRecorder;
     private final Clock clock;
+    private final SafetyShiftProperties shiftProperties;
 
     public SafetyPermitService(PermitRepository permitRepository,
                                AuditRecorder auditRecorder,
                                Clock clock) {
+        this(permitRepository, auditRecorder, clock, new SafetyShiftProperties());
+    }
+
+    @Autowired
+    public SafetyPermitService(PermitRepository permitRepository,
+                               AuditRecorder auditRecorder,
+                               Clock clock,
+                               SafetyShiftProperties shiftProperties) {
         this.permitRepository = permitRepository;
         this.auditRecorder = auditRecorder;
         this.clock = clock;
+        this.shiftProperties = shiftProperties;
     }
 
     public SafetyPermitActionResult submitConfirmation(long workOrderId, String rawBody,
@@ -116,44 +127,27 @@ public class SafetyPermitService {
         Map<String, ValidatedCheck> inputByCode = new LinkedHashMap<>();
         confirmation.checks().forEach(check -> inputByCode.put(check.code(), check));
         List<NewPermitCheck> newChecks = new ArrayList<>();
-        if (latest == null) {
-            for (String code : requiredBlocking) {
-                ValidatedCheck input = inputByCode.get(code);
+        for (String code : requiredBlocking) {
+            ValidatedCheck input = inputByCode.get(code);
+            newChecks.add(new NewPermitCheck(
+                    code, CHECK_TYPE_BLOCKING, true,
+                    input.satisfied() ? CHECK_SATISFIED : CHECK_FAILED,
+                    input.evidence(), actor.userId(), now,
+                    null, null, null, now, now));
+        }
+        if (RISK_FULL.equals(riskLevel)) {
+            for (String code : FULL_APPROVAL) {
                 newChecks.add(new NewPermitCheck(
-                        code, CHECK_TYPE_BLOCKING, true,
-                        input.satisfied() ? CHECK_SATISFIED : CHECK_FAILED,
-                        input.evidence(), actor.userId(), now,
-                        null, null, null, now, now));
-            }
-            if (RISK_FULL.equals(riskLevel)) {
-                for (String code : FULL_APPROVAL) {
-                    newChecks.add(new NewPermitCheck(
-                            code, CHECK_TYPE_APPROVAL, true, CHECK_PENDING,
-                            null, null, null, null, null, null, now, now));
-                }
-            }
-        } else {
-            for (PermitCheckRecord oldCheck : latest.checks()) {
-                if (CHECK_TYPE_BLOCKING.equals(oldCheck.checkType())) {
-                    ValidatedCheck input = inputByCode.get(oldCheck.checkCode());
-                    if (input == null) {
-                        throw ApiException.badRequest("checks 必须严格等于设备等级要求的检查项集合");
-                    }
-                    newChecks.add(new NewPermitCheck(
-                            oldCheck.checkCode(), CHECK_TYPE_BLOCKING, oldCheck.required(),
-                            input.satisfied() ? CHECK_SATISFIED : CHECK_FAILED,
-                            input.evidence(), actor.userId(), now,
-                            null, null, null, now, now));
-                } else {
-                    newChecks.add(new NewPermitCheck(
-                            oldCheck.checkCode(), CHECK_TYPE_APPROVAL, oldCheck.required(), CHECK_PENDING,
-                            null, null, null, null, null, null, now, now));
-                }
+                        code, CHECK_TYPE_APPROVAL, true, CHECK_PENDING,
+                        null, null, null, null, null, null, now, now));
             }
         }
-        String result = evaluate(newChecks);
+        String result = evaluate(newChecks, riskLevel);
+        Instant validFrom = RESULT_RELEASE.equals(result) ? now : null;
+        Instant validUntil = RESULT_RELEASE.equals(result) ? shiftProperties.shiftEndFor(now) : null;
         PermitRecord permit = persist(
-                workOrderId, newVersion, riskLevel, result, now, actor.userId(), newChecks);
+                workOrderId, newVersion, riskLevel, result, now, actor.userId(), newChecks,
+                validFrom, validUntil);
 
         Map<String, Object> before = new LinkedHashMap<>();
         before.put("permit_version", latestVersion);
@@ -238,9 +232,17 @@ public class SafetyPermitService {
             }
         }
         int newVersion = latest.version() + 1;
-        String result = evaluate(newChecks);
+        String result = evaluate(newChecks, latest.riskLevel());
+        if (RESULT_RELEASE.equals(result) && !allRequiredChecksInEvaluationShift(
+                newChecks, latest.riskLevel(), now)) {
+            throw new ApiException(HttpStatus.CONFLICT, "INVALID_TRANSITION",
+                    "班次已变化，请维修工重新确认检查项后再审批", Map.of(), null);
+        }
+        Instant validFrom = RESULT_RELEASE.equals(result) ? now : null;
+        Instant validUntil = RESULT_RELEASE.equals(result) ? shiftProperties.shiftEndFor(now) : null;
         PermitRecord permit = persist(
-                workOrderId, newVersion, latest.riskLevel(), result, now, actor.userId(), newChecks);
+                workOrderId, newVersion, latest.riskLevel(), result, now, actor.userId(), newChecks,
+                validFrom, validUntil);
 
         Map<String, Object> before = new LinkedHashMap<>();
         before.put("permit_version", latest.version());
@@ -300,6 +302,10 @@ public class SafetyPermitService {
     }
 
     public PermitRecord requireReleased(long workOrderId, int expectedPermitVersion) {
+        return requireReleased(workOrderId, expectedPermitVersion, clock.instant());
+    }
+
+    public PermitRecord requireReleased(long workOrderId, int expectedPermitVersion, Instant now) {
         PermitRecord latest = permitRepository.findLatestPermit(workOrderId).orElse(null);
         int latestVersion = latest == null ? 0 : latest.version();
         String permitResult = latest == null ? null : latest.result();
@@ -319,7 +325,95 @@ public class SafetyPermitService {
                     latestVersion,
                     permitResult);
         }
+        if (latest.validFrom() == null || latest.validUntil() == null) {
+            throw new PermitGateException(
+                    "SAFETY_PERMIT_NOT_RELEASED",
+                    "安全许可缺少有效期，请重新确认生成新版本",
+                    expectedPermitVersion,
+                    latestVersion,
+                    permitResult);
+        }
+        if (now.isBefore(latest.validFrom()) || !now.isBefore(latest.validUntil())) {
+            throw new PermitGateException(
+                    "SAFETY_PERMIT_NOT_RELEASED",
+                    "安全许可已失效，请重新确认生成新版本",
+                    expectedPermitVersion,
+                    latestVersion,
+                    permitResult);
+        }
+        WorkOrderLockRecord workOrder = permitRepository.lockWorkOrder(workOrderId)
+                .orElseThrow(() -> ApiException.notFound("工单不存在"));
+        if (!requiredChecksMatchCurrentAssignmentAndShift(
+                latest, workOrder.slaClass(), workOrder.assignedTo())) {
+            throw new PermitGateException(
+                    "SAFETY_PERMIT_NOT_RELEASED",
+                    "安全许可人员或检查依据不在当前班次，请重新评估",
+                    expectedPermitVersion,
+                    latestVersion,
+                    permitResult);
+        }
         return latest;
+    }
+
+    private boolean requiredChecksMatchCurrentAssignmentAndShift(
+            PermitRecord permit, String slaClass, Long assignedTo) {
+        if (assignedTo == null) {
+            return false;
+        }
+        String riskLevel = riskLevelFor(slaClass);
+        Map<String, PermitCheckRecord> byCode = new LinkedHashMap<>();
+        permit.checks().forEach(check -> byCode.put(check.checkCode(), check));
+        Instant evaluatedAt = permit.evaluatedAt();
+        for (String code : requiredBlockingFor(riskLevel)) {
+            PermitCheckRecord check = byCode.get(code);
+            if (check == null
+                    || !CHECK_TYPE_BLOCKING.equals(check.checkType())
+                    || !CHECK_SATISFIED.equals(check.status())
+                    || check.submittedBy() == null
+                    || !check.submittedBy().equals(assignedTo)
+                    || check.submittedAt() == null
+                    || !shiftProperties.sameShift(check.submittedAt(), evaluatedAt)) {
+                return false;
+            }
+        }
+        if (RISK_FULL.equals(riskLevel)) {
+            for (String code : FULL_APPROVAL) {
+                PermitCheckRecord check = byCode.get(code);
+                if (check == null
+                        || !CHECK_TYPE_APPROVAL.equals(check.checkType())
+                        || !CHECK_APPROVED.equals(check.status())
+                        || check.reviewedAt() == null
+                        || !shiftProperties.sameShift(check.reviewedAt(), evaluatedAt)) {
+                    return false;
+                }
+            }
+        }
+        return true;
+    }
+
+    private boolean allRequiredChecksInEvaluationShift(
+            List<NewPermitCheck> checks, String riskLevel, Instant evaluatedAt) {
+        Map<String, NewPermitCheck> byCode = new LinkedHashMap<>();
+        checks.forEach(check -> byCode.put(check.checkCode(), check));
+        for (String code : requiredBlockingFor(riskLevel)) {
+            NewPermitCheck check = byCode.get(code);
+            if (check == null
+                    || check.submittedAt() == null
+                    || !shiftProperties.sameShift(check.submittedAt(), evaluatedAt)) {
+                return false;
+            }
+        }
+        if (RISK_FULL.equals(riskLevel)) {
+            for (String code : FULL_APPROVAL) {
+                NewPermitCheck check = byCode.get(code);
+                if (check == null
+                        || check.reviewedAt() == null
+                        || !shiftProperties.sameShift(check.reviewedAt(), evaluatedAt)) {
+                    return false;
+                }
+            }
+        }
+        return true;
     }
 
     /**
@@ -352,7 +446,8 @@ public class SafetyPermitService {
                 }
             }
         }
-        return persist(workOrderId, newVersion, riskLevel, RESULT_HOLD, now, createdBy, newChecks);
+        return persist(workOrderId, newVersion, riskLevel, RESULT_HOLD, now, createdBy, newChecks,
+                null, null);
     }
 
     public PermitHistory history(long workOrderId, PermitActor actor) {
@@ -435,11 +530,12 @@ public class SafetyPermitService {
     }
 
     private PermitRecord persist(long workOrderId, int version, String riskLevel, String result,
-                                 Instant now, long actorId, List<NewPermitCheck> newChecks) {
+                                 Instant now, long actorId, List<NewPermitCheck> newChecks,
+                                 Instant validFrom, Instant validUntil) {
         long permitId;
         try {
             permitId = permitRepository.insertPermit(
-                    workOrderId, version, riskLevel, result, now, actorId, now);
+                    workOrderId, version, riskLevel, result, now, actorId, now, validFrom, validUntil);
         } catch (DuplicateKeyException exception) {
             throw versionConflict();
         }
@@ -454,7 +550,8 @@ public class SafetyPermitService {
                     check.createdAt(), check.updatedAt()));
         }
         return new PermitRecord(
-                permitId, workOrderId, version, riskLevel, result, now, actorId, now, savedChecks);
+                permitId, workOrderId, version, riskLevel, result, now, actorId, now,
+                validFrom, validUntil, savedChecks);
     }
 
     private ValidatedConfirmation validateConfirmationStructure(SafetyConfirmationRequest request) {
@@ -524,17 +621,29 @@ public class SafetyPermitService {
         return StrictJson.bind(rawBody, type);
     }
 
-    private static String evaluate(List<NewPermitCheck> checks) {
-        boolean blockingSatisfied = checks.stream()
-                .filter(check -> CHECK_TYPE_BLOCKING.equals(check.checkType()))
-                .allMatch(check -> CHECK_SATISFIED.equals(check.status()));
+    private static String evaluate(List<NewPermitCheck> checks, String riskLevel) {
+        Set<String> requiredBlocking = new HashSet<>(requiredBlockingFor(riskLevel));
+        Map<String, NewPermitCheck> byCode = new LinkedHashMap<>();
+        checks.forEach(check -> byCode.put(check.checkCode(), check));
+        boolean blockingSatisfied = requiredBlocking.stream().allMatch(code -> {
+            NewPermitCheck check = byCode.get(code);
+            return check != null
+                    && CHECK_TYPE_BLOCKING.equals(check.checkType())
+                    && CHECK_SATISFIED.equals(check.status());
+        });
         if (!blockingSatisfied) {
             return RESULT_HOLD;
         }
-        boolean approvalsApproved = checks.stream()
-                .filter(check -> CHECK_TYPE_APPROVAL.equals(check.checkType()))
-                .allMatch(check -> CHECK_APPROVED.equals(check.status()));
-        return approvalsApproved ? RESULT_RELEASE : RESULT_APPROVAL_REQUIRED;
+        if (RISK_FULL.equals(riskLevel)) {
+            boolean approvalsApproved = FULL_APPROVAL.stream().allMatch(code -> {
+                NewPermitCheck check = byCode.get(code);
+                return check != null
+                        && CHECK_TYPE_APPROVAL.equals(check.checkType())
+                        && CHECK_APPROVED.equals(check.status());
+            });
+            return approvalsApproved ? RESULT_RELEASE : RESULT_APPROVAL_REQUIRED;
+        }
+        return RESULT_RELEASE;
     }
 
     private static void requireAssignedTechnician(PermitActor actor, WorkOrderLockRecord workOrder) {
@@ -544,7 +653,10 @@ public class SafetyPermitService {
     }
 
     private static boolean isPermitEditableStatus(String status) {
-        return STATUS_ACCEPTED.equals(status) || STATUS_RETURNED.equals(status);
+        return STATUS_ACCEPTED.equals(status)
+                || STATUS_RETURNED.equals(status)
+                || "paused".equals(status)
+                || "in_progress".equals(status);
     }
 
     private static Set<String> buildAllKnownChecks() {

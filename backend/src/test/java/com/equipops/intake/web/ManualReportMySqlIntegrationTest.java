@@ -36,7 +36,9 @@ import com.equipops.testsupport.MySqlTestSupport;
 import com.equipops.testsupport.MutableClock;
 import com.equipops.testsupport.JsonAssertions;
 import com.equipops.testsupport.JdbcRowAssertions;
-import com.equipops.workorder.JdbcWorkOrderRepository;
+import org.springframework.beans.factory.ObjectProvider;
+import com.equipops.workorder.MyBatisWorkOrderRepository;
+import com.equipops.workorder.mapper.WorkOrderMapper;
 import com.equipops.workorder.WorkOrderRepository.NewWorkOrder;
 import com.equipops.workorder.WorkOrderRepository.WorkOrderRecord;
 
@@ -126,7 +128,8 @@ class ManualReportMySqlIntegrationTest extends MySqlTestSupport {
                 "status", "pending_dispatch", "title", "CP-01-001 排气温度高",
                 "description", "空压机排气温度高", "is_downtime", true,
                 "reporter_id", operatorId, "assigned_to", null,
-                "accepted_at", null, "due_response_at", null, "due_resolve_at", null,
+                "accepted_at", null,
+                "due_response_at", T0.plusSeconds(30 * 60), "due_resolve_at", T0.plusSeconds(240 * 60),
                 "response_sla_result", "pending", "resolve_sla_result", "pending",
                 "dedup_key", equipmentId + ":overheat",
                 "active_dedup_key", equipmentId + ":overheat",
@@ -637,7 +640,7 @@ class ManualReportMySqlIntegrationTest extends MySqlTestSupport {
         return postJson("/api/work-orders", body, bearerToken, idempotencyKey, headers);
     }
 
-    static class RacingWorkOrderRepository extends JdbcWorkOrderRepository {
+    static class RacingWorkOrderRepository extends MyBatisWorkOrderRepository {
 
         private final AtomicInteger hiddenLookups = new AtomicInteger();
         private final AtomicInteger hiddenLookupsApplied = new AtomicInteger();
@@ -645,8 +648,8 @@ class ManualReportMySqlIntegrationTest extends MySqlTestSupport {
 
         private final MutableClock racingClock;
 
-        RacingWorkOrderRepository(JdbcTemplate jdbcTemplate, MutableClock racingClock) {
-            super(jdbcTemplate);
+        RacingWorkOrderRepository(ObjectProvider<WorkOrderMapper> mapperProvider, MutableClock racingClock) {
+            super(mapperProvider);
             this.racingClock = racingClock;
         }
 
@@ -689,8 +692,9 @@ class ManualReportMySqlIntegrationTest extends MySqlTestSupport {
 
         @Bean
         @Primary
-        RacingWorkOrderRepository racingWorkOrderRepository(JdbcTemplate jdbcTemplate, MutableClock clock) {
-            return new RacingWorkOrderRepository(jdbcTemplate, clock);
+        RacingWorkOrderRepository racingWorkOrderRepository(ObjectProvider<WorkOrderMapper> mapperProvider,
+                                                             MutableClock clock) {
+            return new RacingWorkOrderRepository(mapperProvider, clock);
         }
     }
 
