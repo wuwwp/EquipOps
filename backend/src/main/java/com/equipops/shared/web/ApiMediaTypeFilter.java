@@ -44,7 +44,7 @@ import tools.jackson.databind.json.JsonMapper;
  * segments decoded individually), so non-root context paths and valid
  * percent-encoded segments are classified exactly like MVC routes.
  *
- * The four no-body endpoints are checked against the raw request stream here,
+ * The five no-body endpoints are checked against the raw request stream here,
  * before MVC parameter binding or multipart parsing: a known positive
  * Content-Length is rejected immediately; unknown length/chunked requests are
  * read to determine whether any raw byte exists. Confirmed empty bodies are
@@ -52,7 +52,7 @@ import tools.jackson.databind.json.JsonMapper;
  * body.
  */
 @Component
-@Order(-90) // after Spring Security (-100) so 401/403 win; before MVC and idempotency
+@Order(-90) // after springSecurityFilterChain (-100) so 401/403 win; before MVC and idempotency
 public class ApiMediaTypeFilter extends OncePerRequestFilter {
 
     private static final PathPatternParser PATH_PATTERN_PARSER = PathPatternParser.defaultInstance;
@@ -82,6 +82,7 @@ public class ApiMediaTypeFilter extends OncePerRequestFilter {
             route("POST", "/api/reservations/{id}/return"));
 
     private static final List<Route> NO_BODY_ROUTES = List.of(
+            route("POST", "/api/auth/logout"),
             route("POST", "/api/work-orders/{id}/accept"),
             route("POST", "/api/work-orders/{id}/submit-acceptance"),
             route("POST", "/api/work-orders/{id}/close"),

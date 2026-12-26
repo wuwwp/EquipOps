@@ -5,7 +5,7 @@ import jakarta.servlet.http.HttpServletRequest;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
-import org.springframework.security.oauth2.jwt.Jwt;
+import com.equipops.shared.security.SessionIdGenerator.SessionUserPrincipal;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
@@ -62,9 +62,9 @@ public class SafetyPermitController {
             @PathVariable("id") long workOrderId,
             @RequestHeader(name = IdempotencyConstants.HEADER_NAME, required = false) String idempotencyKey,
             @RequestBody(required = false) byte[] rawBodyBytes,
-            @AuthenticationPrincipal Jwt jwt,
+            @AuthenticationPrincipal SessionUserPrincipal principal,
             HttpServletRequest httpRequest) {
-        CurrentUserProfile user = authService.currentUser(jwt);
+        CurrentUserProfile user = authService.currentUser(principal);
         PermitActor actor = new PermitActor(user.id(), user.role(), user.workshop());
         String ip = httpRequest.getRemoteAddr();
         IdempotencyKeys.requireValid(idempotencyKey);
@@ -101,9 +101,9 @@ public class SafetyPermitController {
             @PathVariable("id") long workOrderId,
             @RequestHeader(name = IdempotencyConstants.HEADER_NAME, required = false) String idempotencyKey,
             @RequestBody(required = false) byte[] rawBodyBytes,
-            @AuthenticationPrincipal Jwt jwt,
+            @AuthenticationPrincipal SessionUserPrincipal principal,
             HttpServletRequest httpRequest) {
-        CurrentUserProfile user = authService.currentUser(jwt);
+        CurrentUserProfile user = authService.currentUser(principal);
         PermitActor actor = new PermitActor(user.id(), user.role(), user.workshop());
         String ip = httpRequest.getRemoteAddr();
         IdempotencyKeys.requireValid(idempotencyKey);
@@ -138,8 +138,8 @@ public class SafetyPermitController {
     @PreAuthorize("hasAuthority('permit:read')")
     public Object listSafetyPermits(
             @PathVariable("id") long workOrderId,
-            @AuthenticationPrincipal Jwt jwt) {
-        CurrentUserProfile user = authService.currentUser(jwt);
+            @AuthenticationPrincipal SessionUserPrincipal principal) {
+        CurrentUserProfile user = authService.currentUser(principal);
         Role role = Role.fromClaim(user.role())
                 .orElseThrow(() -> ApiException.forbidden("无权限执行该操作"));
         PermitHistory history = safetyPermitService.history(

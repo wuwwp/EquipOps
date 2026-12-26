@@ -1,7 +1,14 @@
 import { randomUUID } from 'node:crypto'
-import { expect, type APIRequestContext, type Browser, type BrowserContext, type Page } from '@playwright/test'
+import { request as playwrightRequest } from 'playwright'
+import { expect, test, type APIRequestContext, type Browser, type BrowserContext, type Page } from '@playwright/test'
 
 export const DEMO_PASSWORD = process.env.E2E_DEMO_PASSWORD || ''
+
+const API_BASE_URL = process.env.E2E_BASE_URL || 'http://127.0.0.1:5173'
+const CSRF_COOKIE_NAME =
+  process.env.VITE_XSRF_COOKIE_NAME || process.env.E2E_XSRF_COOKIE_NAME || 'XSRF-TOKEN'
+const CSRF_HEADER_NAME =
+  process.env.VITE_XSRF_HEADER_NAME || process.env.E2E_XSRF_HEADER_NAME || 'X-XSRF-TOKEN'
 
 export function requireDemoPassword(): void {
   if (!DEMO_PASSWORD) {
@@ -97,34 +104,89 @@ export function expectNoPageIssues(issues: PageIssues): void {
   expect(issues.failedResponses, '失败的网络响应').toEqual([])
 }
 
-const apiSessionCache = new Map<string, { token: string; user: { id: number; role: string; display_name: string } }>()
+export interface ApiUser {
+  id: number
+  role: string
+  display_name: string
+  username?: string
+  workshop?: string | null
+  enabled?: boolean
+}
 
-export async function apiLogin(request: APIRequestContext, username: string): Promise<{ token: string; user: { id: number; role: string; display_name: string } }> {
+/** 每个角色独立 APIRequestContext（独立 Cookie 罐），避免多角色前置步骤相互覆盖会话 Cookie。 */
+export interface ApiSession {
+  username: string
+  user: ApiUser
+  actorId: number
+  context: APIRequestContext
+}
+
+const apiSessionCache = new Map<string, ApiSession>()
+
+test.afterAll(async () => {
+  const sessions = [...apiSessionCache.values()]
+  apiSessionCache.clear()
+  await Promise.all(sessions.map((session) => session.context.dispose().catch(() => undefined)))
+})
+
+async function readCsrfCookie(context: APIRequestContext): Promise<string> {
+  const cookies = await context.cookies(API_BASE_URL)
+  const cookie = cookies.find((item) => item.name === CSRF_COOKIE_NAME)
+  if (!cookie) {
+    throw new Error(`未找到 CSRF Cookie ${CSRF_COOKIE_NAME}，请确认先通过 GET /api/auth/me 初始化 CSRF Cookie`)
+  }
+  return cookie.value
+}
+
+export async function apiLogin(_request: APIRequestContext, username: string): Promise<ApiSession> {
   requireDemoPassword()
-  // 后端登录限流：同一用户名 + IP 每 60 秒最多 10 次。测试进程内复用会话，避免 API 前置步骤反复登录触发 429。
+  // 后端登录限流：同一用户名 + IP 每 60 秒最多 10 次。测试进程内按用户名复用独立 Cookie 会话。
   const cached = apiSessionCache.get(username)
   if (cached) return cached
-  const response = await request.post('/api/auth/login', {
-    data: { username, password: DEMO_PASSWORD },
-  })
-  expect(response.ok(), `API 登录 ${username} 失败: ${response.status()}`).toBeTruthy()
-  const payload = await response.json()
-  const session = { token: payload.access_token, user: payload.user }
-  apiSessionCache.set(username, session)
-  return session
+
+  const context = await playwrightRequest.newContext({ baseURL: API_BASE_URL })
+  try {
+    // 未登录 GET /api/auth/me 返回 401，同时由后端下发 CSRF Cookie，供随后带 Header 的登录 POST 使用。
+    await context.get('/api/auth/me')
+    const csrf = await readCsrfCookie(context)
+    const response = await context.post('/api/auth/login', {
+      headers: { [CSRF_HEADER_NAME]: csrf },
+      data: { username, password: DEMO_PASSWORD },
+    })
+    const text = await response.text()
+    expect(response.ok(), `API 登录 ${username} 失败: ${response.status()} ${text.slice(0, 300)}`).toBeTruthy()
+    const payload = JSON.parse(text) as { user: ApiUser }
+    const session: ApiSession = {
+      username,
+      user: payload.user,
+      actorId: payload.user.id,
+      context,
+    }
+    apiSessionCache.set(username, session)
+    return session
+  } catch (error) {
+    await context.dispose().catch(() => undefined)
+    throw error
+  }
 }
 
 export async function apiRequest<T>(
-  request: APIRequestContext,
+  _request: APIRequestContext,
   method: 'GET' | 'POST' | 'PUT' | 'DELETE',
   path: string,
-  token: string,
+  session: ApiSession,
   data?: unknown,
   idempotencyKey?: string,
 ): Promise<T> {
-  const headers: Record<string, string> = { Authorization: `Bearer ${token}` }
+  const headers: Record<string, string> = {}
+  if (method !== 'GET') {
+    if (!path.startsWith('/api/auth/')) {
+      headers['X-EquipOps-Actor-Id'] = String(session.actorId)
+    }
+    headers[CSRF_HEADER_NAME] = await readCsrfCookie(session.context)
+  }
   if (idempotencyKey) headers['Idempotency-Key'] = idempotencyKey
-  const response = await request.fetch(path, { method, headers, data: data as never })
+  const response = await session.context.fetch(path, { method, headers, data: data as never })
   const text = await response.text()
   if (!response.ok()) {
     throw new Error(`${method} ${path} 失败: HTTP ${response.status()} ${text.slice(0, 300)}`)
@@ -143,15 +205,15 @@ export interface IntakeResultLike {
 
 export async function createManualWorkOrderViaApi(
   request: APIRequestContext,
-  token: string,
+  session: ApiSession,
   payload: { equipment_id: number; fault_type_code: string; description: string; is_downtime?: boolean },
 ): Promise<IntakeResultLike> {
-  return apiRequest<IntakeResultLike>(request, 'POST', '/api/work-orders', token, payload, randomUUID())
+  return apiRequest<IntakeResultLike>(request, 'POST', '/api/work-orders', session, payload, randomUUID())
 }
 
 export async function triggerAlarmViaApi(
   request: APIRequestContext,
-  token: string,
+  session: ApiSession,
   equipmentId: number,
   payload: Record<string, unknown>,
 ): Promise<IntakeResultLike> {
@@ -159,7 +221,7 @@ export async function triggerAlarmViaApi(
     request,
     'POST',
     `/api/equipment/${equipmentId}/simulated-alarms`,
-    token,
+    session,
     { occurred_at: new Date().toISOString(), is_downtime: false, ...payload },
     randomUUID(),
   )
@@ -186,24 +248,24 @@ export async function createInProgressWorkOrderViaApi(
 ): Promise<{ workOrderId: number; orderNo: string }> {
   const supervisor = await apiLogin(request, 'supervisor1')
   const technician = await apiLogin(request, 'technician1')
-  const created = await createManualWorkOrderViaApi(request, supervisor.token, {
+  const created = await createManualWorkOrderViaApi(request, supervisor, {
     equipment_id: equipmentId,
     fault_type_code: 'overheat',
     description,
   })
   const id = created.work_order_id
-  const fetchDetail = () => apiRequest<WorkOrderDetailLike>(request, 'GET', `/api/work-orders/${id}`, supervisor.token)
+  const fetchDetail = () => apiRequest<WorkOrderDetailLike>(request, 'GET', `/api/work-orders/${id}`, supervisor)
   let detail = await fetchDetail()
 
   if (detail.status === 'pending_dispatch' || detail.status === 'pending') {
-    await apiRequest(request, 'POST', `/api/work-orders/${id}/dispatch`, supervisor.token, {
+    await apiRequest(request, 'POST', `/api/work-orders/${id}/dispatch`, supervisor, {
       technician_id: technician.user.id,
     }, randomUUID())
     detail = await fetchDetail()
   }
   if (detail.status === 'assigned' || detail.status === 'pending_dispatch' || detail.status === 'pending') {
     await apiRequest(
-      request, 'POST', `/api/work-orders/${id}/accept`, technician.token, undefined, randomUUID(),
+      request, 'POST', `/api/work-orders/${id}/accept`, technician, undefined, randomUUID(),
     )
     detail = await fetchDetail()
   }
@@ -220,7 +282,7 @@ export async function createInProgressWorkOrderViaApi(
       ]
     let latestPermit = detail.safety_permits?.at(-1)
     if (!latestPermit || (latestPermit.result !== 'RELEASE' && latestPermit.result !== 'APPROVAL_REQUIRED')) {
-      await apiRequest(request, 'POST', `/api/work-orders/${id}/safety-confirmations`, technician.token, {
+      await apiRequest(request, 'POST', `/api/work-orders/${id}/safety-confirmations`, technician, {
         expected_version: latestPermit?.version ?? 0,
         checks,
       }, randomUUID())
@@ -228,7 +290,7 @@ export async function createInProgressWorkOrderViaApi(
       latestPermit = detail.safety_permits?.at(-1)
     }
     if (latestPermit?.result === 'APPROVAL_REQUIRED') {
-      await apiRequest(request, 'POST', `/api/work-orders/${id}/safety-permits/review`, supervisor.token, {
+      await apiRequest(request, 'POST', `/api/work-orders/${id}/safety-permits/review`, supervisor, {
         expected_version: latestPermit.version,
         decisions: [
           { check_code: 'shutdown_window', decision: 'approve', comment: 'E2E 同意停机窗口' },
@@ -239,7 +301,7 @@ export async function createInProgressWorkOrderViaApi(
       latestPermit = detail.safety_permits?.at(-1)
     }
     if (latestPermit?.result === 'RELEASE') {
-      await apiRequest(request, 'POST', `/api/work-orders/${id}/start`, technician.token, {
+      await apiRequest(request, 'POST', `/api/work-orders/${id}/start`, technician, {
         expected_permit_version: latestPermit.version,
       }, randomUUID())
     }
@@ -255,10 +317,10 @@ export async function createPendingAcceptanceWorkOrderViaApi(
   const created = await createInProgressWorkOrderViaApi(request, equipmentId, description)
   const supervisor = await apiLogin(request, 'supervisor1')
   const technician = await apiLogin(request, 'technician1')
-  const fetchDetail = () => apiRequest<WorkOrderDetailLike>(request, 'GET', `/api/work-orders/${created.workOrderId}`, supervisor.token)
+  const fetchDetail = () => apiRequest<WorkOrderDetailLike>(request, 'GET', `/api/work-orders/${created.workOrderId}`, supervisor)
   let detail = await fetchDetail()
   if (detail.status === 'in_progress') {
-    await apiRequest(request, 'PUT', `/api/work-orders/${created.workOrderId}/repair-record`, technician.token, {
+    await apiRequest(request, 'PUT', `/api/work-orders/${created.workOrderId}/repair-record`, technician, {
       cause: 'E2E 联轴器对中偏差',
       measures: '重新对中并紧固地脚螺栓',
       test_result: '空载试运行 10 分钟，振动值恢复正常',
@@ -266,7 +328,7 @@ export async function createPendingAcceptanceWorkOrderViaApi(
     }, randomUUID())
     await apiRequest(
       request, 'POST', `/api/work-orders/${created.workOrderId}/submit-acceptance`,
-      technician.token, undefined, randomUUID(),
+      technician, undefined, randomUUID(),
     )
   }
   return created

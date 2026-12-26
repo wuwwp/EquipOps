@@ -2,6 +2,7 @@
 
 > 状态：已冻结（2026-12-19）。适用于第一阶段核心闭环实现与门一/门二/门四资产。
 > 基线：`docs/domain-model.md` v14、`docs/api.md` v14、`docs/testing.md` v14、`docs/archive/research/core-architecture.md`。
+> 历史口径说明：本文记录第一阶段冻结时点（36 operations / 20 个幂等写 / 无状态 JWT）的决策与审计过程；其中 JWT、`JWT_SECRET`、20 个幂等写等计数属于历史基线，不代表现行实现。现行认证（服务端会话 Cookie + Header-only CSRF + Actor 一致性）、44 operations / 21 个业务幂等写 / 23 个 CSRF 写与 37 权限码以 [api.md](../api.md)、[permissions.md](../permissions.md)、[session-auth-design.md](../session-auth-design.md) 与 `openapi/equipops-v1.yaml` 为准；日志禁止项中的“JWT”扩展为“原始会话 ID/令牌/密钥”。
 
 ## 1. `equipment_type` 建模方式（#01）
 

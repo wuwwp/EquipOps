@@ -1,24 +1,24 @@
 # EquipOps API 契约（v14 全量设计 + 现行实现口径）
 
 > 配套：[设计基线](design.md)、[领域数据模型](domain-model.md)、[领域枚举值](domain-enums.md)、[角色权限矩阵](permissions.md)、[SLA、通知与报表口径](operations-rules.md)、[测试策略](testing.md)、[AI 辅助诊断](ai-assistant.md)、[充分性裁判](ai-sufficiency-judge.md)。
-> 一期后端：Java（Spring Boot 4.2.1）+ 独立 Python Agent 服务。**当前实现状态（2026-12-26）**：机器契约与实现以 `openapi/equipops-v1.yaml` 的 **43 个 operation** 为准（20 个 JSON 请求体路由：19 POST + 1 PUT；含 `/api/work-orders/{id}/advice`、`/api/agent-runs/{id}`），Flyway 迁移至 **V11**（V10 新增 `agent_run`，V11 增加 `sufficiency_judge` 列，共 27 张表）。P5 内部拒绝原因/`authz_denied` 日志不改变对外响应字段或 404 文案。本文保留 v14 全量产品设计作为规则参考，但**未出现在 OpenAPI 中的接口/表/通知/SLA/报表/复核队列均为后续阶段，未实现**：设备履历、转单、附件、更正、通知中心、报表、`agent_review`、`overdue` 过滤等。
+> 一期后端：Java（Spring Boot 4.2.1）+ 独立 Python Agent 服务。**当前实现状态（2026-12-26）**：机器契约与实现以 `openapi/equipops-v1.yaml` 的 **44 个 operation**（19 读 + 25 写；增补 `POST /api/auth/logout`）为准（20 个 JSON 请求体路由：19 POST + 1 PUT；含 `/api/work-orders/{id}/advice`、`/api/agent-runs/{id}`），Flyway 迁移至 **V12**（V10 新增 `agent_run`，V11 增加 `sufficiency_judge` 列，V12 新增 `user_session`，共 28 张表）。登录认证为 **MySQL 服务端会话 + HttpOnly Cookie + Header-only CSRF**（详见 [会话认证设计](session-auth-design.md)），不再签发 JWT。P5 内部拒绝原因/`authz_denied` 日志不改变对外响应字段或 404 文案。本文保留 v14 全量产品设计作为规则参考，但**未出现在 OpenAPI 中的接口/表/通知/SLA/报表/复核队列均为后续阶段，未实现**：设备履历、转单、附件、更正、通知中心、报表、`agent_review`、`overdue` 过滤等。
 > 阅读约定：§4 表格中未实现的接口行已标注“后续未实现”；实现接口说明里的“通知 XX”是 v14 设计措辞，当前通知中心未实现，实际只写 `audit_log`；第三阶段与 v14 的差异（权限优先重放、暂停/完成不回放全文、无 `agent_review`、`display_reason`/`context_summary`/`snapshot_stale`、`CONTEXT_OVERFLOW`、原告警码默认不外发、`sufficiency_judge` 仅审计视图返回、`part_suggestions` 受固定备件目录约束）以 [ai-assistant.md](ai-assistant.md)、[ai-sufficiency-judge.md](ai-sufficiency-judge.md) 与 OpenAPI 为准。
 
 ## 1. 通用约定
 
 - 前缀：`/api`；JSON UTF-8；**时间**：入参一律带偏移 ISO-8601（如 `2026-12-18T17:00:00+08:00`），服务端转 UTC 存储；响应时间一律 ISO-8601 UTC（`2026-12-18T09:00:00Z`）。**数值**：所有 decimal（数量/金额/工时）在 JSON 中用十进制字符串表示，拒绝科学计数法；`id` 一期保证 < 2^53，可用 JSON number。
-- 认证：除登录、告警接收与恢复（`X-Alarm-Key`）、健康检查外，所有接口要求 `Authorization: Bearer <JWT>`。
+- 认证：除登录、登出、告警接收与恢复（`X-Alarm-Key`）、健康检查外，所有接口要求有效服务端会话 Cookie（`equipops_session`；生产为 `__Host-equipops_session`）。业务写接口还必须携带 `X-XSRF-TOKEN` Header（值来自 CSRF Cookie `XSRF-TOKEN`；生产为 `__Host-XSRF-TOKEN`）与 `X-EquipOps-Actor-Id: <页面预期用户 ID>`；会话、CSRF、身份一致性与状态码矩阵见 §2.1 与 [会话认证设计](session-auth-design.md) §4。JS/存储中不保存认证凭证。
 - 角色权限见 [角色权限矩阵](permissions.md)；角色不允许 → 403；资源不存在或不在数据范围 → 404（不暴露是否存在）。
 - 分页：`page`（从 1 开始）、`size`（默认 20，最大 100）；列表按 `created_at desc` 排序；返回 `{items, page, size, total}`。
 - ID 与参数校验：路径 ID 必须为正整数，格式错误或非正数 → 400 `VALIDATION_ERROR`；正数但不存在或越界 → 404 `NOT_FOUND`；非法分页 → 400。`GET /api/equipment`、`/api/equipment/{id}`、`/api/work-orders/{id}`、`/api/work-orders/{id}/safety-permits`、`/api/agent-runs/{id}` 已在 OpenAPI 声明 400，并由 `contract-check` 强制校验。
-- 报表区间：`from`、`to` 必填，区间 ≤ 366 天，非法（缺失/格式错/倒置/超长）→ 400 `VALIDATION_ERROR`。
+- 报表区间（后续未实现）：`from`、`to` 必填，区间 ≤ 366 天，非法（缺失/格式错/倒置/超长）→ 400 `VALIDATION_ERROR`。
 - 统一错误体：
 ```json
 { "code": "INVALID_TRANSITION", "message": "工单当前状态不允许该操作", "details": {}, "trace_id": "..." }
 ```
-- HTTP 状态码：未登录/token 无效 401；无权限 403；不存在/越界 404；参数校验 400；状态/并发/幂等/版本冲突 409；媒体类型不兼容 406/415；登录失败或限流 429；成功 200，创建 201。
-- 严格请求体：所有 JSON 请求体在 DTO 绑定前经统一严格解析（任意层级重复键拒绝、禁止标量强转、未知字段拒绝、拒绝孤立 UTF-16 代理字符；缺失必填/显式 `null` 按 OpenAPI required/nullable 判定）；外部告警同样在绑定 DTO 前校验原始 JSON，禁止重复键后值覆盖。**无请求体接口**（`POST /api/work-orders/{id}/accept`、`/submit-acceptance`、`/close`、`POST /api/reservations/{id}/release`）只接受空 body：在过滤器（MVC 参数绑定与 multipart 解析之前）直接检查原始请求流——已知 `Content-Length > 0` 直接 400，长度未知/chunked 读取原始流判断是否零字节；确认空体后包装请求使下游看到真正空体（并同时屏蔽 `Content-Type`：`getContentType()`/`getHeader("Content-Type")` 为 `null`、`getHeaders("Content-Type")` 为空枚举，避免 `multipart/form-data` 无 boundary、非法 `Content-Type` 或非法 charset 被下游解析为 415/500），其幂等请求体固定为 `null`。无论缺失 `Content-Type`、`text/plain`、`application/json`、表单（含解析为空参数集合的 `&`/`=`）、合法/非法 multipart、非法 `Content-Type` 或 chunked 非空，任何非空原始字节在 claim 前返回 400 `VALIDATION_ERROR`，不产生幂等记录或业务副作用（第三轮 P3-01、第四轮 P1-03、第五轮 P2-04）。
-- 媒体类型（2026-12-20 审计硬化，2026-12-21 第三轮 P1-01、第四轮 P1-01/P2-01、第五轮 P2-01/P2-02 补充）：`/api/**` 仅返回 `application/json`；过滤范围与路由使用与 MVC 一致的应用相对 `RequestPath`（去除 context path、逐段解码）并用 `PathPattern` 匹配，非根 context-path 与合法百分号编码路径段（如编码的 id 或动作段）同样受检。在 Spring Security 认证之后、进入 Controller/幂等执行器之前完成协商——在 Spring 归一化之前对每个原始 `Accept` 头做 RFC 9110 严格语法校验：q 值必须是无引号 qvalue token，拒绝引号包裹（`q=" 1 "`、`q="1"`、`q="0.5"`）、引号内空白、反斜杠/转义 q、非法精度/数值与裸 `*`（通配只能是 `type/*` 或 `*/*`）；随后逐个头值解析后在内部合并（不拼接逗号，跨头未闭合引号仍非法），按 RFC 9110 媒体范围优先级（精确 `application/json` > `application/*` > `*/*`）确定质量值；任一非法范围或非法头值（包括与合法 JSON 范围混合的非法范围）、重复 q、带非 q 媒体参数的范围（不匹配纯 `application/json` 表示，不能覆盖普通 JSON 的 `q=0`）、超过 50 个媒体范围（与 MVC `sortBySpecificity` 一致），以及 `application/json;q=0, */*;q=1` 均 → 406 `NOT_ACCEPTABLE`（精确 `q=0` 压过通配符）；JSON 请求体接口（含 `PUT /api/work-orders/{id}/repair-record` 与 `POST /api/integrations/alarms/recovery`，过滤器登记的方法与路径与 OpenAPI 全部 20 个 JSON 请求体 operation（19 POST + 1 PUT）逐项一致）`Content-Type` 非 JSON → 415 `UNSUPPORTED_MEDIA_TYPE`（无 body 四接口不走 415，按上条返回 400）；协商通过后下游 `Accept` 固定为 `application/json`，且所有成功 JSON 响应显式声明 `application/json`（`JsonContentTypeAdvice`），避免事务提交后才由 MVC 产生 406；失败均为统一 JSON 错误体且不 claim 幂等键、不写业务数据；认证失败仍优先返回 401。
+- HTTP 状态码：未登录/会话过期/吊销/禁用 401；登录凭据错误 401；无权限或 CSRF/身份一致性校验失败 403（`details.reason=CSRF_INVALID` 或 `ACTOR_MISMATCH`，不新增错误码）；不存在/越界 404；参数校验 400；状态/并发/幂等/版本冲突 409；媒体类型不兼容 406/415；账号锁定/登录限流 429；成功 200，创建 201，登出 204。
+- 严格请求体：所有 JSON 请求体在 DTO 绑定前经统一严格解析（任意层级重复键拒绝、禁止标量强转、未知字段拒绝、拒绝孤立 UTF-16 代理字符；缺失必填/显式 `null` 按 OpenAPI required/nullable 判定）；外部告警同样在绑定 DTO 前校验原始 JSON，禁止重复键后值覆盖。**无请求体接口**（`POST /api/auth/logout`、`POST /api/work-orders/{id}/accept`、`/submit-acceptance`、`/close`、`POST /api/reservations/{id}/release`）只接受空 body：在过滤器（MVC 参数绑定与 multipart 解析之前）直接检查原始请求流——已知 `Content-Length > 0` 直接 400，长度未知/chunked 读取原始流判断是否零字节；确认空体后包装请求使下游看到真正空体（并同时屏蔽 `Content-Type`：`getContentType()`/`getHeader("Content-Type")` 为 `null`、`getHeaders("Content-Type")` 为空枚举，避免 `multipart/form-data` 无 boundary、非法 `Content-Type` 或非法 charset 被下游解析为 415/500），其幂等请求体固定为 `null`。无论缺失 `Content-Type`、`text/plain`、`application/json`、表单（含解析为空参数集合的 `&`/`=`）、合法/非法 multipart、非法 `Content-Type` 或 chunked 非空，任何非空原始字节在 claim 前返回 400 `VALIDATION_ERROR`，不产生幂等记录或业务副作用（第三轮 P3-01、第四轮 P1-03、第五轮 P2-04）。
+- 媒体类型（2026-12-20 审计硬化，2026-12-21 第三轮 P1-01、第四轮 P1-01/P2-01、第五轮 P2-01/P2-02 补充）：`/api/**` 仅返回 `application/json`；过滤范围与路由使用与 MVC 一致的应用相对 `RequestPath`（去除 context path、逐段解码）并用 `PathPattern` 匹配，非根 context-path 与合法百分号编码路径段（如编码的 id 或动作段）同样受检。在 Spring Security 认证之后、进入 Controller/幂等执行器之前完成协商——在 Spring 归一化之前对每个原始 `Accept` 头做 RFC 9110 严格语法校验：q 值必须是无引号 qvalue token，拒绝引号包裹（`q=" 1 "`、`q="1"`、`q="0.5"`）、引号内空白、反斜杠/转义 q、非法精度/数值与裸 `*`（通配只能是 `type/*` 或 `*/*`）；随后逐个头值解析后在内部合并（不拼接逗号，跨头未闭合引号仍非法），按 RFC 9110 媒体范围优先级（精确 `application/json` > `application/*` > `*/*`）确定质量值；任一非法范围或非法头值（包括与合法 JSON 范围混合的非法范围）、重复 q、带非 q 媒体参数的范围（不匹配纯 `application/json` 表示，不能覆盖普通 JSON 的 `q=0`）、超过 50 个媒体范围（与 MVC `sortBySpecificity` 一致），以及 `application/json;q=0, */*;q=1` 均 → 406 `NOT_ACCEPTABLE`（精确 `q=0` 压过通配符）；JSON 请求体接口（含 `PUT /api/work-orders/{id}/repair-record` 与 `POST /api/integrations/alarms/recovery`，过滤器登记的方法与路径与 OpenAPI 全部 20 个 JSON 请求体 operation（19 POST + 1 PUT）逐项一致）`Content-Type` 非 JSON → 415 `UNSUPPORTED_MEDIA_TYPE`（无 body 五接口不走 415，按上条返回 400）；协商通过后下游 `Accept` 固定为 `application/json`，且所有成功 JSON 响应显式声明 `application/json`（`JsonContentTypeAdvice`），避免事务提交后才由 MVC 产生 406；失败均为统一 JSON 错误体且不 claim 幂等键、不写业务数据；认证失败仍优先返回 401。
 
 ### 1.1 Java HTTP/API 错误码清单（响应体 `code`，仅列实际使用）
 `AUTH_INVALID_CREDENTIALS`(401)、`AUTH_ACCOUNT_LOCKED`(429)、`AUTH_RATE_LIMITED`(429：按用户名+IP 限流超限，带 `Retry-After`)、`FORBIDDEN`(403)、`NOT_FOUND`(404)、`METHOD_NOT_ALLOWED`(405：请求方法不被支持)、`NOT_ACCEPTABLE`(406：`Accept` 不兼容 `application/json`)、`UNSUPPORTED_MEDIA_TYPE`(415：请求 `Content-Type` 非 JSON)、`VALIDATION_ERROR`(400)、`EVENT_TIME_OUT_OF_RANGE`(400：`occurred_at` 不在 `[now-24h, now+5min]`)、`FAULT_TYPE_UNKNOWN`(400)、`FAULT_TYPE_AMBIGUOUS`(400)、`IDEMPOTENCY_KEY_REQUIRED`(400)、`IDEMPOTENCY_KEY_CONFLICT`(409)、`IDEMPOTENCY_IN_PROGRESS`(409：幂等记录处理中或事务锁重试耗尽)、`IDEMPOTENCY_OWNER_LOST`(409)、`INVALID_TRANSITION`(409)、`SAFETY_PERMIT_NOT_RELEASED`(409)、`PERMIT_VERSION_CONFLICT`(409)、`INSUFFICIENT_STOCK`(409)、`RESERVATION_EXCEEDED`(409)、`RETURN_EXCEEDED`(409)、`ACTIVE_RESERVATION_ON_CLOSE`(409)、`CONTINUE_CONDITION_NOT_MET`(409)、`SOURCE_EVENT_CONFLICT`(409)、`STOCK_LIMIT_EXCEEDED`(409：库存累计数量超出 `DECIMAL(20,2)` 上限 `999999999999999999.99`)、`INTERNAL_ERROR`(500：未预期服务器错误)。共 27 个第一阶段错误码。`ATTACHMENT_OWNER_MISMATCH`、`ATTACHMENT_NOT_AVAILABLE`、`REVIEW_VERSION_CONFLICT` 属附件/Agent 后置阶段，第一阶段不返回也不纳入 OpenAPI 枚举。
@@ -26,36 +26,52 @@
 ### 1.2 Agent 响应体 `error_code` 与 `display_reason` 清单
 `MODEL_TIMEOUT`、`MODEL_RATE_LIMITED`、`MODEL_5XX`、`MODEL_BAD_REQUEST`、`MODEL_UNPARSEABLE`、`MODEL_OUTPUT_UNSAFE`（Python/Java 结构化输出校验命中危险操作模式：丢弃全部 AI 建议、保留 `local_excerpts`，按失败受控降级并写审计）、`LICENSE_ALLOWLIST_GATE_FAILED`（Python 调用模型前 allowlist 门禁失败，未调用模型）、`LICENSE_VALIDATION_FAILED`（Java 响应后 allowlist/摘录校验失败）、`OUTPUT_UNVERIFIED`（Python 生成引用时摘录不是 chunk 原文子串或 `excerpt_hash` 自检失败）、`CONTEXT_OVERFLOW`（预算裁剪后无父块可发，不调用模型）、`JUDGE_INVALID`（充分性裁判 JSON/schema/quote 校验失败 fail-closed，不调用生成）、`INDEX_UNAVAILABLE`。模型调用异常可记录 `PYTHON_TIMEOUT`/`PYTHON_UNAVAILABLE` 等审计码；公开响应只通过 `display_reason` 受控枚举表达，前端不展示原始 `error_code`。`agent_run.display_reason` 的数据库 check 约束固定为 9 个值：`OK`、`REVIEW_REQUIRED`、`NO_EVIDENCE`、`EVIDENCE_CONFLICT`、`MODEL_NOT_CONFIGURED`、`MODEL_FAILED`、`SERVICE_UNAVAILABLE`、`VALIDATION_FAILED`、`STALE_SNAPSHOT`；`JUDGE_INVALID` 属 `error_code`，对外按 `MODEL_FAILED` 展示；`INDEX_UNAVAILABLE` 对外按 `SERVICE_UNAVAILABLE`。
 
-## 2. 登录与 JWT（本地登录 + 自签 JWT）
+## 2. 登录与 Cookie 会话（服务端会话 + CSRF）
 
 - 账号存 `user` 表，密码只存 BCrypt 哈希；用户名 `^[a-z0-9_]{3,32}$` 小写规范化，密码 ≥8 位且含字母和数字；演示账号由 `scripts/seed` 读取环境变量 `DEMO_PASSWORD` 初始化。
 - 登录限流按用户名+IP（10 次/分，超限返回 429 `AUTH_RATE_LIMITED` + `Retry-After`），失败计数用行锁/原子自增；安全基线详见 [角色权限矩阵](permissions.md) §3。
-- `POST /api/auth/login` 校验用户名/密码：成功清零 `failed_login_count`、生成 JWT；失败累加 `failed_login_count`，不区分“用户不存在/密码错”，统一 401 `AUTH_INVALID_CREDENTIALS`。**锁定边界（冻结）**：第 1–4 次失败返回 401；**第 5 次失败仍返回 401**（本次凭据错误）并在同一事务设置 `locked_until = now + 15 分钟`；从**第 6 次请求起**（含锁定期间任意密码）返回 429 `AUTH_ACCOUNT_LOCKED` + `Retry-After`（剩余秒数）；锁定到期后下一次请求视为新一轮（计数清零），成功登录清零计数。
-- JWT 由 Java 用 Nimbus `JwtEncoder` 签发，HS256；Spring Security OAuth2 Resource Server 用 Nimbus `JwtDecoder` 校验，不手写过滤器。
-  - 密钥：环境变量 `JWT_SECRET`（≥ 32 字节，Base64 或原文按配置约定）；轮换时把新密钥放 `JWT_SECRET`、旧密钥放 `JWT_SECRET_PREVIOUS`（仅验签，可选），旧 token 自然过期（30 分钟）后移除旧密钥。
-  - claims：`iss=equipops`、`aud=equipops-api`、`sub=user id`、`username`、**`role`（单值、小写角色枚举：`operator`/`technician`/`supervisor`/`storekeeper`）**、`workshop`（可空）、`iat`、`exp`（30 分钟）。**不使用 `roles` 复数 claim。**
-  - **校验要求**：Resource Server 必须同时校验签名、`exp`（时钟偏移容忍 60 秒）、`iss=equipops`、`aud=equipops-api`；`iss`/`aud` 不匹配、过期、篡改、未知签名一律 401；`role` 经 `JwtAuthenticationConverter` 映射为 `ROLE_<大写>`（如 `supervisor` → `ROLE_SUPERVISOR`），并同时按 `RolePermissions` 授予 37 个用户权限码中的对应 authority；只接受这四个角色值。旧 token 只需原有 `role` claim，无需重新签发或迁移。
-  - OpenAPI 40 个 JWT operation 均声明唯一 `x-equipops-permission`（与 `Permission`/`RolePermissions` 由独立契约测试核对）；`POST /api/auth/login` 保持 `security: []`，两个机器告警接口保持 `security: alarmKey` 且不声明用户权限扩展。**P2 已完成**：40 个 JWT Handler 均使用单一 `hasAuthority('权限码')`（31 处旧 `@PreAuthorize` 替换 + 9 个默认登录入口补注解），`ROLE_<大写>` authority 与旧 JWT 格式继续保留；登录与 2 个机器接口无用户方法安全注解，生产 Controller 无 `hasRole(`/`hasAnyRole(`。**P3 已完成**：读取范围与投影收口，不改变 OpenAPI 路径、Operation 或响应字段；共享 `WorkOrderAccessPolicy`/`WorkOrderScope` 统一工单列表、总数、详情、扫码、许可历史、预占及 AI 范围，SQL 车间比较改为精确编码（`utf8mb4_0900_bin`），角色投影从 Controller 收进模块单处投影类。**P4 已完成**：写操作归属收口，不改变 OpenAPI 路径、Operation、错误码或响应字段；接单、维修进度、提交验收、安全确认、预占、手工报修与 AI 发起/收尾统一复用 `isAssignedTo`/`isReporter`/`sameWorkshop` 谓词，保留原幂等、许可预检、锁顺序与事务边界。**P5 已完成**：内部拒绝原因（`OUT_OF_SCOPE` 等）与 `authz_denied` 结构化日志只用于服务端可观测性，不改变任何对外响应字段、错误码或 404 文案；普通缺失/越界仍统一 404 `NOT_FOUND`，拒绝日志按请求去重且不含 token/用户名/请求体/查询串/扫码 token/资源 id。
-  - 轮换期间：新 token 用 `JWT_SECRET` 签发；旧 token 用 `JWT_SECRET_PREVIOUS` 仍可验签到过期；移除旧密钥后旧 token 返回 401。
-  - 无 refresh token；无服务端登出（客户端丢弃 token）；重新登录获取新 token。
+- `POST /api/auth/login` 必须携带有效 `X-XSRF-TOKEN` Header 与 JSON `{username, password}`；校验用户名/密码：成功清零 `failed_login_count`、创建服务端会话；失败累加 `failed_login_count`，不区分“用户不存在/密码错”，统一 401 `AUTH_INVALID_CREDENTIALS`。**锁定边界（冻结）**：第 1–4 次失败返回 401；**第 5 次失败仍返回 401**（本次凭据错误）并在同一事务设置 `locked_until = now + 15 分钟`；从**第 6 次请求起**（含锁定期间任意密码）返回 429 `AUTH_ACCOUNT_LOCKED` + `Retry-After`（剩余秒数）；锁定到期后下一次请求视为新一轮（计数清零），成功登录清零计数。
+- **服务端会话**：`SessionIdGenerator` 用 `SecureRandom` 生成 32 字节随机值，base64url 无 padding（43 字符）作为原始 session id，仅写入 HttpOnly Cookie，不落库、不写日志；`user_session.session_hash = SHA-256(raw)`（64 位小写 hex，唯一索引）。每次请求通过 `user_session JOIN user` 校验未吊销、未过期、`user.enabled=1`，并读取数据库当前 `role/workshop/display_name`，因此调岗/降权下一请求生效。原始值泄露不可从数据库还原；哈希使用 SHA-256 而非 BCrypt，支持按哈希索引且避免每请求高成本。
+- **登录事务与响应**：事务内生成 session → 写 `user_session` → 更新 `user.last_login_at` → 若请求携带可解析旧会话则吊销旧会话；提交后才写 `Set-Cookie` 并轮换 CSRF Cookie。成功响应 `200`、`Cache-Control: no-store`，body 仅 `{user:{id, username, display_name, role, workshop}}`（**不再返回 `access_token/token_type/expires_in`**）；失败或回滚不提前写 Cookie。带过期会话 Cookie 仍有有效 CSRF 时可正常登录并覆盖 Cookie。
+- **过期与续期**：空闲 30 分钟（`SESSION_IDLE_TIMEOUT`）、绝对 12 小时（`SESSION_ABSOLUTE_TIMEOUT`）；非被动请求按条件 SQL 滑动续期（距上次续期 ≥60 秒才更新 `last_seen_at/idle_expires_at`），带上限 `least(now+30m, expires_at)`；请求带 `X-EquipOps-Passive: 1` 时跳过续期（大屏告警刷新、自动历史加载、重连 `/me` 复核等被动读取）。
+- **登出**：`POST /api/auth/logout` 无请求体，`permitAll` 但强制 CSRF；非空 body 在吊销前返回 400。有有效会话则吊销（`revoke_reason=logout`）并在事务提交后关闭该会话全部 WS；无/过期会话也返回 204；清除会话 Cookie 与 CSRF Cookie。不新增 `auth:logout` 权限码。
+- **账号安全吊销**：禁用账号、密码重置、新增任何权限或扩大敏感数据范围、权限集合互有增减的角色转换 → 同事务吊销该用户全部会话；纯降权或同级车间调整不强制登出，下一请求按数据库当前权限生效；连续登录失败锁定不吊销已有会话。`DatabaseSeeder` 仅在角色/车间/启用状态实际变化时吊销，重复 seed 不踢用户。`SessionCleanupJob` 每小时分批删除过期或已吊销超过 7 天的会话（单批 500，失败不影响主流程）。
+- **CSRF 与身份一致性**：`CookieCsrfTokenRepository` + Header-only `CsrfTokenRequestHandler`，只接受 `X-XSRF-TOKEN` Header（禁止 query/form 参数回退）；23 个写接口（21 业务写 + login + logout）强制 CSRF；登录后轮换 CSRF 并使旧 Header 立即失效；业务写缺/错 CSRF → 403 `FORBIDDEN`、`details.reason=CSRF_INVALID`（不写 `authz_denied`）；21 个业务写还必须携带 `X-EquipOps-Actor-Id`，缺失/非正整数 → 400 既有校验错误（不进入 controller/幂等 claim），与当前会话主体不一致 → 403 `FORBIDDEN`、`details.reason=ACTOR_MISMATCH`（不执行业务）。匿名请求优先返回 401；`CSRF_INVALID`/`ACTOR_MISMATCH` 复用既有错误体 `details`，不新增错误码（保持 27）。
+- **Cookie 配置**：
+
+| 项 | 生产 | 演示/开发（显式 `demo`/`dev` profile） |
+|---|---|---|
+| 会话 Cookie | `__Host-equipops_session`：`HttpOnly; Secure; SameSite=Lax; Path=/`，无 `Domain`、不设 `Max-Age` | `equipops_session`：`HttpOnly; SameSite=Lax; Path=/`，允许 `Secure=false` |
+| CSRF Cookie | `__Host-XSRF-TOKEN`：JS 可读；`Secure; SameSite=Lax; Path=/`，无 `Domain` | `XSRF-TOKEN`：JS 可读；`SameSite=Lax; Path=/`，允许 `Secure=false` |
+| 请求 Header | `X-XSRF-TOKEN`；业务写另带 `X-EquipOps-Actor-Id` | 同左 |
+
+  生产 profile 默认 `SESSION_COOKIE_SECURE=true` 并校验 `__Host-` 约束（Secure、Path=/、无 Domain），配置错误启动失败；只有显式 `demo`/`dev` profile 可关闭 Secure。OpenAPI 安全方案为 `cookieAuth`（`apiKey in cookie`），机器接口保留 `alarmKey`。
+- **WebSocket 握手**：`/ws/telemetry` 不再接受 `?token=`；要求有效会话 Cookie + 精确匹配 `WS_ALLOWED_ORIGINS` 白名单的 `Origin` + 当前角色具备 `telemetry:read`，否则分别返回 401/403/403（携带遗留 `?token=` 直接 400）。建立连接后先以 `PENDING` 注册、复核会话与权限后转 `ACTIVE` 并发送首帧 `snapshot`；60 秒按 session hash 复核，会话失效/吊销/禁用关闭码 `4401`、权限丢失 `4403`、数据库异常 `1011`；应用内吊销通过 `afterCommit` 即时关闭该会话全部 WS。
 - 演示账号角色（用户名仅为示例，实际由 seed 脚本创建）：操作工、维修工、维修主管、备件员各 1 个。
 
 | 方法 | 路径 | 谁 | 幂等 | 说明 |
 |---|---|---|---|---|
-| POST | `/api/auth/login` | 公开 | 否（不在幂等范围） | body `{username, password}` → `{access_token, token_type:"Bearer", expires_in:1800, user:{id, username, display_name, role, workshop}}` |
-| GET | `/api/auth/me` | 已登录 | — | 当前用户信息 |
+| POST | `/api/auth/login` | 公开（强制 CSRF） | 否（不在幂等范围） | body `{username, password}` → `200 {user:{id, username, display_name, role, workshop}}` + `Set-Cookie` 会话与轮换后的 CSRF Cookie；缺/错 CSRF 403 `CSRF_INVALID` |
+| POST | `/api/auth/logout` | 公开（强制 CSRF） | 否（不在幂等范围） | 无 body；有效会话则吊销并关闭其 WS，无/过期会话也返回 204；清会话与 CSRF Cookie；缺/错 CSRF 403 `CSRF_INVALID` 且不吊销任何会话 |
+| GET | `/api/auth/me` | 已登录 | — | 当前用户信息（每次读取数据库当前角色/车间）；未登录 401 且确保下发/保留 CSRF Cookie，不轮换已有 CSRF token |
+
+<!-- index:skip -->
+### 2. 登录与 JWT（本地登录 + 自签 JWT）
+
+历史标题兼容锚点（仅用于既有 Context Pack 锚点）：该标题原先描述本地登录 + 自签 JWT；现行认证已改为 MySQL 服务端会话 Cookie + Header-only CSRF，登录、锁定与限流规则见本节正文与 [session-auth-design.md](session-auth-design.md)。
 
 ## 3. 幂等规则（全写操作，租约 + fencing）
 
 - **要求 `Idempotency-Key` 的接口**：除以下例外外的全部 POST/PUT/PATCH/DELETE：
-  - `POST /api/auth/login`（无业务副作用，有登录限流）；
+  - `POST /api/auth/login`（无业务副作用，有登录限流与 CSRF）；
+  - `POST /api/auth/logout`（无 body，仅吊销会话/清 Cookie，强制 CSRF）；
   - `POST /api/integrations/alarms` 与 `POST /api/integrations/alarms/recovery`（以 `(source_type, source_event_id)` 天然幂等，复用告警密钥/限流/整事务锁重试）；
   - `POST /api/notifications/{id}/read`、`POST /api/notifications/read-all`（后续设计；当前通知接口未实现）
 - 请求头 `Idempotency-Key`：`[A-Za-z0-9_-]{8,64}`；缺失/格式错 → 400 `IDEMPOTENCY_KEY_REQUIRED`。
 - 作用域：`(actor_id, endpoint, Idempotency-Key)`；endpoint = `METHOD + 路由模板`（如 `POST /api/work-orders/{id}/accept`）。MySQL 中 `idempotency_record.endpoint`、`idempotency_key`、`owner_token` 由 `V2__idempotency_ascii_binary.sql` 改为 `ascii` + `ascii_bin` 排序规则，按字节大小写敏感比较（例如 `Report-0101` 与 `report-0101` 为不同作用域）；内存实现保持同一语义。
   - JSON 请求：`request_hash = sha256(method + path + 规范化 query + 规范化 JSON body)`（各段按固定顺序用 `\n` 连接）。其中 `path` 是**实际请求路径**（含具体资源 id、不含 query 串）；幂等作用域的 `endpoint` 仍是 `METHOD + 路由模板`。所有哈希统一 64 位**小写**十六进制 `[0-9a-f]{64}`，输入按 UTF-8 无 BOM 编码。
   - **规范化 JSON（`request_hash` 与 `equipment_event.payload_hash` 共用同一实现）**：UTF-8 无 BOM；对象键按 Unicode 码点升序递归排序；无多余空白；整数十进制无前导零；小数去尾随零、整数值写整数形式（`1.0`→`1`）；不使用指数表示；禁止超出列精度；禁止 `-0`（`-0`/`-0.0` 归一为 `0`）；字符串按 RFC 8259 最小转义；数组保序、`null` 保留，未提供的字段不补。**规范化 query**：按 key 升序（同名 key 保留原顺序）以 `k=v` 用 `&` 连接，value 按 RFC 3986 百分号编码（空格为 `%20`，UTF-8）。**哈希输入字节汇总**：`payload_hash = sha256(规范化 JSON(payload))`；`text_hash = sha256(切片文本规范化后 UTF-8)`；`file_hash/file_sha256 = sha256(原始文件字节流)`；`excerpt_hash = sha256(规范化 excerpt 的 UTF-8)`；`prompt_hash = sha256(prompt 规范化消息 JSON 的 UTF-8)`；`response_hash = sha256(模型原始响应体 UTF-8)`。编码前须发布 canonicalization 规范与 ≥20 组跨语言 golden vectors（[设计基线](design.md) §9 放行门）。
-  - **multipart 附件上传**：`request_hash = sha256(method + path + owner_type + owner_id + file_sha256 + mime_type + size_bytes)`（原始文件名不参与哈希；`file_sha256` 为上传字节的 SHA-256）。流程：
+  - **multipart 附件上传（v14 后续设计，当前未实现；现行 44 operations 无附件路径）**：`request_hash = sha256(method + path + owner_type + owner_id + file_sha256 + mime_type + size_bytes)`（原始文件名不参与哈希；`file_sha256` 为上传字节的 SHA-256）。流程：
     1. 字节先写入**随机临时文件**（随机上传实例名，不复用 `tmp/{request_hash}.part`；fsync），流式计算 `file_sha256`/size/MIME，再计算 `request_hash`；
     2. 以 `(actor_id, endpoint, Idempotency-Key)` 插入 `processing` 记录占位（已存在按幂等规则回放/409）；**占位先于附件落定/占位**；占位成功后把临时文件重命名为含幂等记录 id 与随机上传实例的临时路径（`tmp/{idempotency_record_id}-{upload_instance}.part`）；
     3. 业务事务内校验 `owner_type` 上传角色/归属与 `owner_token` fencing，插入 `attachment` 行（`storage_status='pending'`、`temp_key`、`storage_key`、`stored_at=null`），同事务写幂等 `completed`；
@@ -64,13 +80,13 @@
     6. 同 key 重放先查附件状态：`stored` 才回放原成功响应；`pending` 先尝试补偿；`missing`/补偿失败 → 409 `ATTACHMENT_NOT_AVAILABLE`（不把成功响应当作可用文件回放，客户端可换新 key 重传）；
     7. 下载时 `storage_status != 'stored'` 或最终文件缺失 → 409 `ATTACHMENT_NOT_AVAILABLE` 并触发补偿/告警。
 - 行为：
-  - 首次请求：插入 `processing` 记录（`owner_token` 随机 128 位、`lease_expires_at = now + 5 分钟`）→ 执行业务 → 业务事务提交时**同一事务**内把记录改为 `completed` 并写响应状态码/body；同 key 同 hash 后续请求直接回放原响应，并带响应头 `Idempotent-Replay: true`。**例外**：安全许可审批在 claim 前可能对最新版已决定项返回 400（不增加 claim）；AI 建议旧键回放须核对原运行绑定与当前快照，不一致或无法确认时返回 409 `INVALID_TRANSITION`，不回放正文、不带成功回放头（见 §4.5）。
+  - 首次请求：插入 `processing` 记录（`owner_token` 随机 128 位、`lease_expires_at = now + 5 分钟`）→ 执行业务 → 业务事务提交时**同一事务**内把记录改为 `completed` 并写响应状态码/body；同 key 同 hash 后续请求直接回放原响应，并带响应头 `Idempotent-Replay: true`。`REPLAY` 返回已保存结果前执行当前权限/数据范围校验钩子，防止调岗/降权后旧幂等键回放敏感内容（不改变幂等键作用域）。**例外**：安全许可审批在 claim 前可能对最新版已决定项返回 400（不增加 claim）；AI 建议旧键回放须核对原运行绑定与当前快照，不一致或无法确认时返回 409 `INVALID_TRANSITION`，不回放正文、不带成功回放头（见 §4.5）。
   - 同 key 不同 hash → 409 `IDEMPOTENCY_KEY_CONFLICT`。
   - 同 key 并发且首个仍在租约内 → 409 `IDEMPOTENCY_IN_PROGRESS`。
   - 租约到期后允许接管（条件更新替换 `owner_token`）；原请求即使仍在执行，在提交业务事务时因为 `owner_token` 不匹配而**整体回滚**并返回 409 `IDEMPOTENCY_OWNER_LOST`（fencing），不会双写；接管后的新请求正常完成。租约默认 5 分钟，必须**大于 `/advice` 最坏预算**（Java 外层超时 120 秒）并留余量。
   - 失败清理：请求以 4xx/5xx 结束时，删除语句必须是 `delete from idempotency_record where actor_id=? and endpoint=? and idempotency_key=? and state='processing' and owner_token=:my_token`；仅当 `state='processing' and owner_token=:my_token` 成立才删除，影响 0 行则**不删除**并返回 409 `IDEMPOTENCY_OWNER_LOST`；被接管后的旧请求不得删除新所有者的记录；删除成功后允许同 key 重试。占位与失败清理 SQL 遇 MySQL 1213/1205 锁错误分别有界重试最多 2 次（共 3 次尝试）；占位重试耗尽返回 409 `IDEMPOTENCY_IN_PROGRESS` 并记录诊断日志。清理 SQL 重试耗尽时不删除记录、保留 `processing` 状态与当前 `owner_token`，由租约到期接管或过期清理兜底，并向调用方返回原业务错误/响应（不掩盖原错误，同时记录清理 `outcome` 诊断日志）。
   - 整事务锁重试（第二轮审计 F-10，第三轮 P1-02 补充）：所有 `@Transactional` 幂等写路径与外部告警 `POST /api/integrations/alarms` 共用 `TransactionLockRetry`：捕获 MySQL 1213/1205 后整体回滚并以同一业务参数最多重试 2 次（共 3 次尝试）；重试耗尽统一返回 409 `IDEMPOTENCY_IN_PROGRESS`（不新增错误码），不返回 500。发料/退库/释放的首次无锁预占快照在静态校验完成后、进入可能阻塞的幂等 claim 之前固化，属于单次逻辑命令并在 1213/1205 整事务重试间复用（不每轮重读）；已完成成功键仍由 claim 优先重放（重放响应不受后续进度影响）；每轮重试仍重新获取 `work_order → spare_part → reservation` 锁并用首次快照比对，不引入跨请求共享状态，owner token fencing 与整事务回滚保持不变。快照状态区分“尚未读取”“已读取但预占不存在”“已读取且存在”：claim 前 capture 对不存在预占只记录缺失状态而不提前返回 404，获得幂等执行权后才在业务事务中转为 404 `NOT_FOUND`（新键无残留幂等记录），因此已完成成功键的不同请求哈希冲突仍优先返回 409 `IDEMPOTENCY_KEY_CONFLICT`、成功键原请求精确重放（第五轮 P2-03）。
-  - 无 body 接口：`accept`/`submit-acceptance`/`close`/`release` 的幂等请求体固定为 `null`；同 key 同空体重放，任何非空原始字节（无论 Content-Type；含表单/multipart/chunked 原始流非空）在过滤器/MVC 绑定前 400 且不占用 key；真正零字节（含 chunked 零字节）下游视为空体。
+  - 无 body 接口：`logout`/`accept`/`submit-acceptance`/`close`/`release` 的幂等请求体固定为 `null`（`logout` 不在幂等范围）；同 key 同空体重放，任何非空原始字节（无论 Content-Type；含表单/multipart/chunked 原始流非空）在过滤器/MVC 绑定前 400 且不占用 key；真正零字节（含 chunked 零字节）下游视为空体。
   - 保留 24 小时（过期后同 key 视为新请求）。
 - 涉及库存的写操作（`receive`、`issue`、`return`、`release`、预占）必须同时满足幂等、行锁顺序与数据库条件原子更新，三者缺一不可（见 §6）。
 - 安全许可的提交/审批在幂等之外还要求 body 带 `expected_version`（见 4.4）；`/start`、`/continue-repair` 要求 `expected_permit_version`。
@@ -87,7 +103,7 @@
 | GET | `/api/equipment/{id}` | 全部 | — | 设备档案 |
 | GET | `/api/equipment/{id}/telemetry` | 已登录 | — | 设备遥测历史（第二阶段）：`?limit=60`（默认 60，1–200，非法 400 `VALIDATION_ERROR`；设备不存在 404）；返回最近 `limit` 条按 `occurred_at asc, id asc` 排序，字段 `equipment_id/asset_code/limit/items[{source_event_id,occurred_at,received_at,temperature_c,discharge_pressure_mpa,vibration_mm_s,current_a,run_status}]` |
 | GET | `/api/telemetry/latest` | 已登录 | — | 全部设备最新遥测快照（第二阶段）：返回 `server_time/stale_after_seconds/items[]`，item 含 `equipment_id/asset_code/equipment_name/equipment_status/online/last_seen_at/occurred_at/temperature_c/discharge_pressure_mpa/vibration_mm_s/current_a/run_status/active_alarm_count/simulated`；`online` 按服务端 `received_at` 在 `equipops.telemetry.stale-after`（默认 30s）内判定；无遥测指标为 null、`online=false` |
-| WS | `/ws/telemetry?token=<JWT>` | 已登录 | — | 实时推送（第二阶段，非 `/api/**`、不进 OpenAPI path）：握手校验 JWT 失败 401；连接后先发 `snapshot`，随后推送 `telemetry` 与 `alarm` 文本 JSON 帧；协议与字段见 [工业数据接入与实时推送](industrial-iot.md) §4 |
+| WS | `/ws/telemetry` | 已登录且具备 `telemetry:read` | — | 实时推送（第二阶段，非 `/api/**`、不进 OpenAPI path）：握手凭有效会话 Cookie + 精确匹配白名单的 `Origin`；无/过期会话 401，Origin 缺失/不匹配 403，缺 `telemetry:read` 403，携带遗留 `?token=` 400 且拒绝升级；连接后先发 `snapshot`，随后推送 `telemetry` 与 `alarm` 文本 JSON 帧；关闭码 `4401`/`4403`/`1011`；协议与字段见 [工业数据接入与实时推送](industrial-iot.md) §4 |
 | GET | `/api/equipment/{id}/history` | 全部 | — | **第二阶段后置，当前未实现**。设备履历：停机记录、已完成工单摘要、备件更换。设备公开档案/停机记录各角色可见；已完成工单摘要按查看者的工单数据范围裁剪（操作工本车间设备+自己报的、维修工被指派给自己的+自己报的、主管全部、备件员仅领用关联）；备件更换汇总不含价格 |
 | GET | `/api/fault-types` | 已登录 | — | 启用的标准故障类型列表 `{code, name, default_priority, equipment_type}`（人工报修下拉；不返回 aliases） |
 | GET | `/api/users` | 维修主管 | — | 用户列表，仅支持 `?role=technician`（启用的维修工：id、display_name、workshop、enabled），供派单/转单选择；缺省或传入其他 role 值 → 400 `VALIDATION_ERROR` |
@@ -105,7 +121,7 @@
 - 停机关联规则：先锁设备行；若已有活跃停机 → 不论本次 `is_downtime` 是否勾选，一律关联为 `linked`（若 `occurred_at` 早于 `started_at` 且不早于 `now-24h`，则把 `started_at` 回拨为该更早时间；最大回拨 24h，更早事件已被窗口拒绝）；若无活跃停机且 `is_downtime=true`（或告警标记停机类）→ 新建停机，本工单为 `primary`；否则不建停机。新停机/回拨的有效开始时间 = `min(occurred_at, 锁后 now)`，绝不写入未来 `started_at`（R-01）。
 
 ### 4.2 工单
-> 说明：当前实现范围为 OpenAPI 已列出的 43 个 operation；下表中 `transfers`、`attachments`、`corrections` 为**后续未实现**设计，实现接口描述中的“通知 XX”当前只写审计、不发送通知。取消工单只释放剩余预占、不自动退库，已发未退由待退库任务核销（见 §4.3）。
+> 说明：当前实现范围为 OpenAPI 已列出的 44 个 operation；下表中 `transfers`、`attachments`、`corrections` 为**后续未实现**设计，实现接口描述中的“通知 XX”当前只写审计、不发送通知。取消工单只释放剩余预占、不自动退库，已发未退由待退库任务核销（见 §4.3）。
 | 方法 | 路径 | 谁 | 幂等 | 说明 |
 |---|---|---|---|---|
 | POST | `/api/work-orders` | 操作工、维修工、维修主管 | 是 | 人工报修创建：`{equipment_id, fault_type_code, description, is_downtime, occurred_at?, priority?, title?}`；`fault_type_code` 必填（标准 code，来自下拉列表）；`description` ≤ 500 字符；`occurred_at` 缺省 `now`，带偏移 ISO-8601，合法窗口 `[now-24h, now+5min]`，越界 400 `EVENT_TIME_OUT_OF_RANGE` 且不落库；操作工限本车间设备；服务端生成 `source_event_id`（UUID），同一事务写 `equipment_event(manual_report)` + `work_order_source_event` + 工单（新建或并入），`reporter_id=当前用户`，`title`/`priority` 默认 `"{asset_code} {fault_type.name}"` / `fault_type.default_priority`；返回 201 新建 / 200 并入或重复来源事件（`duplicate`/`merged` 标记 + `work_order_id` + `source_event_id`） |
@@ -176,11 +192,11 @@
 
 ### 4.5 AI 助手
 
-> **第三阶段当前实现（2026-12-25）**：只实现 `POST /api/work-orders/{id}/advice` 与 `GET /api/agent-runs/{id}`（OpenAPI `createWorkOrderAdvice`/`getAgentRun`）；**不实现** `agent_review` 复核队列、重开、版本并发和通知接口，表中相关行标“后续未实现”。**P0 已完成、P1 已完成、P2 已完成、P3 已完成、P4 已完成、P5 已完成**：`getRun` 的 `requested_by` 全文资格、从 `agent_run.output` 读取 `causes`/`steps`、`advise` 旧键回放绑定原运行与当前快照（不一致 409 `INVALID_TRANSITION`）已在代码落地并有单元测试与 VM 真实 MySQL 集成测试覆盖（`AgentAdviceMySqlIntegrationTest` 5/5，含相似历史三层与三视图字段白名单）；P1 权限码注册、JWT 双 authority、40 个 OpenAPI 权限扩展完成；P2 40 个 JWT Handler 已迁移为单一 `hasAuthority('权限码')` 并通过严格契约、40 例方法安全与 160 格 HTTP 矩阵；P3 读取范围/投影收口并采用精确车间编码匹配；P4 写操作归属收口，同角色跨用户与报修人只读跨用户写拒绝测试通过；P5 完成 AI 越界访问内部 reason 标记与脱敏 `authz_denied` 日志、JWT 生命周期两类入口与安全边界验证；VM 后端全量 716 用例通过（0 skipped，77 个测试类）。当前及冻结行为：
+> **第三阶段当前实现（2026-12-26）**：只实现 `POST /api/work-orders/{id}/advice` 与 `GET /api/agent-runs/{id}`（OpenAPI `createWorkOrderAdvice`/`getAgentRun`）；**不实现** `agent_review` 复核队列、重开、版本并发和通知接口，表中相关行标“后续未实现”。**P0 已完成、P1 已完成、P2 已完成、P3 已完成、P4 已完成、P5 已完成**：`getRun` 的 `requested_by` 全文资格、从 `agent_run.output` 读取 `causes`/`steps`、`advise` 旧键回放绑定原运行与当前快照（不一致 409 `INVALID_TRANSITION`）已在代码落地并有单元测试与 VM 真实 MySQL 集成测试覆盖（`AgentAdviceMySqlIntegrationTest` 5/5，含相似历史三层与三视图字段白名单）；P1 权限码注册、37 个权限码与 40 个业务权限 operation 扩展完成；P2 40 个业务权限 Handler 使用单一 `hasAuthority('权限码')` 并通过严格契约、40 例方法安全与 160 格 HTTP 矩阵；P3 读取范围/投影收口并采用精确车间编码匹配；P4 写操作归属收口，同角色跨用户与报修人只读跨用户写拒绝测试通过；P5 完成 AI 越界访问内部 reason 标记与脱敏 `authz_denied` 日志、会话认证状态矩阵与安全边界验证；当前认证为服务端会话 Cookie + Header-only CSRF + WebSocket Cookie/Origin 鉴权（无 JWT）。
 > - `POST` 仅当前被指派维修工本人且工单 `in_progress` 可调用；要求 `Idempotency-Key`；body 可选 `{query}`（≤500 字）；权限/当前状态校验先于同键回放，暂停/完成/转派后不回放完整正文（409 `INVALID_TRANSITION`，数据范围外 404）。已完成旧键回放须从缓存 `agent_run_id` 绑定原运行并核对当前快照（`work_order_id`、`requested_by`、`request_hash`、`idempotency_record_id`、原 `snapshot_stale=false`、状态历史/周期/许可版本）；不一致、原运行缺失或无法确认时 409 `INVALID_TRANSITION`，不回正文、无成功回放头、不重新调用模型，保留原 completed 记录；超过 24 小时按新请求处理。首次调用过程中快照失效仍返回 HTTP 200、`snapshot_stale=true`、`display_reason=STALE_SNAPSHOT`、正文数组清空。
 > - 响应字段以 `AgentAdviceResponse` 为准：`agent_run_id`、`status`、`evidence_label`、`evidence_conflict`、`display_reason`、`input_redacted`、`redacted_fields`、`context_summary`、`snapshot_stale`、`causes`、`steps`、`part_suggestions`、`citations`、`local_excerpts`、`review_required`；失败/降级 HTTP 200 仍完成幂等记录。`review_required` 仅前端提示，不创建复核任务。
 > - 90 秒端到端预算由 Java 入口计算，向 Python 传 `budget_ms` 并预留 `JAVA_FINISH_RESERVE_MS`（默认 10s）；模型调用异常（timeout/connection/429/5xx）由 Python 降级一次 `LLM_GENERATION_FALLBACK_MODEL`（线上 `qwen3.7-flash`）；充分性裁判 `JUDGE_INVALID` fail-closed。
-> - `agent_run` 是唯一新增表（V10；V11 增加 `sufficiency_judge json null` 裁判诊断列）；原始 `alarm_code`/`source_fault_code` 默认不外发，只传标准 `fault_type_code` 与白名单字段；人员/联系方式等经 Java `ai-redact-v1` 脱敏写入 `redacted_fields`，当前未启用输入防泄漏第三层增强。
+> - AI 阶段新增表为 `agent_run`（V10；V11 增加 `sufficiency_judge json null` 裁判诊断列），会话阶段新增 `user_session`（V12）；原始 `alarm_code`/`source_fault_code` 默认不外发，只传标准 `fault_type_code` 与白名单字段；人员/联系方式等经 Java `ai-redact-v1` 脱敏写入 `redacted_fields`，当前未启用输入防泄漏第三层增强。
 > - `GET /api/agent-runs/{id}`：维修主管返回 `view=audit`（含白名单化的 `sufficiency_judge` 诊断，不含密钥/完整 Prompt/原始响应/裁判自由文本 `reason`；`usage`/`stage_timings`/`model_citation_stats` 的受控字段边界见设计文档）；发起人本人（`requested_by`）+ 当前被指派 + `in_progress` + 快照一致时返回 `view=full`，非发起人即使当前被指派且快照匹配、或发起人仍有查看资格但暂停/完成/快照不一致时返回 `view=summary`（仅摘要，不含正文数组），失去工单查看资格/不可见 404；操作工、备件员 403。
 
 | 方法 | 路径 | 谁 | 幂等 | 说明 |
@@ -227,18 +243,18 @@
 |---|---|---|---|---|
 | 基础字段（编号/设备/状态/故障类型/描述/优先级/时间线） | ✓ | ✓ | ✓ | ✓（仅编号/设备/状态/故障类型/负责人/时间） |
 | 来源事件（含疑似重复原因/裁决） | ✓ | 只读摘要（事件时间/来源，不含裁决意见） | ✓（不含其他角色审计） | — |
-| 转单申请与审批记录 | ✓（全部） | — | ✓（自己发起的与涉及自己的） | — |
+| 转单申请与审批记录（后续未实现） | 后续设计 | — | 后续设计 | — |
 | 安全许可版本与检查项 | ✓（含证据/审批人/意见） | 仅当前结果摘要（result、version、evaluated_at） | ✓（全部版本、检查项、证据、审批人/时间） | — |
 | 维修记录（原因/措施/测试结果/工时） | ✓ | —（不可见全文） | ✓ | — |
 | 验收记录（结果/意见/返工原因/验收人/时间） | ✓ | ✓ | ✓ | — |
-| 附件列表与下载 | ✓ 全部 | ✓ 范围内全部（`report`/`repair_record`/`acceptance_record`） | ✓ own 工单全部 | —（不可见/不可下载） |
+| 附件列表与下载（后续未实现） | 后续设计 | 后续设计 | 后续设计 | — |
 | 备件预占/发料/退库 | ✓（含价格） | 只读预占摘要（不含单价） | ✓ own 工单（不含单价/成本） | ✓（完整库存/流水相关字段） |
-| AI 运行/复核内容 | ✓ | — | ✓ own 工单 | — |
-| 通知摘要 | ✓ | — | — | — |
+| AI 运行（已实现）/复核内容（后续未实现） | ✓（仅运行；复核未实现） | — | ✓ own 工单（仅运行；复核未实现） | — |
+| 通知摘要（后续未实现） | 后续设计 | — | — | — |
 | 审计日志原文 | ✓（主管审计页） | — | — | — |
 
-- 附件 `owner_type` 上传/下载角色见 §4.2 上传接口与 §4.7 上表：`report` 上传=操作工（自己报的）/维修工（own 或自己报的）/维修主管；`repair_record` 上传=仅当前负责维修工（`in_progress` 当前周期）；`acceptance_record` 上传=操作工（本车间/自己报的，仅在验收记录生成后：passed→`pending_close` 后或 rejected→`returned` 后）；备件员不能上传或下载任何附件；下载越权 404。维修工对自己报的他人工单只读查看 + 可上传/下载 `report` 报修附件，不可接单/操作。
-- 附件上传成功写 `audit_log(action='attachment.uploaded')`，下载成功写 `attachment.downloaded`；缺失文件对账写 `attachment.missing`。
+- **附件上传/对账（后续未实现，v14 设计保留）**：附件 `owner_type` 上传/下载角色见 §4.2 上传接口与 §4.7 上表：`report` 上传=操作工（自己报的）/维修工（own 或自己报的）/维修主管；`repair_record` 上传=仅当前负责维修工（`in_progress` 当前周期）；`acceptance_record` 上传=操作工（本车间/自己报的，仅在验收记录生成后：passed→`pending_close` 后或 rejected→`returned` 后）；备件员不能上传或下载任何附件；下载越权 404。维修工对自己报的他人工单只读查看 + 可上传/下载 `report` 报修附件，不可接单/操作。
+- 附件上传成功写 `audit_log(action='attachment.uploaded')`，下载成功写 `attachment.downloaded`；缺失文件对账写 `attachment.missing`（均属后续未实现）。
 - **子资源同样套用本表投影**：当前已实现子资源 `GET /api/work-orders/{id}/safety-permits`、`GET /api/work-orders/{id}/reservations` 等按角色裁剪字段——操作工在 `/safety-permits` 只得到当前结果摘要（result/version/evaluated_at），不得看到证据、审批意见或历史版本明细；操作工在 `/reservations` 只得到预占摘要（不含单价）；越权字段一律不下发。维修工仅对 own 工单或被指派给自己后可操作，自己报的他人工单只读。`transfers`/`attachments` 属后续未实现接口，不在当前投影范围。
 
 ## 5. Python Agent 内部接口（仅 Docker 内网，不对公网暴露）
@@ -279,4 +295,4 @@
 - **写路径取时（F-03，第三轮补充）**：所有写路径在取得相关行锁后再读取 `now`；`/cancel` 取得全部相关备件/预占/暂停/停机锁后统一取 `now`（第三轮 P2-01）；人工报修/外部告警/模拟告警在取得设备行锁以及并入已有开放工单时的 `work_order` 行锁后再确定最终 `now` 并重新校验事件窗口，人工报修缺省 `occurred_at` 使用最终 `now`，校验通过后才写来源事件/停机/审计（第四轮 P2-03）；状态历史、暂停区间、验收/取消/停机时间使用同一锁后时钟；时长/区间经 `TimeIntervals` 校验非负，不使用 `Math.max(0, ...)` 掩盖负区间；关闭状态历史额外要求 `entered_at <= now` 且恰好更新 1 行。
 - 建单生成 `order_no`：建单事务内 `work_order_no_seq(biz_date CHAR(8) PK, last_seq INT)` 行锁自增，`biz_date` 按 Asia/Shanghai 日界线，`WO-yyyyMMdd-序号`，不补号。
 - 二维码换码：同事务撤销旧 token（`revoked` + `revoked_at`）并插入新 active token、更新 `equipment.qr_token_id`；`qr_token.active_equipment_id` 生成列唯一索引保证每设备最多一个 active token。
-- 安全许可/工单状态/库存/审批/裁决/通知/AI 调用都在 `audit_log` 留痕；`trace_id` 贯穿请求日志与审计；审计与日志脱敏（不记 `password_hash`/token/密钥/完整附件内容）。
+- 安全许可/工单状态/库存/审批/裁决/AI 调用都在 `audit_log` 留痕（通知为后续未实现）；`trace_id` 贯穿请求日志与审计；审计与日志脱敏（不记 `password_hash`/token/密钥/完整附件内容）。

@@ -9,6 +9,8 @@ declare module '*.vue' {
 interface ImportMetaEnv {
   readonly VITE_API_BASE_URL?: string
   readonly VITE_DEV_PROXY_TARGET?: string
+  readonly VITE_XSRF_COOKIE_NAME?: string
+  readonly VITE_XSRF_HEADER_NAME?: string
 }
 
 interface ImportMeta {

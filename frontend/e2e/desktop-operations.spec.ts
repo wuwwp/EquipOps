@@ -305,11 +305,11 @@ test('监控大屏：主管与备件员视图、WebSocket 实时连接、指标�
   // 预置一组内容冲突的设备告警（进入疑似重复待复核队列），验证主管大屏“来源事件”列表渲染（备件员不展示）
   const supervisorApi = await apiLogin(request, 'supervisor1')
   const dashTag = `E2E-DASH-${Date.now()}`
-  await triggerAlarmViaApi(request, supervisorApi.token, 9, {
+  await triggerAlarmViaApi(request, supervisorApi, 9, {
     fault_type_code: 'overheat',
     raw_fault_text: `${dashTag} 首次告警`,
   })
-  const dashConflict = await triggerAlarmViaApi(request, supervisorApi.token, 9, {
+  const dashConflict = await triggerAlarmViaApi(request, supervisorApi, 9, {
     fault_type_code: 'overheat',
     raw_fault_text: `${dashTag} 内容冲突 噪声`,
   })

@@ -5,7 +5,7 @@ import jakarta.servlet.http.HttpServletRequest;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
-import org.springframework.security.oauth2.jwt.Jwt;
+import com.equipops.shared.security.SessionIdGenerator.SessionUserPrincipal;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestHeader;
@@ -49,9 +49,9 @@ public class ManualReportController {
     public ResponseEntity<IntakeResultResponse> createManualWorkOrder(
             @RequestHeader(name = IdempotencyConstants.HEADER_NAME, required = false) String idempotencyKey,
             @RequestBody(required = false) byte[] rawBodyBytes,
-            @AuthenticationPrincipal Jwt jwt,
+            @AuthenticationPrincipal SessionUserPrincipal principal,
             HttpServletRequest httpRequest) {
-        CurrentUserProfile user = authService.currentUser(jwt);
+        CurrentUserProfile user = authService.currentUser(principal);
         IdempotencyKeys.requireValid(idempotencyKey);
         String rawBody = StrictRequestBody.decode(rawBodyBytes);
         intakeService.validateManualReportRequest(rawBody);

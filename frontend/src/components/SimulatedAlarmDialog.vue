@@ -144,7 +144,7 @@ async function submit(): Promise<void> {
   if (!payload) return
   try {
     const result = await action.run((key) =>
-      triggerSimulatedAlarm(props.equipmentId, payload, { idempotencyKey: key }),
+      triggerSimulatedAlarm(props.equipmentId, payload, action.options(key)),
     )
     ElMessage.success(`模拟告警已处理：工单 ${result.order_no}`)
     emit('update:modelValue', false)

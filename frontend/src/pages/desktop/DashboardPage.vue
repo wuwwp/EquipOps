@@ -354,7 +354,7 @@ async function loadAllWorkOrders(): Promise<WorkOrderBrief[]> {
   let page = 1
   let total = 0
   do {
-    const response = await listWorkOrders({ page, size: 100 })
+    const response = await listWorkOrders({ page, size: 100 }, { passive: true })
     collected.push(...response.items)
     total = response.total
     if (response.items.length === 0) break
@@ -368,7 +368,10 @@ async function loadSourceEvents(): Promise<void> {
   sourceLoading.value = true
   sourceError.value = ''
   try {
-    const response = await listSourceEvents({ dedup_review_status: 'pending', page: 1, size: 5 })
+    const response = await listSourceEvents(
+      { dedup_review_status: 'pending', page: 1, size: 5 },
+      { passive: true },
+    )
     sourceEvents.value = response.items
     sourceTotal.value = response.total
   } catch (error) {
@@ -385,7 +388,7 @@ async function loadHistory(equipmentId: number): Promise<void> {
   historyLoading.value = true
   historyError.value = ''
   try {
-    const response = await listEquipmentTelemetry(equipmentId, HISTORY_LIMIT)
+    const response = await listEquipmentTelemetry(equipmentId, HISTORY_LIMIT, { passive: true })
     if (seq !== historySeq || selectedEquipmentId.value !== equipmentId) return
     historyPoints.value = response.items.map((item) => ({
       occurred_at: item.occurred_at,
@@ -465,7 +468,7 @@ function applyLatestSnapshot(snapshot: TelemetryLatestResponse, reloadHistory: b
 async function loadTelemetryLatest(): Promise<void> {
   telemetryError.value = ''
   try {
-    const snapshot = await getLatestTelemetry()
+    const snapshot = await getLatestTelemetry({ passive: true })
     applyLatestSnapshot(snapshot, true)
   } catch (error) {
     telemetryError.value = normalizeApiError(error).message
@@ -474,7 +477,10 @@ async function loadTelemetryLatest(): Promise<void> {
 
 async function refreshSummaries(): Promise<void> {
   try {
-    const [equipmentList, orders] = await Promise.all([listAllEquipment(), loadAllWorkOrders()])
+    const [equipmentList, orders] = await Promise.all([
+      listAllEquipment({ passive: true }),
+      loadAllWorkOrders(),
+    ])
     equipment.value = equipmentList
     workOrders.value = orders
     lastLoadedAt.value = new Date()
@@ -503,7 +509,7 @@ function handleAlarm(frame: { sent_at: string; data: TelemetryAlarmPush }): void
 
 function connectTelemetry(): void {
   if (!telemetrySocket) return
-  telemetrySocket.connect(auth.token)
+  telemetrySocket.connect()
 }
 
 async function load(): Promise<void> {
@@ -511,7 +517,7 @@ async function load(): Promise<void> {
   errorMessage.value = ''
   try {
     const [equipmentList, orders] = await Promise.all([
-      listAllEquipment(),
+      listAllEquipment({ passive: true }),
       loadAllWorkOrders(),
       loadTelemetryLatest(),
     ])
@@ -537,12 +543,14 @@ watch(selectedEquipmentId, (equipmentId) => {
 })
 
 watch(
-  () => auth.token,
-  (token) => {
-    if (token) {
+  () => auth.user?.id ?? null,
+  (userId, previous) => {
+    telemetrySocket?.close()
+    if (userId !== null) {
       connectTelemetry()
-    } else {
-      telemetrySocket?.close()
+      if (previous !== undefined && previous !== null && previous !== userId) {
+        void load()
+      }
     }
   },
 )

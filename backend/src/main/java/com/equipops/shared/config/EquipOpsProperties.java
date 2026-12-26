@@ -1,10 +1,11 @@
 package com.equipops.shared.config;
 
+import java.time.Duration;
+
 import org.springframework.boot.context.properties.ConfigurationProperties;
 
 /**
  * Typed mapping for the environment variables declared in .env.example.
- * Values are placeholders at the skeleton stage; feature tickets add validation.
  */
 @ConfigurationProperties(prefix = "equipops")
 public record EquipOpsProperties(
@@ -14,7 +15,22 @@ public record EquipOpsProperties(
         Storage storage,
         Alarm alarm) {
 
-    public record Auth(String jwtSecret, String jwtSecretPrevious) {
+    public record Auth(Session session, WebSocket websocket) {
+    }
+
+    public record Session(
+            String cookieName,
+            String csrfCookieName,
+            boolean secure,
+            Duration idleTimeout,
+            Duration absoluteTimeout,
+            Duration touchThrottle,
+            Duration cleanupRetention,
+            int cleanupBatchSize,
+            Duration cleanupInterval) {
+    }
+
+    public record WebSocket(String allowedOrigins) {
     }
 
     public record Demo(String password) {

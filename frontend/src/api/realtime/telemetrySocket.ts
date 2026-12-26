@@ -1,4 +1,5 @@
-import { getStoredToken } from '@/utils/session'
+import { getCurrentUser } from '@/api/endpoints'
+import { notifyUnauthorized } from '@/api/client'
 import type {
   TelemetryAlarmPush,
   TelemetryItem,
@@ -21,23 +22,32 @@ export interface TelemetrySocketHandlers {
 }
 
 export interface TelemetrySocket {
-  connect(token?: string | null): void
+  connect(): void
   close(): void
   readonly status: TelemetrySocketStatus
 }
 
 const BACKOFF_SECONDS = [1, 2, 4, 8, 10]
+const MAX_RECONNECT_ATTEMPTS = BACKOFF_SECONDS.length
+const CLOSE_SESSION_INVALID = 4401
+const CLOSE_PERMISSION_REVOKED = 4403
+
+function httpStatusOf(error: unknown): number | undefined {
+  return (error as { response?: { status?: number } } | null | undefined)?.response?.status
+}
 
 /**
  * Same-origin WebSocket feed for /ws/telemetry.
- * Uses ws/wss according to page protocol, authenticates with the session JWT as
- * a query parameter, and reconnects with exponential backoff 1→2→4→8→10s.
+ * Credentials are carried only by the HttpOnly session Cookie; no query token is used.
+ * Abnormal disconnects first recheck the session with a passive /me request,
+ * then reconnect with bounded exponential backoff 1→2→4→8→10s.
  */
 export function createTelemetrySocket(handlers: TelemetrySocketHandlers = {}): TelemetrySocket {
   let socket: WebSocket | null = null
   let status: TelemetrySocketStatus = 'disconnected'
   let attempt = 0
   let retired = false
+  let generation = 0
   let reconnectTimer: number | undefined
 
   function setStatus(next: TelemetrySocketStatus): void {
@@ -53,9 +63,9 @@ export function createTelemetrySocket(handlers: TelemetrySocketHandlers = {}): T
     }
   }
 
-  function buildUrl(token: string): string {
+  function buildUrl(): string {
     const scheme = window.location.protocol === 'https:' ? 'wss' : 'ws'
-    return `${scheme}://${window.location.host}/ws/telemetry?token=${encodeURIComponent(token)}`
+    return `${scheme}://${window.location.host}/ws/telemetry`
   }
 
   function dispatch(raw: string): void {
@@ -83,13 +93,55 @@ export function createTelemetrySocket(handlers: TelemetrySocketHandlers = {}): T
     }
   }
 
-  function open(token: string): void {
-    if (retired) return
+  function scheduleReconnect(closeCode: number, currentGeneration: number): void {
+    if (retired || currentGeneration !== generation) return
+    if (closeCode === CLOSE_SESSION_INVALID) {
+      retired = true
+      setStatus('disconnected')
+      notifyUnauthorized()
+      return
+    }
+    if (closeCode === CLOSE_PERMISSION_REVOKED) {
+      retired = true
+      setStatus('disconnected')
+      return
+    }
+    if (attempt >= MAX_RECONNECT_ATTEMPTS) {
+      setStatus('disconnected')
+      return
+    }
+    setStatus('reconnecting')
+    void (async () => {
+      try {
+        await getCurrentUser({ passive: true })
+      } catch (error) {
+        if (retired || currentGeneration !== generation) return
+        if (httpStatusOf(error) === 401) {
+          retired = true
+          setStatus('disconnected')
+          notifyUnauthorized()
+          return
+        }
+        // 可重试错误（网络/5xx）：继续按有限退避重连
+      }
+      if (retired || currentGeneration !== generation) return
+      const delay = BACKOFF_SECONDS[Math.min(attempt, BACKOFF_SECONDS.length - 1)]
+      attempt += 1
+      reconnectTimer = window.setTimeout(() => {
+        reconnectTimer = undefined
+        if (retired || currentGeneration !== generation) return
+        open(currentGeneration)
+      }, delay * 1000)
+    })()
+  }
+
+  function open(currentGeneration: number): void {
+    if (retired || currentGeneration !== generation) return
     clearReconnectTimer()
-    const current = new WebSocket(buildUrl(token))
+    const current = new WebSocket(buildUrl())
     socket = current
     current.onopen = () => {
-      if (socket !== current) return
+      if (socket !== current || currentGeneration !== generation) return
       attempt = 0
       setStatus('connected')
     }
@@ -107,34 +159,25 @@ export function createTelemetrySocket(handlers: TelemetrySocketHandlers = {}): T
         }
       }
     }
-    current.onclose = () => {
+    current.onclose = (event) => {
       if (socket !== current) return
       socket = null
-      if (retired) {
+      if (retired || currentGeneration !== generation) {
         setStatus('disconnected')
         return
       }
-      const delay = BACKOFF_SECONDS[Math.min(attempt, BACKOFF_SECONDS.length - 1)]
-      attempt += 1
-      setStatus('reconnecting')
-      reconnectTimer = window.setTimeout(() => {
-        reconnectTimer = undefined
-        if (!retired) open(token)
-      }, delay * 1000)
+      scheduleReconnect(event?.code ?? 1006, currentGeneration)
     }
   }
 
-  function connect(token?: string | null): void {
-    const effectiveToken = token ?? getStoredToken()
+  function connect(): void {
     closeInternal()
+    generation += 1
     retired = false
     attempt = 0
-    if (!effectiveToken) {
-      setStatus('disconnected')
-      return
-    }
+    const currentGeneration = generation
     setStatus('connecting')
-    open(effectiveToken)
+    open(currentGeneration)
   }
 
   function closeInternal(): void {
@@ -156,6 +199,7 @@ export function createTelemetrySocket(handlers: TelemetrySocketHandlers = {}): T
 
   function close(): void {
     retired = true
+    generation += 1
     closeInternal()
     setStatus('disconnected')
   }

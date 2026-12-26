@@ -899,11 +899,10 @@ class ManualReportHttpIntegrationTest extends InMemoryHttpTestSupport {
                                                        String idempotencyKey, List<String> accepts)
             throws Exception {
         HttpRequest.Builder builder = HttpRequest.newBuilder(
-                        URI.create("http://localhost:" + port + path))
-                .header("Content-Type", "application/json")
-                .POST(HttpRequest.BodyPublishers.ofString(body));
-        builder.header("Idempotency-Key", idempotencyKey);
-        builder.header("Authorization", "Bearer " + bearerToken);
+                URI.create("http://localhost:" + port + path))
+                .header("Content-Type", "application/json");
+        builder.method("POST", HttpRequest.BodyPublishers.ofString(body));
+        applyHeaders(builder, "POST", path, bearerToken, idempotencyKey, Map.of());
         for (String accept : accepts) {
             builder.header("Accept", accept);
         }
@@ -914,13 +913,28 @@ class ManualReportHttpIntegrationTest extends InMemoryHttpTestSupport {
                                          String contentType, String accept,
                                          String idempotencyKey, String bearerToken) throws Exception {
         Map<String, String> headers = new LinkedHashMap<>();
-        if (idempotencyKey != null) {
-            headers.put("Idempotency-Key", idempotencyKey);
+        return sendWithSessionHeaders(method, path, body, contentType, accept,
+                headers, idempotencyKey, bearerToken);
+    }
+
+    private HttpResponse<String> sendWithSessionHeaders(String method, String path, String body,
+                                                        String contentType, String accept,
+                                                        Map<String, String> headers,
+                                                        String idempotencyKey, String bearerToken)
+            throws Exception {
+        HttpRequest.Builder builder = HttpRequest.newBuilder(
+                URI.create("http://localhost:" + port + path));
+        if (contentType != null) {
+            builder.header("Content-Type", contentType);
         }
-        if (bearerToken != null) {
-            headers.put("Authorization", "Bearer " + bearerToken);
+        if (accept != null) {
+            builder.header("Accept", accept);
         }
-        return sendRaw(method, path, body, contentType, accept, headers);
+        builder.method(method, body == null
+                ? HttpRequest.BodyPublishers.noBody()
+                : HttpRequest.BodyPublishers.ofString(body));
+        applyHeaders(builder, method, path, bearerToken, idempotencyKey, headers);
+        return httpClient.send(builder.build(), HttpResponse.BodyHandlers.ofString());
     }
 
     private void assertErrorEnvelope(HttpResponse<String> response, String expectedCode) {

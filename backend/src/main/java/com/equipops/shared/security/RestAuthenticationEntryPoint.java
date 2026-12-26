@@ -13,7 +13,7 @@ import org.springframework.security.web.AuthenticationEntryPoint;
 import tools.jackson.databind.json.JsonMapper;
 
 /**
- * Emits the unified 401 error body for missing or invalid bearer tokens.
+ * Emits the unified 401 error body for a missing, expired or revoked session.
  */
 public final class RestAuthenticationEntryPoint implements AuthenticationEntryPoint {
 

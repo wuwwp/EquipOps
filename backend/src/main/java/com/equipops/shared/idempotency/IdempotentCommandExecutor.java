@@ -34,13 +34,14 @@ public class IdempotentCommandExecutor {
     private final JsonMapper jsonMapper;
     private final Clock clock;
     private final Supplier<String> ownerTokenGenerator;
+    private final IdempotentReplayGuard replayGuard;
 
     public IdempotentCommandExecutor(IdempotencyStore store,
                                      IdempotencyTransactionRunner transactionRunner,
                                      JsonMapper jsonMapper,
                                      Clock clock) {
         this(store, transactionRunner, jsonMapper, clock,
-                () -> randomOwnerToken(SECURE_RANDOM));
+                () -> randomOwnerToken(SECURE_RANDOM), IdempotentReplayGuard.NOOP);
     }
 
     public IdempotentCommandExecutor(IdempotencyStore store,
@@ -48,11 +49,21 @@ public class IdempotentCommandExecutor {
                                      JsonMapper jsonMapper,
                                      Clock clock,
                                      Supplier<String> ownerTokenGenerator) {
+        this(store, transactionRunner, jsonMapper, clock, ownerTokenGenerator, IdempotentReplayGuard.NOOP);
+    }
+
+    public IdempotentCommandExecutor(IdempotencyStore store,
+                                     IdempotencyTransactionRunner transactionRunner,
+                                     JsonMapper jsonMapper,
+                                     Clock clock,
+                                     Supplier<String> ownerTokenGenerator,
+                                     IdempotentReplayGuard replayGuard) {
         this.store = Objects.requireNonNull(store, "store");
         this.transactionRunner = Objects.requireNonNull(transactionRunner, "transactionRunner");
         this.jsonMapper = Objects.requireNonNull(jsonMapper, "jsonMapper");
         this.clock = Objects.requireNonNull(clock, "clock");
         this.ownerTokenGenerator = Objects.requireNonNull(ownerTokenGenerator, "ownerTokenGenerator");
+        this.replayGuard = Objects.requireNonNull(replayGuard, "replayGuard");
     }
 
     public <T> IdempotencyResult<T> execute(IdempotencyRequest request,
@@ -79,7 +90,10 @@ public class IdempotentCommandExecutor {
         return switch (claim.status()) {
             case CONFLICT -> throw conflict("IDEMPOTENCY_KEY_CONFLICT", "相同 Idempotency-Key 的请求内容不一致");
             case IN_PROGRESS -> throw conflict("IDEMPOTENCY_IN_PROGRESS", "相同 Idempotency-Key 的请求正在处理中");
-            case REPLAY -> replay(claim.record(), responseType);
+            case REPLAY -> {
+                replayGuard.check(request, claim.record());
+                yield replay(claim.record(), responseType);
+            }
             case OWNED -> executeOwned(request, requestHash, claim.record(), responseType, command);
         };
     }

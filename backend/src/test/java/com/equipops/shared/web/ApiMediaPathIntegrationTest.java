@@ -2,6 +2,8 @@ package com.equipops.shared.web;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import java.net.URI;
+import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.util.List;
 import java.util.Map;
@@ -200,7 +202,18 @@ class ApiMediaPathIntegrationTest extends InMemoryHttpTestSupport {
     private HttpResponse<String> sendMethod(String method, String path, String body,
                                             String contentType, String accept,
                                             String token, String key) throws Exception {
-        return sendRaw(method, path, body, contentType, accept,
-                headers("Idempotency-Key", key, "Authorization", "Bearer " + token));
+        HttpRequest.Builder builder = HttpRequest.newBuilder(
+                URI.create("http://localhost:" + port + path));
+        if (contentType != null) {
+            builder.header("Content-Type", contentType);
+        }
+        if (accept != null) {
+            builder.header("Accept", accept);
+        }
+        builder.method(method, body == null
+                ? HttpRequest.BodyPublishers.noBody()
+                : HttpRequest.BodyPublishers.ofString(body));
+        applyHeaders(builder, method, path, token, key, Map.of());
+        return httpClient.send(builder.build(), HttpResponse.BodyHandlers.ofString());
     }
 }

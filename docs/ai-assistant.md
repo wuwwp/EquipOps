@@ -1,7 +1,7 @@
 # 只读 AI 辅助诊断（现行实现）
 
 > 状态：2026-12-26 按代码核对。第三阶段已落地“只读 AI 诊断 + 检索 + 生成前充分性裁判 + 生成端降级 + 备件建议”；不含 `agent_review` 复核队列、通知、工单重开或任何写操作。
-> **P0 修复与 P3–P5 权限收口（已完成，2026-12-26）**：`getRun` 已补发起人 `requested_by` 全文资格、`causes`/`steps` 从 `agent_run.output` JSON 读取、`advise` 旧键回放绑定原运行与当前快照（不一致返回 409 `INVALID_TRANSITION`），由 `AgentAdviceServiceTest` 单元测试覆盖；真实 MySQL 集成测试 `AgentAdviceMySqlIntegrationTest` 覆盖相似历史过滤与预算一致性、Python 请求、`context_summary` 与 `agent_run` 三视图精确字段白名单。P4 起 AI 发起/收尾受派判断复用 `WorkOrderAccessPolicy.isAssignedTo`；P5 将无查看资格（发起与 `getRun`）改用 `AgentErrors.outOfScope()`（外部仍 404 `NOT_FOUND`“资源不存在”，内部标记 `OUT_OF_SCOPE` 供拒绝日志使用），原运行缺失等普通 404 保持 `NOT_FOUND`。VM 后端全量 **716 用例、0 failure/error/skipped**（77 个测试类）；Python Agent 61 单测通过；拒绝指标未启用（后置独立验收）。
+> **P0 修复与 P3–P5 权限收口（已完成，2026-12-26）**：`getRun` 已补发起人 `requested_by` 全文资格、`causes`/`steps` 从 `agent_run.output` JSON 读取、`advise` 旧键回放绑定原运行与当前快照（不一致返回 409 `INVALID_TRANSITION`），由 `AgentAdviceServiceTest` 单元测试覆盖；真实 MySQL 集成测试 `AgentAdviceMySqlIntegrationTest` 覆盖相似历史过滤与预算一致性、Python 请求、`context_summary` 与 `agent_run` 三视图精确字段白名单。P4 起 AI 发起/收尾受派判断复用 `WorkOrderAccessPolicy.isAssignedTo`；P5 将无查看资格（发起与 `getRun`）改用 `AgentErrors.outOfScope()`（外部仍 404 `NOT_FOUND`“资源不存在”，内部标记 `OUT_OF_SCOPE` 供拒绝日志使用），原运行缺失等普通 404 保持 `NOT_FOUND`。P5 当时 VM 全量 716 用例/77 测试类；会话认证改造后当前基线为 **775 用例 / 86 测试类**（见 [testing.md](testing.md)）；Python Agent 61 单测通过；拒绝指标未启用（后置独立验收）。
 > 配套：[系统架构](architecture.md)、[API 契约](api.md) §4.5/§5、[充分性裁判](ai-sufficiency-judge.md)、[AI 评测](ai-evaluation.md)、[数据与许可](data-license.md)、[可观测性](observability.md)。
 > v14 全量设计与评审记录已归档：[archive/design/ai-assistant-mvp-design-v14-2026-12-23.md](archive/design/ai-assistant-mvp-design-v14-2026-12-23.md)。
 
@@ -73,7 +73,7 @@ Java 侧关键约束：
 ## 7. 前端呈现
 
 - `frontend/src/components/AgentAdviceCard.vue` 嵌入桌面工单详情和移动端维修工详情，仅当前被指派且 `in_progress` 可见。
-- 支持补充说明输入（≤500 字）、幂等键提交/重试、请求编号展示、`display_reason` 固定文案、`snapshot_stale`/复核/降级提示、上下文档、AI 建议与本地摘录双栏、引用展开纯文本原文、备件建议只读展示。
+- 支持补充说明输入（≤500 字）、幂等键提交/重试、请求编号展示、`display_reason` 固定文案、`snapshot_stale`/复核/降级提示、上下文信息、AI 建议与本地摘录双栏、引用展开纯文本原文、备件建议只读展示。
 - 前端请求超时单独放宽至 140 秒（高于后端 90 秒总预算），409/429/5xx 显示可理解错误并保留重试入口；网络异常保留请求编号。
 
 ## 8. 可观测性与验证

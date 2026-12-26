@@ -54,6 +54,15 @@ public class ApiException extends RuntimeException {
         return new ApiException(HttpStatus.FORBIDDEN, "FORBIDDEN", message, Map.of(), null);
     }
 
+    /**
+     * Controlled 403 that carries a machine-readable reason but is not an
+     * authorization denial (no authz_denied log).
+     */
+    public static ApiException forbiddenWithReason(String reason, String message) {
+        return new ApiException(HttpStatus.FORBIDDEN, "FORBIDDEN", message,
+                Map.of("reason", reason), null, null);
+    }
+
     public static ApiException notFound(String message) {
         return new ApiException(HttpStatus.NOT_FOUND, "NOT_FOUND", message, Map.of(), null);
     }

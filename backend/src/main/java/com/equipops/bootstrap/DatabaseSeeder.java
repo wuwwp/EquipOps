@@ -24,6 +24,9 @@ import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.datasource.SingleConnectionDataSource;
 import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
 
+import com.equipops.identity.AccountSecurityPolicy;
+import com.equipops.shared.security.Role;
+
 import com.equipops.inventory.InventoryRepository;
 import com.equipops.inventory.InventoryRepository.SparePartRecord;
 import com.equipops.inventory.InventoryRepository.StockMovementRecord;
@@ -169,20 +172,29 @@ public final class DatabaseSeeder {
 
     private static void seedUsers(Connection connection, String demoPassword) throws SQLException {
         BCryptPasswordEncoder encoder = new BCryptPasswordEncoder();
-        String selectSql = "select id from `user` where username = ?";
+        String selectSql = "select id, role, workshop, enabled from `user` where username = ?";
         String insertSql = "insert into `user` "
                 + "(username, password_hash, display_name, role, workshop, enabled) values (?, ?, ?, ?, ?, 1)";
         String updateSql = "update `user` set display_name = ?, role = ?, workshop = ? where id = ?";
+        String revokeSql = "update user_session set revoked_at = current_timestamp(3), "
+                + "revoke_reason = 'seed_security_change' where user_id = ? and revoked_at is null";
 
         try (PreparedStatement select = connection.prepareStatement(selectSql);
              PreparedStatement insert = connection.prepareStatement(insertSql);
-             PreparedStatement update = connection.prepareStatement(updateSql)) {
+             PreparedStatement update = connection.prepareStatement(updateSql);
+             PreparedStatement revoke = connection.prepareStatement(revokeSql)) {
             for (SeedData.User user : SeedData.USERS) {
                 select.setString(1, user.username());
                 Long existingId = null;
+                String existingRoleCode = null;
+                String existingWorkshop = null;
+                boolean existingEnabled = true;
                 try (ResultSet resultSet = select.executeQuery()) {
                     if (resultSet.next()) {
                         existingId = resultSet.getLong(1);
+                        existingRoleCode = resultSet.getString(2);
+                        existingWorkshop = resultSet.getString(3);
+                        existingEnabled = resultSet.getBoolean(4);
                     }
                 }
                 if (existingId == null) {
@@ -197,6 +209,12 @@ public final class DatabaseSeeder {
                     }
                     insert.executeUpdate();
                 } else {
+                    Role existingRole = Role.fromClaim(existingRoleCode).orElse(null);
+                    Role seededRole = Role.fromClaim(user.role()).orElse(null);
+                    boolean securityChanged = existingRole == null || seededRole == null
+                            || AccountSecurityPolicy.requiresSessionRevocation(
+                                    existingRole, existingWorkshop, existingEnabled,
+                                    seededRole, user.workshop(), existingEnabled);
                     update.setString(1, user.displayName());
                     update.setString(2, user.role());
                     if (user.workshop() == null) {
@@ -206,6 +224,10 @@ public final class DatabaseSeeder {
                     }
                     update.setLong(4, existingId);
                     update.executeUpdate();
+                    if (securityChanged) {
+                        revoke.setLong(1, existingId);
+                        revoke.executeUpdate();
+                    }
                 }
             }
         }

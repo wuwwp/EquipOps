@@ -61,10 +61,22 @@ function compactParams(params: object): Record<string, unknown> {
   return result
 }
 
+export interface RequestOptions {
+  passive?: boolean
+}
+
+function passiveConfig(options?: RequestOptions): { passive?: boolean } {
+  return options?.passive ? { passive: true } : {}
+}
+
 function idemHeaders(options?: IdempotencyOptions): Record<string, string> {
-  return {
+  const headers: Record<string, string> = {
     'Idempotency-Key': options?.idempotencyKey ?? createIdempotencyKey(),
   }
+  if (options?.expectedActorId !== undefined && options?.expectedActorId !== null) {
+    headers['X-EquipOps-Actor-Id'] = String(options.expectedActorId)
+  }
+  return headers
 }
 
 export async function login(payload: LoginRequest): Promise<LoginResponse> {
@@ -72,8 +84,12 @@ export async function login(payload: LoginRequest): Promise<LoginResponse> {
   return data
 }
 
-export async function getCurrentUser(): Promise<UserProfile> {
-  const { data } = await http.get<UserProfile>('/api/auth/me')
+export async function logout(): Promise<void> {
+  await http.post('/api/auth/logout')
+}
+
+export async function getCurrentUser(options?: RequestOptions): Promise<UserProfile> {
+  const { data } = await http.get<UserProfile>('/api/auth/me', passiveConfig(options))
   return data
 }
 
@@ -82,9 +98,13 @@ export async function scanQrToken(token: string): Promise<ScanResponse> {
   return data
 }
 
-export async function listEquipment(params: PageQuery = {}): Promise<EquipmentListResponse> {
+export async function listEquipment(
+  params: PageQuery = {},
+  options?: RequestOptions,
+): Promise<EquipmentListResponse> {
   const { data } = await http.get<EquipmentListResponse>('/api/equipment', {
     params: compactParams(params),
+    ...passiveConfig(options),
   })
   return data
 }
@@ -114,9 +134,13 @@ export async function createManualWorkOrder(
   return data
 }
 
-export async function listWorkOrders(params: WorkOrderQuery = {}): Promise<WorkOrderListResponse> {
+export async function listWorkOrders(
+  params: WorkOrderQuery = {},
+  options?: RequestOptions,
+): Promise<WorkOrderListResponse> {
   const { data } = await http.get<WorkOrderListResponse>('/api/work-orders', {
     params: compactParams(params),
+    ...passiveConfig(options),
   })
   return data
 }
@@ -291,9 +315,11 @@ export async function triggerSimulatedAlarm(
 
 export async function listSourceEvents(
   params: SourceEventQuery = {},
+  options?: RequestOptions,
 ): Promise<SourceEventListResponse> {
   const { data } = await http.get<SourceEventListResponse>('/api/source-events', {
     params: compactParams(params),
+    ...passiveConfig(options),
   })
   return data
 }
@@ -416,17 +442,24 @@ export async function listAuditLogs(params: AuditLogQuery = {}): Promise<AuditLo
   return data
 }
 
-export async function getLatestTelemetry(): Promise<TelemetryLatestResponse> {
-  const { data } = await http.get<TelemetryLatestResponse>('/api/telemetry/latest')
+export async function getLatestTelemetry(
+  options?: RequestOptions,
+): Promise<TelemetryLatestResponse> {
+  const { data } = await http.get<TelemetryLatestResponse>(
+    '/api/telemetry/latest',
+    passiveConfig(options),
+  )
   return data
 }
 
 export async function listEquipmentTelemetry(
   equipmentId: number,
   limit = 60,
+  options?: RequestOptions,
 ): Promise<TelemetryHistoryResponse> {
   const { data } = await http.get<TelemetryHistoryResponse>(`/api/equipment/${equipmentId}/telemetry`, {
     params: { limit },
+    ...passiveConfig(options),
   })
   return data
 }
@@ -458,12 +491,12 @@ export async function getAgentRun(runId: number): Promise<AgentRunView> {
   return data
 }
 
-export async function listAllEquipment(): Promise<Equipment[]> {
+export async function listAllEquipment(options?: RequestOptions): Promise<Equipment[]> {
   const collected: Equipment[] = []
   let page = 1
   let total = 0
   do {
-    const response = await listEquipment({ page, size: 100 })
+    const response = await listEquipment({ page, size: 100 }, options)
     collected.push(...response.items)
     total = response.total
     if (response.items.length === 0) break

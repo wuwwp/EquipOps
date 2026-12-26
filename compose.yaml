@@ -6,8 +6,12 @@ x-backend-env: &backend-env
   MYSQL_DATABASE: ${MYSQL_DATABASE:-equipops}
   MYSQL_USER: ${MYSQL_USER:-equipops}
   MYSQL_PASSWORD: ${MYSQL_PASSWORD:?MYSQL_PASSWORD is required in .env}
-  JWT_SECRET: ${JWT_SECRET:?JWT_SECRET is required in .env}
-  JWT_SECRET_PREVIOUS: ${JWT_SECRET_PREVIOUS:-}
+  # Compose 一键栈是显式 HTTP 演示环境；生产部署不得使用 demo/dev profile。
+  SPRING_PROFILES_ACTIVE: ${SPRING_PROFILES_ACTIVE:-demo}
+  SESSION_COOKIE_NAME: ${SESSION_COOKIE_NAME:-equipops_session}
+  CSRF_COOKIE_NAME: ${CSRF_COOKIE_NAME:-XSRF-TOKEN}
+  SESSION_COOKIE_SECURE: ${SESSION_COOKIE_SECURE:-false}
+  WS_ALLOWED_ORIGINS: ${WS_ALLOWED_ORIGINS:-http://127.0.0.1,http://localhost}
   DEMO_PASSWORD: ${DEMO_PASSWORD:?DEMO_PASSWORD is required in .env}
   AGENT_INTERNAL_TOKEN: ${AGENT_INTERNAL_TOKEN:?AGENT_INTERNAL_TOKEN is required in .env}
   AGENT_BASE_URL: http://agent:8000
@@ -205,6 +209,10 @@ services:
     build:
       context: ./frontend
       dockerfile: Dockerfile
+      args:
+        # 前端 Cookie/Header 名来自显式部署配置，不从 Vite production 模式推断 HTTPS。
+        VITE_XSRF_COOKIE_NAME: ${VITE_XSRF_COOKIE_NAME:-XSRF-TOKEN}
+        VITE_XSRF_HEADER_NAME: ${VITE_XSRF_HEADER_NAME:-X-XSRF-TOKEN}
     image: equipops-frontend:local
     restart: unless-stopped
     ports:

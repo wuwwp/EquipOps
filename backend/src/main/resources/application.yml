@@ -38,8 +38,18 @@ logging:
 
 equipops:
   auth:
-    jwt-secret: ${JWT_SECRET:}
-    jwt-secret-previous: ${JWT_SECRET_PREVIOUS:}
+    session:
+      cookie-name: ${SESSION_COOKIE_NAME:}
+      csrf-cookie-name: ${CSRF_COOKIE_NAME:}
+      secure: ${SESSION_COOKIE_SECURE:true}
+      idle-timeout: ${SESSION_IDLE_TIMEOUT:PT30M}
+      absolute-timeout: ${SESSION_ABSOLUTE_TIMEOUT:PT12H}
+      touch-throttle: ${SESSION_TOUCH_THROTTLE:PT60S}
+      cleanup-retention: ${SESSION_CLEANUP_RETENTION:P7D}
+      cleanup-batch-size: ${SESSION_CLEANUP_BATCH_SIZE:500}
+      cleanup-interval: ${SESSION_CLEANUP_INTERVAL:PT1H}
+    websocket:
+      allowed-origins: ${WS_ALLOWED_ORIGINS:}
   demo:
     password: ${DEMO_PASSWORD:}
   agent:

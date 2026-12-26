@@ -15,11 +15,11 @@
 | `pending_acceptance` | 待验收 | 维修工提交验收；维修周期在此结束 |
 | `returned` | 退回返工 | 验收不通过；安全许可重置 |
 | `pending_close` | 待关单 | 操作工验收通过，等主管关单；进入即释放 `active_dedup_key`（**不属于开放工单**，后续同设备同故障报修/告警新建工单），也**不属于停机活跃工单** |
-| `completed` | 已完成 | 主管关单；不可修改（修正走 `work_order_correction`） |
+| `completed` | 已完成 | 主管关单；当前不可修改（已完成工单更正 `work_order_correction` 为后续未实现设计） |
 | `cancelled` | 已取消 | 仅待派单、已派单、已接单，或暂停且尚未开始任何维修周期；**只由主管 `/cancel` 产生** |
 
 开放工单集合（去重规则用）：`pending_dispatch, assigned, accepted, in_progress, paused, pending_acceptance, returned`；`pending_close, completed, cancelled` 不算开放。
-`assigned` 也可由“转单批准”从 `accepted` 退回产生（新维修工重新接单）。
+`assigned` 也可由“转单批准”从 `accepted` 退回产生（转单为后续未实现设计；当前无转单接口，仅保留状态转换语义）。
 **停机活跃工单集合**：关联工单中状态不在 `pending_close`、`completed`、`cancelled` 的工单（即 `pending_close` 不再计入停机活跃工单；进入 `pending_close` 即视为维修/验收结束，停机可结束）。
 
 ### 暂停原因 `work_order.pause_reason`
@@ -39,7 +39,7 @@
 
 ### 设备状态 `equipment.status`
 `running`（运行）、`down`（停机待修）、`maintenance`（维修中）、`retired`（报废，二期；一期仅种子字段）。
-一期转换规则（事件驱动，见 2.1；第二轮审计 R-02 冻结）：
+一期转换规则（事件驱动，见 [domain-model.md](domain-model.md) §2.1；第二轮审计 R-02 冻结）：
 - 设备状态只按“当前活跃停机关联的 `in_progress` 工单”经 `EquipmentStatusRules` 重算：有活跃停机且存在关联 `in_progress` → `maintenance`；有活跃停机但无关联 `in_progress` → `down`；无活跃停机 → `running`。
 - 创建停机关联的工单若已处于 `in_progress`，关联后立即重算为 `maintenance`（不无条件写 `down`）；工单离开 `in_progress` 时仅当其关联当前活跃停机才重算；未关联停机的 `in_progress` 工单开工/暂停/提交验收/取消不改变 `equipment.status`。
 - 停机结束时设备重算为 `running`（无活跃停机）；`retired` 为终态，永不被任何停机/工单联动覆盖。
@@ -59,7 +59,7 @@
 ### 安全许可风险等级 `safety_permit.risk_level`
 `simplified`（C 类简化检查）、`full`（A/B 类完整检查）。
 
-### 转单状态 `work_order_transfer.status`
+### 转单状态 `work_order_transfer.status`（后续未实现）
 `pending`（待审批）、`approved`（已批准）、`rejected`（已拒绝）。
 
 ### 疑似重复裁决
@@ -84,7 +84,7 @@
 ### 停机关联类型 `downtime_work_order.relation_type`
 `primary`（创建停机的工单）、`linked`（后续关联工单；原 `primary` 被取消时改为 `linked` 以释放唯一 `primary` 槽位）。
 
-### 附件存储状态 `attachment.storage_status`
+### 附件存储状态 `attachment.storage_status`（后续未实现）
 `pending`（元数据已提交、文件尚未移动到最终路径）、`stored`（文件已落盘并校验）、`missing`（对账确认文件缺失，已告警）。
 
 ### 库存流水类型 `stock_movement.type`
@@ -117,7 +117,7 @@
 ### AI 复核原因（后续未实现）
 `low_evidence`、`no_evidence`、`evidence_conflict`、`tool_failure`、`input_redaction`、`license_violation` 及 `agent_review.status`（`pending`/`approved`/`rejected`/`needs_more_evidence`）均为后续未建表设计，当前无 `agent_review` 表与接口。
 
-### SLA 结果 `work_order.response_sla_result` / `resolve_sla_result`
+### SLA 结果 `work_order.response_sla_result` / `resolve_sla_result`（列已建，自动计算后续未实现）
 `pending`（未结束）、`met`（按时达成）、`breached`（超时）。
 
 ### 许可三态 `rag_document.license_status` / `license_tag`

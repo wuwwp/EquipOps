@@ -161,7 +161,7 @@ class PermissionRegistryContractTest {
     @SuppressWarnings("unchecked")
     void openApiDeclaresExactlyOnePermissionExtensionForEachIndependentJwtOperation() {
         Map<String, Map<String, Object>> operations = readContractOperations();
-        assertThat(operations).hasSize(43);
+        assertThat(operations).hasSize(44);
 
         Set<String> expectedKeys = expectedJwtKeys();
         for (ExpectedOperation expected : EXPECTED_OPERATIONS) {

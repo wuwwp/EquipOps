@@ -47,6 +47,7 @@ function propertiesOf(schemaName) {
 const METHODS = ['get', 'post', 'put', 'patch', 'delete'];
 const expectedOperations = [
   ['POST', '/api/auth/login', 'login'],
+  ['POST', '/api/auth/logout', 'logout'],
   ['GET', '/api/auth/me', 'getCurrentUser'],
   ['GET', '/api/scan/{token}', 'scanQrToken'],
   ['GET', '/api/equipment', 'listEquipment'],
@@ -104,7 +105,7 @@ for (const [p, item] of Object.entries(doc.paths || {})) {
     }
   }
 }
-check(contractOps.length === 43, `expected 43 operations, got ${contractOps.length}`);
+check(contractOps.length === 44, `expected 44 operations, got ${contractOps.length}`);
 const expectedKeys = expectedOperations.map(([m, p]) => `${m} ${p}`);
 for (const key of expectedKeys) {
   check(contractOps.includes(key), `missing expected operation ${key}`);
@@ -137,29 +138,38 @@ function hasExactSecurity(security, scheme) {
     && Array.isArray(requirement[scheme]) && requirement[scheme].length === 0;
 }
 const topSecurity = doc.security;
-check(hasExactSecurity(topSecurity, 'bearerAuth'),
-  'top-level security must be exactly [{bearerAuth: []}]');
-check(Array.isArray(opByKey.get('POST /api/auth/login').security)
-  && opByKey.get('POST /api/auth/login').security.length === 0,
-  'login must override security to []');
+check(hasExactSecurity(topSecurity, 'cookieAuth'),
+  'top-level security must be exactly [{cookieAuth: []}]');
+const cookieAuthScheme = doc.components.securitySchemes?.cookieAuth;
+check(cookieAuthScheme?.type === 'apiKey' && cookieAuthScheme?.in === 'cookie'
+  && cookieAuthScheme?.name === '__Host-equipops_session',
+  'cookieAuth must be apiKey in cookie named __Host-equipops_session');
+check(!doc.components.securitySchemes?.bearerAuth,
+  'bearerAuth scheme must be removed');
+const unauthenticatedAuthOperations = ['POST /api/auth/login', 'POST /api/auth/logout'];
+for (const key of unauthenticatedAuthOperations) {
+  check(Array.isArray(opByKey.get(key).security) && opByKey.get(key).security.length === 0,
+    `${key} must override security to []`);
+}
 const alarmKeyOperations = ['POST /api/integrations/alarms', 'POST /api/integrations/alarms/recovery'];
 for (const key of alarmKeyOperations) {
   check(hasExactSecurity(opByKey.get(key).security, 'alarmKey'),
     `${key} must use exactly [{alarmKey: []}] security`);
 }
-const jwtOperations = contractOps.filter((key) => key !== 'POST /api/auth/login' && !alarmKeyOperations.includes(key));
-check(jwtOperations.length === 40, `expected 40 bearerAuth operations, got ${jwtOperations.length}`);
-for (const key of jwtOperations) {
+const cookieOperations = contractOps.filter((key) => !unauthenticatedAuthOperations.includes(key)
+  && !alarmKeyOperations.includes(key));
+check(cookieOperations.length === 40, `expected 40 cookieAuth operations, got ${cookieOperations.length}`);
+for (const key of cookieOperations) {
   const effective = opByKey.get(key).security ?? topSecurity;
-  check(hasExactSecurity(effective, 'bearerAuth'),
-    `${key} effective security must be exactly [{bearerAuth: []}]`);
+  check(hasExactSecurity(effective, 'cookieAuth'),
+    `${key} effective security must be exactly [{cookieAuth: []}]`);
 }
 
-// P1 permission extension: 40 JWT operations declare one valid permission code;
-// login and machine-authenticated alarm operations must not declare one.
+// P1 permission extension: 40 business operations declare one valid permission code;
+// login, logout and machine-authenticated alarm operations must not declare one.
 const permissionCodePattern = /^[a-z][a-z0-9_]*(?::[a-z][a-z0-9_]*)+$/;
 const permissionExtension = 'x-equipops-permission';
-for (const key of jwtOperations) {
+for (const key of cookieOperations) {
   const op = opByKey.get(key);
   check(Object.prototype.hasOwnProperty.call(op, permissionExtension),
     `${key} must declare ${permissionExtension}`);
@@ -167,7 +177,7 @@ for (const key of jwtOperations) {
   check(typeof permission === 'string' && permissionCodePattern.test(permission),
     `${key} ${permissionExtension} must be a valid permission code string`);
 }
-for (const key of ['POST /api/auth/login', ...alarmKeyOperations]) {
+for (const key of [...unauthenticatedAuthOperations, ...alarmKeyOperations]) {
   check(!Object.prototype.hasOwnProperty.call(opByKey.get(key), permissionExtension),
     `${key} must not declare ${permissionExtension}`);
 }
@@ -187,7 +197,8 @@ for (const key of badRequestReadOperations) {
 // Idempotency-Key required on every write except login and alarm receive/recovery.
 const idempotentWrites = expectedOperations
   .filter(([m, p]) => ['POST', 'PUT', 'PATCH', 'DELETE'].includes(m))
-  .filter(([, p]) => p !== '/api/auth/login' && !alarmKeyOperations.map((key) => key.split(' ')[1]).includes(p))
+  .filter(([, p]) => p !== '/api/auth/login' && p !== '/api/auth/logout'
+    && !alarmKeyOperations.map((key) => key.split(' ')[1]).includes(p))
   .map(([m, p]) => `${m} ${p}`);
 check(idempotentWrites.length === 21, `expected 21 idempotent write operations, got ${idempotentWrites.length}`);
 for (const key of idempotentWrites) {
@@ -204,6 +215,47 @@ for (const key of contractOps) {
 const idemHeader = doc.components.parameters.IdempotencyKey;
 check(idemHeader && idemHeader.in === 'header' && idemHeader.required === true
   && idemHeader.schema?.pattern === '^[A-Za-z0-9_-]{8,64}$', 'Idempotency-Key header schema/pattern mismatch');
+
+// CSRF and Actor consistency headers.
+const csrfWrites = ['POST /api/auth/login', 'POST /api/auth/logout', ...idempotentWrites];
+check(csrfWrites.length === 23, `expected 23 CSRF write operations, got ${csrfWrites.length}`);
+for (const key of csrfWrites) {
+  const params = opByKey.get(key).parameters || [];
+  check(params.some((param) => refName(param) === 'CSRFHeader'), `${key} must require X-XSRF-TOKEN`);
+}
+for (const key of contractOps) {
+  const params = opByKey.get(key).parameters || [];
+  if (!csrfWrites.includes(key)) {
+    check(!params.some((param) => refName(param) === 'CSRFHeader'),
+      `${key} must not require X-XSRF-TOKEN`);
+  }
+  if (idempotentWrites.includes(key)) {
+    check(params.some((param) => refName(param) === 'ActorIdHeader'),
+      `${key} must require X-EquipOps-Actor-Id`);
+  } else {
+    check(!params.some((param) => refName(param) === 'ActorIdHeader'),
+      `${key} must not require X-EquipOps-Actor-Id`);
+  }
+}
+const csrfHeader = doc.components.parameters.CSRFHeader;
+check(csrfHeader && csrfHeader.in === 'header' && csrfHeader.required === true
+  && csrfHeader.name === 'X-XSRF-TOKEN', 'CSRFHeader parameter mismatch');
+const actorHeader = doc.components.parameters.ActorIdHeader;
+check(actorHeader && actorHeader.in === 'header' && actorHeader.required === true
+  && actorHeader.name === 'X-EquipOps-Actor-Id'
+  && actorHeader.schema?.pattern === '^[1-9][0-9]{0,18}$', 'ActorIdHeader parameter mismatch');
+for (const key of ['POST /api/auth/login', 'POST /api/auth/logout']) {
+  const responses = opByKey.get(key).responses || {};
+  check(responses['403'] !== undefined, `${key} must declare 403 Forbidden`);
+}
+check(opByKey.get('POST /api/auth/logout').responses?.['204'] !== undefined,
+  'POST /api/auth/logout must declare 204');
+check(opByKey.get('POST /api/auth/logout').responses?.['400'] !== undefined,
+  'POST /api/auth/logout must declare 400');
+const loginResponse = doc.components.schemas.LoginResponse;
+check(JSON.stringify(loginResponse?.required) === JSON.stringify(['user'])
+  && JSON.stringify(Object.keys(loginResponse?.properties || {})) === JSON.stringify(['user']),
+  'LoginResponse must expose only user');
 
 // Pagination and query defaults.
 const page = doc.components.parameters.Page?.schema;
@@ -379,4 +431,4 @@ if (errors.length > 0) {
   console.error(`Contract check failed with ${errors.length} error(s).`);
   process.exit(1);
 }
-console.log(`Contract check passed: ${contractOps.length} operations, 21 idempotent writes, 4 role projections, ${errorCodes.length} error codes.`);
+console.log(`Contract check passed: ${contractOps.length} operations, 23 CSRF writes, 21 idempotent writes, 4 role projections, ${errorCodes.length} error codes.`);

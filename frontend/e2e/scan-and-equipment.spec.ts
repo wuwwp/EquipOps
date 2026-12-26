@@ -106,11 +106,11 @@ test('设备详情：主管模拟告警建单、冲突事件进入待复核队�
   const runTag = `E2E-ALARM-${Date.now()}`
 
   // API 预置第二组待复核事件（内容冲突：显式故障=overheat，原始文本含“噪声”）
-  const separateFirst = await triggerAlarmViaApi(request, supervisor.token, 4, {
+  const separateFirst = await triggerAlarmViaApi(request, supervisor, 4, {
     fault_type_code: 'overheat',
     raw_fault_text: `${runTag} 首次告警`,
   })
-  const separateConflict = await triggerAlarmViaApi(request, supervisor.token, 4, {
+  const separateConflict = await triggerAlarmViaApi(request, supervisor, 4, {
     fault_type_code: 'overheat',
     raw_fault_text: `${runTag} 内容冲突 噪声`,
   })
@@ -200,7 +200,7 @@ test('设备详情：主管模拟告警建单、冲突事件进入待复核队�
 test('扫码页移动端角色：操作工报修预填、维修工处理未关闭工单', async ({ browser, request }) => {
   test.skip(!SCAN_TOKEN_OPEN, '需通过 E2E_SCAN_TOKEN_OPEN 提供含未关闭工单设备的有效二维码令牌')
   const supervisorApi = await apiLogin(request, 'supervisor1')
-  const created = await createManualWorkOrderViaApi(request, supervisorApi.token, {
+  const created = await createManualWorkOrderViaApi(request, supervisorApi, {
     equipment_id: 4,
     fault_type_code: 'noise',
     description: `E2E-SCAN-${Date.now()} 扫码页未关闭工单验证`,
@@ -211,7 +211,7 @@ test('扫码页移动端角色：操作工报修预填、维修工处理未关�
       request,
       'POST',
       `/api/work-orders/${created.work_order_id}/dispatch`,
-      supervisorApi.token,
+      supervisorApi,
       { technician_id: technicianApi.user.id },
       randomUUID(),
     )

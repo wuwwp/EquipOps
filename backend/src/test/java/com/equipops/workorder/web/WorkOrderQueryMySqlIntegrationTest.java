@@ -335,7 +335,20 @@ class WorkOrderQueryMySqlIntegrationTest extends MySqlTestSupport {
     }
 
     private boolean workshopClaimIsInvisible(String workshopClaim, long order) throws Exception {
-        String variantToken = token(operator1Id, "operator1", Role.OPERATOR, workshopClaim);
+        String variantUser = "operator_ws_" + Math.abs(workshopClaim.hashCode());
+        jdbcTemplate.execute((org.springframework.jdbc.core.ConnectionCallback<Void>) connection -> {
+            try (java.sql.Statement statement = connection.createStatement()) {
+                statement.execute("SET FOREIGN_KEY_CHECKS=0");
+                statement.executeUpdate("insert into `user` "
+                        + "(username, password_hash, display_name, role, workshop, enabled) "
+                        + "select '" + variantUser + "', password_hash, '车间变体用户', 'operator', '"
+                        + workshopClaim.replace("'", "''") + "', 1 from `user` where username = 'technician1'");
+                statement.execute("SET FOREIGN_KEY_CHECKS=1");
+            }
+            return null;
+        });
+        long variantUserId = userId(variantUser);
+        String variantToken = token(variantUserId, variantUser, Role.OPERATOR, workshopClaim);
         Map<String, Object> list = assertJson(get("/api/work-orders", variantToken), 200,
                 "WorkOrderListResponse");
         assertThat(ids(list)).isEmpty();

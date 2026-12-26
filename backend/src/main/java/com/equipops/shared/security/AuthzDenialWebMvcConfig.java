@@ -8,13 +8,17 @@ import org.springframework.web.servlet.config.annotation.WebMvcConfigurer;
 public class AuthzDenialWebMvcConfig implements WebMvcConfigurer {
 
     private final RequiredPermissionInterceptor requiredPermissionInterceptor;
+    private final ActorConsistencyInterceptor actorConsistencyInterceptor;
 
-    public AuthzDenialWebMvcConfig(RequiredPermissionInterceptor requiredPermissionInterceptor) {
+    public AuthzDenialWebMvcConfig(RequiredPermissionInterceptor requiredPermissionInterceptor,
+                                   ActorConsistencyInterceptor actorConsistencyInterceptor) {
         this.requiredPermissionInterceptor = requiredPermissionInterceptor;
+        this.actorConsistencyInterceptor = actorConsistencyInterceptor;
     }
 
     @Override
     public void addInterceptors(InterceptorRegistry registry) {
+        registry.addInterceptor(actorConsistencyInterceptor);
         registry.addInterceptor(requiredPermissionInterceptor);
     }
 }

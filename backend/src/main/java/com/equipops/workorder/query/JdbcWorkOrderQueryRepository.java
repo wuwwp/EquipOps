@@ -33,6 +33,9 @@ public class JdbcWorkOrderQueryRepository implements WorkOrderQueryRepository {
             + "join fault_type ft on ft.code = wo.fault_type_code ";
     private static final String SELECT_WORK_ORDER_BY_ID = "select " + ROW_COLUMNS + FROM_JOIN
             + "where wo.id = ?";
+    private static final String SELECT_WORK_ORDER_ACCESS_BY_ID = "select wo.id, e.workshop, "
+            + "wo.reporter_id, wo.assigned_to from work_order wo "
+            + "join equipment e on e.id = wo.equipment_id where wo.id = ?";
     private static final String COUNT_SPARE_PART_LINKS = "select count(*) from ("
             + "select id from spare_part_reservation where work_order_id = ? "
             + "union all select id from stock_movement where work_order_id = ?) linked";
@@ -67,6 +70,17 @@ public class JdbcWorkOrderQueryRepository implements WorkOrderQueryRepository {
     public Optional<WorkOrderRow> findWorkOrderById(long id) {
         return jdbcTemplate.query(SELECT_WORK_ORDER_BY_ID, this::mapRow, id)
                 .stream().findFirst();
+    }
+
+    @Override
+    public Optional<WorkOrderAccessRow> findWorkOrderAccessById(long id) {
+        return jdbcTemplate.query(SELECT_WORK_ORDER_ACCESS_BY_ID, (resultSet, rowNumber) ->
+                new WorkOrderAccessRow(
+                        resultSet.getLong("id"),
+                        resultSet.getString("workshop"),
+                        resultSet.getObject("reporter_id", Long.class),
+                        resultSet.getObject("assigned_to", Long.class)),
+                id).stream().findFirst();
     }
 
     @Override

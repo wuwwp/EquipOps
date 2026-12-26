@@ -130,7 +130,7 @@ async function submitDispatch(): Promise<void> {
   const selectedId = technicianId.value
   try {
     await dispatchAction.run((key) =>
-      dispatchWorkOrder(props.detail.id, { technician_id: selectedId }, { idempotencyKey: key }),
+      dispatchWorkOrder(props.detail.id, { technician_id: selectedId }, dispatchAction.options(key)),
     )
     ElMessage.success('派单成功')
     technicianId.value = undefined
@@ -163,7 +163,7 @@ async function submitSafetyReview(): Promise<void> {
       reviewSafetyPermit(
         props.detail.id,
         { expected_version: permit.version, decisions },
-        { idempotencyKey: key },
+        reviewAction.options(key),
       ),
     )
     ElMessage.success('安全审批已提交')
@@ -186,7 +186,7 @@ async function submitClose(): Promise<void> {
     return
   }
   try {
-    await closeAction.run((key) => closeWorkOrder(props.detail.id, { idempotencyKey: key }))
+    await closeAction.run((key) => closeWorkOrder(props.detail.id, closeAction.options(key)))
     ElMessage.success('工单已关闭')
     emit('refreshed')
   } catch (error) {
@@ -211,7 +211,7 @@ async function submitCancel(): Promise<void> {
   }
   try {
     const result = await cancelAction.run((key) =>
-      cancelWorkOrder(props.detail.id, { reason }, { idempotencyKey: key }),
+      cancelWorkOrder(props.detail.id, { reason }, cancelAction.options(key)),
     )
     cancelDialogOpen.value = false
     ElMessage.success(

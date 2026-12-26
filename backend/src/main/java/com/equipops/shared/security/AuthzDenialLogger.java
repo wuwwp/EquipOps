@@ -9,11 +9,10 @@ import org.slf4j.LoggerFactory;
 import org.springframework.http.HttpStatus;
 import org.springframework.security.core.Authentication;
 import org.springframework.security.core.context.SecurityContextHolder;
-import org.springframework.security.oauth2.jwt.Jwt;
-import org.springframework.security.oauth2.server.resource.authentication.JwtAuthenticationToken;
 import org.springframework.stereotype.Component;
 import org.springframework.web.servlet.HandlerMapping;
 
+import com.equipops.shared.security.SessionIdGenerator.SessionUserPrincipal;
 import com.equipops.shared.web.TraceIdFilter;
 
 /**
@@ -59,18 +58,15 @@ public class AuthzDenialLogger {
         if (authentication == null || !authentication.isAuthenticated()) {
             return new ActorFields("-", "-");
         }
-        Jwt jwt = null;
-        if (authentication.getPrincipal() instanceof Jwt principalJwt) {
-            jwt = principalJwt;
-        } else if (authentication instanceof JwtAuthenticationToken jwtToken) {
-            jwt = jwtToken.getToken();
+        SessionUserPrincipal principal = null;
+        if (authentication.getPrincipal() instanceof SessionUserPrincipal sessionPrincipal) {
+            principal = sessionPrincipal;
         }
-        if (jwt == null) {
+        if (principal == null) {
             return new ActorFields("-", "-");
         }
-        String subject = jwt.getSubject();
-        String actorId = subject != null && subject.matches("[1-9][0-9]{0,18}") ? subject : "-";
-        return new ActorFields(actorId, field(jwt.getClaimAsString("role")));
+        String actorId = Long.toString(principal.userId());
+        return new ActorFields(actorId, field(principal.role()));
     }
 
     private static String routeTemplate(HttpServletRequest request) {

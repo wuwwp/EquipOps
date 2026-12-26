@@ -22,6 +22,10 @@ public class JdbcUserRepository implements UserRepository {
     private static final String SELECT_BY_USERNAME_FOR_UPDATE = "select " + SELECT_COLUMNS
             + " from `user` where username = ? for update";
     private static final String SELECT_BY_ID = "select " + SELECT_COLUMNS + " from `user` where id = ?";
+    private static final String SELECT_BY_ID_FOR_UPDATE = "select " + SELECT_COLUMNS
+            + " from `user` where id = ? for update";
+    private static final String UPDATE_ACCESS = "update `user` set role = ?, workshop = ?, enabled = ? where id = ?";
+    private static final String UPDATE_PASSWORD_HASH = "update `user` set password_hash = ? where id = ?";
     private static final String SELECT_ENABLED_TECHNICIANS = "select id, display_name, workshop, enabled "
             + "from `user` where role = 'technician' and enabled = 1 order by id asc";
     private static final String UPDATE_LOGIN_FAILURE = "update `user` set failed_login_count = ?, locked_until = ? "
@@ -43,6 +47,30 @@ public class JdbcUserRepository implements UserRepository {
     @Override
     public Optional<UserAccount> findById(long id) {
         return jdbcTemplate.query(SELECT_BY_ID, this::mapRow, id).stream().findFirst();
+    }
+
+    @Override
+    public Optional<UserAccount> findByIdForUpdate(long id) {
+        return jdbcTemplate.query(SELECT_BY_ID_FOR_UPDATE, this::mapRow, id).stream().findFirst();
+    }
+
+    @Override
+    public void updateAccess(long userId, Role role, String workshop, boolean enabled) {
+        jdbcTemplate.update(UPDATE_ACCESS, statement -> {
+            statement.setString(1, role.code());
+            if (workshop == null) {
+                statement.setNull(2, Types.VARCHAR);
+            } else {
+                statement.setString(2, workshop);
+            }
+            statement.setBoolean(3, enabled);
+            statement.setLong(4, userId);
+        });
+    }
+
+    @Override
+    public void updatePasswordHash(long userId, String passwordHash) {
+        jdbcTemplate.update(UPDATE_PASSWORD_HASH, passwordHash, userId);
     }
 
     @Override

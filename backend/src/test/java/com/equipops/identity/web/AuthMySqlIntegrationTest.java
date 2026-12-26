@@ -26,22 +26,19 @@ import org.testcontainers.junit.jupiter.Container;
 import org.testcontainers.junit.jupiter.Testcontainers;
 import org.testcontainers.mysql.MySQLContainer;
 
+import com.equipops.shared.security.SessionIdGenerator;
 import com.equipops.testsupport.MutableClock;
 import com.equipops.testsupport.MySqlTestSupport;
 import com.equipops.testsupport.JsonAssertions;
 import com.equipops.testsupport.JdbcRowAssertions;
 
 /**
- * Real MySQL 8.4 verification of login persistence, row locking, lock
- * expiry, audit_log JSON writes and /api/auth/me. Skipped when Docker is not
- * available.
+ * Real MySQL 8.4 verification of login persistence, server-side sessions,
+ * row locking, lock expiry, audit_log JSON writes and /api/auth/me. Skipped
+ * when Docker is not available.
  */
 @Testcontainers(disabledWithoutDocker = true)
-@SpringBootTest(
-        webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT,
-        properties = {
-                "JWT_SECRET=mysql-test-jwt-secret-at-least-32-bytes-long"
-        })
+@SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
 @Import(AuthMySqlIntegrationTest.TestClockConfig.class)
 class AuthMySqlIntegrationTest extends MySqlTestSupport {
 
@@ -77,8 +74,20 @@ class AuthMySqlIntegrationTest extends MySqlTestSupport {
 
         HttpResponse<String> login = login("mysql_ok", PASSWORD);
         assertThat(login.statusCode()).isEqualTo(200);
-        String token = stringValue(json(login), "access_token");
-        assertThat(token).isNotBlank();
+        Map<String, Object> loginBody = json(login);
+        assertThat(loginBody.keySet()).containsExactly("user");
+        assertThat(loginBody).doesNotContainKeys("access_token", "token_type", "expires_in");
+        String session = sessionCookieFrom(login);
+        assertThat(session).matches("^[A-Za-z0-9_-]{43}$");
+        assertThat(cookieValue(login, TEST_CSRF_COOKIE_NAME)).isNotBlank();
+
+        Map<String, Object> sessionRow = jdbcTemplate.queryForMap(
+                "select session_hash, revoked_at from user_session where user_id = ? order by id desc limit 1",
+                userId);
+        assertThat(sessionRow.get("session_hash"))
+                .isEqualTo(SessionIdGenerator.hash(session))
+                .isNotEqualTo(session);
+        assertThat(sessionRow.get("revoked_at")).isNull();
 
         Map<String, Object> row = jdbcTemplate.queryForMap(
                 "select failed_login_count, locked_until, last_login_at from `user` where id = ?", userId);
@@ -90,7 +99,7 @@ class AuthMySqlIntegrationTest extends MySqlTestSupport {
                 userId);
         assertThat(lastLoginAt.toInstant(ZoneOffset.UTC)).isEqualTo(T0);
 
-        HttpResponse<String> me = get("/api/auth/me", token);
+        HttpResponse<String> me = get("/api/auth/me", session);
         assertThat(me.statusCode()).isEqualTo(200);
         Map<String, Object> body = json(me);
         assertThat(longValue(body, "id")).isEqualTo(userId);
@@ -100,15 +109,40 @@ class AuthMySqlIntegrationTest extends MySqlTestSupport {
     }
 
     @Test
-    void loginWithoutWorkshopReturnsNullWorkshopAndTokenOmitsOptionalClaim() throws Exception {
+    void logoutRevokesMysqlSessionAndClearsCookies() throws Exception {
+        long userId = createUser("mysql_logout", "演示操作工", "operator", "workshop_1", true);
+        HttpResponse<String> login = login("mysql_logout", PASSWORD);
+        assertThat(login.statusCode()).isEqualTo(200);
+        String session = sessionCookieFrom(login);
+
+        HttpResponse<String> logout = postJson("/api/auth/logout", null, session, null, Map.of());
+        assertThat(logout.statusCode()).isEqualTo(204);
+        assertThat(logout.headers().allValues("Set-Cookie"))
+                .anyMatch(value -> value.startsWith(TEST_COOKIE_NAME + "=;")
+                        && value.contains("Max-Age=0"))
+                .anyMatch(value -> value.startsWith(TEST_CSRF_COOKIE_NAME + "=;")
+                        && (value.contains("Max-Age=0") || value.contains("Expires=Thu, 01 Jan 1970")));
+
+        Map<String, Object> row = jdbcTemplate.queryForMap(
+                "select revoked_at, revoke_reason from user_session "
+                        + "where session_hash = ? and user_id = ?",
+                SessionIdGenerator.hash(session), userId);
+        assertThat(row.get("revoked_at")).isNotNull();
+        assertThat(row.get("revoke_reason")).isEqualTo("logout");
+        assertThat(get("/api/auth/me", session).statusCode()).isEqualTo(401);
+    }
+
+    @Test
+    void loginWithoutWorkshopReturnsNullWorkshopAndSessionCarriesLiveProfile() throws Exception {
         long userId = createUser("mysql_null_ws", "演示主管", "supervisor", null, true);
 
         HttpResponse<String> login = login("mysql_null_ws", PASSWORD);
         assertThat(login.statusCode()).isEqualTo(200);
         Map<String, Object> loginBody = json(login);
+        assertThat(loginBody.keySet()).containsExactly("user");
         assertThat(map(loginBody.get("user"))).containsEntry("workshop", null);
-        String token = stringValue(loginBody, "access_token");
-        HttpResponse<String> me = get("/api/auth/me", token);
+        String session = sessionCookieFrom(login);
+        HttpResponse<String> me = get("/api/auth/me", session);
         assertThat(me.statusCode()).isEqualTo(200);
         Map<String, Object> meBody = json(me);
         assertThat(meBody).containsEntry("workshop", null);

@@ -131,7 +131,7 @@ async function submitReceive(): Promise<void> {
       receiveSparePart(
         target.id,
         { quantity: raw, note: note || null },
-        { idempotencyKey: key },
+        receiveAction.options(key),
       ),
     )
     receiveDialogOpen.value = false

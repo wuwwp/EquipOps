@@ -1,7 +1,7 @@
 # EquipOps 数据与许可
 
 > 配套：[架构总览](architecture.md)、[领域数据模型](domain-model.md)、[AI 辅助诊断](ai-assistant.md)、[AI 评测](ai-evaluation.md)、[测试策略](testing.md)、[角色权限矩阵](permissions.md)。
-> 现状基准（2026-12-25）：`docs/licenses/manifest.jsonl` 共 **21 条**（12 条 AWS 原始样例清单 + 7 条自编索引语料 + 2 条自编留出语料）；`agent/corpus/corpus_registry.json` 登记 **11 份文档**（9 份 `in_index` + 2 份 `holdout`），`agent/data/build_report.json` 实测 **9 indexed / 2 holdout / 23 父块 / 67 子块 / 23 allowlist / 2 holdout 块**，`tokenizer_version=zh-domain-v2`，`index_version=31d9cbd31e18780c32348dbac0852df52a107a938b1c44bbc795a93af70be043`。已下载的版权/未确认资料未进入索引与 manifest。
+> 现状基准（2026-12-26 核对）：`docs/licenses/manifest.jsonl` 共 **21 条**（12 条 AWS 原始样例清单 + 7 条自编索引语料 + 2 条自编留出语料）；`agent/corpus/corpus_registry.json` 登记 **11 份文档**（9 份 `in_index` + 2 份 `holdout`），`agent/data/build_report.json` 实测 **9 indexed / 2 holdout / 23 父块 / 67 子块 / 23 allowlist / 2 holdout 块**，`tokenizer_version=zh-domain-v2`，`index_version=31d9cbd31e18780c32348dbac0852df52a107a938b1c44bbc795a93af70be043`。已下载的版权/未确认资料未进入索引与 manifest。
 
 ## 一、语料现状与许可矩阵
 
@@ -39,12 +39,12 @@
 
 - 当前实现：Java `AgentContextBuilder` 以规则 `ai-redact-v1` 对人员/联系方式等 PII 脱敏，记录 `redacted_fields` 写入 `agent_run` 与响应；`input_redacted` 反映是否发生脱敏，不阻断模型调用。
 - 输入防泄漏第三层（与 `local_only` chunk 最长公共子串 ≥12 字、8 字 shingle 重叠率 ≥0.15、文档标题指纹）为**可选后续增强，当前未启用**。
-- 边界声明：检索片段中的 `local_only` 永不进入模型路（前置/后置双校验）；用户粘贴进自由文本的版权/敏感内容当前不保证拦截，前端固定提示“请勿粘贴版权手册/敏感内容”；该风险已在 [角色权限矩阵](permissions.md) §3 记录。测试用 mock 模型断言请求体不含 `local_only` 文档块（见 [测试策略](testing.md)）。
+- 边界声明：检索片段中的 `local_only` 永不进入模型路（前置/后置双校验）；用户粘贴进自由文本的版权/敏感内容当前不保证拦截，前端“请勿粘贴版权手册/敏感内容”固定提示**当前未实现（列为待补措施；现有 AI 卡片仅展示操作安全提示）**；该风险已在 [角色权限矩阵](permissions.md) §3 记录。测试用 mock 模型断言请求体不含 `local_only` 文档块（见 [测试策略](testing.md)）。
 
 ## 五、评测集与防泄漏
 
-- 题库：`agent/evals/` 共 70 题——A 组索引内 50 题（可答金标 60/60 含对照）、B 组留出 20 题（10 道不可答 + 10 道可答对照）；另有 15 条难负例、20 条人工语义对齐集。
-- A 组只用 `confirmed + external_ok + in_index` 语料；B 组答案只在 2 份 holdout 文档中，期望拒答且禁止编造索引外引用。详细指标、基线、复跑命令见 [AI 评测](ai-evaluation.md)。
+- 题库：`agent/evals/` 共 70 题——A 组索引内 50 题；B 组留出 20 题（H01–H10 不可答 10 题 + H11–H20 可答对照 10 题）；另有 15 条难负例、20 条人工语义对齐集。可答金标共 60 题（A 组 50 + B 组可答对照 10），留出不可答 10 题。
+- A 组只用 `confirmed + external_ok + in_index` 语料；B 组 H01–H10 的答案仅存在于 2 份 holdout 文档，期望拒答且禁止编造索引外引用；H11–H20 的证据来自已入索引的自编 SOP，期望正常回答并命中金标。详细指标、基线、复跑命令见 [AI 评测](ai-evaluation.md)。
 - 本地手册检索测试与 AI 引用正确率分开，不计入题库分母。
 - 报告记录：模型名/版本、提示词哈希、索引版本、文档/块哈希、脚本版本、固定随机种子、依赖版本；不把厂商宣传数字当实测。
 

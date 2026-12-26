@@ -1,6 +1,6 @@
 # 工业数据接入与实时推送（第二阶段）
 
-> 状态：已实施并通过本地 / VM 真实 MySQL 与 Mosquitto 真实链路验证（2026-12-23）；实施记录见文末（文中 41 operations / 413 tests 等为第二阶段历史快照；当前机器契约为 43 operations / 20 个 JSON 请求体路由，迁移 V1–V11 共 27 张表，当前测试基线见 [testing.md](testing.md) 与 [README](../README.md)）。
+> 状态：已实施并通过本地 / VM 真实 MySQL 与 Mosquitto 真实链路验证（2026-12-23）；**2026-12-26 会话认证改造后** WebSocket 握手改为有效会话 Cookie + 精确 `Origin` 白名单（`WS_ALLOWED_ORIGINS`）+ `telemetry:read` 权限，拒绝遗留 `?token=`（400），PENDING→ACTIVE 注册、`afterCommit` 即时关闭与 60 秒复核，关闭码 `4401`/`4403`/`1011`（见 [session-auth-design.md](session-auth-design.md) §7）。当前机器契约为 44 operations / 20 个 JSON 请求体路由，迁移 V1–V12 共 28 张表，当前测试基线见 [testing.md](testing.md) 与 [README](../README.md)；第二阶段实施当时的 41 operations / 413 tests 历史快照已归档到 [industrial-iot-implementation-history-2026-12-23.md](archive/reports/industrial-iot-implementation-history-2026-12-23.md)。
 > 范围：模拟空压机 MQTT 遥测、后端阈值判定与告警联动、WebSocket 实时推送、前端实时监控大屏。真实 PLC/SCADA、OPC UA、Modbus TCP 不在本阶段，所有模拟数据在接口与界面明确标注为“模拟遥测”。
 
 ## 1. 整体链路
@@ -18,7 +18,7 @@ Java 后端 MqttTelemetrySubscriber
         ├─ 阈值判定：触发 → IntakeService.handleIntegrationAlarm（复用告警周期聚合/建单）
         │           恢复 → AlarmEpisodeService 恢复活跃周期（无活跃周期不写 orphan 事件）
         ▼
-WebSocket /ws/telemetry?token=<JWT>（snapshot / telemetry / alarm 事件推送）
+WebSocket /ws/telemetry（会话 Cookie + 精确 Origin 握手鉴权；snapshot / telemetry / alarm 事件推送）
         ▼
 Vue 3 大屏（实时参数卡、遥测曲线、告警流、连接状态；断开保留最近数据与时间，不冒充实时）
 ```
@@ -64,7 +64,7 @@ Vue 3 大屏（实时参数卡、遥测曲线、告警流、连接状态；断�
 
 ## 4. WebSocket 实时推送协议
 
-- 端点：`WS /ws/telemetry?token=<JWT>`。握手时校验 JWT 签名/iss/aud/过期/角色 claim；缺失或非法 token 返回 401 拒绝握手；任意已登录角色可订阅（与设备台账公开范围一致）。`/ws/**` 不进入 `/api/**` 媒体类型过滤器。
+- 端点：`WS /ws/telemetry`。握手校验有效会话 Cookie（`user_session JOIN user`，未吊销、未过期、`enabled=1`）+ `Origin` 必须精确匹配显式配置的 `WS_ALLOWED_ORIGINS` 白名单（生产禁止通配符，不从 `Host`/`Forwarded` 动态生成）+ 当前角色具备 `telemetry:read`：无/过期/吊销/禁用会话或缺失 Cookie → 401；Origin 缺失/`null`/非法/多值/不匹配或缺少 `telemetry:read` → 403；携带遗留 `?token=`（即使 Cookie 有效）→ 400 拒绝升级；有效则 101。握手不生成 CSRF Cookie，`/ws/**` 不进入 `/api/**` 媒体类型过滤器。任意具备 `telemetry:read` 的已登录角色可订阅（与设备台账公开范围一致）。
 - 服务端文本帧信封：`{ "type": "...", "sent_at": "...", "data": {...} }`，`type` 如下：
 
 | type | 触发时机 | data |
@@ -74,10 +74,12 @@ Vue 3 大屏（实时参数卡、遥测曲线、告警流、连接状态；断�
 | `alarm` | 阈值告警触发/周期聚合/恢复后 | `{action:"triggered"|"aggregated"|"recovered", equipment_id, asset_code, fault_type_code, fault_type_name, episode_id, work_order_id, order_no, occurrence_count, recovered_at, occurred_at}`（无值字段为 null） |
 
 - 发送使用 `ConcurrentWebSocketSessionDecorator`（发送缓冲 64 KiB、超时 5s），发送失败移除断开连接；服务端不持久化连接状态。
+- 注册状态机与关闭：连接建立后以 `PENDING` 状态加入注册表（按 session hash 索引），PENDING 禁止发送任何帧、不加入广播集合；复查会话有效性与 `telemetry:read` 后在锁内确认未被吊销/关闭再转 `ACTIVE` 并发送首帧 `snapshot`。会话吊销事务提交前标记 `CLOSED`/移除并关闭该会话全部 PENDING 与 ACTIVE 连接（应用内 `afterCommit` 即时关闭）。广播/发送只面向 ACTIVE 集合并检查状态。每 60 秒按 session hash 去重复核（无连接不查库），失效关闭 `4401`（会话过期/吊销/禁用）、权限丢失 `4403`、数据库异常 `1011`。
 - 客户端（`frontend/src/api/realtime/telemetrySocket.ts`）：
-  - `ws://` 或 `wss://` 按页面协议选择，token 来自会话；指数退避重连（1s → 2s → 4s → 8s → 最大 10s），组件卸载/退出登录关闭连接。
+  - `ws://` 或 `wss://` 按页面协议选择，同源 URL 无 query 凭证（依赖会话 Cookie）；有限退避重连（1s → 2s → 4s → 8s → 最大 10s），组件卸载/退出登录/身份变化关闭连接。
+  - 异常断开（浏览器多为 1006）先带 `X-EquipOps-Passive: 1` 调 `/me` 复核：401 不再重连并跳登录；可重试错误有限退避；收到 `4401`/`4403` 不重试。
   - 状态 `connecting|connected|reconnecting|disconnected`；断开时保留最近一次参数与 `last_frame_at`，界面明确显示“已断开/重连中”与最后更新时间，不把旧值显示为实时。
-  - 收到 `alarm` 后刷新工单/设备摘要（保证开放工单和停机状态及时出现）。
+  - 收到 `alarm` 后刷新工单/设备摘要（保证开放工单和停机状态及时出现）；告警刷新全链路带 passive 标记，不延长会话续期。
 
 ## 5. HTTP 查询接口
 
@@ -129,21 +131,13 @@ python3 simulator/equipops_simulator.py --host 127.0.0.1 --port 1883 \
 ## 8. 安全与边界
 
 - MQTT broker 仅本地/内网演示，生产需独立内网、认证与 TLS；后端 MQTT 入站不走 `X-Alarm-Key`（broker 侧隔离）。
-- WebSocket 使用短期 JWT 查询参数握手；生产必须 HTTPS/WSS，避免 token 出现在代理访问日志（`frontend/nginx.conf` 已使用 `noquery` 日志格式关闭查询串记录，Compose 验收 `token=` 计数为 0）。
-- 恢复事件不自动关单/不复位设备状态；维修闭环仍由主管关单或取消；AI/附件等仍后置。
+- WebSocket 握手凭据由 HttpOnly 会话 Cookie 自动携带，且必须精确匹配 `Origin` 白名单；不再使用 URL 查询参数凭证。生产必须 HTTPS/WSS（`frontend/nginx.prod.conf.example` 提供 TLS 入口示例）；`frontend/nginx.conf` 使用 `noquery` 日志格式避免查询串落日志。
+- 恢复事件不自动关单/不复位设备状态；维修闭环仍由主管关单或取消；AI 辅助诊断已单独落地（见 [ai-assistant.md](ai-assistant.md)），附件/转单/更正/通知/SLA 等仍后置。
 - 不引入 Redis/消息队列：MQTT 消费直接落 MySQL，WebSocket 为单实例内存会话；明确单实例边界。
 
 ## 9. 测试与验收
 
-- 单元/HTTP：遥测 payload 校验、重复/冲突、阈值触发/滞回恢复、无活跃周期不写 orphan、WebSocket 握手鉴权与帧格式、latest/history 接口权限与参数校验。
+- 单元/HTTP：遥测 payload 校验、重复/冲突、阈值触发/滞回恢复、无活跃周期不写 orphan、WebSocket 握手 400/401/403/101 与帧格式、latest/history 接口权限与参数校验；`TelemetryHandshakeInterceptorTest`（7）与 `TelemetryWebSocketHubTest`（8）覆盖 Origin 单值/非 null/精确匹配、demo 通配符、无效会话、无权限、DB 异常 500、PENDING 并发吊销无首帧、4401/4403/1011 关闭、广播仅 ACTIVE 与 remove 后停止广播。
 - 真实 MySQL：`TelemetryMySqlIntegrationTest` 验证 telemetry 事件落库、重复唯一键、latest/history 查询、阈值建单/周期聚合/恢复与 V9 索引。
-- OpenAPI 契约：operations 41（新增 latest/history 两个 GET；19 个 JSON 请求体路由不变）。
+- OpenAPI 契约：当前机器契约为 44 operations（本阶段新增 latest/history 两个 GET，当时为 41；现由 `tooling/contract-check` 校验 44 operations / 23 CSRF 写 / 21 幂等写 / 27 错误码）。
 - 真实链路验收（2026-12-23，VM）：自解包 Mosquitto 2.0.18 + Python 3 模拟器 + 演示后端 `MQTT_ENABLED=true`（Flyway V9，Paho 订阅 `equipops/telemetry/+`）+ Vite/Chrome 经隧道访问。45 条 `cycle` 遥测验证 WebSocket 收到 `snapshot=1`、`telemetry=45`、`alarm=18`（`triggered=3`、`aggregated=12`、`recovered=3`）；MySQL `alarm_episode` 3 个周期均 `recovered` 且 `occurrence_count=5`，对应 3 张 `pending_dispatch` 工单，无 orphan recovery。Chrome 大屏显示 `实时推送已连接`、`模拟设备遥测（MQTT）`、实时参数与折线图；独立超温→恢复演示中告警流依次展示触发/持续聚合/告警恢复，恢复后 `活跃告警 0 条`。
-
-## 实施记录（2026-12-23）
-
-- **后端**：新增 `com.equipops.telemetry` 包（配置、严格 payload 解析与规范化、阈值/滞回判定、仓储、查询服务、整事务接入服务、Paho MQTT 订阅者与 WebSocket 配置/握手/广播）；`V9__phase2_telemetry_index.sql` 仅新增 `idx_equipment_event_telemetry_latest(equipment_id, source_type, event_type, occurred_at, id)`，不新增表；新增 `GET /api/telemetry/latest`、`GET /api/equipment/{id}/telemetry` 与 `WS /ws/telemetry?token=<JWT>`（`snapshot`/`telemetry`/`alarm` 信封）；告警触发复用 `IntakeService.handleIntegrationAlarm`，恢复复用 `AlarmEpisodeService.recoverFromTelemetry`，无活跃周期不写 orphan recovery；事务提交后才广播 WebSocket。依赖新增 `spring-boot-starter-websocket` 与 `org.eclipse.paho:org.eclipse.paho.client.mqttv3:1.2.5`。
-- **前端**：新增 `frontend/src/api/realtime/telemetrySocket.ts`（同源 ws/wss、token 查询参数、1→2→4→8→10s 指数退避、状态回调去重、帧分发）；更新 `DashboardPage.vue`（连接状态条、遥测在线指标卡、设备选择器、四项指标瓦片与阈值高亮、ECharts 单指标最近 60 点曲线、`模拟设备遥测（MQTT）` 徽标、断开保留最后帧与离线提示、右侧告警流、设备卡片遥测摘要）；`EChart.vue` 注册 `LineChart`；`vite.config.ts` 增加 `/ws` WebSocket 代理；`npm run gen:api` 重新生成 `schema.d.ts`（41 operations）。
-- **模拟器与契约**：新增 `simulator/equipops_simulator.py`（纯 Python 标准库 MQTT 3.1.1 QoS1 客户端，支持 `normal`/`overheat`/`low-pressure`/`vibration`/`cycle`、`--duplicate-first`、断线重连退避）、`simulator/mosquitto.conf`、`simulator/README.md`；真实链路联调中修复了模拟器 QoS1 PUBACK 读取把固定头字节误当剩余长度首字节的问题。`openapi/equipops-v1.yaml` 新增 Telemetry tag、2 个 GET 路径与相关 schema；`tooling/contract-check/check.mjs` 同步为 41 operations / 20 idempotent writes，`redocly lint` 通过（`TelemetryAlarmPush` 为 WebSocket 推送帧 schema，不在 HTTP paths 中，保留组件并关闭 unused-components 告警）。
-- **测试与验证**：新增 `TelemetryPayloadParserTest`（8）、`TelemetryThresholdEvaluatorTest`（4）、`TelemetryHttpIntegrationTest`（7）、`TelemetryMySqlIntegrationTest`（2，真实 MySQL 8.4）与前端 `telemetry-socket.spec.ts`（3）；本地 `mvn test` 413/0/0/84 skipped，VM 真实 MySQL 全量 413/0/0/0，前端 5 文件 27 单测、`vue-tsc --noEmit`、`vite build` 通过；真实链路与 Chrome 大屏验收结果见 §9。
-- **边界与未做项**：不新增表、不引入 Redis/消息队列/MQTT 外置持久化；WebSocket 为单实例内存会话；MQTT broker 仅限本地/内网演示且明文匿名；恢复不关工单、不改设备状态；真实 PLC/SCADA（OPC UA/Modbus TCP）与 AI 诊断仍后置。

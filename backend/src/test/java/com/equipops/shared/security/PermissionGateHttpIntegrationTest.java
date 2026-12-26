@@ -173,22 +173,18 @@ class PermissionGateHttpIntegrationTest extends HttpTestSupport {
 
     private HttpResponse<String> send(ExpectedOperation operation, Role role) throws Exception {
         String path = requestPath(operation);
-        boolean write = !"GET".equals(operation.method());
-        boolean bodyAllowed = write && !NO_BODY_PATHS.contains(operation.path());
+        String session = role == null ? null : tokens.get(role);
+        if ("GET".equals(operation.method())) {
+            return get(path, session);
+        }
+        boolean bodyAllowed = !NO_BODY_PATHS.contains(operation.path());
+        String key = "matrix-" + UUID.randomUUID();
+        String body = bodyAllowed ? "{}" : null;
         Map<String, String> headers = new HashMap<>();
-        if (role != null) {
-            headers.put("Authorization", "Bearer " + tokens.get(role));
+        if ("PUT".equals(operation.method())) {
+            return putJson(path, body, session, key, headers);
         }
-        if (write) {
-            headers.put("Idempotency-Key", "matrix-" + UUID.randomUUID());
-        }
-        return sendRaw(
-                operation.method(),
-                path,
-                bodyAllowed ? "{}" : null,
-                bodyAllowed ? "application/json" : null,
-                null,
-                headers);
+        return postJson(path, body, session, key, headers);
     }
 
     private static final Set<String> NO_BODY_PATHS = Set.of(

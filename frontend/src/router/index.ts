@@ -87,10 +87,9 @@ router.beforeEach(async (to) => {
   const requiresAuth = to.meta.requiresAuth !== false
 
   if (requiresAuth) {
-    if (!auth.token) {
-      return { path: '/login', query: { redirect: to.fullPath } }
+    if (!auth.initialized) {
+      await auth.ensureInitialized()
     }
-    await auth.ensureInitialized()
     if (!auth.user) {
       return { path: '/login', query: { redirect: to.fullPath } }
     }
@@ -100,8 +99,10 @@ router.beforeEach(async (to) => {
     }
   }
 
-  if (to.path === '/login' && auth.token) {
-    await auth.ensureInitialized()
+  if (to.path === '/login') {
+    if (!auth.initialized) {
+      await auth.ensureInitialized()
+    }
     if (auth.user) return ROLE_HOME[auth.user.role]
   }
 

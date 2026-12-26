@@ -7,11 +7,13 @@ import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.nio.charset.StandardCharsets;
+import java.time.Instant;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.Callable;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
@@ -23,18 +25,29 @@ import java.util.function.IntFunction;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.web.server.LocalServerPort;
 
-import com.equipops.shared.security.JwtTokenService;
+import com.equipops.identity.UserAccount;
+import com.equipops.shared.security.InMemorySessionRepository;
 import com.equipops.shared.security.Role;
+import com.equipops.shared.security.SessionIdGenerator;
+import com.equipops.shared.security.SessionRepository;
+import com.equipops.shared.security.SessionRepository.SessionCreation;
+import com.equipops.shared.security.SessionSecuritySettings;
+import com.equipops.shared.security.SessionService;
 
 import tools.jackson.core.JacksonException;
 import tools.jackson.databind.json.JsonMapper;
 
 /**
  * Shared HTTP plumbing for integration tests: request builders, JSON access,
- * bearer token minting and common response assertions. Subclasses own their
- * Spring wiring and set up domain state themselves.
+ * server-side session minting and common response assertions. Subclasses own
+ * their Spring wiring and set up domain state themselves.
  */
 public abstract class HttpTestSupport {
+
+    protected static final String TEST_COOKIE_NAME = "equipops_session";
+    protected static final String TEST_CSRF_COOKIE_NAME = "XSRF-TOKEN";
+    protected static final String TEST_CSRF_HEADER_NAME = "X-XSRF-TOKEN";
+    protected static final String TEST_ACTOR_HEADER_NAME = "X-EquipOps-Actor-Id";
 
     @LocalServerPort
     protected int port;
@@ -43,66 +56,98 @@ public abstract class HttpTestSupport {
     protected final AtomicInteger keySequence = new AtomicInteger();
 
     @Autowired
-    protected JwtTokenService jwtTokenService;
+    protected JsonMapper jsonMapper;
 
     @Autowired
-    protected JsonMapper jsonMapper;
+    protected SessionRepository sessionRepository;
+
+    @Autowired
+    protected SessionService sessionService;
+
+    private final Map<String, Long> actorIdsBySession = new ConcurrentHashMap<>();
 
     protected String nextKey(String prefix) {
         return prefix + "-" + String.format("%04d", keySequence.incrementAndGet());
     }
 
     protected String token(long userId, String username, Role role, String workshop) {
-        return jwtTokenService.issue(userId, username, role.code(), workshop).value();
+        return token(userId, username, role, workshop, true);
     }
 
-    protected HttpResponse<String> get(String path, String bearerToken) throws Exception {
-        return get(path, bearerToken, Map.of());
+    protected String tokenWithIdleTimeout(long userId, String username, Role role, String workshop,
+                                          java.time.Duration idleTimeout) {
+        return createSessionToken(userId, username, role, workshop, true, idleTimeout);
     }
 
-    protected HttpResponse<String> get(String path, String bearerToken, Map<String, String> headers)
+    protected String disabledToken(long userId, String username, Role role, String workshop) {
+        return token(userId, username, role, workshop, false);
+    }
+
+    private String token(long userId, String username, Role role, String workshop, boolean enabled) {
+        return createSessionToken(userId, username, role, workshop, enabled,
+                java.time.Duration.ofSeconds(43200));
+    }
+
+    private String createSessionToken(long userId, String username, Role role, String workshop,
+                                      boolean enabled, java.time.Duration idleTimeout) {
+        String raw = SessionIdGenerator.generate();
+        String hash = SessionIdGenerator.hash(raw);
+        Instant now = sessionService.now();
+        UserAccount account = new UserAccount(userId, username, "unused-test-hash", username,
+                role, workshop, enabled, 0, null);
+        sessionRepository.create(new SessionCreation(hash, userId, now,
+                now.plus(idleTimeout), now.plusSeconds(172800)));
+        if (sessionRepository instanceof InMemorySessionRepository inMemory) {
+            inMemory.saveSnapshot(hash, account);
+        }
+        actorIdsBySession.put(raw, userId);
+        return raw;
+    }
+
+    protected HttpResponse<String> get(String path, String sessionId) throws Exception {
+        return get(path, sessionId, Map.of());
+    }
+
+    protected HttpResponse<String> get(String path, String sessionId, Map<String, String> headers)
             throws Exception {
         HttpRequest.Builder builder = HttpRequest.newBuilder(uri(path)).GET();
-        if (bearerToken != null) {
-            builder.header("Authorization", "Bearer " + bearerToken);
-        }
-        headers.forEach(builder::header);
+        applyHeaders(builder, "GET", path, sessionId, null, headers);
         return httpClient.send(builder.build(), HttpResponse.BodyHandlers.ofString());
     }
 
-    protected HttpResponse<String> postJson(String path, String body, String bearerToken,
+    protected HttpResponse<String> postJson(String path, String body, String sessionId,
                                             String idempotencyKey) throws Exception {
-        return postJson(path, body, bearerToken, idempotencyKey, Map.of());
+        return postJson(path, body, sessionId, idempotencyKey, Map.of());
     }
 
-    protected HttpResponse<String> postJson(String path, String body, String bearerToken,
+    protected HttpResponse<String> postJson(String path, String body, String sessionId,
                                             String idempotencyKey, Map<String, String> headers)
             throws Exception {
-        return sendJson("POST", path, body, bearerToken, idempotencyKey, headers);
+        return sendJson("POST", path, body, sessionId, idempotencyKey, headers);
     }
 
     protected HttpResponse<String> postJson(String path, String body, Map<String, String> headers,
-                                            String bearerToken) throws Exception {
-        return postJson(path, body, bearerToken, null, headers);
+                                            String sessionId) throws Exception {
+        return postJson(path, body, sessionId, null, headers);
     }
 
-    protected HttpResponse<String> postBytes(String path, byte[] body, String bearerToken,
+    protected HttpResponse<String> postBytes(String path, byte[] body, String sessionId,
                                              String idempotencyKey, Map<String, String> headers)
             throws Exception {
         HttpRequest.Builder builder = HttpRequest.newBuilder(uri(path))
                 .header("Content-Type", "application/json")
                 .POST(HttpRequest.BodyPublishers.ofByteArray(body));
-        applyHeaders(builder, bearerToken, idempotencyKey, headers);
+        applyHeaders(builder, "POST", path, sessionId, idempotencyKey, headers);
         return httpClient.send(builder.build(), HttpResponse.BodyHandlers.ofString());
     }
 
-    protected HttpResponse<String> putJson(String path, String body, String bearerToken,
+    protected HttpResponse<String> putJson(String path, String body, String sessionId,
                                            String idempotencyKey, Map<String, String> headers)
             throws Exception {
-        return sendJson("PUT", path, body, bearerToken, idempotencyKey, headers);
+        return sendJson("PUT", path, body, sessionId, idempotencyKey, headers);
     }
 
-    private HttpResponse<String> sendJson(String method, String path, String body, String bearerToken,
+    private HttpResponse<String> sendJson(String method, String path, String body, String sessionId,
                                           String idempotencyKey, Map<String, String> headers)
             throws Exception {
         HttpRequest.Builder builder = HttpRequest.newBuilder(uri(path));
@@ -112,11 +157,11 @@ public abstract class HttpTestSupport {
             builder.header("Content-Type", "application/json")
                     .method(method, HttpRequest.BodyPublishers.ofString(body));
         }
-        applyHeaders(builder, bearerToken, idempotencyKey, headers);
+        applyHeaders(builder, method, path, sessionId, idempotencyKey, headers);
         return httpClient.send(builder.build(), HttpResponse.BodyHandlers.ofString());
     }
 
-    protected HttpResponse<String> postMultipart(String path, String bearerToken, String idempotencyKey)
+    protected HttpResponse<String> postMultipart(String path, String sessionId, String idempotencyKey)
             throws Exception {
         String boundary = "----EquipOpsBoundary";
         String body = "--" + boundary + "\r\n"
@@ -127,7 +172,7 @@ public abstract class HttpTestSupport {
         HttpRequest.Builder builder = HttpRequest.newBuilder(uri(path))
                 .header("Content-Type", "multipart/form-data; boundary=" + boundary)
                 .POST(HttpRequest.BodyPublishers.ofString(body, StandardCharsets.UTF_8));
-        applyHeaders(builder, bearerToken, idempotencyKey, Map.of());
+        applyHeaders(builder, "POST", path, sessionId, idempotencyKey, Map.of());
         return httpClient.send(builder.build(), HttpResponse.BodyHandlers.ofString());
     }
 
@@ -165,19 +210,133 @@ public abstract class HttpTestSupport {
         return httpClient.send(builder.build(), HttpResponse.BodyHandlers.ofString());
     }
 
+    protected Map<String, String> authHeaders(Map<String, String> base, String sessionId) {
+        Map<String, String> merged = new LinkedHashMap<>(base);
+        if (sessionId == null) {
+            return merged;
+        }
+        String csrf = "csrf-test-" + java.util.UUID.randomUUID();
+        merged.put("Cookie", TEST_COOKIE_NAME + "=" + sessionId + "; "
+                + TEST_CSRF_COOKIE_NAME + "=" + csrf);
+        merged.put(TEST_CSRF_HEADER_NAME, csrf);
+        Long actorId = actorIdsBySession.get(sessionId);
+        if (actorId != null) {
+            merged.put(TEST_ACTOR_HEADER_NAME, Long.toString(actorId));
+        }
+        return merged;
+    }
+
+    /** Logs in through the real endpoint and returns the raw session cookie value. */
+    protected HttpResponse<String> loginForCookie(String username, String password, String... extraHeaders)
+            throws Exception {
+        String csrf = "csrf-login-" + java.util.UUID.randomUUID();
+        Map<String, String> headers = new LinkedHashMap<>();
+        headers.put("Cookie", TEST_CSRF_COOKIE_NAME + "=" + csrf);
+        headers.put(TEST_CSRF_HEADER_NAME, csrf);
+        if (extraHeaders.length > 0) {
+            for (int i = 0; i < extraHeaders.length; i += 2) {
+                headers.put(extraHeaders[i], extraHeaders[i + 1]);
+            }
+        }
+        HttpRequest.Builder builder = HttpRequest.newBuilder(uri("/api/auth/login"))
+                .header("Content-Type", "application/json")
+                .POST(HttpRequest.BodyPublishers.ofString(
+                        "{\"username\":\"" + username + "\",\"password\":\"" + password + "\"}"));
+        headers.forEach(builder::header);
+        return httpClient.send(builder.build(), HttpResponse.BodyHandlers.ofString());
+    }
+
+    protected static String sessionCookieFrom(HttpResponse<String> loginResponse) {
+        return cookieValue(loginResponse, TEST_COOKIE_NAME);
+    }
+
+    protected static String cookieValue(HttpResponse<String> response, String cookieName) {
+        for (String setCookie : response.headers().allValues("Set-Cookie")) {
+            String first = setCookie.split(";", 2)[0];
+            int equals = first.indexOf('=');
+            if (equals > 0 && first.substring(0, equals).trim().equals(cookieName)) {
+                return first.substring(equals + 1).trim();
+            }
+        }
+        return null;
+    }
+
     private URI uri(String path) {
         return URI.create("http://localhost:" + port + path);
     }
 
-    private static void applyHeaders(HttpRequest.Builder builder, String bearerToken,
-                                     String idempotencyKey, Map<String, String> headers) {
-        if (idempotencyKey != null) {
+    protected void applyHeaders(HttpRequest.Builder builder, String method, String path,
+                              String sessionId, String idempotencyKey, Map<String, String> headers) {
+        if (idempotencyKey != null && !headers.containsKey("Idempotency-Key")) {
             builder.header("Idempotency-Key", idempotencyKey);
         }
-        if (bearerToken != null) {
-            builder.header("Authorization", "Bearer " + bearerToken);
+        String lowerMethod = method == null ? "" : method.toUpperCase();
+        boolean stateChanging = lowerMethod.equals("POST") || lowerMethod.equals("PUT")
+                || lowerMethod.equals("PATCH") || lowerMethod.equals("DELETE");
+        boolean machineAlarm = path.equals("/api/integrations/alarms")
+                || path.equals("/api/integrations/alarms/recovery");
+        boolean authPath = path.equals("/api/auth/login") || path.equals("/api/auth/logout");
+
+        String csrf = headers.get(TEST_CSRF_HEADER_NAME);
+        if (csrf == null) {
+            csrf = headers.get("X-CSRF-TOKEN");
         }
-        headers.forEach(builder::header);
+        boolean hasExplicitCookie = headers.containsKey("Cookie");
+        List<String> cookieParts = new ArrayList<>();
+        if (hasExplicitCookie) {
+            cookieParts.add(headers.get("Cookie"));
+        }
+        if (sessionId != null && !containsCookie(headers.get("Cookie"), TEST_COOKIE_NAME)) {
+            cookieParts.add(TEST_COOKIE_NAME + "=" + sessionId);
+        }
+        if (stateChanging && !machineAlarm) {
+            if (csrf == null) {
+                csrf = "csrf-test-" + java.util.UUID.randomUUID();
+            }
+            if (!containsCookie(headers.get("Cookie"), TEST_CSRF_COOKIE_NAME)) {
+                cookieParts.add(TEST_CSRF_COOKIE_NAME + "=" + csrf);
+            }
+            if (!headers.containsKey(TEST_CSRF_HEADER_NAME) && !headers.containsKey("X-CSRF-TOKEN")
+                    && !"omit-csrf".equals(headers.get("X-Test-Precondition"))) {
+                builder.header(TEST_CSRF_HEADER_NAME, csrf);
+            }
+        }
+        if (!cookieParts.isEmpty()) {
+            builder.header("Cookie", String.join("; ", cookieParts));
+        }
+        if (sessionId != null && !authPath && stateChanging && !machineAlarm
+                && !headers.containsKey(TEST_ACTOR_HEADER_NAME)
+                && !headers.containsKey("X-Test-Omit-Actor")) {
+            Long actorId = actorIdsBySession.get(sessionId);
+            if (actorId != null) {
+                builder.header(TEST_ACTOR_HEADER_NAME, Long.toString(actorId));
+            }
+        }
+        boolean skipCookieHeader = headers.containsKey("Cookie");
+        boolean skipCsrf = headers.containsKey(TEST_CSRF_HEADER_NAME)
+                || headers.containsKey("X-CSRF-TOKEN")
+                || headers.containsKey("X-Test-Omit-Csrf")
+                || "omit-csrf".equals(headers.get("X-Test-Precondition"));
+        headers.forEach((name, value) -> {
+            if ("Cookie".equals(name) || "X-CSRF-TOKEN".equals(name) || "X-Test-Precondition".equals(name)
+                    || "X-Test-Omit-Actor".equals(name) || "X-Test-Omit-Csrf".equals(name)) {
+                return;
+            }
+            builder.header(name, value);
+        });
+    }
+
+    private static boolean containsCookie(String cookieHeader, String name) {
+        if (cookieHeader == null) {
+            return false;
+        }
+        for (String part : cookieHeader.split(";")) {
+            String trimmed = part.trim();
+            if (trimmed.startsWith(name + "=")) {
+                return true;
+            }
+        }
+        return false;
     }
 
     protected Map<String, Object> assertError(HttpResponse<String> response, int status, String code) {

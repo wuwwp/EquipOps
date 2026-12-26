@@ -1,12 +1,14 @@
 <script setup lang="ts">
-import { computed } from 'vue'
+import { computed, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
+import { ElMessage } from 'element-plus'
 import { useAuthStore } from '@/stores/auth'
 import { ROLE_LABELS } from '@/utils/labels'
 
 const route = useRoute()
 const router = useRouter()
 const auth = useAuthStore()
+const loggingOut = ref(false)
 
 const navItems = computed(() => {
   const role = auth.user?.role
@@ -25,9 +27,17 @@ const pageTitle = computed(() => String(route.meta.title || '设备运维工作�
 const roleLabel = computed(() => (auth.user ? ROLE_LABELS[auth.user.role] : ''))
 const facilityLabel = computed(() => (auth.user?.workshop ? `车间 ${auth.user.workshop}` : '全厂视图'))
 
-function logout(): void {
-  auth.logout()
-  router.replace('/login')
+async function logout(): Promise<void> {
+  if (loggingOut.value) return
+  loggingOut.value = true
+  try {
+    await auth.logoutServer()
+  } catch {
+    ElMessage.warning('退出请求失败，已清理本地登录状态，请重新登录')
+  } finally {
+    loggingOut.value = false
+    await router.replace('/login')
+  }
 }
 </script>
 

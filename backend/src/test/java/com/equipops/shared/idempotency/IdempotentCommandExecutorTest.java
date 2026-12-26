@@ -89,6 +89,41 @@ class IdempotentCommandExecutorTest {
     }
 
     @Test
+    void replayRunsCurrentScopeGuardBeforeReturningStoredResponse() {
+        List<IdempotencyRecord> checked = new CopyOnWriteArrayList<>();
+        executor = new IdempotentCommandExecutor(
+                store, transactions, JsonMapper.builder().build(), clock,
+                new SequentialTokenSupplier(),
+                (request, record) -> checked.add(record));
+        handler.enqueueSuccess(200, Map.of("ok", true));
+
+        IdempotencyResult<Map<String, Object>> first = execute(request("key-guard-replay", "{\"a\":1}"));
+        assertThat(first.replayed()).isFalse();
+        assertThat(checked).isEmpty();
+
+        IdempotencyResult<Map<String, Object>> replay = execute(request("key-guard-replay", "{\"a\":1}"));
+        assertThat(replay.replayed()).isTrue();
+        assertThat(checked).hasSize(1);
+        assertThat(handler.executions()).isEqualTo(1);
+    }
+
+    @Test
+    void replayGuardFailurePreventsStoredResponseFromLeavingExecutor() {
+        executor = new IdempotentCommandExecutor(
+                store, transactions, JsonMapper.builder().build(), clock,
+                new SequentialTokenSupplier(),
+                (request, record) -> {
+                    throw ApiException.outOfScope("工单不存在");
+                });
+        handler.enqueueSuccess(200, Map.of("ok", true));
+        execute(request("key-guard-deny", "{\"a\":1}"));
+
+        ApiException error = assertThrowsApi(() -> execute(request("key-guard-deny", "{\"a\":1}")));
+        assertApi(error, HttpStatus.NOT_FOUND, "NOT_FOUND");
+        assertThat(error.denialReason()).isEqualTo(com.equipops.shared.security.AuthzDenialReason.OUT_OF_SCOPE);
+    }
+
+    @Test
     void requestHashMatchesGoldenVectorAndIsStoredOnTheRecord() {
         IdempotencyRequest request = new IdempotencyRequest(
                 1L,

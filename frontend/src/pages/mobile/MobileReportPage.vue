@@ -131,7 +131,7 @@ async function submit(): Promise<void> {
   const payload = buildPayload()
   if (!payload) return
   try {
-    const result = await action.run((key) => createManualWorkOrder(payload, { idempotencyKey: key }))
+    const result = await action.run((key) => createManualWorkOrder(payload, action.options(key)))
     ElMessage.success(intakeMessage(result))
     router.replace({ name: 'mobile-work-order-detail', params: { id: result.work_order_id } })
   } catch (error) {

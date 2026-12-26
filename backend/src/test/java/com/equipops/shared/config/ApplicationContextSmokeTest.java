@@ -34,8 +34,6 @@ import com.equipops.testsupport.TestTransactionRunner;
                 "MYSQL_DATABASE=equipops_test",
                 "MYSQL_USER=tester",
                 "MYSQL_PASSWORD=db-secret",
-                "JWT_SECRET=test-jwt-secret-at-least-32-bytes-long",
-                "JWT_SECRET_PREVIOUS=previous-test-jwt-secret-at-least-32-bytes",
                 "DEMO_PASSWORD=demo-password",
                 "RAG_ALLOWLIST_FILE=/tmp/allowlist.json",
                 "AGENT_INTERNAL_TOKEN=test-internal-token",
@@ -74,8 +72,10 @@ class ApplicationContextSmokeTest extends HttpTestSupport {
     @Test
     void contextStartsWithLocalWebConfiguration() {
         assertThat(clock.getZone()).isEqualTo(ZoneOffset.UTC);
-        assertThat(properties.auth().jwtSecret()).isEqualTo("test-jwt-secret-at-least-32-bytes-long");
-        assertThat(properties.auth().jwtSecretPrevious()).isEqualTo("previous-test-jwt-secret-at-least-32-bytes");
+        assertThat(properties.auth().session().cookieName()).isEqualTo("equipops_session");
+        assertThat(properties.auth().session().csrfCookieName()).isEqualTo("XSRF-TOKEN");
+        assertThat(properties.auth().session().secure()).isFalse();
+        assertThat(properties.auth().websocket().allowedOrigins()).contains("http://localhost");
         assertThat(properties.demo().password()).isEqualTo("demo-password");
         assertThat(properties.agent().internalToken()).isEqualTo("test-internal-token");
         assertThat(properties.agent().allowlistFile()).isEqualTo("/tmp/allowlist.json");
@@ -112,7 +112,7 @@ class ApplicationContextSmokeTest extends HttpTestSupport {
 
     @Test
     void unknownPathWithAuthenticationReturns404ErrorSkeletonWithTraceId() throws Exception {
-        String token = jwtTokenService.issue(1L, "operator1", "operator", "workshop_1").value();
+        String token = token(1L, "operator1", com.equipops.shared.security.Role.OPERATOR, "workshop_1");
         HttpResponse<String> response = get("/api/does-not-exist", token);
 
         assertThat(response.statusCode()).isEqualTo(404);

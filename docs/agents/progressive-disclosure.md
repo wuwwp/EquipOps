@@ -32,4 +32,4 @@
 - 每个实现类工单必须包含 `## Context Pack`，统一分为“必读 / 按需 / 明确不读”三类。
 - 每个引用写成反引号包裹的 `path#Heading`，其中 Heading 必须与文档现有标题文本完全一致。
 - 每个工单总引用不超过 10 条；禁止用“见全文”或裸行号作为唯一指针。
-- 新增或修改引用后运行 `node tooling/context-check/check.mjs` 校验锚点、类别与必读体量。
+- 新增或修改引用后运行 `node tooling/context-check/check.mjs` 校验锚点、类别与必读体量；若增删改文档标题或文件，先运行 `node tooling/docs/build-index.mjs` 重建 `docs/INDEX.md`，再运行 `node tooling/docs/check-links.mjs` 与 `node tooling/context-check/check.mjs`。

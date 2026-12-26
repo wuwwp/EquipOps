@@ -1,10 +1,12 @@
 # EquipOps 设计基线
 
-> **文档性质**：v14 全量产品设计基线，含未实现的后置能力（转单/附件/更正/通知/SLA/报表/主管 AI 复核队列/真实 PLC）；当前实现范围、端口与边界以 [架构总览](architecture.md)、[API 契约](api.md) 与 [文档索引](INDEX.md) 为准，未在 OpenAPI/V1–V11 迁移中的章节均为后续设计。
+> **文档性质**：v14 全量产品设计基线，含未实现的后置能力（转单/附件/更正/通知/SLA/报表/主管 AI 复核队列/真实 PLC）；当前实现范围、端口与边界以 [架构总览](architecture.md)、[API 契约](api.md) 与 [文档索引](INDEX.md) 为准，未在 OpenAPI/V1–V12 迁移中的章节均为后续设计。
 
-> **第三阶段只读 AI MVP 注记（2026-12-24 更新）**：已按 [ai-assistant.md](ai-assistant.md) 落地只读 AI 辅助诊断（`agent_run` V10、`agent_run.sufficiency_judge` V11、Python `/advise`、Java 编排、前端只读卡片、Compose `agent`/`rag-index` 服务），OpenAPI **43 operations / 20 个 JSON 请求体路由**，迁移 V1–V11 共 **27 张表**。生成前充分性裁判已接入运行时（主 `qwen3.8-flash`、调用异常降级 `qwen3.7-flash`）并在 VM 完成复验；最终 v3 70 题可答金标 60/60、留出不可答干净拒答 10/10。MVP 不实现 `agent_review` 主管复核队列/通知/重开/版本并发，`review_required` 仅页面提示；权限优先重放与快照一致性以 ai-assistant.md 为准。本文保留 v14 全量产品设计基线，未实现的报表、附件、转单、更正、通知、SLA 计算、设备履历与真实 PLC/SCADA 等后置能力见 [架构研究](archive/research/core-architecture.md) §1.2 与 [README 当前实现状态](../README.md)。
+> **第三阶段只读 AI MVP 注记（2026-12-24 更新）**：已按 [ai-assistant.md](ai-assistant.md) 落地只读 AI 辅助诊断（`agent_run` V10、`agent_run.sufficiency_judge` V11、Python `/advise`、Java 编排、前端只读卡片、Compose `agent`/`rag-index` 服务），OpenAPI **44 operations / 20 个 JSON 请求体路由**，迁移 V1–V12 共 **28 张表**（V12 新增 `user_session`）。生成前充分性裁判已接入运行时（主 `qwen3.8-flash`、调用异常降级 `qwen3.7-flash`）并在 VM 完成复验；最终 v3 70 题可答金标 60/60、留出不可答干净拒答 10/10。MVP 不实现 `agent_review` 主管复核队列/通知/重开/版本并发，`review_required` 仅页面提示；权限优先重放与快照一致性以 ai-assistant.md 为准。本文保留 v14 全量产品设计基线，未实现的报表、附件、转单、更正、通知、SLA 计算、设备履历与真实 PLC/SCADA 等后置能力见 [架构研究](archive/research/core-architecture.md) §1.2 与 [README 当前实现状态](../README.md)。
 >
-> **权限体系重构注记（2026-12-26）**：P0–P5 已完成并验收（37 权限码、40 Handler 单一权限门禁、共享工单 Scope/角色投影、写操作归属、内部拒绝原因与脱敏 `authz_denied` 日志）；现行可执行权限与测试基线以 [permissions.md](permissions.md)、[api.md](api.md)、[testing.md](testing.md) 与代码为准，冻结设计与实施证据见 [授权重构归档](archive/design/authorization-design-v4-2026-12-26.md)。
+> **权限体系重构注记（2026-12-26）**：P0–P5 已完成并验收（37 权限码、40 业务权限 Handler 单一权限门禁、共享工单 Scope/角色投影、写操作归属、内部拒绝原因与脱敏 `authz_denied` 日志）；现行可执行权限与测试基线以 [permissions.md](permissions.md)、[api.md](api.md)、[testing.md](testing.md) 与代码为准，冻结设计与实施证据见 [授权重构归档](archive/design/authorization-design-v4-2026-12-26.md)。
+>
+> **会话认证改造注记（2026-12-26）**：浏览器认证已由无状态 JWT 切换为 **MySQL 服务端会话（`user_session`，V12）+ HttpOnly Cookie + Header-only CSRF**；新增 `POST /api/auth/logout`、21 个业务写 `X-EquipOps-Actor-Id` 身份一致性校验；WebSocket 改 Cookie + 精确 `Origin` 白名单 + `telemetry:read` 握手鉴权与 PENDING→ACTIVE 注册/60 秒复核。登录不再返回 `access_token/token_type/expires_in`。设计基线见 [session-auth-design.md](session-auth-design.md)；本文中旧 JWT/`JWT_SECRET`/`?token=` 描述均以该设计与现行代码为准。
 >
 > 更新：2026-12-26
 
@@ -108,10 +110,10 @@
 
 ### 4.5 幂等、并发与认证
 
-- **幂等**：除登录、模拟告警接收（来源事件天然幂等）、通知已读外，所有业务写接口都要求 `Idempotency-Key`，作用域 `(操作人, 接口, key)`，保留 24 小时。幂等记录带 5 分钟租约与请求所有者令牌：同 key 同请求体 → 回放第一次响应（`Idempotent-Replay: true`），不重复生效；同 key 不同请求体 → 409；租约内同 key 并发 → 409 `IDEMPOTENCY_IN_PROGRESS`；租约到期可接管，旧请求晚到提交时因令牌不匹配整体回滚并返回 409 `IDEMPOTENCY_OWNER_LOST`（不会双写）；只缓存成功响应；失败清理删除必须带 `state='processing' and owner_token=:my_token`，影响 0 行不删除并返回 409 `IDEMPOTENCY_OWNER_LOST`。2026-12-20 第一轮审计硬化补充：`V2__idempotency_ascii_binary.sql` 将 `endpoint`/`idempotency_key`/`owner_token` 改为 `ascii` + `ascii_bin`（大小写敏感）；全部 JSON 请求统一严格解析（拒绝任意层级重复键、标量强转与孤立 UTF-16 代理字符，区分缺失/必填/null）；20 个幂等写接口在 claim 前完成正整数路径 ID 与静态请求体校验；`/api/**` 在 Spring Security 之后、Controller/幂等执行器之前完成媒体类型协商（406 `NOT_ACCEPTABLE` / 415 `UNSUPPORTED_MEDIA_TYPE`）；占位与失败清理 SQL 对 MySQL 1213/1205 最多重试 2 次（共 3 次尝试），占位耗尽返回 409 `IDEMPOTENCY_IN_PROGRESS`，清理 SQL 重试耗尽保留原 `processing` 记录并返回原业务错误/响应，生产配置缺少事务管理器时启动失败（无 Direct 回退）。2026-12-21 第二轮审计硬化补充：`accept`/`submit-acceptance`/`close`/`release` 只接受空 body（非空原始 body 在 claim 前 400 `VALIDATION_ERROR`，幂等请求体 `null`）；安全确认/审批在 claim 前拒绝未知 `check_code`、审批项/阻断项错位；全部事务写路径（工单/许可/库存/停机/建单与告警）共享 `TransactionLockRetry` 整事务重试 1213/1205（最多重试 2 次、共 3 次），耗尽返回 409 `IDEMPOTENCY_IN_PROGRESS`；`now` 统一在取得行锁后读取（`TimeIntervals` 拒绝负区间）；库存累计列 `DECIMAL(20,2)` 超限返回 409 `STOCK_LIMIT_EXCEEDED`（错误码 27 个）。2026-12-21 第三轮审计硬化补充：`Accept` 合并全部请求头并按 RFC 9110 媒体范围优先级判定（精确 `q=0` 压过通配符，非法头/值 406），通过协商后写响应固定 `application/json`（不会提交后才 406）；发料/退库/释放首次预占快照在 1213/1205 整事务重试间复用；状态历史关闭加 `entered_at <= now` 且必须恰更新 1 行，V5 加非负约束；事件窗口在锁后用最终操作时间复核；安全许可阻断项集合与已决项重复审批在 claim 前校验；无 body 接口任何非空原始字节无论 Content-Type 均 400；`/cancel` 全部锁后再取 `now`；预占先判累计上限再判可用库存；V4 以审计证据重建暂停基线并在证据不足时保守回退。2026-12-21 第四轮审计硬化补充：媒体过滤改用应用相对 `RequestPath` + `PathPattern`（兼容非根 context-path 与合法百分号编码路径段），逐头严格解析 `Accept`（重复/非法 q、带非 JSON 媒体参数的范围、超过 50 个范围均 406）并显式确保成功响应 `application/json`；四个无 body 接口在过滤器按原始请求流前置判空（表单/multipart/chunked 非空一律 400 `VALIDATION_ERROR`，空体包装为空流且幂等请求体保持 `null`）；发料/退库/释放首次预占快照在静态校验后、claim 前固化；事件窗口在设备→工单全部行锁后用最终时间复核；许可确认 claim 前等级校验仅限本人受派工单；V4 审计 ID 按严格 JSON 整数与范围校验，非法证据不参与匹配并保守回退。2026-12-21 第五轮审计硬化补充：`Accept` 原始头在 Spring 归一化前做 RFC 9110 严格语法校验（q 必须为无引号 qvalue token，拒绝引号/转义/非法精度与裸 `*`，任一非法范围 406 零副作用）；`PUT /api/work-orders/{id}/repair-record` 与非根 context-path/编码 ID 的 415 前置检查纳入过滤器并与 OpenAPI 全部 18 个 JSON 请求体路由自动比对一致；发料/退库/释放预占快照区分未读取/缺失/存在，缺失不提前 404 而由获权后的业务事务返回 404，幂等冲突 409 与成功键重放保持优先；无 body 接口确认零字节后同时屏蔽 `Content-Type`（避免 multipart/非法 charset 被下游解析为 415/500）；建单唯一键冲突回查分支把 `equipment_event` 时间与合并写入统一为最终锁后时间。
+- **幂等**：除登录、模拟告警接收（来源事件天然幂等）、通知已读外，所有业务写接口都要求 `Idempotency-Key`，作用域 `(操作人, 接口, key)`，保留 24 小时。幂等记录带 5 分钟租约与请求所有者令牌：同 key 同请求体 → 回放第一次响应（`Idempotent-Replay: true`），不重复生效；同 key 不同请求体 → 409；租约内同 key 并发 → 409 `IDEMPOTENCY_IN_PROGRESS`；租约到期可接管，旧请求晚到提交时因令牌不匹配整体回滚并返回 409 `IDEMPOTENCY_OWNER_LOST`（不会双写）；只缓存成功响应；失败清理删除必须带 `state='processing' and owner_token=:my_token`，影响 0 行不删除并返回 409 `IDEMPOTENCY_OWNER_LOST`。2026-12-20 第一轮审计硬化补充：`V2__idempotency_ascii_binary.sql` 将 `endpoint`/`idempotency_key`/`owner_token` 改为 `ascii` + `ascii_bin`（大小写敏感）；全部 JSON 请求统一严格解析（拒绝任意层级重复键、标量强转与孤立 UTF-16 代理字符，区分缺失/必填/null）；20 个幂等写接口（审计当时计数；现行为 21 个业务幂等写）在 claim 前完成正整数路径 ID 与静态请求体校验；`/api/**` 在 Spring Security 之后、Controller/幂等执行器之前完成媒体类型协商（406 `NOT_ACCEPTABLE` / 415 `UNSUPPORTED_MEDIA_TYPE`）；占位与失败清理 SQL 对 MySQL 1213/1205 最多重试 2 次（共 3 次尝试），占位耗尽返回 409 `IDEMPOTENCY_IN_PROGRESS`，清理 SQL 重试耗尽保留原 `processing` 记录并返回原业务错误/响应，生产配置缺少事务管理器时启动失败（无 Direct 回退）。2026-12-21 第二轮审计硬化补充：`accept`/`submit-acceptance`/`close`/`release` 只接受空 body（非空原始 body 在 claim 前 400 `VALIDATION_ERROR`，幂等请求体 `null`）；安全确认/审批在 claim 前拒绝未知 `check_code`、审批项/阻断项错位；全部事务写路径（工单/许可/库存/停机/建单与告警）共享 `TransactionLockRetry` 整事务重试 1213/1205（最多重试 2 次、共 3 次），耗尽返回 409 `IDEMPOTENCY_IN_PROGRESS`；`now` 统一在取得行锁后读取（`TimeIntervals` 拒绝负区间）；库存累计列 `DECIMAL(20,2)` 超限返回 409 `STOCK_LIMIT_EXCEEDED`（错误码 27 个）。2026-12-21 第三轮审计硬化补充：`Accept` 合并全部请求头并按 RFC 9110 媒体范围优先级判定（精确 `q=0` 压过通配符，非法头/值 406），通过协商后写响应固定 `application/json`（不会提交后才 406）；发料/退库/释放首次预占快照在 1213/1205 整事务重试间复用；状态历史关闭加 `entered_at <= now` 且必须恰更新 1 行，V5 加非负约束；事件窗口在锁后用最终操作时间复核；安全许可阻断项集合与已决项重复审批在 claim 前校验；无 body 接口任何非空原始字节无论 Content-Type 均 400；`/cancel` 全部锁后再取 `now`；预占先判累计上限再判可用库存；V4 以审计证据重建暂停基线并在证据不足时保守回退。2026-12-21 第四轮审计硬化补充：媒体过滤改用应用相对 `RequestPath` + `PathPattern`（兼容非根 context-path 与合法百分号编码路径段），逐头严格解析 `Accept`（重复/非法 q、带非 JSON 媒体参数的范围、超过 50 个范围均 406）并显式确保成功响应 `application/json`；四个无 body 接口在过滤器按原始请求流前置判空（表单/multipart/chunked 非空一律 400 `VALIDATION_ERROR`，空体包装为空流且幂等请求体保持 `null`）；发料/退库/释放首次预占快照在静态校验后、claim 前固化；事件窗口在设备→工单全部行锁后用最终时间复核；许可确认 claim 前等级校验仅限本人受派工单；V4 审计 ID 按严格 JSON 整数与范围校验，非法证据不参与匹配并保守回退。2026-12-21 第五轮审计硬化补充：`Accept` 原始头在 Spring 归一化前做 RFC 9110 严格语法校验（q 必须为无引号 qvalue token，拒绝引号/转义/非法精度与裸 `*`，任一非法范围 406 零副作用）；`PUT /api/work-orders/{id}/repair-record` 与非根 context-path/编码 ID 的 415 前置检查纳入过滤器并与 OpenAPI 全部 18 个 JSON 请求体路由自动比对一致（当时计数；现行为 20 个 JSON 请求体路由）；发料/退库/释放预占快照区分未读取/缺失/存在，缺失不提前 404 而由获权后的业务事务返回 404，幂等冲突 409 与成功键重放保持优先；无 body 接口确认零字节后同时屏蔽 `Content-Type`（避免 multipart/非法 charset 被下游解析为 415/500）；建单唯一键冲突回查分支把 `equipment_event` 时间与合并写入统一为最终锁后时间。
 - 安全许可提交/审批额外带 `expected_version`；开始/重新开工/恢复维修带 `expected_permit_version`；版本冲突或未放行返回 409。
 - 状态/并发冲突（已被别人接单、库存不足、超额退库、关单仍有预占、恢复条件不满足）返回 409。
-- 登录：本地账号 + BCrypt 密码哈希；连续 5 次失败锁 15 分钟；登录成功后由 Java 使用 Nimbus 签发 HS256 JWT（30 分钟，`iss=equipops`、`aud=equipops-api`、**单数 `role` claim 值为小写角色枚举**，不使用 `roles` 复数），Spring Security OAuth2 Resource Server 校验签名、过期时间、iss、aud，并将 `role` 映射为 `ROLE_<大写>`；密钥只来自环境变量（≥32 字节，支持双密钥轮换验签）；不做 refresh token 与服务端登出；演示账号由种子脚本读取环境变量初始化。
+- 登录与会话：本地账号 + BCrypt 密码哈希；连续 5 次失败锁 15 分钟；`POST /api/auth/login` 强制 Header-only CSRF，成功后生成 32 字节随机 session id（base64url 43 字符），仅写入 HttpOnly `SameSite=Lax` Cookie（生产 `__Host-equipops_session` + `Secure`），数据库 `user_session` 只存 SHA-256 哈希；每次请求 `user_session JOIN user` 校验未吊销、未过期、启用状态并读取数据库当前 `role/workshop`，因此禁用/重置密码/提权同事务吊销后下一请求即 401。空闲 30 分钟 / 绝对 12 小时，非被动请求条件续期，`X-EquipOps-Passive: 1` 不续期；`POST /api/auth/logout` 吊销当前会话并清 Cookie；`SessionCleanupJob` 清理过期/已吊销超 7 天记录；不引入 refresh token/Redis。演示账号由种子脚本读取环境变量初始化。详见 [会话认证设计](session-auth-design.md)。
 
 ### 4.6 SLA、通知与报表（冻结）
 
@@ -123,12 +125,14 @@
 ### 4.7 工业数据接入与实时告警（第二阶段）
 
 - 模拟空压机通过 MQTT 周期上报运行参数（topic `equipops/telemetry/{device_code}`，严格 JSON，字段与边界见 [工业数据接入与实时推送](industrial-iot.md)）；后端按 `(source_type=telemetry, source_event_id)` + payload 哈希去重后落 `equipment_event(telemetry)`，在单事务内按可配置演示阈值判定：超阈值复用 `IntakeService` 告警周期聚合/建单流程；指标回到恢复阈值且存在活跃周期时写 recovery 事件、置周期 `recovered` 并写 `alarm.recovered` 审计（无活跃周期不写 orphan 事件；恢复不自动关单/不改设备与停机状态）。
-- WebSocket `/ws/telemetry?token=<JWT>` 在握手校验 JWT 后推送连接快照、遥测与告警事件；只读查询 `GET /api/telemetry/latest`、`GET /api/equipment/{id}/telemetry`；模拟数据明确标注。MQTT 默认关闭（`MQTT_ENABLED=false`），仅本地/内网演示，不引入 Redis/外部消息队列，WebSocket 为单实例内存会话。
+- WebSocket `/ws/telemetry` 改为握手阶段校验有效会话 Cookie + 精确 `Origin` 白名单（`WS_ALLOWED_ORIGINS`）+ `telemetry:read` 权限，拒绝遗留 `?token=`（400）；连接以 PENDING→ACTIVE 注册，首帧 `snapshot` 后再推送遥测与告警事件，每 60 秒按会话哈希复核，关闭码 `4401`/`4403`/`1011`；只读查询 `GET /api/telemetry/latest`、`GET /api/equipment/{id}/telemetry`；模拟数据明确标注。MQTT 默认关闭（`MQTT_ENABLED=false`），仅本地/内网演示，不引入 Redis/外部消息队列，WebSocket 为单实例内存会话。
 
 ## 5. AI 助手边界
 
-- 只在“维修中”出现；单次编排（Java 组装只读上下文 + Python 本地检索 + 一次模型调用），Python 不直连业务数据库、无写接口。**服务认证**：Python `/advise` 要求请求头 `X-Internal-Token`，值为环境变量 `AGENT_INTERNAL_TOKEN`（≥32 字节、不入库）共享密钥；Python 常数时间比较，缺失/错误返回 401；`/health` 保持内网无鉴权；Java 调用失败（含 401/不可达/超时）按 `tool_failure` 映射。
-- 数据库归属：当前仅 `agent_run` 落 MySQL（`agent_review`、`agent_review_history` 为后续未实现设计，当前未建表）；`rag_document`、`rag_chunk`、`rag_index_meta` 与只读 allowlist 由建库脚本在 Python 侧生成（Java 只读 allowlist，不读 SQLite）。
+> 现行实现边界：只读 AI 诊断、充分性裁判、输出校验、输入脱敏标记已落地（见 [ai-assistant.md](ai-assistant.md)、[ai-sufficiency-judge.md](ai-sufficiency-judge.md)）。本节中“建 `agent_review` / 复核原因落库 / 复核队列 / `reopen` / 通知”等为 v14 后续设计，当前未建 `agent_review`、`agent_review_history` 表与接口，也不发送通知；涉及复核的语义仅保留作后续设计约束。
+
+- 只在“维修中”出现；单次编排（Java 组装只读上下文 + Python 本地检索 + 一次模型调用），Python 不直连业务数据库、无写接口。**服务认证**：Python `/advise` 要求请求头 `X-Internal-Token`，值为环境变量 `AGENT_INTERNAL_TOKEN`（≥32 字节、不入库）共享密钥；Python 常数时间比较，缺失/错误返回 401；`/health` 保持内网无鉴权；Java 调用失败（含 401/不可达/超时）按 `tool_failure` 语义做受控降级/failed 映射（当前不创建复核任务）。
+- 数据库归属：当前仅 `agent_run` 落 MySQL（`agent_review`、`agent_review_history` 为后续未实现设计，当前未建表）；SQLite 侧表为 `rag_document`、`rag_parent_chunk`、`rag_child_chunk`、`rag_child_fts`、`rag_index_meta`，与只读 allowlist 由建库脚本在 Python 侧生成（Java 只读 allowlist，不读 SQLite）。
 - 检索：持久化 SQLite FTS5 / BM25，通过文档表 JOIN 按 `equipment_type = 'air_compressor'` 过滤；一期不做向量库、RRF、重排。
 - 输出：可能原因、维修步骤、备件建议、引用（文档 ID、标题、页码、章节、原文片段、文本哈希）和依据标签：`依据充分`、`依据有限`、`需要人工复核`、`未找到相关依据`；没有引用不显示百分比。模型结构化输出 `evidence_conflict=true`（所引片段相互矛盾）时 `依据标签=需要人工复核`、复核原因 `evidence_conflict`；模型自评 `需要人工复核`（非冲突、非剔除）记 `low_evidence`；复核原因唯一映射表见 [API 契约](api.md) §4.5。
 - **AI 输出 schema 与渲染约束（冻结，v14）**：`citations[]` 每项增加 `citation_id`；`causes` ≤5 条、每条 `{text, citation_ids[]}`（`text` ≤200 字，每条至少 1 个有效 `citation_id` 且必须指向本次 `citations` 中经 allowlist 校验通过的项）；`steps` ≤10 条、每条 `{text, citation_ids[]}`（`text` ≤300 字，至少 1 个有效 `citation_id`）；`part_suggestions` ≤5 项、每项 `{part_code, quantity, note?, citation_ids[]}`，`part_code` 必须存在于请求 parts 清单、数量为正数、至少 1 个有效 `citation_id`，否则**丢弃该项并写审计**；`causes/steps` 缺引用或悬空 `citation_id`、格式不符、超限、类型错误、缺字段，以及 `part_suggestions` 结构/类型/超限不合规，均视为模型输出解析失败（`MODEL_UNPARSEABLE`），按 `tool_failure` 映射。**危险操作指令审核**：Java 在结构化输出校验阶段对 `causes[].text`、`steps[].text`、`part_suggestions[].note` 做内置危险操作词表匹配（至少覆盖：短接/旁路联锁、屏蔽/解除保护、带电拆装、强制启停、绕过安全许可等；词表可配置）；任一命中 → 丢弃全部 AI 建议（保留本地 `local_excerpts`），`error_code=MODEL_OUTPUT_UNSAFE`，本地有结果 `status=degraded` / 无结果 `status=failed`，`evidence_label=manual_review_required`，建复核 `tool_failure`，并写审计。不在当前目录的 `part_suggestions` 项丢弃并写审计。前端纯文本渲染（禁用 HTML/Markdown），界面固定展示“仅供参考、非操作指令，以手册原文与安全许可为准”。
@@ -148,7 +152,7 @@
 
 ## 6. 测试与验收计划
 
-- **规则测试（第一阶段核心闭环已执行并验收通过；完整产品后置项待执行）**：第一阶段已覆盖状态迁移（含返工重新开工与许可重置、暂停许可闸门）、维修周期、开始/恢复条件与许可版本竞态（C-13 固定 `PERMIT_VERSION_CONFLICT`）、安全许可初始 `latest_version=0`、并发接单（C-01 同一被派维修工并发 1 成功 9 个 409；C-01b 其他维修工 404）/预占/发料/创建/审批/关单/入库/退库/释放/停机/取消（C-19）/库存不变量与退库上限、取消自动退库与暂停快照保留、安全阻断/待审批/逐项审批/状态限制/版本冲突、重复/歧义拒绝/疑似重复裁决、验收返工、停机 primary 提升与终态约束/停机结束语义/设备状态、权限（401/403/404/409/400/429）、操作工查预占、人工报修事件落库、登录锁定第 5/6 次边界与 JWT（单数 `role`/iss/aud/轮换）、全部第一阶段写操作幂等（含租约接管 fencing、失败清理、UTF-8/类型预校验）、数据库唯一约束、第一轮独立审计硬化回归（严格 JSON 标量类型/重复键/孤立代理字符、媒体类型前置协商、claim 前静态校验、占位与清理锁错误有界重试、幂等键大小写敏感）、第二轮独立审计回归（F-01～F-11：暂停发料基线、设备状态规则、锁后取时、并发预占快照/取消锁 SQL、库存扩容上限与审计字段、许可静态校验、无 body 严格空体、告警整事务锁重试、真实 MySQL 跨表回滚故障注入、R-01/R-02 冻结口径）；转单、附件、SLA/通知/报表、Agent/RAG、C-20 等随对应功能后置，仍待后续执行。
+- **规则测试（第一阶段核心闭环已执行并验收通过；完整产品后置项待执行）**：第一阶段已覆盖状态迁移（含返工重新开工与许可重置、暂停许可闸门）、维修周期、开始/恢复条件与许可版本竞态（C-13 固定 `PERMIT_VERSION_CONFLICT`）、安全许可初始 `latest_version=0`、并发接单（C-01 同一被派维修工并发 1 成功 9 个 409；C-01b 其他维修工 404）/预占/发料/创建/审批/关单/入库/退库/释放/停机/取消（C-19）/库存不变量与退库上限、取消自动退库与暂停快照保留、安全阻断/待审批/逐项审批/状态限制/版本冲突、重复/歧义拒绝/疑似重复裁决、验收返工、停机 primary 提升与终态约束/停机结束语义/设备状态、权限（401/403/404/409/400/429）、操作工查预占、人工报修事件落库、登录锁定第 5/6 次边界与 Cookie 会话/CSRF/身份一致性/WebSocket Cookie+Origin 状态矩阵、全部第一阶段写操作幂等（含租约接管 fencing、失败清理、UTF-8/类型预校验）、数据库唯一约束、第一轮独立审计硬化回归（严格 JSON 标量类型/重复键/孤立代理字符、媒体类型前置协商、claim 前静态校验、占位与清理锁错误有界重试、幂等键大小写敏感）、第二轮独立审计回归（F-01～F-11：暂停发料基线、设备状态规则、锁后取时、并发预占快照/取消锁 SQL、库存扩容上限与审计字段、许可静态校验、无 body 严格空体、告警整事务锁重试、真实 MySQL 跨表回滚故障注入、R-01/R-02 冻结口径）；转单、附件、SLA/通知/报表、Agent/RAG、C-20 等随对应功能后置，仍待后续执行。
 - **端到端场景（5 个，第一阶段已执行通过）**：正常维修；已接单缺备件（预占失败 → 暂停 → 补货 → 重新预占 → 发料 → 恢复 → 首次进入维修中）；验收返工（重新安全确认与审批 → 新周期）；重复告警；LOTO 阻断 → 补齐 → 重新评估。另有单独测试覆盖 `待审批` 的批准/拒绝（A-01）。
 - **金标工单（夹具已建；全量验收与通知断言随完整产品后置）**：10 个（第十轮裁剪：其余 10 个二期待补），带期望的最终状态、安全许可、库存、审计、通知；另有 50 条索引内 AI RAG 问题与留出集泛化评测（夹具在实现前编写）。第一阶段核心闭环验收覆盖 E2E-01~05、A-01、C-01~C-19 与哈希向量，详见验收报告。
 - **AI RAG 评测（两组分开）**：A. 50 条索引内问题（约 80% 中文），只用索引内 `confirmed + external_ok` chunk，标准引用必须来自索引内；引用正确率 = 引用集合匹配的题数 ÷ 50，通过标准 ≥ 90%；低依据/无依据转人工 100%。B. 留出集泛化评测（观察项，**第十轮降级：单独报告，不作为一期验收门槛、不阻塞交付**）：从一期合成语料中留出 20% **不建索引**；固定 10 道不可答题（答案只在留出文档）+ 10 道可答对照题（答案在索引内）；指标为无依据识别率、有效回答覆盖率、拒答精确率（观察目标均 ≥ 90%，不可答题 0 编造索引外引用），不计入 50 题分母。另有单独的本机手册检索测试测 `local_only` 文档，不计入 AI 引用正确率。
@@ -158,10 +162,10 @@
 
 ## 7. 技术栈（一期）
 
-- Java：Java 21 LTS、Spring Boot 4.2.1、`spring-boot-starter-webmvc`、MyBatis-Plus 3.5.19（依赖已固定；第一阶段实际持久化实现采用 Spring `JdbcTemplate`，未调用 MyBatis-Plus API）、Spring Security 7.2.1（OAuth2 Resource Server / Nimbus JWT）、MySQL 8.4 LTS、Flyway 12.11.0、springdoc-openapi 3.3.0（第一阶段用静态 `openapi/equipops-v1.yaml` 与契约校验）、Actuator + Micrometer、Apache Tika 3.4.0（附件阶段后置）、ZXing 3.5.4（扫码/附件阶段后置）、Testcontainers MySQL 2.0.5、Maven 3.9.16。
+- Java：Java 21 LTS、Spring Boot 4.2.1、`spring-boot-starter-webmvc`、MyBatis-Plus 3.5.19（依赖已固定；第一阶段实际持久化实现采用 Spring `JdbcTemplate`，未调用 MyBatis-Plus API）、`spring-boot-starter-security`（Spring Security 7.2.1：服务端会话 Cookie、Header-only CSRF、方法安全；JWT 类与 OAuth2 Resource Server 已退役）、MySQL 8.4 LTS、Flyway 12.11.0、springdoc-openapi 3.3.0（第一阶段用静态 `openapi/equipops-v1.yaml` 与契约校验）、Actuator + Micrometer、Apache Tika 3.4.0（附件阶段后置）、ZXing 3.5.4（扫码/附件阶段后置）、Testcontainers MySQL 2.0.5、Maven 3.9.16。
 - 前端：Vue 3.5.47 + Vite 7.3.8 + TypeScript + Element Plus 2.14.10（电脑端）+ Vant 4.10.2（H5）+ ECharts 6.1.0 + Axios 1.22.0。
 - Python：Python 3.12 + FastAPI 0.168.3 + LangChain 1.7.0（单次编排）+ Uvicorn 0.58.0 + Pydantic 2.14.4 + SQLite FTS5；测试 pytest 9.2.0、httpx 0.29.0。
-- 部署：Docker Compose（演示栈已落地，VM 实测 Docker 29.9.2 + Compose v5.6.1）+ Nginx 1.27 同源静态与 `/api`、`/ws` 反向代理、安全头与无查询串访问日志；MySQL 8.4、Mosquitto 2、`eclipse-temurin:21-jre-noble`、`node:22-alpine`、`maven:3.9-eclipse-temurin-21`、`python:3.12-alpine` 均为多阶段构建；目标 2C4G 部署并设置内存上限（实测运行态约 704 MiB）；HTTPS/WSS、MQTT 认证与 TLS、基础镜像 digest 固定及锁文件为后续加固项。
+- 部署：Docker Compose（演示栈已落地，VM 实测 Docker 29.9.2 + Compose v5.6.1）+ Nginx 1.27 同源静态与 `/api`、`/ws` 反向代理、安全头与无查询串访问日志（演示 `frontend/nginx.conf` 为 HTTP 80，生产 TLS 入口示例见 `frontend/nginx.prod.conf.example`：TLS 1.2/1.3、HSTS、CSP `connect-src` 收紧到 `wss://<host>`、转发 Cookie/Origin/Upgrade）；MySQL 8.4、Mosquitto 2、`eclipse-temurin:21-jre-noble`、`node:22-alpine`、`maven:3.9-eclipse-temurin-21`、`python:3.12-alpine` 均为多阶段构建；目标 2C4G 部署并设置内存上限（Compose 常驻容器 `limits.memory` 合计 2560 MB，实测运行态约 704 MiB）；生产证书实际部署、MQTT 认证与 TLS、基础镜像 digest 固定及锁文件为后续加固项。
 - 以上版本号中，已落地演示栈按上列 tag 消费；基础镜像实际 digest 记录在 [部署设计](deployment.md) §10，生产验收要求以 digest 固定。正式项目提交精确版本与锁文件仍待补齐。
 - 一期明确不做：Redis、MQ、SSE、向量数据库、RRF/重排、工作流引擎、Spring AI、原生 App、多租户 SaaS（第一阶段冻结口径；第二阶段已追加 MQTT 与 WebSocket 实时大屏，见 [工业数据接入与实时推送](industrial-iot.md)）。
 
@@ -169,7 +173,7 @@
 
 - 演示数据全部为合成数据，不使用真实客户/员工数据。
 - 可引入有公开许可的样例文档（如 MIT-0 维护样例）和 CC BY-SA 数据集，保留署名并遵守同协议。
-- 版权设备手册不重新分发，仅本地参考使用；检索片段中的 `local_only` 内容不进入模型请求；用户粘贴进自由文本的内容在一期未启用输入防泄漏增强时不保证拦截，前端固定提示“请勿粘贴版权手册/敏感内容”。
+- 版权设备手册不重新分发，仅本地参考使用；检索片段中的 `local_only` 内容不进入模型请求；用户粘贴进自由文本的内容在一期未启用输入防泄漏增强时不保证拦截；前端“请勿粘贴版权手册/敏感内容”固定提示当前未实现，列为待补措施。
 - 第三方许可与署名记录在 `NOTICE`（仅为摘要）；另维护“许可证据 manifest（不重新分发原文）”：逐文件记录来源 URL/仓库提交号或下载日期、文件名、`file_hash`、许可证原文/链接、作者归属、核验人、核验日期、确认依据、变更历史；`confirmed` 必须关联 manifest 记录。详见 [数据与许可](data-license.md)。
 
 ## 9. 编码前放行门（v13 建立，v14 沿用）
@@ -193,18 +197,18 @@
 
 - **数据规模假设**：空压机 10~20 台、3 个车间；日工单 ≤ 50、日告警事件 ≤ 200、备件 SKU ≤ 200、单工单附件 ≤ 3 类 × 5 张；审计、库存流水、状态历史保留 ≥ 2 年。
 - **性能预算**：普通列表/详情 P95 ≤ 500ms；`/api/work-orders/{id}/advice` P95 ≤ 20s、最坏预算 ≤ 90s（模型 30s × 重试 + 429 退避），Java→Python HTTP 外层超时 120s；在线并发 ≤ 20。
-- **可用性与备份**：单实例部署（Docker Compose，2C4G，整栈内存上限 ≤ 2GB）；每日备份 MySQL、附件目录、SQLite 索引与 allowlist，RPO ≤ 24h、RTO ≤ 4h；维护窗口停机可接受；定时任务单实例执行。
-- **安全**：验收/生产仅 HTTPS；密钥只经环境变量；附件目录不对外暴露路径；密码 ≥8 位含字母和数字、用户名 `^[a-z0-9_]{3,32}$` 小写规范化、登录限流按用户名+IP（10 次/分，超限 429 + `Retry-After`）、失败计数行锁/原子自增、仅同源 CORS、安全响应头（CSP `default-src 'self'`、`X-Content-Type-Options: nosniff`、`X-Frame-Options: DENY`、`Referrer-Policy`）、`/actuator/**` 不对外暴露（仅内网/本地及 health）、`X-Alarm-Key` 用 `ALARM_API_KEY`/`ALARM_API_KEY_PREVIOUS` 轮换 + 常数时间比较 + 限流审计、Python `/advise` 用 `AGENT_INTERNAL_TOKEN`；已知接受风险见 [角色权限矩阵](permissions.md) §3。
+- **可用性与备份**：单实例部署（Docker Compose，2C4G，Compose 常驻容器内存上限合计 2560 MB，与 §7 同口径）；每日备份 MySQL、附件目录（后续实现）、SQLite 索引与 allowlist，RPO ≤ 24h、RTO ≤ 4h；维护窗口停机可接受；定时任务单实例执行。
+- **安全**：验收/生产仅 HTTPS；密钥只经环境变量；附件目录不对外暴露路径；密码 ≥8 位含字母和数字、用户名 `^[a-z0-9_]{3,32}$` 小写规范化、登录限流按用户名+IP（10 次/分，超限 429 + `Retry-After`）、失败计数行锁/原子自增、仅同源 CORS、安全响应头（CSP `default-src 'self'`、`X-Content-Type-Options: nosniff`、`X-Frame-Options: DENY`、`Referrer-Policy`）、`/actuator/**` 不对外暴露（仅内网/本地及 health）、`X-Alarm-Key` 用 `ALARM_API_KEY`/`ALARM_API_KEY_PREVIOUS` 轮换 + 常数时间比较 + 限流审计、Python `/advise` 用 `AGENT_INTERNAL_TOKEN`；浏览器凭据使用 HttpOnly 会话 Cookie + Header-only CSRF（`X-XSRF-TOKEN`）+ 业务写 `X-EquipOps-Actor-Id` 身份一致性校验，生产 cookie 强制 `__Host-`/`Secure`；WebSocket 要求会话 Cookie + 精确 Origin 白名单；已知接受风险见 [角色权限矩阵](permissions.md) §3。
 - **容量上限**：FTS 索引 ≤ 50MB，超限转二期评估。
 - **浏览器支持与基础无障碍（一期）**：桌面端 Chrome/Edge 最近两个版本；H5 Chrome（Android）与 iOS Safari 最近两个版本；页面键盘可操作、表单控件有 label；前端纯文本渲染 AI 输出。
 
 ### 本地开发环境
 - **开发拓扑**：宿主机（Windows）负责 IDE 编码与单元测试（`mvn test` / `pytest`）。
 - 一台 2C4G Linux 虚拟机（或 WSL2）提供 Docker 引擎，运行 Docker Compose 栈（MySQL 8.4、Mosquitto 2、Java 后端、Nginx 前端、Python 模拟器、幂等 seed，见 [部署设计](deployment.md)）；第三阶段加入 Python Agent 容器。
-- **集成测试与 E2E**：Testcontainers 使用该 VM 内 Docker（或云 MySQL）；5 个 E2E 场景 + A-01 打到开发 VM 的 Compose 栈。
-- 该 VM 同时兼作 2C4G 内存/验收基线：整栈内存上限 ≤ 2GB，记录启动后实际内存峰值。
+- **集成测试与 E2E**：Testcontainers 使用带 Docker 的 VM 或外部真实 MySQL 8.4；当前全项目 Playwright 共 7 spec / 25 用例，实测基线见 [testing.md](testing.md)（v14 原计划的 5 个 E2E 场景已扩展到 25 用例）。
+- 该 VM 同时兼作 2C4G 内存/验收基线：Compose 9 个常驻服务 `limits.memory` 合计 2560 MB（与 §7 同口径），记录启动后实际内存峰值。
 - **共享卷**：只读 allowlist（`RAG_ALLOWLIST_FILE`）与附件目录以命名卷/只读挂载同时提供给 Java 与 Python，保证两侧读到同一份 allowlist。
-- **配置**：开发用 `.env`（不入库，模板见 `.env.example`）提供 `JWT_SECRET`、可选 `JWT_SECRET_PREVIOUS`、`DEMO_PASSWORD`、`RAG_ALLOWLIST_FILE`、`ATTACHMENT_STORAGE_PATH`、`AGENT_INTERNAL_TOKEN`、`ALARM_API_KEY`、可选 `ALARM_API_KEY_PREVIOUS` 与 MySQL 连接项；演示数据由 `scripts/seed` 初始化。
+- **配置**：开发用 `.env`（不入库，模板见 `.env.example`）提供 `SPRING_PROFILES_ACTIVE`、`SESSION_COOKIE_NAME`、`CSRF_COOKIE_NAME`、`SESSION_COOKIE_SECURE`、`WS_ALLOWED_ORIGINS`、`VITE_XSRF_COOKIE_NAME`、`VITE_XSRF_HEADER_NAME`、`DEMO_PASSWORD`、`RAG_ALLOWLIST_FILE`、`ATTACHMENT_STORAGE_PATH`、`AGENT_INTERNAL_TOKEN`、`ALARM_API_KEY`、可选 `ALARM_API_KEY_PREVIOUS` 与 MySQL 连接项；不再使用 `JWT_SECRET`/`JWT_SECRET_PREVIOUS`。演示数据由 `scripts/seed` 初始化。
 - 开发态可用自签证书或本地 HTTP；验收/生产必须 HTTPS。
 - **环境差异**：开发环境与验收环境的差异仅限 HTTPS 证书、镜像 tag（开发可不按 digest，验收按 digest 固定）、日志级别。
 
@@ -214,4 +218,4 @@
 - 留出集泛化评测（10 不可答题 + 10 可答对照）保留为观察报告，不作为一期验收门槛、不阻塞交付。
 - 输入防泄漏启发式（最长公共子串 / shingle / 标题指纹）降级为可选增强，不计入一期验收门槛；一期硬闭环 = 检索片段中的 `local_only` 永不进入模型路 + 双层 allowlist 校验 + 任何剔除/失败转人工复核。未实现该增强时 `input_redacted` 恒为 false、不产生 `input_redaction` 复核，且**用户粘贴进自由文本的内容不保证拦截**（权限文档 §3 已列为接受风险，前端固定提示勿粘贴版权手册/敏感内容）。
 - 幂等租约接管 fencing 保留（实现仅一处条件更新；删除会重新引入旧请求晚到双写窗口）。
-- 其余设计不变；§9 编码前放行门全部通过后，下一笔提交才进入 E2E-01 垂直切片编码。
+- 其余设计不变；§9 编码前放行门已全部通过，E2E-01 及后续垂直切片均已落地，本条保留为当轮范围裁剪记录。

@@ -76,6 +76,34 @@ public class InMemoryUserRepository implements UserRepository {
     }
 
     @Override
+    public synchronized Optional<UserAccount> findByIdForUpdate(long id) {
+        return Optional.ofNullable(byId.get(id));
+    }
+
+    @Override
+    public synchronized void updateAccess(long userId, Role role, String workshop, boolean enabled) {
+        UserAccount current = byId.get(userId);
+        if (current == null) {
+            return;
+        }
+        byId.put(userId, new UserAccount(
+                current.id(), current.username(), current.passwordHash(), current.displayName(),
+                role, workshop, enabled, current.failedLoginCount(), current.lockedUntil()));
+    }
+
+    @Override
+    public synchronized void updatePasswordHash(long userId, String passwordHash) {
+        UserAccount current = byId.get(userId);
+        if (current == null) {
+            return;
+        }
+        byId.put(userId, new UserAccount(
+                current.id(), current.username(), passwordHash, current.displayName(),
+                current.role(), current.workshop(), current.enabled(),
+                current.failedLoginCount(), current.lockedUntil()));
+    }
+
+    @Override
     public synchronized List<TechnicianSummary> findEnabledTechnicians() {
         return byId.values().stream()
                 .filter(account -> account.role() == Role.TECHNICIAN && account.enabled())

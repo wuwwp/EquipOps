@@ -587,7 +587,7 @@ class AlarmIntakeHttpIntegrationTest extends InMemoryHttpTestSupport {
 
         HttpResponse<String> notAcceptable = sendRaw("POST", path, body,
                 "application/json", "application/xml",
-                Map.of("Idempotency-Key", "sim-media-0001", "Authorization", "Bearer " + supervisorToken));
+                authHeaders(Map.of("Idempotency-Key", "sim-media-0001"), supervisorToken));
         assertErrorEnvelope(notAcceptable, 406, "NOT_ACCEPTABLE");
         assertThat(idempotencyStore.allRecords()).isEmpty();
         assertThat(workOrderRepository.allOrders()).isEmpty();
@@ -595,20 +595,20 @@ class AlarmIntakeHttpIntegrationTest extends InMemoryHttpTestSupport {
 
         HttpResponse<String> retried = sendRaw("POST", path, body,
                 "application/json", "application/json",
-                Map.of("Idempotency-Key", "sim-media-0001", "Authorization", "Bearer " + supervisorToken));
+                authHeaders(Map.of("Idempotency-Key", "sim-media-0001"), supervisorToken));
         assertStatus(retried, 201);
         assertThat(retried.headers().firstValue("Idempotent-Replay")).isEmpty();
         long workOrderId = longValue(json(retried), "work_order_id");
 
         HttpResponse<String> unsupported = sendRaw("POST", path, body,
                 "application/xml", "application/json",
-                Map.of("Idempotency-Key", "sim-media-0002", "Authorization", "Bearer " + supervisorToken));
+                authHeaders(Map.of("Idempotency-Key", "sim-media-0002"), supervisorToken));
         assertErrorEnvelope(unsupported, 415, "UNSUPPORTED_MEDIA_TYPE");
         assertThat(idempotencyStore.allRecords())
                 .noneMatch(record -> record.idempotencyKey().equals("sim-media-0002"));
         HttpResponse<String> retryAfter415 = sendRaw("POST", path, body,
                 "application/json", "application/json",
-                Map.of("Idempotency-Key", "sim-media-0002", "Authorization", "Bearer " + supervisorToken));
+                authHeaders(Map.of("Idempotency-Key", "sim-media-0002"), supervisorToken));
         assertStatus(retryAfter415, 201);
         assertThat(retryAfter415.headers().firstValue("Idempotent-Replay")).isEmpty();
 
@@ -619,8 +619,7 @@ class AlarmIntakeHttpIntegrationTest extends InMemoryHttpTestSupport {
                 "/api/equipment/-1/simulated-alarms")) {
             HttpResponse<String> invalidPathResponse = sendRaw("POST", invalidPath, body,
                     "application/json", "application/json",
-                    Map.of("Idempotency-Key", "sim-media-0001",
-                            "Authorization", "Bearer " + supervisorToken));
+                    authHeaders(Map.of("Idempotency-Key", "sim-media-0001"), supervisorToken));
             assertThat(invalidPathResponse.statusCode()).as(invalidPath).isEqualTo(400);
             assertThat(json(invalidPathResponse).get("code")).isEqualTo("VALIDATION_ERROR");
         }
@@ -628,20 +627,19 @@ class AlarmIntakeHttpIntegrationTest extends InMemoryHttpTestSupport {
                 "{\"occurred_at\":\"2026-12-17T09:00:00+08:00\",\"alarm_code\":\"E057\","
                         + "\"temperature_c\":\"1.234\"}",
                 "application/json", "application/json",
-                Map.of("Idempotency-Key", "sim-media-0001", "Authorization", "Bearer " + supervisorToken));
+                authHeaders(Map.of("Idempotency-Key", "sim-media-0001"), supervisorToken));
         assertError(invalidTemperature, 400, "VALIDATION_ERROR");
         HttpResponse<String> duplicateKey = sendRaw("POST", path,
                 "{\"occurred_at\":\"2026-12-17T09:00:00+08:00\","
                         + "\"occurred_at\":\"2026-12-17T09:00:00+08:00\",\"alarm_code\":\"E057\"}",
                 "application/json", "application/json",
-                Map.of("Idempotency-Key", "sim-media-0001", "Authorization", "Bearer " + supervisorToken));
+                authHeaders(Map.of("Idempotency-Key", "sim-media-0001"), supervisorToken));
         assertError(duplicateKey, 400, "VALIDATION_ERROR");
         HttpResponse<String> newKeyInvalidTemperature = sendRaw("POST", path,
                 "{\"occurred_at\":\"2026-12-17T09:00:00+08:00\",\"alarm_code\":\"E057\","
                         + "\"temperature_c\":\"1.234\"}",
                 "application/json", "application/json",
-                Map.of("Idempotency-Key", "sim-preclaim-temp",
-                        "Authorization", "Bearer " + supervisorToken));
+                authHeaders(Map.of("Idempotency-Key", "sim-preclaim-temp"), supervisorToken));
         assertError(newKeyInvalidTemperature, 400, "VALIDATION_ERROR");
         assertThat(idempotencyStore.allRecords())
                 .noneMatch(record -> record.idempotencyKey().equals("sim-preclaim-temp"));

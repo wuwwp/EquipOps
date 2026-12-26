@@ -52,11 +52,17 @@ public interface WorkOrderQueryRepository {
             String slaClass) {
     }
 
+    /** Minimal projection for authorization/scope rechecks (no fault-type join). */
+    record WorkOrderAccessRow(long id, String workshop, Long reporterId, Long assignedTo) {
+    }
+
     List<WorkOrderRow> findWorkOrders(WorkOrderFilter filter, WorkOrderScope scope, int page, int size);
 
     long countWorkOrders(WorkOrderFilter filter, WorkOrderScope scope);
 
     Optional<WorkOrderRow> findWorkOrderById(long id);
+
+    Optional<WorkOrderAccessRow> findWorkOrderAccessById(long id);
 
     boolean hasSparePartLink(long workOrderId);
 }

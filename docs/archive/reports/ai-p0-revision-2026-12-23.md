@@ -56,7 +56,7 @@
 
 - **状态**：工作区 Prompt 保持基线；代码保留后校验空壳归一化、`eval_generation.py --ids` 子集评测以及 JSON Object + Pydantic 严格结构校验与最多 1 次格式修复重问。截至 2026-12-23 基线实验结束时 VM `agent` 镜像尚未重建包含危险词同分句否定修复、后校验改动和结构化输出改动的版本；**2026-12-24 后续已重建 VM 镜像并接入生成前充分性裁判，最终 v3 结果见 [ai-sufficiency-judge-design-2026-12-24.md](ai-sufficiency-judge-design-2026-12-24.md) §33–§37。**
 - **组装顺序**：`SYSTEM_PROMPT + "\n" + PLAYBOOKS[fault_type_code]`，再拼 User Prompt：`【业务上下文】\n{已脱敏 JSON}\n\n【可引用资料】\n[C1] 《标题》 第页 | 章节\n父块正文\n\n请严格按系统提示的 JSON 结构输出。`
-- **模型参数**：`qwen-flash`、`temperature=0`、`LLM_TIMEOUT_SECONDS=30`、`LLM_MAX_CONCURRENCY=2`；`PLAYBOOKS` 见 [service.py](../agent/app/service.py)。
+- **模型参数**：`qwen-flash`、`temperature=0`、`LLM_TIMEOUT_SECONDS=30`、`LLM_MAX_CONCURRENCY=2`；`PLAYBOOKS` 见 [service.py](../../../agent/app/service.py)。
 - **System Prompt（与 `agent/app/service.py` 一致）**：
 
 ```text

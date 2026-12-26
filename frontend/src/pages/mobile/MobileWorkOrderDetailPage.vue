@@ -389,7 +389,7 @@ async function acceptOrder(): Promise<void> {
     return
   }
   try {
-    await acceptAction.run((key) => acceptWorkOrder(workOrderId.value, { idempotencyKey: key }))
+    await acceptAction.run((key) => acceptWorkOrder(workOrderId.value, acceptAction.options(key)))
     ElMessage.success('已接单')
     await load()
   } catch (error) {
@@ -420,7 +420,7 @@ async function submitSafety(): Promise<void> {
       submitSafetyConfirmation(
         workOrderId.value,
         { expected_version: latestPermitVersion.value, checks },
-        { idempotencyKey: key },
+        safetyAction.options(key),
       ),
     )
     const permitResult = result.permit?.result
@@ -445,7 +445,7 @@ async function start(): Promise<void> {
       startRepair(
         workOrderId.value,
         { expected_permit_version: latestPermitVersion.value },
-        { idempotencyKey: key },
+        startAction.options(key),
       ),
     )
     ElMessage.success(status.value === 'returned' ? '已返工开工' : '已开始维修')
@@ -515,7 +515,7 @@ async function submitPause(): Promise<void> {
       pauseWorkOrder(
         workOrderId.value,
         { reason: 'waiting_parts', note: note || null, parts },
-        { idempotencyKey: key },
+        pauseAction.options(key),
       ),
     )
     pauseDialogOpen.value = false
@@ -534,7 +534,7 @@ async function continueWork(): Promise<void> {
       continueRepair(
         workOrderId.value,
         { expected_permit_version: latestPermitVersion.value },
-        { idempotencyKey: key },
+        continueAction.options(key),
       ),
     )
     ElMessage.success('已恢复维修')
@@ -568,7 +568,7 @@ async function saveRecord(): Promise<void> {
       saveRepairRecord(
         workOrderId.value,
         { cause, measures, test_result: testResult, labor_hours: laborHours },
-        { idempotencyKey: key },
+        recordAction.options(key),
       ),
     )
     ElMessage.success('维修记录已保存')
@@ -596,7 +596,7 @@ async function requestAcceptance(): Promise<void> {
   }
   try {
     await submitAcceptanceAction.run((key) =>
-      submitAcceptance(workOrderId.value, { idempotencyKey: key }),
+      submitAcceptance(workOrderId.value, submitAcceptanceAction.options(key)),
     )
     ElMessage.success('已提交验收')
     await load()
@@ -627,7 +627,7 @@ async function applyReservation(): Promise<void> {
       createReservation(
         workOrderId.value,
         { part_id: reservationPartId.value as number, quantity },
-        { idempotencyKey: key },
+        reservationAction.options(key),
       ),
     )
     ElMessage.success('备件预占已创建，等待备件员发料')
@@ -671,7 +671,7 @@ async function submitAcceptanceResult(): Promise<void> {
           comment: acceptanceComment.value.trim() || null,
           rework_reason: acceptanceResult.value === 'rejected' ? reworkReason : null,
         },
-        { idempotencyKey: key },
+        acceptanceAction.options(key),
       ),
     )
     acceptanceDialogOpen.value = false

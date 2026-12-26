@@ -5,12 +5,15 @@ import { createWorkOrderAdvice } from '@/api/endpoints'
 import { normalizeApiError } from '@/api/client'
 import type { AgentAdviceResponse, AgentCitation, AgentLocalExcerpt } from '@/api/types'
 import { createIdempotencyKey } from '@/utils/idempotency'
+import { useExpectedActorId } from '@/composables/useExpectedActorId'
 import { formatDateTime } from '@/utils/format'
 import { AGENT_DISPLAY_REASON_LABELS, AGENT_EVIDENCE_LABELS } from '@/utils/labels'
 
 const props = defineProps<{
   workOrderId: number
 }>()
+
+const expectedActorId = useExpectedActorId()
 
 const query = ref('')
 const loading = ref(false)
@@ -67,7 +70,10 @@ async function runAdvice(): Promise<void> {
   retryKey.value = key
   try {
     const body = query.value.trim() ? { query: query.value.trim() } : {}
-    const response = await createWorkOrderAdvice(props.workOrderId, body, { idempotencyKey: key })
+    const response = await createWorkOrderAdvice(props.workOrderId, body, {
+      idempotencyKey: key,
+      expectedActorId,
+    })
     result.value = response.data
     replay.value = response.replay
     selectedCitationId.value = null

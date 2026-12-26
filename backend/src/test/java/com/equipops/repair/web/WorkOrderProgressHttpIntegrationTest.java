@@ -2315,13 +2315,7 @@ class WorkOrderProgressHttpIntegrationTest extends InMemoryHttpTestSupport {
                         URI.create("http://localhost:" + port + path))
                 .header("Content-Type", "application/json")
                 .PUT(HttpRequest.BodyPublishers.ofByteArray(body));
-        if (idempotencyKey != null) {
-            builder.header("Idempotency-Key", idempotencyKey);
-        }
-        if (bearerToken != null) {
-            builder.header("Authorization", "Bearer " + bearerToken);
-        }
-        headers.forEach(builder::header);
+        applyHeaders(builder, "PUT", path, bearerToken, idempotencyKey, headers);
         return httpClient.send(builder.build(), HttpResponse.BodyHandlers.ofString());
     }
 

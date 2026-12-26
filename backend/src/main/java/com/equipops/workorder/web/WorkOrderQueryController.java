@@ -6,7 +6,7 @@ import jakarta.servlet.http.HttpServletRequest;
 
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
-import org.springframework.security.oauth2.jwt.Jwt;
+import com.equipops.shared.security.SessionIdGenerator.SessionUserPrincipal;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.RequestMapping;
@@ -44,8 +44,8 @@ public class WorkOrderQueryController {
 
     @GetMapping
     @PreAuthorize("hasAuthority('work_order:read')")
-    public Object listWorkOrders(@AuthenticationPrincipal Jwt jwt, HttpServletRequest request) {
-        CurrentUserProfile user = authService.currentUser(jwt);
+    public Object listWorkOrders(@AuthenticationPrincipal SessionUserPrincipal principal, HttpServletRequest request) {
+        CurrentUserProfile user = authService.currentUser(principal);
         StrictQueryParams params = StrictQueryParams.parse(request, LIST_PARAMS);
         String status = params.enumValue("status", STATUSES);
         Long equipmentId = params.longValue("equipment_id", 1L);
@@ -64,9 +64,9 @@ public class WorkOrderQueryController {
     @GetMapping("/{id}")
     @PreAuthorize("hasAuthority('work_order:read')")
     public Object getWorkOrder(@PathVariable("id") long workOrderId,
-                               @AuthenticationPrincipal Jwt jwt,
+                               @AuthenticationPrincipal SessionUserPrincipal principal,
                                HttpServletRequest request) {
-        CurrentUserProfile user = authService.currentUser(jwt);
+        CurrentUserProfile user = authService.currentUser(principal);
         StrictQueryParams.parse(request, DETAIL_PARAMS);
         Role role = WorkOrderViewProjection.requireRole(user.role());
         WorkOrderScope scope = WorkOrderAccessPolicy.scopeFor(role, user.id(), user.workshop());

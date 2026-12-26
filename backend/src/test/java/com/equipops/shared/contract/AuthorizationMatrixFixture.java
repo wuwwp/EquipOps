@@ -17,6 +17,7 @@ public final class AuthorizationMatrixFixture {
 
     public static final List<String> NON_JWT_OPERATIONS = List.of(
             "POST /api/auth/login",
+            "POST /api/auth/logout",
             "POST /api/integrations/alarms",
             "POST /api/integrations/alarms/recovery");
 

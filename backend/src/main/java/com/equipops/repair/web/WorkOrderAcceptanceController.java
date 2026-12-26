@@ -5,7 +5,7 @@ import jakarta.servlet.http.HttpServletRequest;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
-import org.springframework.security.oauth2.jwt.Jwt;
+import com.equipops.shared.security.SessionIdGenerator.SessionUserPrincipal;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
@@ -61,9 +61,9 @@ public class WorkOrderAcceptanceController {
             @PathVariable("id") long workOrderId,
             @RequestHeader(name = IdempotencyConstants.HEADER_NAME, required = false) String idempotencyKey,
             @RequestBody(required = false) byte[] rawBodyBytes,
-            @AuthenticationPrincipal Jwt jwt,
+            @AuthenticationPrincipal SessionUserPrincipal principal,
             HttpServletRequest httpRequest) {
-        CurrentUserProfile user = authService.currentUser(jwt);
+        CurrentUserProfile user = authService.currentUser(principal);
         WorkOrderActor actor = new WorkOrderActor(user.id(), user.role());
         String ip = httpRequest.getRemoteAddr();
         IdempotencyKeys.requireValid(idempotencyKey);
@@ -94,9 +94,9 @@ public class WorkOrderAcceptanceController {
             @PathVariable("id") long workOrderId,
             @RequestHeader(name = IdempotencyConstants.HEADER_NAME, required = false) String idempotencyKey,
             @RequestBody(required = false) byte[] rawBodyBytes,
-            @AuthenticationPrincipal Jwt jwt,
+            @AuthenticationPrincipal SessionUserPrincipal principal,
             HttpServletRequest httpRequest) {
-        CurrentUserProfile user = authService.currentUser(jwt);
+        CurrentUserProfile user = authService.currentUser(principal);
         AcceptanceActor actor = new AcceptanceActor(user.id(), user.role(), user.workshop());
         WorkOrderActor transitionActor = new WorkOrderActor(user.id(), user.role());
         String ip = httpRequest.getRemoteAddr();
@@ -128,9 +128,9 @@ public class WorkOrderAcceptanceController {
             @PathVariable("id") long workOrderId,
             @RequestHeader(name = IdempotencyConstants.HEADER_NAME, required = false) String idempotencyKey,
             @RequestBody(required = false) byte[] rawBodyBytes,
-            @AuthenticationPrincipal Jwt jwt,
+            @AuthenticationPrincipal SessionUserPrincipal principal,
             HttpServletRequest httpRequest) {
-        CurrentUserProfile user = authService.currentUser(jwt);
+        CurrentUserProfile user = authService.currentUser(principal);
         WorkOrderActor actor = new WorkOrderActor(user.id(), user.role());
         String ip = httpRequest.getRemoteAddr();
         IdempotencyKeys.requireValid(idempotencyKey);

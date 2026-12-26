@@ -1,10 +1,19 @@
 import axios from 'axios'
 import type { ErrorResponse } from '@/api/types'
 import { ERROR_CODE_LABELS } from '@/utils/labels'
-import { getStoredToken } from '@/utils/session'
+
+declare module 'axios' {
+  export interface AxiosRequestConfig {
+    /** 页面初始化时捕获的预期登录用户 ID，用于业务写身份一致性 Header。 */
+    expectedActorId?: number | null
+    /** 被动刷新请求：不续期服务端空闲会话。 */
+    passive?: boolean
+  }
+}
 
 export interface IdempotencyOptions {
   idempotencyKey?: string
+  expectedActorId?: number | null
 }
 
 export class ApiClientError extends Error {
@@ -37,23 +46,99 @@ export function isApiClientError(error: unknown): error is ApiClientError {
 }
 
 let unauthorizedHandler: (() => void) | null = null
+let csrfInvalidHandler: (() => void) | null = null
+let actorIdProvider: (() => number | null) | null = null
 
 export function setUnauthorizedHandler(handler: (() => void) | null): void {
   unauthorizedHandler = handler
 }
 
+export function setCsrfInvalidHandler(handler: (() => void) | null): void {
+  csrfInvalidHandler = handler
+}
+
+export function setActorIdProvider(provider: (() => number | null) | null): void {
+  actorIdProvider = provider
+}
+
+/** 供 WebSocket 握手/复核判定登录失效后触发统一的本地失效处理。 */
+export function notifyUnauthorized(): void {
+  unauthorizedHandler?.()
+}
+
+const XSRF_COOKIE_NAME = import.meta.env.VITE_XSRF_COOKIE_NAME || 'XSRF-TOKEN'
+const XSRF_HEADER_NAME = import.meta.env.VITE_XSRF_HEADER_NAME || 'X-XSRF-TOKEN'
+export const ACTOR_HEADER_NAME = 'X-EquipOps-Actor-Id'
+export const PASSIVE_HEADER_NAME = 'X-EquipOps-Passive'
+
 export const http = axios.create({
   baseURL: import.meta.env.VITE_API_BASE_URL || '',
   timeout: 20000,
+  withCredentials: true,
+  withXSRFToken: true,
+  xsrfCookieName: XSRF_COOKIE_NAME,
+  xsrfHeaderName: XSRF_HEADER_NAME,
   headers: {
     Accept: 'application/json',
   },
 })
 
+function requestPath(url: string | undefined): string {
+  return (url || '').split('?')[0] || ''
+}
+
+function isStateChangingMethod(method: string | undefined): boolean {
+  const normalized = (method || 'get').toUpperCase()
+  return normalized === 'POST' || normalized === 'PUT' || normalized === 'PATCH' || normalized === 'DELETE'
+}
+
+function isAuthOrMachinePath(path: string): boolean {
+  return (
+    path.endsWith('/api/auth/login') ||
+    path.endsWith('/api/auth/logout') ||
+    path.endsWith('/api/integrations/alarms') ||
+    path.endsWith('/api/integrations/alarms/recovery')
+  )
+}
+
+function isBusinessWrite(url: string | undefined, method: string | undefined): boolean {
+  return isStateChangingMethod(method) && !isAuthOrMachinePath(requestPath(url))
+}
+
+function setHeader(config: { headers?: unknown }, name: string, value: string): void {
+  const headers = config.headers as
+    | { set?: (key: string, value: string) => void; get?: (key: string) => unknown }
+    | Record<string, unknown>
+    | undefined
+  if (headers && typeof (headers as { set?: unknown }).set === 'function') {
+    ;(headers as { set: (key: string, value: string) => void }).set(name, value)
+  } else if (headers && typeof headers === 'object') {
+    ;(headers as Record<string, unknown>)[name] = value
+  }
+}
+
+function getHeader(config: { headers?: unknown }, name: string): unknown {
+  const headers = config.headers as
+    | { get?: (key: string) => unknown }
+    | Record<string, unknown>
+    | undefined
+  if (!headers || typeof headers !== 'object') return undefined
+  if (typeof (headers as { get?: unknown }).get === 'function') {
+    return (headers as { get: (key: string) => unknown }).get(name)
+  }
+  return (headers as Record<string, unknown>)[name]
+}
+
 http.interceptors.request.use((config) => {
-  const token = getStoredToken()
-  if (token) {
-    config.headers.Authorization = `Bearer ${token}`
+  if (config.passive) {
+    setHeader(config, PASSIVE_HEADER_NAME, '1')
+  }
+  if (isBusinessWrite(config.url, config.method)) {
+    const expected = config.expectedActorId ?? actorIdProvider?.() ?? null
+    if (expected !== null && expected !== undefined && Number.isInteger(expected) && expected > 0
+      && getHeader(config, ACTOR_HEADER_NAME) === undefined) {
+      setHeader(config, ACTOR_HEADER_NAME, String(expected))
+    }
   }
   return config
 })
@@ -63,9 +148,15 @@ http.interceptors.response.use(
   (error: unknown) => {
     if (axios.isAxiosError(error)) {
       const status = error.response?.status
-      const url = error.config?.url || ''
-      if (status === 401 && !url.endsWith('/api/auth/login')) {
+      const path = requestPath(error.config?.url)
+      if (status === 401 && !path.endsWith('/api/auth/login') && !path.endsWith('/api/auth/me')) {
         unauthorizedHandler?.()
+      }
+      if (status === 403) {
+        const details = (error.response?.data as { details?: { reason?: unknown } } | undefined)?.details
+        if (details?.reason === 'CSRF_INVALID') {
+          csrfInvalidHandler?.()
+        }
       }
     }
     return Promise.reject(error)
@@ -87,6 +178,20 @@ export function normalizeApiError(error: unknown): ApiClientError {
     const headers = error.response?.headers as Record<string, unknown> | undefined
     const retryAfter = readRetryAfter(headers?.['retry-after'] ?? headers?.['Retry-After'])
     if (payload && typeof payload === 'object' && typeof payload.code === 'string') {
+      const reason =
+        payload.details && typeof payload.details === 'object'
+          ? (payload.details as { reason?: unknown }).reason
+          : undefined
+      if (status === 403 && reason === 'CSRF_INVALID') {
+        return new ApiClientError({
+          status,
+          code: payload.code,
+          message: '页面安全令牌已更新，请重试本次操作',
+          details: payload.details,
+          traceId: typeof payload.trace_id === 'string' ? payload.trace_id : undefined,
+          retryAfter,
+        })
+      }
       const mapped = ERROR_CODE_LABELS[payload.code as keyof typeof ERROR_CODE_LABELS]
       return new ApiClientError({
         status,

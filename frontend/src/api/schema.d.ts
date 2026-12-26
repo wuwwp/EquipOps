@@ -21,6 +21,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/auth/logout": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** 用户登出 */
+        post: operations["logout"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/auth/me": {
         parameters: {
             query?: never;
@@ -680,7 +697,7 @@ export interface paths {
         put?: never;
         /**
          * 维修工发起只读 AI 辅助诊断
-         * @description 仅当前被指派维修工本人可对 in_progress 工单发起。AI 只读，不修改工单、库存或安全许可。 诊断在 Java 入口起 90 秒预算内完成，Python 模型重试由内部服务负责。HTTP 200 的 succeeded/degraded/failed 均视为已完成幂等记录；权限与当前状态优先于同键回放。 失败/降级时 suggestions/citations/local_excerpts 为空数组，具体原因由 display_reason 受控枚举表达。
+         * @description 仅当前被指派维修工本人可对 in_progress 工单发起。AI 只读，不修改工单、库存或安全许可。 诊断在 Java 入口起 90 秒预算内完成，Python 模型重试由内部服务负责。HTTP 200 的 succeeded/degraded/failed 均视为已完成幂等记录；权限与当前状态优先于同键回放。 失败/降级时 causes/steps/part_suggestions/citations 为空数组（降级时保留 local_excerpts 本地摘录），具体原因由 display_reason 受控枚举表达。
          */
         post: operations["createWorkOrderAdvice"];
         delete?: never;
@@ -783,11 +800,6 @@ export interface components {
             workshop?: string | null;
         };
         LoginResponse: {
-            access_token: string;
-            /** @constant */
-            token_type: "Bearer";
-            /** @constant */
-            expires_in: 1800;
             user: components["schemas"]["UserProfile"];
         };
         FaultType: {
@@ -1753,6 +1765,10 @@ export interface components {
             stage_timings?: {
                 [key: string]: unknown;
             };
+            /** @description 生成前充分性裁判诊断，仅审计视图返回；白名单字段不含模型自由文本 reason。 */
+            sufficiency_judge?: {
+                [key: string]: unknown;
+            } | null;
             model_citation_stats?: {
                 [key: string]: unknown;
             };
@@ -1787,7 +1803,7 @@ export interface components {
                 "application/json": components["schemas"]["ErrorResponse"];
             };
         };
-        /** @description 未登录或 token 无效 */
+        /** @description 未登录、会话无效/过期/已吊销，或账号已禁用 */
         Unauthorized: {
             headers: {
                 [name: string]: unknown;
@@ -1796,7 +1812,7 @@ export interface components {
                 "application/json": components["schemas"]["ErrorResponse"];
             };
         };
-        /** @description 角色不允许该操作 */
+        /** @description 角色权限不足，或 CSRF 校验失败（details.reason=CSRF_INVALID）、业务写身份不一致（details.reason=ACTOR_MISMATCH） */
         Forbidden: {
             headers: {
                 [name: string]: unknown;
@@ -1875,6 +1891,10 @@ export interface components {
         PathId: number;
         /** @description 幂等键，格式 `[A-Za-z0-9_-]{8,64}`；缺失/格式错返回 400 `IDEMPOTENCY_KEY_REQUIRED`。 */
         IdempotencyKey: string;
+        /** @description Header-only CSRF 令牌，值必须与 CSRF Cookie 一致；禁止请求参数回退。缺失或不匹配返回 403 `FORBIDDEN` 且 `details.reason=CSRF_INVALID`。 */
+        CSRFHeader: string;
+        /** @description 页面预期的当前登录用户 ID。缺失/非法返回 400；与认证主体不一致返回 403 `FORBIDDEN` 且 `details.reason=ACTOR_MISMATCH`。 */
+        ActorIdHeader: string;
         Page: number;
         Size: number;
     };
@@ -1887,7 +1907,10 @@ export interface operations {
     login: {
         parameters: {
             query?: never;
-            header?: never;
+            header: {
+                /** @description Header-only CSRF 令牌，值必须与 CSRF Cookie 一致；禁止请求参数回退。缺失或不匹配返回 403 `FORBIDDEN` 且 `details.reason=CSRF_INVALID`。 */
+                "X-XSRF-TOKEN": components["parameters"]["CSRFHeader"];
+            };
             path?: never;
             cookie?: never;
         };
@@ -1897,7 +1920,7 @@ export interface operations {
             };
         };
         responses: {
-            /** @description 登录成功 */
+            /** @description 登录成功；响应设置会话 Cookie 并轮换 CSRF Cookie */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -1908,10 +1931,38 @@ export interface operations {
             };
             400: components["responses"]["BadRequest"];
             401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
             405: components["responses"]["MethodNotAllowed"];
             406: components["responses"]["NotAcceptable"];
             415: components["responses"]["UnsupportedMediaType"];
             429: components["responses"]["TooManyRequests"];
+            500: components["responses"]["InternalError"];
+        };
+    };
+    logout: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description Header-only CSRF 令牌，值必须与 CSRF Cookie 一致；禁止请求参数回退。缺失或不匹配返回 403 `FORBIDDEN` 且 `details.reason=CSRF_INVALID`。 */
+                "X-XSRF-TOKEN": components["parameters"]["CSRFHeader"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 已登出；吊销有效会话并清除会话 Cookie 与 CSRF Cookie */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            400: components["responses"]["BadRequest"];
+            403: components["responses"]["Forbidden"];
+            405: components["responses"]["MethodNotAllowed"];
+            406: components["responses"]["NotAcceptable"];
+            415: components["responses"]["UnsupportedMediaType"];
             500: components["responses"]["InternalError"];
         };
     };
@@ -1989,6 +2040,7 @@ export interface operations {
                     "application/json": components["schemas"]["EquipmentListResponse"];
                 };
             };
+            400: components["responses"]["BadRequest"];
             401: components["responses"]["Unauthorized"];
             405: components["responses"]["MethodNotAllowed"];
             406: components["responses"]["NotAcceptable"];
@@ -2016,6 +2068,7 @@ export interface operations {
                     "application/json": components["schemas"]["Equipment"];
                 };
             };
+            400: components["responses"]["BadRequest"];
             401: components["responses"]["Unauthorized"];
             404: components["responses"]["NotFound"];
             405: components["responses"]["MethodNotAllowed"];
@@ -2117,6 +2170,10 @@ export interface operations {
         parameters: {
             query?: never;
             header: {
+                /** @description Header-only CSRF 令牌，值必须与 CSRF Cookie 一致；禁止请求参数回退。缺失或不匹配返回 403 `FORBIDDEN` 且 `details.reason=CSRF_INVALID`。 */
+                "X-XSRF-TOKEN": components["parameters"]["CSRFHeader"];
+                /** @description 页面预期的当前登录用户 ID。缺失/非法返回 400；与认证主体不一致返回 403 `FORBIDDEN` 且 `details.reason=ACTOR_MISMATCH`。 */
+                "X-EquipOps-Actor-Id": components["parameters"]["ActorIdHeader"];
                 /** @description 幂等键，格式 `[A-Za-z0-9_-]{8,64}`；缺失/格式错返回 400 `IDEMPOTENCY_KEY_REQUIRED`。 */
                 "Idempotency-Key": components["parameters"]["IdempotencyKey"];
             };
@@ -2178,6 +2235,7 @@ export interface operations {
                     "application/json": components["schemas"]["WorkOrderDetailResponse"];
                 };
             };
+            400: components["responses"]["BadRequest"];
             401: components["responses"]["Unauthorized"];
             404: components["responses"]["NotFound"];
             405: components["responses"]["MethodNotAllowed"];
@@ -2190,6 +2248,10 @@ export interface operations {
         parameters: {
             query?: never;
             header: {
+                /** @description Header-only CSRF 令牌，值必须与 CSRF Cookie 一致；禁止请求参数回退。缺失或不匹配返回 403 `FORBIDDEN` 且 `details.reason=CSRF_INVALID`。 */
+                "X-XSRF-TOKEN": components["parameters"]["CSRFHeader"];
+                /** @description 页面预期的当前登录用户 ID。缺失/非法返回 400；与认证主体不一致返回 403 `FORBIDDEN` 且 `details.reason=ACTOR_MISMATCH`。 */
+                "X-EquipOps-Actor-Id": components["parameters"]["ActorIdHeader"];
                 /** @description 幂等键，格式 `[A-Za-z0-9_-]{8,64}`；缺失/格式错返回 400 `IDEMPOTENCY_KEY_REQUIRED`。 */
                 "Idempotency-Key": components["parameters"]["IdempotencyKey"];
             };
@@ -2228,6 +2290,10 @@ export interface operations {
         parameters: {
             query?: never;
             header: {
+                /** @description Header-only CSRF 令牌，值必须与 CSRF Cookie 一致；禁止请求参数回退。缺失或不匹配返回 403 `FORBIDDEN` 且 `details.reason=CSRF_INVALID`。 */
+                "X-XSRF-TOKEN": components["parameters"]["CSRFHeader"];
+                /** @description 页面预期的当前登录用户 ID。缺失/非法返回 400；与认证主体不一致返回 403 `FORBIDDEN` 且 `details.reason=ACTOR_MISMATCH`。 */
+                "X-EquipOps-Actor-Id": components["parameters"]["ActorIdHeader"];
                 /** @description 幂等键，格式 `[A-Za-z0-9_-]{8,64}`；缺失/格式错返回 400 `IDEMPOTENCY_KEY_REQUIRED`。 */
                 "Idempotency-Key": components["parameters"]["IdempotencyKey"];
             };
@@ -2262,6 +2328,10 @@ export interface operations {
         parameters: {
             query?: never;
             header: {
+                /** @description Header-only CSRF 令牌，值必须与 CSRF Cookie 一致；禁止请求参数回退。缺失或不匹配返回 403 `FORBIDDEN` 且 `details.reason=CSRF_INVALID`。 */
+                "X-XSRF-TOKEN": components["parameters"]["CSRFHeader"];
+                /** @description 页面预期的当前登录用户 ID。缺失/非法返回 400；与认证主体不一致返回 403 `FORBIDDEN` 且 `details.reason=ACTOR_MISMATCH`。 */
+                "X-EquipOps-Actor-Id": components["parameters"]["ActorIdHeader"];
                 /** @description 幂等键，格式 `[A-Za-z0-9_-]{8,64}`；缺失/格式错返回 400 `IDEMPOTENCY_KEY_REQUIRED`。 */
                 "Idempotency-Key": components["parameters"]["IdempotencyKey"];
             };
@@ -2300,6 +2370,10 @@ export interface operations {
         parameters: {
             query?: never;
             header: {
+                /** @description Header-only CSRF 令牌，值必须与 CSRF Cookie 一致；禁止请求参数回退。缺失或不匹配返回 403 `FORBIDDEN` 且 `details.reason=CSRF_INVALID`。 */
+                "X-XSRF-TOKEN": components["parameters"]["CSRFHeader"];
+                /** @description 页面预期的当前登录用户 ID。缺失/非法返回 400；与认证主体不一致返回 403 `FORBIDDEN` 且 `details.reason=ACTOR_MISMATCH`。 */
+                "X-EquipOps-Actor-Id": components["parameters"]["ActorIdHeader"];
                 /** @description 幂等键，格式 `[A-Za-z0-9_-]{8,64}`；缺失/格式错返回 400 `IDEMPOTENCY_KEY_REQUIRED`。 */
                 "Idempotency-Key": components["parameters"]["IdempotencyKey"];
             };
@@ -2354,6 +2428,7 @@ export interface operations {
                     "application/json": components["schemas"]["SafetyPermitResponse"];
                 };
             };
+            400: components["responses"]["BadRequest"];
             401: components["responses"]["Unauthorized"];
             403: components["responses"]["Forbidden"];
             404: components["responses"]["NotFound"];
@@ -2367,6 +2442,10 @@ export interface operations {
         parameters: {
             query?: never;
             header: {
+                /** @description Header-only CSRF 令牌，值必须与 CSRF Cookie 一致；禁止请求参数回退。缺失或不匹配返回 403 `FORBIDDEN` 且 `details.reason=CSRF_INVALID`。 */
+                "X-XSRF-TOKEN": components["parameters"]["CSRFHeader"];
+                /** @description 页面预期的当前登录用户 ID。缺失/非法返回 400；与认证主体不一致返回 403 `FORBIDDEN` 且 `details.reason=ACTOR_MISMATCH`。 */
+                "X-EquipOps-Actor-Id": components["parameters"]["ActorIdHeader"];
                 /** @description 幂等键，格式 `[A-Za-z0-9_-]{8,64}`；缺失/格式错返回 400 `IDEMPOTENCY_KEY_REQUIRED`。 */
                 "Idempotency-Key": components["parameters"]["IdempotencyKey"];
             };
@@ -2405,6 +2484,10 @@ export interface operations {
         parameters: {
             query?: never;
             header: {
+                /** @description Header-only CSRF 令牌，值必须与 CSRF Cookie 一致；禁止请求参数回退。缺失或不匹配返回 403 `FORBIDDEN` 且 `details.reason=CSRF_INVALID`。 */
+                "X-XSRF-TOKEN": components["parameters"]["CSRFHeader"];
+                /** @description 页面预期的当前登录用户 ID。缺失/非法返回 400；与认证主体不一致返回 403 `FORBIDDEN` 且 `details.reason=ACTOR_MISMATCH`。 */
+                "X-EquipOps-Actor-Id": components["parameters"]["ActorIdHeader"];
                 /** @description 幂等键，格式 `[A-Za-z0-9_-]{8,64}`；缺失/格式错返回 400 `IDEMPOTENCY_KEY_REQUIRED`。 */
                 "Idempotency-Key": components["parameters"]["IdempotencyKey"];
             };
@@ -2443,6 +2526,10 @@ export interface operations {
         parameters: {
             query?: never;
             header: {
+                /** @description Header-only CSRF 令牌，值必须与 CSRF Cookie 一致；禁止请求参数回退。缺失或不匹配返回 403 `FORBIDDEN` 且 `details.reason=CSRF_INVALID`。 */
+                "X-XSRF-TOKEN": components["parameters"]["CSRFHeader"];
+                /** @description 页面预期的当前登录用户 ID。缺失/非法返回 400；与认证主体不一致返回 403 `FORBIDDEN` 且 `details.reason=ACTOR_MISMATCH`。 */
+                "X-EquipOps-Actor-Id": components["parameters"]["ActorIdHeader"];
                 /** @description 幂等键，格式 `[A-Za-z0-9_-]{8,64}`；缺失/格式错返回 400 `IDEMPOTENCY_KEY_REQUIRED`。 */
                 "Idempotency-Key": components["parameters"]["IdempotencyKey"];
             };
@@ -2481,6 +2568,10 @@ export interface operations {
         parameters: {
             query?: never;
             header: {
+                /** @description Header-only CSRF 令牌，值必须与 CSRF Cookie 一致；禁止请求参数回退。缺失或不匹配返回 403 `FORBIDDEN` 且 `details.reason=CSRF_INVALID`。 */
+                "X-XSRF-TOKEN": components["parameters"]["CSRFHeader"];
+                /** @description 页面预期的当前登录用户 ID。缺失/非法返回 400；与认证主体不一致返回 403 `FORBIDDEN` 且 `details.reason=ACTOR_MISMATCH`。 */
+                "X-EquipOps-Actor-Id": components["parameters"]["ActorIdHeader"];
                 /** @description 幂等键，格式 `[A-Za-z0-9_-]{8,64}`；缺失/格式错返回 400 `IDEMPOTENCY_KEY_REQUIRED`。 */
                 "Idempotency-Key": components["parameters"]["IdempotencyKey"];
             };
@@ -2519,6 +2610,10 @@ export interface operations {
         parameters: {
             query?: never;
             header: {
+                /** @description Header-only CSRF 令牌，值必须与 CSRF Cookie 一致；禁止请求参数回退。缺失或不匹配返回 403 `FORBIDDEN` 且 `details.reason=CSRF_INVALID`。 */
+                "X-XSRF-TOKEN": components["parameters"]["CSRFHeader"];
+                /** @description 页面预期的当前登录用户 ID。缺失/非法返回 400；与认证主体不一致返回 403 `FORBIDDEN` 且 `details.reason=ACTOR_MISMATCH`。 */
+                "X-EquipOps-Actor-Id": components["parameters"]["ActorIdHeader"];
                 /** @description 幂等键，格式 `[A-Za-z0-9_-]{8,64}`；缺失/格式错返回 400 `IDEMPOTENCY_KEY_REQUIRED`。 */
                 "Idempotency-Key": components["parameters"]["IdempotencyKey"];
             };
@@ -2553,6 +2648,10 @@ export interface operations {
         parameters: {
             query?: never;
             header: {
+                /** @description Header-only CSRF 令牌，值必须与 CSRF Cookie 一致；禁止请求参数回退。缺失或不匹配返回 403 `FORBIDDEN` 且 `details.reason=CSRF_INVALID`。 */
+                "X-XSRF-TOKEN": components["parameters"]["CSRFHeader"];
+                /** @description 页面预期的当前登录用户 ID。缺失/非法返回 400；与认证主体不一致返回 403 `FORBIDDEN` 且 `details.reason=ACTOR_MISMATCH`。 */
+                "X-EquipOps-Actor-Id": components["parameters"]["ActorIdHeader"];
                 /** @description 幂等键，格式 `[A-Za-z0-9_-]{8,64}`；缺失/格式错返回 400 `IDEMPOTENCY_KEY_REQUIRED`。 */
                 "Idempotency-Key": components["parameters"]["IdempotencyKey"];
             };
@@ -2591,6 +2690,10 @@ export interface operations {
         parameters: {
             query?: never;
             header: {
+                /** @description Header-only CSRF 令牌，值必须与 CSRF Cookie 一致；禁止请求参数回退。缺失或不匹配返回 403 `FORBIDDEN` 且 `details.reason=CSRF_INVALID`。 */
+                "X-XSRF-TOKEN": components["parameters"]["CSRFHeader"];
+                /** @description 页面预期的当前登录用户 ID。缺失/非法返回 400；与认证主体不一致返回 403 `FORBIDDEN` 且 `details.reason=ACTOR_MISMATCH`。 */
+                "X-EquipOps-Actor-Id": components["parameters"]["ActorIdHeader"];
                 /** @description 幂等键，格式 `[A-Za-z0-9_-]{8,64}`；缺失/格式错返回 400 `IDEMPOTENCY_KEY_REQUIRED`。 */
                 "Idempotency-Key": components["parameters"]["IdempotencyKey"];
             };
@@ -2625,6 +2728,10 @@ export interface operations {
         parameters: {
             query?: never;
             header: {
+                /** @description Header-only CSRF 令牌，值必须与 CSRF Cookie 一致；禁止请求参数回退。缺失或不匹配返回 403 `FORBIDDEN` 且 `details.reason=CSRF_INVALID`。 */
+                "X-XSRF-TOKEN": components["parameters"]["CSRFHeader"];
+                /** @description 页面预期的当前登录用户 ID。缺失/非法返回 400；与认证主体不一致返回 403 `FORBIDDEN` 且 `details.reason=ACTOR_MISMATCH`。 */
+                "X-EquipOps-Actor-Id": components["parameters"]["ActorIdHeader"];
                 /** @description 幂等键，格式 `[A-Za-z0-9_-]{8,64}`；缺失/格式错返回 400 `IDEMPOTENCY_KEY_REQUIRED`。 */
                 "Idempotency-Key": components["parameters"]["IdempotencyKey"];
             };
@@ -2770,6 +2877,10 @@ export interface operations {
         parameters: {
             query?: never;
             header: {
+                /** @description Header-only CSRF 令牌，值必须与 CSRF Cookie 一致；禁止请求参数回退。缺失或不匹配返回 403 `FORBIDDEN` 且 `details.reason=CSRF_INVALID`。 */
+                "X-XSRF-TOKEN": components["parameters"]["CSRFHeader"];
+                /** @description 页面预期的当前登录用户 ID。缺失/非法返回 400；与认证主体不一致返回 403 `FORBIDDEN` 且 `details.reason=ACTOR_MISMATCH`。 */
+                "X-EquipOps-Actor-Id": components["parameters"]["ActorIdHeader"];
                 /** @description 幂等键，格式 `[A-Za-z0-9_-]{8,64}`；缺失/格式错返回 400 `IDEMPOTENCY_KEY_REQUIRED`。 */
                 "Idempotency-Key": components["parameters"]["IdempotencyKey"];
             };
@@ -2898,6 +3009,10 @@ export interface operations {
         parameters: {
             query?: never;
             header: {
+                /** @description Header-only CSRF 令牌，值必须与 CSRF Cookie 一致；禁止请求参数回退。缺失或不匹配返回 403 `FORBIDDEN` 且 `details.reason=CSRF_INVALID`。 */
+                "X-XSRF-TOKEN": components["parameters"]["CSRFHeader"];
+                /** @description 页面预期的当前登录用户 ID。缺失/非法返回 400；与认证主体不一致返回 403 `FORBIDDEN` 且 `details.reason=ACTOR_MISMATCH`。 */
+                "X-EquipOps-Actor-Id": components["parameters"]["ActorIdHeader"];
                 /** @description 幂等键，格式 `[A-Za-z0-9_-]{8,64}`；缺失/格式错返回 400 `IDEMPOTENCY_KEY_REQUIRED`。 */
                 "Idempotency-Key": components["parameters"]["IdempotencyKey"];
             };
@@ -3029,6 +3144,10 @@ export interface operations {
         parameters: {
             query?: never;
             header: {
+                /** @description Header-only CSRF 令牌，值必须与 CSRF Cookie 一致；禁止请求参数回退。缺失或不匹配返回 403 `FORBIDDEN` 且 `details.reason=CSRF_INVALID`。 */
+                "X-XSRF-TOKEN": components["parameters"]["CSRFHeader"];
+                /** @description 页面预期的当前登录用户 ID。缺失/非法返回 400；与认证主体不一致返回 403 `FORBIDDEN` 且 `details.reason=ACTOR_MISMATCH`。 */
+                "X-EquipOps-Actor-Id": components["parameters"]["ActorIdHeader"];
                 /** @description 幂等键，格式 `[A-Za-z0-9_-]{8,64}`；缺失/格式错返回 400 `IDEMPOTENCY_KEY_REQUIRED`。 */
                 "Idempotency-Key": components["parameters"]["IdempotencyKey"];
             };
@@ -3096,6 +3215,10 @@ export interface operations {
         parameters: {
             query?: never;
             header: {
+                /** @description Header-only CSRF 令牌，值必须与 CSRF Cookie 一致；禁止请求参数回退。缺失或不匹配返回 403 `FORBIDDEN` 且 `details.reason=CSRF_INVALID`。 */
+                "X-XSRF-TOKEN": components["parameters"]["CSRFHeader"];
+                /** @description 页面预期的当前登录用户 ID。缺失/非法返回 400；与认证主体不一致返回 403 `FORBIDDEN` 且 `details.reason=ACTOR_MISMATCH`。 */
+                "X-EquipOps-Actor-Id": components["parameters"]["ActorIdHeader"];
                 /** @description 幂等键，格式 `[A-Za-z0-9_-]{8,64}`；缺失/格式错返回 400 `IDEMPOTENCY_KEY_REQUIRED`。 */
                 "Idempotency-Key": components["parameters"]["IdempotencyKey"];
             };
@@ -3134,6 +3257,10 @@ export interface operations {
         parameters: {
             query?: never;
             header: {
+                /** @description Header-only CSRF 令牌，值必须与 CSRF Cookie 一致；禁止请求参数回退。缺失或不匹配返回 403 `FORBIDDEN` 且 `details.reason=CSRF_INVALID`。 */
+                "X-XSRF-TOKEN": components["parameters"]["CSRFHeader"];
+                /** @description 页面预期的当前登录用户 ID。缺失/非法返回 400；与认证主体不一致返回 403 `FORBIDDEN` 且 `details.reason=ACTOR_MISMATCH`。 */
+                "X-EquipOps-Actor-Id": components["parameters"]["ActorIdHeader"];
                 /** @description 幂等键，格式 `[A-Za-z0-9_-]{8,64}`；缺失/格式错返回 400 `IDEMPOTENCY_KEY_REQUIRED`。 */
                 "Idempotency-Key": components["parameters"]["IdempotencyKey"];
             };
@@ -3172,6 +3299,10 @@ export interface operations {
         parameters: {
             query?: never;
             header: {
+                /** @description Header-only CSRF 令牌，值必须与 CSRF Cookie 一致；禁止请求参数回退。缺失或不匹配返回 403 `FORBIDDEN` 且 `details.reason=CSRF_INVALID`。 */
+                "X-XSRF-TOKEN": components["parameters"]["CSRFHeader"];
+                /** @description 页面预期的当前登录用户 ID。缺失/非法返回 400；与认证主体不一致返回 403 `FORBIDDEN` 且 `details.reason=ACTOR_MISMATCH`。 */
+                "X-EquipOps-Actor-Id": components["parameters"]["ActorIdHeader"];
                 /** @description 幂等键，格式 `[A-Za-z0-9_-]{8,64}`；缺失/格式错返回 400 `IDEMPOTENCY_KEY_REQUIRED`。 */
                 "Idempotency-Key": components["parameters"]["IdempotencyKey"];
             };
@@ -3210,6 +3341,10 @@ export interface operations {
         parameters: {
             query?: never;
             header: {
+                /** @description Header-only CSRF 令牌，值必须与 CSRF Cookie 一致；禁止请求参数回退。缺失或不匹配返回 403 `FORBIDDEN` 且 `details.reason=CSRF_INVALID`。 */
+                "X-XSRF-TOKEN": components["parameters"]["CSRFHeader"];
+                /** @description 页面预期的当前登录用户 ID。缺失/非法返回 400；与认证主体不一致返回 403 `FORBIDDEN` 且 `details.reason=ACTOR_MISMATCH`。 */
+                "X-EquipOps-Actor-Id": components["parameters"]["ActorIdHeader"];
                 /** @description 幂等键，格式 `[A-Za-z0-9_-]{8,64}`；缺失/格式错返回 400 `IDEMPOTENCY_KEY_REQUIRED`。 */
                 "Idempotency-Key": components["parameters"]["IdempotencyKey"];
             };
@@ -3280,6 +3415,10 @@ export interface operations {
         parameters: {
             query?: never;
             header: {
+                /** @description Header-only CSRF 令牌，值必须与 CSRF Cookie 一致；禁止请求参数回退。缺失或不匹配返回 403 `FORBIDDEN` 且 `details.reason=CSRF_INVALID`。 */
+                "X-XSRF-TOKEN": components["parameters"]["CSRFHeader"];
+                /** @description 页面预期的当前登录用户 ID。缺失/非法返回 400；与认证主体不一致返回 403 `FORBIDDEN` 且 `details.reason=ACTOR_MISMATCH`。 */
+                "X-EquipOps-Actor-Id": components["parameters"]["ActorIdHeader"];
                 /** @description 幂等键，格式 `[A-Za-z0-9_-]{8,64}`；缺失/格式错返回 400 `IDEMPOTENCY_KEY_REQUIRED`。 */
                 "Idempotency-Key": components["parameters"]["IdempotencyKey"];
             };

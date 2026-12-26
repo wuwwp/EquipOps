@@ -7,8 +7,9 @@ import org.springframework.web.socket.WebSocketSession;
 import org.springframework.web.socket.handler.TextWebSocketHandler;
 
 /**
- * Receives no client business messages today; the connection is a one-way
- * live telemetry and alarm feed. Registration triggers the initial snapshot.
+ * One-way live telemetry and alarm feed. Connection setup delegates the
+ * PENDING -> ACTIVE registration to the hub, which sends the initial snapshot
+ * only after a session recheck.
  */
 @Component
 public class TelemetryWebSocketHandler extends TextWebSocketHandler {

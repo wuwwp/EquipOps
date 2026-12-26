@@ -14,14 +14,13 @@ import org.springframework.transaction.annotation.Transactional;
 
 import com.equipops.shared.audit.AuditEntry;
 import com.equipops.shared.audit.AuditRecorder;
-import com.equipops.shared.security.JwtTokenService;
-import com.equipops.shared.security.JwtTokenService.IssuedToken;
+import com.equipops.shared.security.SessionService;
 import com.equipops.shared.web.TraceIdFilter;
 
 /**
- * Login state transition and audit in one transaction. Failure outcomes are
- * returned instead of thrown so that the failed-count update and audit row
- * commit before the controller emits 401/429.
+ * Login state transition, session creation and audit in one transaction.
+ * Failure outcomes are returned instead of thrown so that the failed-count
+ * update and audit row commit before the controller emits 401/429.
  */
 @Service
 public class LoginTransactionService {
@@ -39,23 +38,23 @@ public class LoginTransactionService {
     private final UserRepository userRepository;
     private final AuditRecorder auditRecorder;
     private final PasswordEncoder passwordEncoder;
-    private final JwtTokenService jwtTokenService;
+    private final SessionService sessionService;
     private final Clock clock;
 
     public LoginTransactionService(UserRepository userRepository,
                                    AuditRecorder auditRecorder,
                                    PasswordEncoder passwordEncoder,
-                                   JwtTokenService jwtTokenService,
+                                   SessionService sessionService,
                                    Clock clock) {
         this.userRepository = userRepository;
         this.auditRecorder = auditRecorder;
         this.passwordEncoder = passwordEncoder;
-        this.jwtTokenService = jwtTokenService;
+        this.sessionService = sessionService;
         this.clock = clock;
     }
 
     @Transactional
-    public LoginOutcome attempt(String username, String rawPassword, String ip) {
+    public LoginOutcome attempt(String username, String rawPassword, String ip, String oldRawSessionId) {
         String traceId = TraceIdFilter.currentTraceId();
         Optional<UserAccount> found = userRepository.findByUsernameForUpdate(username);
         Instant now = clock.instant().truncatedTo(ChronoUnit.MILLIS);
@@ -85,9 +84,8 @@ public class LoginTransactionService {
         }
 
         userRepository.updateLoginSuccess(user.id(), now);
-        IssuedToken token = jwtTokenService.issue(
-                user.id(), user.username(), user.role().code(), user.workshop());
-        return LoginOutcome.success(token, user);
+        String sessionId = sessionService.createForLogin(user, oldRawSessionId);
+        return LoginOutcome.success(sessionId, user);
     }
 
     private void recordLoginFailure(Long userId, String username, String reason,

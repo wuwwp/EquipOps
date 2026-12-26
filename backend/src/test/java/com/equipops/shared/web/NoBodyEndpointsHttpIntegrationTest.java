@@ -9,6 +9,7 @@ import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.nio.charset.StandardCharsets;
 import java.util.List;
+import java.util.Map;
 
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -308,8 +309,16 @@ class NoBodyEndpointsHttpIntegrationTest extends InMemoryHttpTestSupport {
 
     private HttpResponse<String> sendRaw(String path, String body, String contentType,
                                          String token, String key) throws Exception {
-        return sendRaw("POST", path, body, contentType, null,
-                headers("Idempotency-Key", key, "Authorization", "Bearer " + token));
+        HttpRequest.Builder builder = HttpRequest.newBuilder(
+                URI.create("http://localhost:" + port + path));
+        if (contentType != null) {
+            builder.header("Content-Type", contentType);
+        }
+        builder.POST(body == null
+                ? HttpRequest.BodyPublishers.noBody()
+                : HttpRequest.BodyPublishers.ofString(body));
+        applyHeaders(builder, "POST", path, token, key, Map.of());
+        return httpClient.send(builder.build(), HttpResponse.BodyHandlers.ofString());
     }
 
     private HttpResponse<String> sendStreamBody(String path, String body, String contentType,
@@ -320,12 +329,11 @@ class NoBodyEndpointsHttpIntegrationTest extends InMemoryHttpTestSupport {
                 : HttpRequest.BodyPublishers.ofByteArray(bytes);
         HttpRequest.Builder builder = HttpRequest.newBuilder(
                         URI.create("http://localhost:" + port + path))
-                .header("Idempotency-Key", key)
-                .header("Authorization", "Bearer " + token)
                 .POST(publisher);
         if (contentType != null) {
             builder.header("Content-Type", contentType);
         }
+        applyHeaders(builder, "POST", path, token, key, Map.of());
         return httpClient.send(builder.build(), HttpResponse.BodyHandlers.ofString());
     }
 

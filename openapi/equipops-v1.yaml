@@ -5,7 +5,7 @@ info:
   description: |
     EquipOps 第一阶段核心闭环唯一机器契约（门一冻结，v14 基线）。
     涵盖登录与权限、设备目录、建单与重复并入、派单/接单、安全许可、维修过程、验收/关单/取消、备件、停机联动与审计查询。
-    后置能力（附件、转单、通知、AI 助手/复核、报表、更正、设备履历）不在本契约中。
+    后置能力（附件、转单、通知、AI 复核/重开、报表、更正、设备履历）不在本契约中；现行只读 AI 辅助诊断（`POST /api/work-orders/{id}/advice`、`GET /api/agent-runs/{id}`）已包含在本契约中。
   license:
     name: MIT
     identifier: MIT
@@ -40,6 +40,8 @@ paths:
           application/json:
             schema:
               $ref: "#/components/schemas/LoginRequest"
+      parameters:
+        - $ref: "#/components/parameters/CSRFHeader"
       responses:
         "405":
           $ref: "#/components/responses/MethodNotAllowed"
@@ -50,7 +52,7 @@ paths:
         "500":
           $ref: "#/components/responses/InternalError"
         "200":
-          description: 登录成功
+          description: 登录成功；响应设置会话 Cookie 并轮换 CSRF Cookie
           content:
             application/json:
               schema:
@@ -59,8 +61,34 @@ paths:
           $ref: "#/components/responses/BadRequest"
         "401":
           $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
         "429":
           $ref: "#/components/responses/TooManyRequests"
+  /api/auth/logout:
+    post:
+      tags:
+        - Auth
+      summary: 用户登出
+      operationId: logout
+      security: []
+      parameters:
+        - $ref: "#/components/parameters/CSRFHeader"
+      responses:
+        "405":
+          $ref: "#/components/responses/MethodNotAllowed"
+        "406":
+          $ref: "#/components/responses/NotAcceptable"
+        "415":
+          $ref: "#/components/responses/UnsupportedMediaType"
+        "500":
+          $ref: "#/components/responses/InternalError"
+        "204":
+          description: 已登出；吊销有效会话并清除会话 Cookie 与 CSRF Cookie
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "403":
+          $ref: "#/components/responses/Forbidden"
   /api/auth/me:
     get:
       tags:
@@ -246,6 +274,8 @@ paths:
       operationId: createManualWorkOrder
       x-equipops-permission: work_order:create
       parameters:
+        - $ref: "#/components/parameters/CSRFHeader"
+        - $ref: "#/components/parameters/ActorIdHeader"
         - $ref: "#/components/parameters/IdempotencyKey"
       requestBody:
         required: true
@@ -285,7 +315,7 @@ paths:
         "500":
           $ref: "#/components/responses/InternalError"
       security:
-        - bearerAuth: []
+        - cookieAuth: []
     get:
       tags:
         - WorkOrders
@@ -376,6 +406,8 @@ paths:
       operationId: dispatchWorkOrder
       x-equipops-permission: work_order:dispatch
       parameters:
+        - $ref: "#/components/parameters/CSRFHeader"
+        - $ref: "#/components/parameters/ActorIdHeader"
         - $ref: "#/components/parameters/PathId"
         - $ref: "#/components/parameters/IdempotencyKey"
       requestBody:
@@ -417,6 +449,8 @@ paths:
       operationId: acceptWorkOrder
       x-equipops-permission: work_order:accept
       parameters:
+        - $ref: "#/components/parameters/CSRFHeader"
+        - $ref: "#/components/parameters/ActorIdHeader"
         - $ref: "#/components/parameters/PathId"
         - $ref: "#/components/parameters/IdempotencyKey"
       responses:
@@ -452,6 +486,8 @@ paths:
       operationId: submitSafetyConfirmation
       x-equipops-permission: permit:submit
       parameters:
+        - $ref: "#/components/parameters/CSRFHeader"
+        - $ref: "#/components/parameters/ActorIdHeader"
         - $ref: "#/components/parameters/PathId"
         - $ref: "#/components/parameters/IdempotencyKey"
       requestBody:
@@ -493,6 +529,8 @@ paths:
       operationId: reviewSafetyPermit
       x-equipops-permission: permit:review
       parameters:
+        - $ref: "#/components/parameters/CSRFHeader"
+        - $ref: "#/components/parameters/ActorIdHeader"
         - $ref: "#/components/parameters/PathId"
         - $ref: "#/components/parameters/IdempotencyKey"
       requestBody:
@@ -566,6 +604,8 @@ paths:
       operationId: startRepair
       x-equipops-permission: repair:start
       parameters:
+        - $ref: "#/components/parameters/CSRFHeader"
+        - $ref: "#/components/parameters/ActorIdHeader"
         - $ref: "#/components/parameters/PathId"
         - $ref: "#/components/parameters/IdempotencyKey"
       requestBody:
@@ -607,6 +647,8 @@ paths:
       operationId: pauseWorkOrder
       x-equipops-permission: repair:pause
       parameters:
+        - $ref: "#/components/parameters/CSRFHeader"
+        - $ref: "#/components/parameters/ActorIdHeader"
         - $ref: "#/components/parameters/PathId"
         - $ref: "#/components/parameters/IdempotencyKey"
       requestBody:
@@ -648,6 +690,8 @@ paths:
       operationId: continueRepair
       x-equipops-permission: repair:continue
       parameters:
+        - $ref: "#/components/parameters/CSRFHeader"
+        - $ref: "#/components/parameters/ActorIdHeader"
         - $ref: "#/components/parameters/PathId"
         - $ref: "#/components/parameters/IdempotencyKey"
       requestBody:
@@ -689,6 +733,8 @@ paths:
       operationId: saveRepairRecord
       x-equipops-permission: repair:record:write
       parameters:
+        - $ref: "#/components/parameters/CSRFHeader"
+        - $ref: "#/components/parameters/ActorIdHeader"
         - $ref: "#/components/parameters/PathId"
         - $ref: "#/components/parameters/IdempotencyKey"
       requestBody:
@@ -730,6 +776,8 @@ paths:
       operationId: submitAcceptance
       x-equipops-permission: acceptance:submit
       parameters:
+        - $ref: "#/components/parameters/CSRFHeader"
+        - $ref: "#/components/parameters/ActorIdHeader"
         - $ref: "#/components/parameters/PathId"
         - $ref: "#/components/parameters/IdempotencyKey"
       responses:
@@ -765,6 +813,8 @@ paths:
       operationId: recordAcceptance
       x-equipops-permission: acceptance:decide
       parameters:
+        - $ref: "#/components/parameters/CSRFHeader"
+        - $ref: "#/components/parameters/ActorIdHeader"
         - $ref: "#/components/parameters/PathId"
         - $ref: "#/components/parameters/IdempotencyKey"
       requestBody:
@@ -806,6 +856,8 @@ paths:
       operationId: closeWorkOrder
       x-equipops-permission: work_order:close
       parameters:
+        - $ref: "#/components/parameters/CSRFHeader"
+        - $ref: "#/components/parameters/ActorIdHeader"
         - $ref: "#/components/parameters/PathId"
         - $ref: "#/components/parameters/IdempotencyKey"
       responses:
@@ -841,6 +893,8 @@ paths:
       operationId: cancelWorkOrder
       x-equipops-permission: work_order:cancel
       parameters:
+        - $ref: "#/components/parameters/CSRFHeader"
+        - $ref: "#/components/parameters/ActorIdHeader"
         - $ref: "#/components/parameters/PathId"
         - $ref: "#/components/parameters/IdempotencyKey"
       requestBody:
@@ -1012,6 +1066,8 @@ paths:
       operationId: triggerSimulatedAlarm
       x-equipops-permission: alarm:simulate
       parameters:
+        - $ref: "#/components/parameters/CSRFHeader"
+        - $ref: "#/components/parameters/ActorIdHeader"
         - $ref: "#/components/parameters/PathId"
         - $ref: "#/components/parameters/IdempotencyKey"
       requestBody:
@@ -1156,6 +1212,8 @@ paths:
       operationId: reviewDedupSourceEvent
       x-equipops-permission: source_event:dedup_review
       parameters:
+        - $ref: "#/components/parameters/CSRFHeader"
+        - $ref: "#/components/parameters/ActorIdHeader"
         - name: event_row_id
           in: path
           required: true
@@ -1299,6 +1357,8 @@ paths:
       operationId: receiveSparePart
       x-equipops-permission: spare_part:receive
       parameters:
+        - $ref: "#/components/parameters/CSRFHeader"
+        - $ref: "#/components/parameters/ActorIdHeader"
         - $ref: "#/components/parameters/PathId"
         - $ref: "#/components/parameters/IdempotencyKey"
       requestBody:
@@ -1340,6 +1400,8 @@ paths:
       operationId: createReservation
       x-equipops-permission: reservation:create
       parameters:
+        - $ref: "#/components/parameters/CSRFHeader"
+        - $ref: "#/components/parameters/ActorIdHeader"
         - $ref: "#/components/parameters/PathId"
         - $ref: "#/components/parameters/IdempotencyKey"
       requestBody:
@@ -1410,6 +1472,8 @@ paths:
       operationId: issueReservation
       x-equipops-permission: reservation:issue
       parameters:
+        - $ref: "#/components/parameters/CSRFHeader"
+        - $ref: "#/components/parameters/ActorIdHeader"
         - $ref: "#/components/parameters/PathId"
         - $ref: "#/components/parameters/IdempotencyKey"
       requestBody:
@@ -1451,6 +1515,8 @@ paths:
       operationId: returnReservation
       x-equipops-permission: reservation:return
       parameters:
+        - $ref: "#/components/parameters/CSRFHeader"
+        - $ref: "#/components/parameters/ActorIdHeader"
         - $ref: "#/components/parameters/PathId"
         - $ref: "#/components/parameters/IdempotencyKey"
       requestBody:
@@ -1492,6 +1558,8 @@ paths:
       operationId: releaseReservation
       x-equipops-permission: reservation:release
       parameters:
+        - $ref: "#/components/parameters/CSRFHeader"
+        - $ref: "#/components/parameters/ActorIdHeader"
         - $ref: "#/components/parameters/PathId"
         - $ref: "#/components/parameters/IdempotencyKey"
       responses:
@@ -1589,6 +1657,8 @@ paths:
       operationId: createWorkOrderAdvice
       x-equipops-permission: advice:create
       parameters:
+        - $ref: "#/components/parameters/CSRFHeader"
+        - $ref: "#/components/parameters/ActorIdHeader"
         - $ref: "#/components/parameters/PathId"
         - $ref: "#/components/parameters/IdempotencyKey"
       requestBody:
@@ -1661,10 +1731,13 @@ paths:
           $ref: "#/components/responses/NotFound"
 components:
   securitySchemes:
-    bearerAuth:
-      type: http
-      scheme: bearer
-      bearerFormat: JWT
+    cookieAuth:
+      type: apiKey
+      in: cookie
+      name: __Host-equipops_session
+      description: >-
+        服务端会话 Cookie。生产使用 `__Host-equipops_session`（HttpOnly; Secure; SameSite=Lax; Path=/），
+        显式 demo/dev profile 使用 `equipops_session`。不返回或接受 JWT Bearer token。
     alarmKey:
       type: apiKey
       in: header
@@ -1686,6 +1759,22 @@ components:
       schema:
         type: string
         pattern: ^[A-Za-z0-9_-]{8,64}$
+    CSRFHeader:
+      name: X-XSRF-TOKEN
+      in: header
+      required: true
+      description: Header-only CSRF 令牌，值必须与 CSRF Cookie 一致；禁止请求参数回退。缺失或不匹配返回 403 `FORBIDDEN` 且 `details.reason=CSRF_INVALID`。
+      schema:
+        type: string
+        minLength: 1
+    ActorIdHeader:
+      name: X-EquipOps-Actor-Id
+      in: header
+      required: true
+      description: 页面预期的当前登录用户 ID。缺失/非法返回 400；与认证主体不一致返回 403 `FORBIDDEN` 且 `details.reason=ACTOR_MISMATCH`。
+      schema:
+        type: string
+        pattern: ^[1-9][0-9]{0,18}$
     Page:
       name: page
       in: query
@@ -1711,13 +1800,13 @@ components:
           schema:
             $ref: "#/components/schemas/ErrorResponse"
     Unauthorized:
-      description: 未登录或 token 无效
+      description: 未登录、会话无效/过期/已吊销，或账号已禁用
       content:
         application/json:
           schema:
             $ref: "#/components/schemas/ErrorResponse"
     Forbidden:
-      description: 角色不允许该操作
+      description: 角色权限不足，或 CSRF 校验失败（details.reason=CSRF_INVALID）、业务写身份不一致（details.reason=ACTOR_MISMATCH）
       content:
         application/json:
           schema:
@@ -1996,19 +2085,8 @@ components:
       type: object
       additionalProperties: false
       required:
-        - access_token
-        - token_type
-        - expires_in
         - user
       properties:
-        access_token:
-          type: string
-        token_type:
-          type: string
-          const: Bearer
-        expires_in:
-          type: integer
-          const: 1800
         user:
           $ref: "#/components/schemas/UserProfile"
     FaultType:
@@ -4848,4 +4926,4 @@ components:
           type: object
           additionalProperties: true
 security:
-  - bearerAuth: []
+  - cookieAuth: []

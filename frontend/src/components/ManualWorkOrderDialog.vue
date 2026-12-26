@@ -127,7 +127,7 @@ async function submit(): Promise<void> {
   const payload = buildPayload()
   if (!payload) return
   try {
-    const result = await action.run((key) => createManualWorkOrder(payload, { idempotencyKey: key }))
+    const result = await action.run((key) => createManualWorkOrder(payload, action.options(key)))
     ElMessage.success(handleIntakeMessage(result))
     emit('update:modelValue', false)
     emit('created', result)

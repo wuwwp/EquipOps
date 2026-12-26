@@ -6,10 +6,8 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import java.time.Duration;
 import java.time.Instant;
 import java.time.ZoneOffset;
-import java.time.temporal.ChronoUnit;
 import java.util.Map;
-
-import javax.crypto.SecretKey;
+import java.util.Set;
 
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -17,30 +15,24 @@ import org.junit.jupiter.api.Test;
 import org.slf4j.MDC;
 import org.springframework.http.HttpStatus;
 import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
-import org.springframework.security.oauth2.jose.jws.MacAlgorithm;
-import org.springframework.security.oauth2.jwt.Jwt;
-import org.springframework.security.oauth2.jwt.JwtEncoder;
-import org.springframework.security.oauth2.jwt.NimbusJwtEncoder;
 
 import com.equipops.shared.audit.AuditEntry;
-import com.equipops.shared.security.JwtKeyRing;
-import com.equipops.shared.security.JwtTokenService;
+import com.equipops.shared.security.InMemorySessionRepository;
 import com.equipops.shared.security.Role;
+import com.equipops.shared.security.SessionIdGenerator;
+import com.equipops.shared.security.SessionSecuritySettings;
+import com.equipops.shared.security.SessionService;
 import com.equipops.shared.web.ApiException;
 import com.equipops.shared.web.TraceIdFilter;
 import com.equipops.testsupport.InMemoryUserRepository;
 import com.equipops.testsupport.MutableClock;
 import com.equipops.testsupport.RecordingAuditRecorder;
 
-import com.nimbusds.jwt.JWTClaimsSet;
-import com.nimbusds.jwt.SignedJWT;
-
 import tools.jackson.databind.json.JsonMapper;
 
 class AuthServiceTest {
 
     private static final Instant T0 = Instant.parse("2026-12-17T01:00:00Z");
-    private static final String JWT_SECRET = "test-only-jwt-secret-at-least-32-bytes";
     private static final String PASSWORD = "DemoPass123";
     private static final String WRONG_PASSWORD = "WrongPass123";
     private static final String IP = "10.0.0.1";
@@ -48,6 +40,8 @@ class AuthServiceTest {
     private MutableClock clock;
     private InMemoryUserRepository users;
     private RecordingAuditRecorder audits;
+    private InMemorySessionRepository sessions;
+    private SessionService sessionService;
     private AuthService authService;
     private long userId;
 
@@ -56,12 +50,15 @@ class AuthServiceTest {
         clock = new MutableClock(T0, ZoneOffset.UTC);
         users = new InMemoryUserRepository();
         audits = new RecordingAuditRecorder();
-        SecretKey key = JwtKeyRing.secretKey(JWT_SECRET, "JWT_SECRET");
-        JwtEncoder encoder = NimbusJwtEncoder.withSecretKey(key).algorithm(MacAlgorithm.HS256).build();
-        JwtTokenService tokens = new JwtTokenService(encoder, clock);
+        sessions = new InMemorySessionRepository();
+        SessionSecuritySettings settings = new SessionSecuritySettings(
+                "equipops_session", "XSRF-TOKEN", false, Duration.ofMinutes(30), Duration.ofHours(12),
+                Duration.ofSeconds(60), Duration.ofDays(7), 500, Duration.ofHours(1),
+                Set.of("http://localhost"));
+        sessionService = new SessionService(sessions, settings, clock, event -> { });
         LoginTransactionService transactionService = new LoginTransactionService(
-                users, audits, new BCryptPasswordEncoder(), tokens, clock);
-        authService = new AuthService(new LoginRateLimiter(clock), transactionService, users);
+                users, audits, new BCryptPasswordEncoder(), sessionService, clock);
+        authService = new AuthService(new LoginRateLimiter(clock), transactionService, sessionService, users);
         userId = users.addUser("operator1", "演示操作工", PASSWORD, Role.OPERATOR, "workshop_1", true);
     }
 
@@ -71,7 +68,7 @@ class AuthServiceTest {
     }
 
     @Test
-    void successClearsFailuresRefreshesLastLoginAndIssuesFrozenClaims() throws Exception {
+    void successClearsFailuresRefreshesLastLoginAndCreatesServerSession() {
         users.updateLoginFailure(userId, 3, null);
 
         LoginSuccess success = authService.login("operator1", PASSWORD, IP);
@@ -80,20 +77,35 @@ class AuthServiceTest {
         assertThat(audits.entries()).isEmpty();
         assertThat(success.user().displayName()).isEqualTo("演示操作工");
 
-        SignedJWT signed = SignedJWT.parse(success.token().value());
-        assertThat(signed.getHeader().getAlgorithm().getName()).isEqualTo("HS256");
-        JWTClaimsSet claims = signed.getJWTClaimsSet();
-        assertThat(claims.getIssuer()).isEqualTo("equipops");
-        assertThat(claims.getAudience()).containsExactly("equipops-api");
-        assertThat(claims.getSubject()).isEqualTo(Long.toString(userId));
-        assertThat(claims.getStringClaim("username")).isEqualTo("operator1");
-        assertThat(claims.getStringClaim("role")).isEqualTo("operator");
-        assertThat(claims.getStringClaim("workshop")).isEqualTo("workshop_1");
-        assertThat(claims.getIssueTime().toInstant().truncatedTo(ChronoUnit.SECONDS)).isEqualTo(T0);
-        assertThat(claims.getExpirationTime().toInstant().truncatedTo(ChronoUnit.SECONDS))
-                .isEqualTo(T0.plusSeconds(1800));
-        assertThat(claims.getClaims()).doesNotContainKey("roles");
-        assertThat(success.token().value()).doesNotContain(PASSWORD).doesNotContain("$2a$");
+        String raw = success.sessionId();
+        assertThat(raw).matches("^[A-Za-z0-9_-]{43}$");
+        assertThat(raw).doesNotContain(PASSWORD).doesNotContain("$2a$");
+        String hash = SessionIdGenerator.hash(raw);
+        var record = sessions.findByHash(hash).orElseThrow();
+        assertThat(record.userId()).isEqualTo(userId);
+        assertThat(record.createdAt()).isEqualTo(T0);
+        assertThat(record.idleExpiresAt()).isEqualTo(T0.plus(Duration.ofMinutes(30)));
+        assertThat(record.expiresAt()).isEqualTo(T0.plus(Duration.ofHours(12)));
+        assertThat(record.revokedAt()).isNull();
+        assertThat(sessions.findByHash(raw)).isEmpty();
+
+        var principal = sessionService.authenticate(raw, false).orElseThrow();
+        assertThat(principal.userId()).isEqualTo(userId);
+        assertThat(principal.role()).isEqualTo("operator");
+        assertThat(principal.sessionHash()).isEqualTo(hash);
+    }
+
+    @Test
+    void loginReplacesPresentedOldSession() {
+        LoginSuccess first = authService.login("operator1", PASSWORD, IP);
+        String firstHash = SessionIdGenerator.hash(first.sessionId());
+
+        LoginSuccess second = authService.login("operator1", PASSWORD, IP, first.sessionId());
+
+        assertThat(sessions.findByHash(firstHash).orElseThrow().revokedAt()).isEqualTo(T0);
+        assertThat(sessions.findByHash(firstHash).orElseThrow().revokeReason()).isEqualTo("replaced_by_login");
+        assertThat(sessionService.authenticate(first.sessionId(), false)).isEmpty();
+        assertThat(sessionService.authenticate(second.sessionId(), false)).isPresent();
     }
 
     @Test
@@ -153,7 +165,7 @@ class AuthServiceTest {
         assertAccountState(userId, 1, null);
         clock.advance(Duration.ofMinutes(15));
         LoginSuccess success = authService.login("operator1", PASSWORD, IP);
-        assertThat(success.token().value()).isNotBlank();
+        assertThat(success.sessionId()).isNotBlank();
         assertAccountState(userId, 0, null);
     }
 
@@ -164,7 +176,7 @@ class AuthServiceTest {
 
         LoginSuccess success = authService.login("operator1", PASSWORD, IP);
 
-        assertThat(success.token().value()).isNotBlank();
+        assertThat(success.sessionId()).isNotBlank();
         assertAccountState(userId, 0, null);
         assertThat(users.lastLoginAt(userId)).contains(T0.plusSeconds(901));
     }
@@ -236,7 +248,7 @@ class AuthServiceTest {
         JsonMapper mapper = JsonMapper.builder().build();
         String serialized = mapper.writeValueAsString(audit);
         assertThat(serialized).doesNotContain(PASSWORD, WRONG_PASSWORD, "$2a$",
-                "password_hash", JWT_SECRET, "eyJ");
+                "password_hash", "token", "eyJ");
     }
 
     @Test
@@ -255,28 +267,27 @@ class AuthServiceTest {
     }
 
     @Test
-    void currentUserUsesTokenClaimsAndLooksUpDisplayNameFromRepository() {
+    void currentUserReadsCurrentDatabaseRoleWorkshopAndEnabled() {
         LoginSuccess login = authService.login("operator1", PASSWORD, IP);
-        Jwt jwt = jwt(login.token().value(), Long.toString(userId), "operator1", "operator", "workshop_1");
-        CurrentUserProfile profile = authService.currentUser(jwt);
+        SessionIdGenerator.SessionUserPrincipal principal =
+                sessionService.authenticate(login.sessionId(), false).orElseThrow();
+        CurrentUserProfile profile = authService.currentUser(principal);
         assertThat(profile).extracting(CurrentUserProfile::id, CurrentUserProfile::username,
                         CurrentUserProfile::displayName, CurrentUserProfile::role, CurrentUserProfile::workshop)
                 .containsExactly(userId, "operator1", "演示操作工", "operator", "workshop_1");
-        Jwt missingUser = jwt("token", "999999", "ghost", "operator", null);
-        assertThatThrownBy(() -> authService.currentUser(missingUser))
+
+        users.replaceAccount(userId, Role.SUPERVISOR, "workshop_2", true);
+        CurrentUserProfile promoted = authService.currentUser(principal);
+        assertThat(promoted.role()).isEqualTo("supervisor");
+        assertThat(promoted.workshop()).isEqualTo("workshop_2");
+
+        users.replaceAccount(userId, Role.SUPERVISOR, "workshop_2", false);
+        assertThatThrownBy(() -> authService.currentUser(principal))
                 .isInstanceOfSatisfying(ApiException.class,
                         exception -> assertThat(exception.status()).isEqualTo(HttpStatus.UNAUTHORIZED));
-    }
-
-    private static Jwt jwt(String tokenValue, String subject, String username, String role, String workshop) {
-        Jwt.Builder builder = Jwt.withTokenValue(tokenValue)
-                .header("alg", "HS256").subject(subject)
-                .issuedAt(T0).expiresAt(T0.plusSeconds(1800))
-                .claim("username", username).claim("role", role);
-        if (workshop != null) {
-            builder.claim("workshop", workshop);
-        }
-        return builder.build();
+        assertThatThrownBy(() -> authService.currentUser(null))
+                .isInstanceOfSatisfying(ApiException.class,
+                        exception -> assertThat(exception.status()).isEqualTo(HttpStatus.UNAUTHORIZED));
     }
 
     private void assertAccountState(long id, int failedLoginCount, Instant lockedUntil) {

@@ -1,8 +1,6 @@
 package com.equipops.identity;
 
-import com.equipops.shared.security.JwtTokenService.IssuedToken;
-
-public record LoginOutcome(Status status, IssuedToken token, UserAccount user, long retryAfterSeconds) {
+public record LoginOutcome(Status status, String sessionId, UserAccount user, long retryAfterSeconds) {
 
     public enum Status {
         SUCCESS,
@@ -10,8 +8,8 @@ public record LoginOutcome(Status status, IssuedToken token, UserAccount user, l
         ACCOUNT_LOCKED
     }
 
-    public static LoginOutcome success(IssuedToken token, UserAccount user) {
-        return new LoginOutcome(Status.SUCCESS, token, user, 0);
+    public static LoginOutcome success(String sessionId, UserAccount user) {
+        return new LoginOutcome(Status.SUCCESS, sessionId, user, 0);
     }
 
     public static LoginOutcome invalidCredentials() {

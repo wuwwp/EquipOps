@@ -43,7 +43,7 @@ async function submit(decision: DedupReviewDecision): Promise<void> {
       reviewDedupSourceEvent(
         props.event.event_row_id,
         { decision, comment: text },
-        { idempotencyKey: key },
+        action.options(key),
       ),
     )
     ElMessage.success(decision === 'resolved_merged' ? '已确认并入原工单' : '已判定为不同问题')

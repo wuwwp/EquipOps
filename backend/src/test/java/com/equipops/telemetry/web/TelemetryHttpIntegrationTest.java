@@ -67,13 +67,14 @@ class TelemetryHttpIntegrationTest extends InMemoryHttpTestSupport {
     @MockitoBean
     private JdbcTemplate jdbcTemplate;
 
+    private long operatorId;
     private String operatorToken;
     private String supervisorToken;
 
     @BeforeEach
     void seedFixtures() {
         alarmRateLimiter.clear();
-        long operatorId = addUser("operator1", "演示操作工", Role.OPERATOR, "workshop_1");
+        operatorId = addUser("operator1", "演示操作工", Role.OPERATOR, "workshop_1");
         long supervisorId = addUser("supervisor1", "演示维修主管", Role.SUPERVISOR, null);
         operatorToken = token(operatorId, "operator1", Role.OPERATOR, "workshop_1");
         supervisorToken = token(supervisorId, "supervisor1", Role.SUPERVISOR, null);
@@ -337,31 +338,46 @@ class TelemetryHttpIntegrationTest extends InMemoryHttpTestSupport {
     // ---------- WebSocket 握手鉴权与实时帧 ----------
 
     @Test
-    void webSocketRejectsMissingInvalidOrExpiredTokenWith401() {
-        assertHandshakeUnauthorized("ws://localhost:" + port + "/ws/telemetry");
-        assertHandshakeUnauthorized("ws://localhost:" + port + "/ws/telemetry?token=not-a-jwt");
+    void webSocketRejectsQueryTokenWith400AndMissingInvalidOrExpiredCookieWith401() {
+        URI base = wsUri();
+        assertHandshakeRejected(URI.create(base + "?token=legacy"),
+                operatorToken, "http://localhost:5173", 400);
+        assertHandshakeRejected(base, null, "http://localhost:5173", 401);
+        assertHandshakeRejected(base, "not-a-valid-session-id", "http://localhost:5173", 401);
+        String shortSession = tokenWithIdleTimeout(
+                operatorId, "operator1", Role.OPERATOR, "workshop_1", Duration.ofSeconds(1800));
         clock.advance(Duration.ofSeconds(1861));
-        assertHandshakeUnauthorized(wsUri(operatorToken).toString());
+        assertHandshakeRejected(base, shortSession, "http://localhost:5173", 401);
     }
 
-    private static void assertHandshakeUnauthorized(String url) {
+    @Test
+    void webSocketRejectsMissingOrDisallowedOriginWith403() {
+        assertHandshakeRejected(wsUri(), operatorToken, null, 403);
+        assertHandshakeRejected(wsUri(), operatorToken, "http://evil.example", 403);
+    }
+
+    private static void assertHandshakeRejected(URI uri, String sessionId, String origin,
+                                                int expectedStatus) {
         WebSocketClientProbe probe = new WebSocketClientProbe();
         try {
-            probe.connect(URI.create(url)).get(5, TimeUnit.SECONDS);
-            fail("expected 401 handshake rejection for " + url);
+            probe.connect(uri, sessionId, origin).get(5, TimeUnit.SECONDS);
+            fail("expected " + expectedStatus + " handshake rejection for " + uri);
         } catch (ExecutionException exception) {
             assertThat(exception.getCause()).isInstanceOf(WebSocketHandshakeException.class);
             WebSocketHandshakeException handshake = (WebSocketHandshakeException) exception.getCause();
-            assertThat(handshake.getResponse().statusCode()).isEqualTo(401);
+            assertThat(handshake.getResponse().statusCode()).isEqualTo(expectedStatus);
         } catch (Exception exception) {
             throw new AssertionError("unexpected handshake failure", exception);
+        } finally {
+            probe.close();
         }
     }
 
     @Test
     void webSocketSendsSnapshotThenLiveTelemetryAndAlarmFrames() throws Exception {
         WebSocketClientProbe probe = new WebSocketClientProbe();
-        WebSocket webSocket = probe.connect(wsUri(operatorToken)).get(5, TimeUnit.SECONDS);
+        WebSocket webSocket = probe.connect(wsUri(), operatorToken, "http://localhost:5173")
+                .get(5, TimeUnit.SECONDS);
         try {
             Map<String, Object> snapshot = probe.nextFrame(5_000);
             assertThat(snapshot).containsEntry("type", "snapshot");
@@ -430,9 +446,8 @@ class TelemetryHttpIntegrationTest extends InMemoryHttpTestSupport {
         }
     }
 
-    private URI wsUri(String token) {
-        return URI.create("ws://localhost:" + port + "/ws/telemetry?token="
-                + URLEncoder.encode(token, StandardCharsets.UTF_8));
+    private URI wsUri() {
+        return URI.create("ws://localhost:" + port + "/ws/telemetry");
     }
 
     private static final class WebSocketClientProbe implements WebSocket.Listener {
@@ -441,8 +456,15 @@ class TelemetryHttpIntegrationTest extends InMemoryHttpTestSupport {
         private final BlockingQueue<String> messages = new LinkedBlockingQueue<>();
         private final StringBuilder buffer = new StringBuilder();
 
-        java.util.concurrent.CompletableFuture<WebSocket> connect(URI uri) {
-            return client.newWebSocketBuilder().buildAsync(uri, this);
+        java.util.concurrent.CompletableFuture<WebSocket> connect(URI uri, String sessionId, String origin) {
+            WebSocket.Builder builder = client.newWebSocketBuilder();
+            if (sessionId != null) {
+                builder.header("Cookie", TEST_COOKIE_NAME + "=" + sessionId);
+            }
+            if (origin != null) {
+                builder.header("Origin", origin);
+            }
+            return builder.buildAsync(uri, this);
         }
 
         @Override

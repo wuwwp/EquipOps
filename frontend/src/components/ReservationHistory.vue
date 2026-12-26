@@ -163,8 +163,8 @@ async function submitDialog(): Promise<void> {
   try {
     await action.run((key) =>
       mode === 'issue'
-        ? issueReservation(target.id, { quantity: raw }, { idempotencyKey: key })
-        : returnReservation(target.id, { quantity: raw }, { idempotencyKey: key }),
+        ? issueReservation(target.id, { quantity: raw }, action.options(key))
+        : returnReservation(target.id, { quantity: raw }, action.options(key)),
     )
     ElMessage.success(mode === 'issue' ? '已发料' : '已退库')
     dialogMode.value = null
@@ -196,7 +196,7 @@ async function release(item: ReservationItem): Promise<void> {
     return
   }
   try {
-    await releaseAction.run((key) => releaseReservation(item.id, { idempotencyKey: key }))
+    await releaseAction.run((key) => releaseReservation(item.id, releaseAction.options(key)))
     ElMessage.success('预占已释放')
     emit('refresh')
   } catch (error) {

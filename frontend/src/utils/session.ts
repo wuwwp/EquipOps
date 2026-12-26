@@ -1,24 +1,17 @@
-const TOKEN_KEY = 'equipops.token'
+const LEGACY_TOKEN_KEY = 'equipops.token'
 
-export function getStoredToken(): string | null {
+/**
+ * 仅在启动时清理旧版 JWT 留下的 sessionStorage/localStorage 凭证；
+ * 不改动扫码等业务存储键（例如二维码 token）。
+ */
+export function clearLegacyAuthArtifacts(): void {
   try {
-    return sessionStorage.getItem(TOKEN_KEY)
+    window.sessionStorage.removeItem(LEGACY_TOKEN_KEY)
   } catch {
-    return null
+    // storage may be unavailable in private/embedded contexts
   }
-}
-
-export function setStoredToken(token: string): void {
   try {
-    sessionStorage.setItem(TOKEN_KEY, token)
-  } catch {
-    // sessionStorage can be unavailable in private/embedded contexts; keep in memory only.
-  }
-}
-
-export function clearStoredToken(): void {
-  try {
-    sessionStorage.removeItem(TOKEN_KEY)
+    window.localStorage.removeItem(LEGACY_TOKEN_KEY)
   } catch {
     // ignore
   }

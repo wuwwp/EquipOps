@@ -53,6 +53,7 @@ import com.equipops.testsupport.InMemoryInventoryRepository;
 import com.equipops.testsupport.InMemoryPermitRepository;
 import com.equipops.testsupport.InMemoryRepairRepository;
 import com.equipops.testsupport.InMemoryUserRepository;
+import com.equipops.testsupport.InMemoryWorkOrderQueryRepository;
 import com.equipops.testsupport.InMemoryWorkOrderRepository;
 import com.equipops.testsupport.MutableClock;
 import com.equipops.testsupport.RecordingAuditRecorder;
@@ -808,6 +809,16 @@ class ReservationConflictHttpIntegrationTest extends HttpTestSupport {
         @Primary
         InMemoryWorkOrderRepository inMemoryWorkOrderRepository() {
             return new InMemoryWorkOrderRepository();
+        }
+
+        @Bean
+        @Primary
+        InMemoryWorkOrderQueryRepository inMemoryWorkOrderQueryRepository(
+                InMemoryWorkOrderRepository workOrderRepository,
+                InMemoryCatalogRepository catalogRepository,
+                InMemoryInventoryRepository inventoryRepository) {
+            return new InMemoryWorkOrderQueryRepository(
+                    workOrderRepository, catalogRepository, inventoryRepository);
         }
 
         @Bean

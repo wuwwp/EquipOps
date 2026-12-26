@@ -7,7 +7,7 @@ import jakarta.servlet.http.HttpServletRequest;
 
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
-import org.springframework.security.oauth2.jwt.Jwt;
+import com.equipops.shared.security.SessionIdGenerator.SessionUserPrincipal;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
@@ -37,8 +37,8 @@ public class AuditLogController {
 
     @GetMapping("/audit-logs")
     @PreAuthorize("hasAuthority('audit_log:read')")
-    public AuditLogListResponse listAuditLogs(@AuthenticationPrincipal Jwt jwt, HttpServletRequest request) {
-        CurrentUserProfile user = authService.currentUser(jwt);
+    public AuditLogListResponse listAuditLogs(@AuthenticationPrincipal SessionUserPrincipal principal, HttpServletRequest request) {
+        CurrentUserProfile user = authService.currentUser(principal);
         StrictQueryParams params = StrictQueryParams.parse(request, QUERY_PARAMS);
         String objectType = params.stringValue("object_type");
         Long objectId = params.longValue("object_id", null);

@@ -65,6 +65,24 @@ public class InMemoryWorkOrderQueryRepository implements WorkOrderQueryRepositor
     }
 
     @Override
+    public Optional<WorkOrderAccessRow> findWorkOrderAccessById(long id) {
+        WorkOrderRecord order = workOrderRepository.findById(id).orElse(null);
+        if (order == null) {
+            return Optional.empty();
+        }
+        Optional<EquipmentRecord> equipment = catalogRepository.findEquipmentById(order.equipmentId());
+        if (equipment.isEmpty()) {
+            return Optional.empty();
+        }
+        WorkOrderActionState state = workOrderRepository.findByIdForUpdate(id).orElse(null);
+        if (state == null) {
+            return Optional.empty();
+        }
+        return Optional.of(new WorkOrderAccessRow(
+                id, equipment.get().workshop(), order.reporterId(), state.assignedTo()));
+    }
+
+    @Override
     public boolean hasSparePartLink(long workOrderId) {
         return !inventoryRepository.findReservationsByWorkOrderId(workOrderId).isEmpty()
                 || !inventoryRepository.findMovementsByWorkOrderId(workOrderId).isEmpty();

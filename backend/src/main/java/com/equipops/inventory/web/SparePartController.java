@@ -5,7 +5,7 @@ import jakarta.servlet.http.HttpServletRequest;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
-import org.springframework.security.oauth2.jwt.Jwt;
+import com.equipops.shared.security.SessionIdGenerator.SessionUserPrincipal;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
@@ -55,8 +55,8 @@ public class SparePartController {
     public Object listSpareParts(
             @RequestParam(name = "page", defaultValue = "1") int page,
             @RequestParam(name = "size", defaultValue = "20") int size,
-            @AuthenticationPrincipal Jwt jwt) {
-        CurrentUserProfile user = authService.currentUser(jwt);
+            @AuthenticationPrincipal SessionUserPrincipal principal) {
+        CurrentUserProfile user = authService.currentUser(principal);
         InventoryActor actor = new InventoryActor(user.id(), user.role(), user.workshop());
         SparePartPage result = inventoryService.listSpareParts(actor, page, size);
         if ("technician".equals(user.role())) {
@@ -70,8 +70,8 @@ public class SparePartController {
     public ReturnTaskListResponse listReturnTasks(
             @RequestParam(name = "page", defaultValue = "1") int page,
             @RequestParam(name = "size", defaultValue = "20") int size,
-            @AuthenticationPrincipal Jwt jwt) {
-        CurrentUserProfile user = authService.currentUser(jwt);
+            @AuthenticationPrincipal SessionUserPrincipal principal) {
+        CurrentUserProfile user = authService.currentUser(principal);
         InventoryActor actor = new InventoryActor(user.id(), user.role(), user.workshop());
         PendingReturnPage result = inventoryService.listPendingReturns(actor, page, size);
         return ReturnTaskListResponse.from(result);
@@ -83,8 +83,8 @@ public class SparePartController {
             @PathVariable("id") long partId,
             @RequestParam(name = "page", defaultValue = "1") int page,
             @RequestParam(name = "size", defaultValue = "20") int size,
-            @AuthenticationPrincipal Jwt jwt) {
-        CurrentUserProfile user = authService.currentUser(jwt);
+            @AuthenticationPrincipal SessionUserPrincipal principal) {
+        CurrentUserProfile user = authService.currentUser(principal);
         InventoryActor actor = new InventoryActor(user.id(), user.role(), user.workshop());
         StockMovementPage result = inventoryService.listMovements(partId, actor, page, size);
         return StockMovementListResponse.from(result);
@@ -96,9 +96,9 @@ public class SparePartController {
             @PathVariable("id") long partId,
             @RequestHeader(name = IdempotencyConstants.HEADER_NAME, required = false) String idempotencyKey,
             @RequestBody(required = false) byte[] rawBodyBytes,
-            @AuthenticationPrincipal Jwt jwt,
+            @AuthenticationPrincipal SessionUserPrincipal principal,
             HttpServletRequest httpRequest) {
-        CurrentUserProfile user = authService.currentUser(jwt);
+        CurrentUserProfile user = authService.currentUser(principal);
         InventoryActor actor = new InventoryActor(user.id(), user.role(), user.workshop());
         String ip = httpRequest.getRemoteAddr();
         IdempotencyKeys.requireValid(idempotencyKey);

@@ -2,7 +2,7 @@ package com.equipops.catalog.web;
 
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
-import org.springframework.security.oauth2.jwt.Jwt;
+import com.equipops.shared.security.SessionIdGenerator.SessionUserPrincipal;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.RequestMapping;
@@ -27,8 +27,8 @@ public class CatalogController {
 
     @GetMapping("/scan/{token}")
     @PreAuthorize("hasAuthority('equipment:scan')")
-    public ScanResponse scan(@AuthenticationPrincipal Jwt jwt, @PathVariable String token) {
-        CurrentUserProfile user = authService.currentUser(jwt);
+    public ScanResponse scan(@AuthenticationPrincipal SessionUserPrincipal principal, @PathVariable String token) {
+        CurrentUserProfile user = authService.currentUser(principal);
         return ScanResponse.from(catalogService.scan(token, user.role(), user.id(), user.workshop()));
     }
 

@@ -48,7 +48,10 @@ function parseHeadings(file) {
     }
     if (fence) continue;
     const m = /^(#{1,6})\s+(.*?)\s*$/.exec(line);
-    if (m) headings.push({ level: m[1].length, text: m[2].trim(), line: i + 1, index: i });
+    if (m) {
+      const indexSkip = i > 0 && lines[i - 1].trim() === '<!-- index:skip -->';
+      headings.push({ level: m[1].length, text: m[2].trim(), line: i + 1, index: i, indexSkip });
+    }
   }
   return { lines, headings };
 }
@@ -218,7 +221,7 @@ function main() {
       }
       const doc = getDoc(abs);
       for (const h of doc.headings) {
-        if (h.level < 2 || h.level > 3) continue;
+        if (h.level < 2 || h.level > 3 || h.indexSkip) continue;
         const needle = `${rel}#${h.text}`;
         const listed = anchors.some((a) => a.file === rel && a.heading === h.text);
         if (!listed) fail(`docs/INDEX.md 缺少标题锚点 "${needle}"`);

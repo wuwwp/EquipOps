@@ -42,10 +42,15 @@ public class IdempotencyConfig {
     }
 
     @Bean
-    public IdempotentCommandExecutor idempotentCommandExecutor(IdempotencyStore idempotencyStore,
-                                                               IdempotencyTransactionRunner transactionRunner,
-                                                               JsonMapper jsonMapper,
-                                                               Clock clock) {
-        return new IdempotentCommandExecutor(idempotencyStore, transactionRunner, jsonMapper, clock);
+    public IdempotentCommandExecutor idempotentCommandExecutor(
+            IdempotencyStore idempotencyStore,
+            IdempotencyTransactionRunner transactionRunner,
+            JsonMapper jsonMapper,
+            Clock clock,
+            ObjectProvider<IdempotentReplayGuard> replayGuards) {
+        return new IdempotentCommandExecutor(
+                idempotencyStore, transactionRunner, jsonMapper, clock,
+                () -> IdempotentCommandExecutor.newOwnerToken(),
+                replayGuards.getIfAvailable(() -> IdempotentReplayGuard.NOOP));
     }
 }

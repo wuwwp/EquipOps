@@ -57,7 +57,7 @@ class CatalogMySqlIntegrationTest extends MySqlTestSupport {
                 + "(code, name, aliases, equipment_type, default_priority, active) "
                 + "values ('inactive_catalog_test', '未启用类型', '[]', 'air_compressor', 'low', 0) "
                 + "on duplicate key update active = 0");
-        String token = token(1L, "operator1", Role.OPERATOR, "workshop_1");
+        String token = token(userId("operator1"), "operator1", Role.OPERATOR, "workshop_1");
 
         HttpResponse<String> faultTypes = get("/api/fault-types", token);
         assertThat(faultTypes.statusCode()).isEqualTo(200);
@@ -107,8 +107,8 @@ class CatalogMySqlIntegrationTest extends MySqlTestSupport {
     void usersEndpointRequiresSupervisorAndReturnsOnlyEnabledTechniciansFromMysql() throws Exception {
         createUser("catalog_disabled_tech", "禁用维修工", "technician", "workshop_1", false);
         long extraTechId = createUser("catalog_enabled_tech", "启用维修工", "technician", "workshop_2", true);
-        String supervisorToken = token(10L, "supervisor1", Role.SUPERVISOR, null);
-        String operatorToken = token(1L, "operator1", Role.OPERATOR, "workshop_1");
+        String supervisorToken = token(userId("supervisor1"), "supervisor1", Role.SUPERVISOR, null);
+        String operatorToken = token(userId("operator1"), "operator1", Role.OPERATOR, "workshop_1");
 
         HttpResponse<String> allowed = get("/api/users?role=technician", supervisorToken);
         assertThat(allowed.statusCode()).isEqualTo(200);
@@ -154,7 +154,7 @@ class CatalogMySqlIntegrationTest extends MySqlTestSupport {
                 + "values ('WO-CATALOG-CLOSED-0001', ?, 'air_compressor', 'B', 'manual_report', "
                 + "'noise', 'medium', 'completed', '已完成工单', 'catalog:closed:1')",
                 equipmentId);
-        String operatorToken = token(1L, "operator1", Role.OPERATOR, "workshop_1");
+        String operatorToken = token(userId("operator1"), "operator1", Role.OPERATOR, "workshop_1");
 
         HttpResponse<String> scan = get("/api/scan/" + oldToken, operatorToken);
         assertThat(scan.statusCode()).isEqualTo(200);
