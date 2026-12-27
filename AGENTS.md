@@ -27,6 +27,7 @@
 ## Agent 文档规则
 
 - **渐进式阅读协议**：[docs/agents/progressive-disclosure.md](docs/agents/progressive-disclosure.md)。三层顺序：本入口路由 → 对应 playbook → playbook 的“必读/按需/明确不读”。
+- **文档先行与同变更回写**：任何会改动代码、接口、配置、部署、测试或文档的任务，第一次修改文件前先按变更规模落盘设计基线/ADR（重大）或轻量计划（普通）；小修可免独立文档，但收口前必须判断并回写受影响现行文档，确实不需要时记录 `no-docs-needed` 理由。任务完成前随同一变更更新受影响的现行文档与 `docs/status.md`，并运行下方校验命令。
 - **查文档不整读索引**：用 `node tooling/docs/find.mjs "关键词"` 查 `path#Heading`；`--list` 列出全部现行文档；`docs/INDEX.md` 只给人看，`docs/index.json` 只给脚本读。
 - **读小节**：Grep 精确匹配标题行，再 Read 的 `offset`/`limit`；禁用整篇 Read 大文档。证据足够就停，不为“看全”继续读。
 - **现行 vs 历史**：`docs/archive/` 仅历史追溯，不作为现状依据；`docs/status.md` 是全局状态、基线和测试计数的**唯一事实源**，其他文档只链接不复制。
