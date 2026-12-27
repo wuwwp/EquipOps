@@ -1,8 +1,8 @@
 # Playbook：文档治理与渐进披露
 
 <!-- doc-meta
-summary: 新增/删除/修改/合并/拆分/归档文档、重建索引、校验锚点与 Context Pack 预算或执行语义审计时读本文。
-tags: playbook, docs, governance, index, progressive-disclosure, archive, semantic-audit
+summary: 新增/删除/修改/合并/拆分/归档文档、重建索引、校验锚点与 Context Pack 预算、按写作检查清单写文档或执行语义审计时读本文。
+tags: playbook, docs, governance, index, progressive-disclosure, archive, semantic-audit, writing-checklist
 -->
 
 ## 适用任务
@@ -60,6 +60,19 @@ tags: playbook, docs, governance, index, progressive-disclosure, archive, semant
 - 归档文档是否只作历史追溯，未被现行文档当作现状依据。
 
 审计发现的问题应同步修正，并在当次提交说明或 `docs/archive/reports/` 归档报告中记录结论；归档报告按 `docs/archive/README.md` 规则登记。
+
+## 写作检查清单
+
+新增或修改现行文档前，逐项确认：
+
+- **定位**：一篇文章只讲一个主题，明确是现行规范、设计提案还是历史归档；开头写清用途、适用范围与结论，不把背景铺陈当正文。
+- **分层**：根 `AGENTS.md` 只放常驻硬规则与路由；目录专属规则放路径级 `AGENTS.md`；任务协议与 Context Pack 放 Playbook；事实细节放参考文档，不把手册塞回入口。
+- **元数据**：标题下写 `doc-meta` 的 `summary` 与 `tags`，让检索能按主题命中；标题用稳定、具体的主题名，优先拆成叶子小节。
+- **单一事实源**：全局状态、基线、契约数量只写 `docs/status.md`；同一规则只保留一个权威位置，其他文档只链接或指明来源，不复制数字。
+- **可执行**：写准确命令、路径、状态条件、错误码与验证步骤；只写代码里不易看出的约束、决策和坑，不重复抄代码或通用语言知识。
+- **讲清边界**：写明适用与不适用、未实现能力；不把设计稿、计划或历史报告写成现状；归档只作历史追溯。
+- **控制规模**：被引用小节 ≤ 12KB；Playbook 的必读/按需/明确不读使用 `path#Heading`，不写“见全文”或裸行号；不承诺“最少/充分”，用可量化限制与代理指标。
+- **验证收口**：改完运行本 Playbook 的“验证”命令；结构校验通过不等于语义正确，仍需按“语义审计”检查过期、重复与冲突。
 
 ## 验证
 

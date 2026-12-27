@@ -5332,7 +5332,7 @@
     {
       "path": "docs/playbooks/docs-governance.md",
       "kind": "playbook",
-      "summary": "新增/删除/修改/合并/拆分/归档文档、重建索引、校验锚点与 Context Pack 预算或执行语义审计时读本文。",
+      "summary": "新增/删除/修改/合并/拆分/归档文档、重建索引、校验锚点与 Context Pack 预算、按写作检查清单写文档或执行语义审计时读本文。",
       "tags": [
         "playbook",
         "docs",
@@ -5340,10 +5340,11 @@
         "index",
         "progressive-disclosure",
         "archive",
-        "semantic-audit"
+        "semantic-audit",
+        "writing-checklist"
       ],
-      "lines": 77,
-      "bytes": 4585,
+      "lines": 90,
+      "bytes": 6174,
       "sections": [
         {
           "heading": "适用任务",
@@ -5395,10 +5396,17 @@
           "bytes": 1256
         },
         {
-          "heading": "验证",
+          "heading": "写作检查清单",
           "level": 2,
           "line": 64,
-          "endLine": 77,
+          "endLine": 76,
+          "bytes": 1536
+        },
+        {
+          "heading": "验证",
+          "level": 2,
+          "line": 77,
+          "endLine": 90,
           "bytes": 546
         }
       ]
