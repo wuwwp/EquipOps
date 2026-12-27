@@ -27,6 +27,7 @@
 | [reports/doc-code-consistency-audit-2026-12-27.md](reports/doc-code-consistency-audit-2026-12-27.md) | 2026-12-27 v10 复审修复后文档体系与代码一致性复审记录 | [docs/INDEX.md](../INDEX.md) 现行文档 |
 | [reports/observability-acceptance-2026-12-25.md](reports/observability-acceptance-2026-12-25.md) | 原 `docs/observability.md` §7 的逐条验收日志 | [docs/observability.md](../observability.md) |
 | [reports/phase1-audit-decisions-2026-12-21.md](reports/phase1-audit-decisions-2026-12-21.md) | 原 `docs/contracts/phase1-decisions.md` §6–§10（第一至第五轮独立审计硬化与关闭确认） | [docs/contracts/phase1-decisions.md](../contracts/phase1-decisions.md) |
+| [reports/phase1-core-loop-acceptance-report-2026-12-20.md](reports/phase1-core-loop-acceptance-report-2026-12-20.md) | 原 `.scratch/equipops-core/phase1-core-loop-acceptance-report.md`（第一阶段核心闭环总验收与多轮复核记录） | [docs/testing.md](../testing.md)、[docs/status.md](../status.md) |
 | `pre-coding-audit.md`、`research/*` | 更早期编码前审查/调研 | [docs/design.md](../design.md)、[docs/architecture.md](../architecture.md) |
 
 > 归档文档仅保留历史快照；查阅现行口径请使用上表右列链接或 [文档索引](../INDEX.md)。

@@ -1,5 +1,7 @@
 # 第一阶段核心闭环总验收与门一/二/四复核报告（issue #25）
 
+> 归档快照（2026-12-20）：本报告为第一阶段核心闭环验收与多轮独立复核的历史记录，不作为当前实现或测试基线。现行状态见 [docs/status.md](../../status.md)，现行测试说明见 [docs/testing.md](../../testing.md)，历史审计决策见 [phase1-audit-decisions-2026-12-21.md](phase1-audit-decisions-2026-12-21.md)。
+
 - 验收日期：2026-12-20
 - 复核依据：`docs/testing.md` §4/§5/§6.4/§6.8/§9、`docs/design.md` §9、`docs/permissions.md` §2/§5/§6、`docs/contracts/phase1-decisions.md` §5、`docs/api.md` §4.7、`docs/contracts/canonicalization.md` §8
 - 约束遵守：实现与复核阶段未修改冻结文档、`openapi/equipops-v1.yaml`、错误码；验收提交时由验收人补充外部 VM 真实 MySQL 复测记录并更新 issue #25 状态与勾选。

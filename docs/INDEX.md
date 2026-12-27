@@ -17,7 +17,7 @@
 | [backend-api.md](playbooks/backend-api.md) `docs/playbooks/backend-api.md` | 新增或修改后端 HTTP 接口、OpenAPI、错误码、幂等与事务并发约定时的最小上下文。 | playbook, backend, api, openapi, contract, idempotency | 2.3 KB |
 | [backend-domain.md](playbooks/backend-domain.md) `docs/playbooks/backend-domain.md` | 修改工单状态机、领域表、暂停/停机/维修周期或重工/返修规则前的最小上下文与验证步骤。 | playbook, backend, domain, work-order, state-machine | 2.4 KB |
 | [deployment-vm.md](playbooks/deployment-vm.md) `docs/playbooks/deployment-vm.md` | 部署 Compose 栈、切换本机/VM 环境、更新演示栈或排查运行问题时读本文的 Context Pack 与操作约束。 | playbook, deployment, vm, docker, compose, environment | 2.4 KB |
-| [docs-governance.md](playbooks/docs-governance.md) `docs/playbooks/docs-governance.md` | 新增/删除/修改/合并/拆分/归档文档、重建索引、校验锚点与 Context Pack 预算、按写作检查清单写文档或执行语义审计时读本文。 | playbook, docs, governance, index, progressive-disclosure, archive, semantic-audit, writing-checklist | 6.6 KB |
+| [docs-governance.md](playbooks/docs-governance.md) `docs/playbooks/docs-governance.md` | 新增/删除/修改/合并/拆分/归档文档、重建索引、校验锚点与 Context Pack 预算、按写作检查清单写文档或执行语义审计时读本文。 | playbook, docs, governance, index, progressive-disclosure, archive, semantic-audit, writing-checklist | 7.3 KB |
 | [frontend.md](playbooks/frontend.md) `docs/playbooks/frontend.md` | 修改 Vue 前端页面、路由/状态、API 适配或 Playwright E2E 前的最小上下文。 | playbook, frontend, vue, e2e, playwright | 2.2 KB |
 | [observability.md](playbooks/observability.md) `docs/playbooks/observability.md` | 修改指标、埋点、日志/trace 关联、Prometheus 规则、Alertmanager 或 Grafana 看板前的最小上下文与强约束。 | playbook, observability, prometheus, grafana, metrics, tracing | 2.4 KB |
 | [overview.md](playbooks/overview.md) `docs/playbooks/overview.md` | 新任务先建立系统全貌：运行时组件、核心数据流、代码地图与实现边界。执行前先读本文 Context Pack。 | playbook, overview, architecture, routing | 1.7 KB |
@@ -29,7 +29,7 @@
 
 | 文档 | 摘要 | 标签 | 体量 |
 |---|---|---|---:|
-| [AGENTS.md](AGENTS.md) `docs/AGENTS.md` | docs/ 目录的元数据、索引、锚点、归档与校验规则入口。 | agents, docs, governance | 1.1 KB |
+| [AGENTS.md](AGENTS.md) `docs/AGENTS.md` | docs/ 目录的元数据、索引、锚点、归档与校验规则入口。 | agents, docs, governance | 1.2 KB |
 | [ai-assistant.md](ai-assistant.md) `docs/ai-assistant.md` | 只读 AI 辅助诊断的边界、组件链路、检索/许可、输出降级、表与审计、前端呈现和验证。 | ai, assistant, agent, rag, degradation | 12.0 KB |
 | [ai-evaluation.md](ai-evaluation.md) `docs/ai-evaluation.md` | 只读 AI 语料基线、评测集、指标、人工语义对齐与评测结论边界。 | ai, evaluation, metrics, dataset | 5.9 KB |
 | [ai-sufficiency-judge.md](ai-sufficiency-judge.md) `docs/ai-sufficiency-judge.md` | 生成前充分性裁判的目的、输出校验、模型超时降级、与生成链路区别及边界。 | ai, sufficiency-judge, fallback | 5.6 KB |
@@ -65,4 +65,4 @@
 
 ## 归档文档
 
-- 22 个历史快照，仅用于追溯：见 [archive/README.md](archive/README.md)；检索加 `--archive` 或 `--all`。
+- 23 个历史快照，仅用于追溯：见 [archive/README.md](archive/README.md)；检索加 `--archive` 或 `--all`。

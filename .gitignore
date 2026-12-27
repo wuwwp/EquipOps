@@ -27,6 +27,9 @@ __pycache__/
 uploads/
 corpus/private/
 
+# 未跟踪草稿区（不提交；提交必须显式列路径，禁止 git add .）
+.scratch/
+
 # IDE / OS
 .idea/
 *.iml

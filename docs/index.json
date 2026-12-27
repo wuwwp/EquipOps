@@ -11,8 +11,8 @@
         "docs",
         "governance"
       ],
-      "lines": 14,
-      "bytes": 1132,
+      "lines": 16,
+      "bytes": 1266,
       "sections": []
     },
     {
@@ -1434,7 +1434,7 @@
       "summary": "历史归档快照，仅用于追溯",
       "tags": [],
       "lines": 469,
-      "bytes": 142443,
+      "bytes": 142433,
       "sections": [
         {
           "heading": "1. 测试对象分开命名",
@@ -1623,7 +1623,7 @@
           "level": 2,
           "line": 368,
           "endLine": 380,
-          "bytes": 6533
+          "bytes": 6523
         },
         {
           "heading": "10. 怎么跑",
@@ -2247,8 +2247,8 @@
       "kind": "archive-index",
       "summary": "归档规则、文件映射与现行替代文档入口",
       "tags": [],
-      "lines": 32,
-      "bytes": 4711,
+      "lines": 33,
+      "bytes": 5029,
       "sections": [
         {
           "heading": "归档规则",
@@ -2261,8 +2261,8 @@
           "heading": "文件映射",
           "level": 2,
           "line": 13,
-          "endLine": 32,
-          "bytes": 3907
+          "endLine": 33,
+          "bytes": 4225
         }
       ]
     },
@@ -3189,6 +3189,352 @@
           "line": 64,
           "endLine": 74,
           "bytes": 5252
+        }
+      ]
+    },
+    {
+      "path": "docs/archive/reports/phase1-core-loop-acceptance-report-2026-12-20.md",
+      "kind": "archive",
+      "summary": "历史归档快照，仅用于追溯",
+      "tags": [],
+      "lines": 486,
+      "bytes": 78237,
+      "sections": [
+        {
+          "heading": "1. 验收范围与排除项",
+          "level": 2,
+          "line": 9,
+          "endLine": 31,
+          "bytes": 2709
+        },
+        {
+          "heading": "1.1 本次复核范围",
+          "level": 3,
+          "line": 11,
+          "endLine": 20,
+          "bytes": 744
+        },
+        {
+          "heading": "1.2 排除项与状态确认",
+          "level": 3,
+          "line": 21,
+          "endLine": 31,
+          "bytes": 1932
+        },
+        {
+          "heading": "2. 本机环境与版本",
+          "level": 2,
+          "line": 32,
+          "endLine": 43,
+          "bytes": 456
+        },
+        {
+          "heading": "3. 测试命令与实际结果",
+          "level": 2,
+          "line": 44,
+          "endLine": 95,
+          "bytes": 3702
+        },
+        {
+          "heading": "3.1 全量 Java 测试",
+          "level": 3,
+          "line": 46,
+          "endLine": 66,
+          "bytes": 1098
+        },
+        {
+          "heading": "3.1.1 外部 VM 真实 MySQL 8.4 全量复测（验收人补记）",
+          "level": 4,
+          "line": 56,
+          "endLine": 66,
+          "bytes": 921
+        },
+        {
+          "heading": "3.2 跳过的 66 个测试（本机无 Docker，Testcontainers 自动跳过；已由 3.1.1 VM 复测全部通过）",
+          "level": 3,
+          "line": 67,
+          "endLine": 85,
+          "bytes": 1774
+        },
+        {
+          "heading": "3.3 其他校验命令结果",
+          "level": 3,
+          "line": 86,
+          "endLine": 95,
+          "bytes": 793
+        },
+        {
+          "heading": "4. E2E-01~05 与 A-01 对照表",
+          "level": 2,
+          "line": 96,
+          "endLine": 114,
+          "bytes": 4928
+        },
+        {
+          "heading": "5. 并发测试 C-01、C-01b、C-02~C-19 对照表",
+          "level": 2,
+          "line": 115,
+          "endLine": 142,
+          "bytes": 7203
+        },
+        {
+          "heading": "6. 库存不变量 I-01~I-06 与随机操作属性测试",
+          "level": 2,
+          "line": 143,
+          "endLine": 171,
+          "bytes": 2940
+        },
+        {
+          "heading": "6.1 不变量覆盖",
+          "level": 3,
+          "line": 145,
+          "endLine": 159,
+          "bytes": 1785
+        },
+        {
+          "heading": "6.2 固定随机种子随机操作属性测试（本单新增）",
+          "level": 3,
+          "line": 160,
+          "endLine": 171,
+          "bytes": 1093
+        },
+        {
+          "heading": "7. 第一阶段写接口幂等覆盖清单（20 个需 `Idempotency-Key` 的写接口）",
+          "level": 2,
+          "line": 172,
+          "endLine": 210,
+          "bytes": 7828
+        },
+        {
+          "heading": "7.1 幂等/租约 fencing 补充说明",
+          "level": 3,
+          "line": 205,
+          "endLine": 210,
+          "bytes": 1176
+        },
+        {
+          "heading": "8. 权限与工单详情投影覆盖清单",
+          "level": 2,
+          "line": 211,
+          "endLine": 240,
+          "bytes": 4517
+        },
+        {
+          "heading": "8.1 权限、认证与数据范围",
+          "level": 3,
+          "line": 213,
+          "endLine": 226,
+          "bytes": 2385
+        },
+        {
+          "heading": "8.2 工单详情与子资源投影",
+          "level": 3,
+          "line": 227,
+          "endLine": 240,
+          "bytes": 2084
+        },
+        {
+          "heading": "9. OpenAPI、迁移、seed、hash vectors 结果",
+          "level": 2,
+          "line": 241,
+          "endLine": 254,
+          "bytes": 1432
+        },
+        {
+          "heading": "10. 发现与修复",
+          "level": 2,
+          "line": 255,
+          "endLine": 277,
+          "bytes": 2933
+        },
+        {
+          "heading": "10.1 生产缺陷（最小修复）",
+          "level": 3,
+          "line": 257,
+          "endLine": 269,
+          "bytes": 1876
+        },
+        {
+          "heading": "10.2 测试缺口补齐（不改接口行为）",
+          "level": 3,
+          "line": 270,
+          "endLine": 277,
+          "bytes": 1032
+        },
+        {
+          "heading": "11. 未验证项与后续工单",
+          "level": 2,
+          "line": 278,
+          "endLine": 288,
+          "bytes": 1474
+        },
+        {
+          "heading": "12. 第一轮独立审计修复与复测（2026-12-20，基于 `def4c0c` 之后工作树）",
+          "level": 2,
+          "line": 289,
+          "endLine": 321,
+          "bytes": 4711
+        },
+        {
+          "heading": "12.1 审计修复清单",
+          "level": 3,
+          "line": 293,
+          "endLine": 303,
+          "bytes": 2907
+        },
+        {
+          "heading": "12.2 补丁后验证结果",
+          "level": 3,
+          "line": 304,
+          "endLine": 313,
+          "bytes": 953
+        },
+        {
+          "heading": "12.3 真实 MySQL 复测（补丁后）",
+          "level": 3,
+          "line": 314,
+          "endLine": 321,
+          "bytes": 627
+        },
+        {
+          "heading": "13. 第二轮独立审计修复与复测（2026-12-21，基于 `d4cf14b`）",
+          "level": 2,
+          "line": 322,
+          "endLine": 360,
+          "bytes": 6911
+        },
+        {
+          "heading": "13.1 修复结果",
+          "level": 3,
+          "line": 326,
+          "endLine": 343,
+          "bytes": 3380
+        },
+        {
+          "heading": "13.2 本地与静态校验",
+          "level": 3,
+          "line": 344,
+          "endLine": 351,
+          "bytes": 791
+        },
+        {
+          "heading": "13.3 真实 MySQL 8.4.13 复测与临时环境说明",
+          "level": 3,
+          "line": 352,
+          "endLine": 360,
+          "bytes": 2421
+        },
+        {
+          "heading": "14. 第三轮独立审计修复与复测（2026-12-21，基于 `709406e`）",
+          "level": 2,
+          "line": 361,
+          "endLine": 396,
+          "bytes": 6140
+        },
+        {
+          "heading": "14.1 审计项核对结果",
+          "level": 3,
+          "line": 365,
+          "endLine": 380,
+          "bytes": 2668
+        },
+        {
+          "heading": "14.2 本地与静态校验",
+          "level": 3,
+          "line": 381,
+          "endLine": 385,
+          "bytes": 562
+        },
+        {
+          "heading": "14.3 真实 MySQL 8.4.13 复测",
+          "level": 3,
+          "line": 386,
+          "endLine": 391,
+          "bytes": 1700
+        },
+        {
+          "heading": "14.4 结论与后续（第四轮审计后修订）",
+          "level": 3,
+          "line": 392,
+          "endLine": 396,
+          "bytes": 792
+        },
+        {
+          "heading": "15. 第四轮独立审计修复与复测（2026-12-21，基于 `d712c76`）",
+          "level": 2,
+          "line": 397,
+          "endLine": 435,
+          "bytes": 8845
+        },
+        {
+          "heading": "15.1 审计项核对结果",
+          "level": 3,
+          "line": 401,
+          "endLine": 416,
+          "bytes": 4229
+        },
+        {
+          "heading": "15.2 本地静态与 Windows 校验",
+          "level": 3,
+          "line": 417,
+          "endLine": 422,
+          "bytes": 725
+        },
+        {
+          "heading": "15.3 真实 MySQL 8.4.13 原版 Testcontainers 全量复测",
+          "level": 3,
+          "line": 423,
+          "endLine": 430,
+          "bytes": 2633
+        },
+        {
+          "heading": "15.4 结论与后续（关闭确认后修订）",
+          "level": 3,
+          "line": 431,
+          "endLine": 435,
+          "bytes": 647
+        },
+        {
+          "heading": "16. 第四轮修复关闭确认发现问题（第五轮）修复与复测（2026-12-21，基于 `f0f4a39`）",
+          "level": 2,
+          "line": 436,
+          "endLine": 474,
+          "bytes": 8269
+        },
+        {
+          "heading": "16.1 关闭确认问题核对结果",
+          "level": 3,
+          "line": 440,
+          "endLine": 451,
+          "bytes": 3687
+        },
+        {
+          "heading": "16.2 本地静态与 Windows 校验",
+          "level": 3,
+          "line": 452,
+          "endLine": 457,
+          "bytes": 725
+        },
+        {
+          "heading": "16.3 真实 MySQL 8.4.13 原版 Testcontainers 全量复测",
+          "level": 3,
+          "line": 458,
+          "endLine": 469,
+          "bytes": 2621
+        },
+        {
+          "heading": "16.4 结论与后续",
+          "level": 3,
+          "line": 470,
+          "endLine": 474,
+          "bytes": 509
+        },
+        {
+          "heading": "17. 第五轮独立只读关闭确认通过（2026-12-22，基于 `2c3e214`）",
+          "level": 2,
+          "line": 475,
+          "endLine": 486,
+          "bytes": 2309
         }
       ]
     },
@@ -5343,70 +5689,70 @@
         "semantic-audit",
         "writing-checklist"
       ],
-      "lines": 90,
-      "bytes": 6803,
+      "lines": 93,
+      "bytes": 7502,
       "sections": [
         {
           "heading": "适用任务",
           "level": 2,
-          "line": 8,
-          "endLine": 11,
+          "line": 10,
+          "endLine": 13,
           "bytes": 158
         },
         {
           "heading": "Context Pack",
           "level": 2,
-          "line": 12,
-          "endLine": 33,
+          "line": 14,
+          "endLine": 35,
           "bytes": 807
         },
         {
           "heading": "必读",
           "level": 3,
-          "line": 14,
-          "endLine": 20,
+          "line": 16,
+          "endLine": 22,
           "bytes": 265
         },
         {
           "heading": "按需",
           "level": 3,
-          "line": 21,
-          "endLine": 27,
+          "line": 23,
+          "endLine": 29,
           "bytes": 260
         },
         {
           "heading": "明确不读",
           "level": 3,
-          "line": 28,
-          "endLine": 33,
+          "line": 30,
+          "endLine": 35,
           "bytes": 263
         },
         {
           "heading": "执行要点",
           "level": 2,
-          "line": 34,
-          "endLine": 44,
-          "bytes": 1626
+          "line": 36,
+          "endLine": 46,
+          "bytes": 1978
         },
         {
           "heading": "语义审计",
           "level": 2,
-          "line": 45,
-          "endLine": 63,
-          "bytes": 1256
+          "line": 47,
+          "endLine": 66,
+          "bytes": 1407
         },
         {
           "heading": "写作检查清单",
           "level": 2,
-          "line": 64,
-          "endLine": 76,
-          "bytes": 2057
+          "line": 67,
+          "endLine": 79,
+          "bytes": 2206
         },
         {
           "heading": "验证",
           "level": 2,
-          "line": 77,
-          "endLine": 90,
+          "line": 80,
+          "endLine": 93,
           "bytes": 546
         }
       ]
