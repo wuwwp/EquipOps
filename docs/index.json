@@ -5344,7 +5344,7 @@
         "writing-checklist"
       ],
       "lines": 90,
-      "bytes": 6174,
+      "bytes": 6499,
       "sections": [
         {
           "heading": "适用任务",
@@ -5400,7 +5400,7 @@
           "level": 2,
           "line": 64,
           "endLine": 76,
-          "bytes": 1536
+          "bytes": 1861
         },
         {
           "heading": "验证",
