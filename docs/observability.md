@@ -1,6 +1,6 @@
 # 可观测性设计与运行规范（Observability）
 
-> 状态：2026-12-25 设计并实施，2026-12-26 会话认证改造后复验。适用对象：Java 后端、Python Agent、Docker Compose 部署栈及后续 AI 开发。
+> 状态：2026-12-25 设计并实施，2026-12-26 会话认证改造后复验，2026-12-27 v10 重构验收（提交 `a97664e`）复跑全量 E2E 通过；监控 UI 用例覆盖 3 条、Grafana 看板 1 条。适用对象：Java 后端、Python Agent、Docker Compose 部署栈及后续 AI 开发。
 
 ## 1. 目标与边界
 
@@ -149,6 +149,7 @@ Python `agent/app/observability.py` 使用 `prometheus-client` 暴露 `/metrics`
 - 真实链路：VM 上触发一次真实 `/advise` 或健康请求，验证 Java/Python 日志出现同一 `X-Trace-Id`，Prometheus 查询 `equipops_agent_*` 与 `equipops_backend_*` 有样本，Alertmanager UI 可查看告警状态。
 - 2026-12-25 验收已完成：三 scrape target UP、Grafana Overview 13 面板 / AI Diagnostics 11 面板、Alertmanager record-only 可见、`X-Trace-Id` 贯穿 Java/Agent/审计、监控三件套 Playwright 及 7 spec / 25 用例通过。逐条实测记录（VM 资源占用、首次比率口径修复、监控页面覆盖明细）见 [observability-acceptance-2026-12-25.md](archive/reports/observability-acceptance-2026-12-25.md)。
 - 2026-12-26 会话认证改造后全量复验：VM Docker Compose 干净栈（V12、真实 MySQL 8.4、Agent 真实 LLM Key）上执行 Playwright 7 spec / 25 用例全量 **25 passed (3.3m)**，含 `monitoring-ui.spec.ts` 3 例、`observability.spec.ts` 1 例与真实 AI 诊断 1 例；Prometheus 三 target UP、Grafana 两个看板 13/11 面板无错误、Alertmanager record-only 可见。P5 拒绝日志边界与指标口径不变。
+- 2026-12-27 v10 重构验收（提交 `a97664e`，V13）全量复验：Playwright 7 spec / 25 用例 **25 passed (2.7m)**，含 `monitoring-ui.spec.ts` 3 例、`observability.spec.ts` 1 例与真实 AI 诊断 1 例；监控代码、指标名、规则与看板口径未改，后续 `e2be47f`（扫描异常隔离与分析页北京时间换算）未触及观测层。
 
 ## 8. 边界与后续
 

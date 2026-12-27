@@ -18,7 +18,7 @@ Compose 共 11 个服务：9 个常驻 + 2 个一次性任务（`seed`、`rag-in
 |---|---|---|---|---|---:|
 | `frontend` | 构建 `node:22-alpine`，运行 `nginx:1.27-alpine` | 宿主 `${HTTP_PORT:-80}:80` | 同源静态资源、`/api` 反代（透传 Cookie/CSRF/Actor）、`/ws` 升级（Cookie/Origin/外部 host:port）、SPA 回退、安全头、无 query 日志、`/actuator/**` 404 | `wget /` | 64 MB |
 | `backend` | 构建 `maven:3.9-eclipse-temurin-21`，运行 `eclipse-temurin:21-jre-noble` | 内网 `8080` | Spring Boot：REST、MySQL 服务端会话 Cookie + Header-only CSRF、Flyway、MQTT/WebSocket、AI 编排与幂等/审计 | `/actuator/health=UP` | 640 MB |
-| `mysql` | `mysql:8.4` | 内网 `3306` | 业务库（Flyway V0–V13，28 表，V12 新增 `user_session`、V13 增加 `safety_permit` 有效期列），命名卷持久化 | `mysqladmin ping` | 768 MB |
+| `mysql` | `mysql:8.4` | 内网 `3306` | 业务库（Flyway V0–V13，28 表，V12 新增 `user_session`、V13 增加 `safety_permit` 可空有效期列与成对 CHECK），命名卷持久化 | `mysqladmin ping` | 768 MB |
 | `mosquitto` | `eclipse-mosquitto:2` | 内网 `1883` | MQTT broker（演示匿名明文，不持久化） | `mosquitto_pub` 探针 | 64 MB |
 | `simulator` | 构建 `python:3.12-alpine` | 无 | 模拟空压机周期上报遥测 | 无 | 64 MB |
 | `seed` | 复用 backend 镜像 | 无 | 一次性幂等种子：3 车间、4 账号、12 设备、2 备件、0 工单 | 退出码 0 | 256 MB 短暂 |
@@ -128,7 +128,7 @@ ssh -N -o ExitOnForwardFailure=yes \
 3. 模拟遥测落库并驱动 `/ws/telemetry`（同源会话 Cookie + 精确 `Origin`，无 `?token=`）；`overheat` 场景触发告警→工单→恢复后活跃告警归零（WebSocket 日志不记录凭证/查询串）。
 4. `bash scripts/compose-up.sh` 幂等重启后账号与数据保留；`docker stats --no-stream` 各容器低于内存上限。
 5. Prometheus targets UP、规则 9 条、`promtool check config/rules` 与 `amtool check-config` 通过；Grafana 两个看板可读；真实 `/advice` 的 `X-Trace-Id` 可在 Java/Python 日志与 `audit_log` 关联。
-6. 全项目 Playwright **25 passed (3.3m)**（2026-12-26 会话认证后 VM Docker Compose 干净栈，本地 Chrome 经 SSH 隧道执行，7 spec / 25 用例含监控 UI 4 条与真实 AI 诊断 1 条，无 skipped/未执行，见 [testing.md](testing.md) §2）；`node tooling/context-check/check.mjs`、`node tooling/contract-check/check.mjs`、文档链接检查与 OpenAPI lint 通过。
+6. 2026-12-27 v10 重构验收（提交 `a97664e`，VM Docker Compose 干净栈、V13）全项目 Playwright **25 passed (2.7m)**（7 spec / 25 用例含监控 UI 4 条与真实 AI 诊断 1 条，无 skipped/未执行；复审修复 `e2be47f` 未重跑 E2E，见 [testing.md](testing.md) §2）；`node tooling/context-check/check.mjs`、`node tooling/contract-check/check.mjs`、文档链接检查与 OpenAPI lint 通过。
 
 ## 8. 常见问题
 

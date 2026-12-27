@@ -172,7 +172,7 @@
 - 新增 `POST /api/auth/logout`：`permitAll` + 强制 CSRF，无请求体。
 - `ApiMediaTypeFilter` 无请求体写接口 4 → 5；非空体在进入吊销前返回 400。
 - 有有效会话则吊销并 `afterCommit` 关闭 WS；无/过期会话也返回 204；清会话 Cookie 与 CSRF Cookie。
-- 不新增 `auth:logout` 权限码；权限码保持 37、受业务权限控制的 operation 保持 40。
+- 不新增 `auth:logout` 权限码；会话认证改造时点权限码保持 37、受业务权限控制的 operation 保持 40（v10 加入 SLA 报表后现为 38 权限码 / 41 业务权限 Handler，见本文开头口径注记与 [permissions.md](permissions.md)）。
 
 ### 6.3 业务写身份一致性
 

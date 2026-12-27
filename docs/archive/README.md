@@ -24,6 +24,7 @@
 | [reports/frontend-implementation-history-2026-12-25.md](reports/frontend-implementation-history-2026-12-25.md) | 原 `docs/frontend-design.md` §8.3 阶段实施记录 | [docs/frontend-design.md](../frontend-design.md) |
 | [reports/industrial-iot-implementation-history-2026-12-23.md](reports/industrial-iot-implementation-history-2026-12-23.md) | 原 `docs/industrial-iot.md` 文末实施记录（41 operations / 413 tests / JWT query token 历史快照） | [docs/industrial-iot.md](../industrial-iot.md) |
 | [reports/doc-code-consistency-audit-2026-12-26.md](reports/doc-code-consistency-audit-2026-12-26.md) | 2026-12-26 文档体系治理与代码一致性审计记录 | [docs/INDEX.md](../INDEX.md) 现行文档 |
+| [reports/doc-code-consistency-audit-2026-12-27.md](reports/doc-code-consistency-audit-2026-12-27.md) | 2026-12-27 v10 复审修复后文档体系与代码一致性复审记录 | [docs/INDEX.md](../INDEX.md) 现行文档 |
 | [reports/observability-acceptance-2026-12-25.md](reports/observability-acceptance-2026-12-25.md) | 原 `docs/observability.md` §7 的逐条验收日志 | [docs/observability.md](../observability.md) |
 | `pre-coding-audit.md`、`research/*` | 更早期编码前审查/调研 | [docs/design.md](../design.md)、[docs/architecture.md](../architecture.md) |
 

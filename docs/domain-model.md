@@ -59,7 +59,7 @@
 - **建单默认值（冻结）**：
   - 告警建单：`reporter_id=null`（系统告警，无个人报修人）；`title = 请求 title ?? "{asset_code} {fault_type.name}告警"`；`priority = 请求 priority ?? fault_type.default_priority`；`is_downtime` 取请求值；`source_fault_code = alarm_code`。
   - 人工报修：`reporter_id = 当前登录用户 id`；`title = 请求 title ?? "{asset_code} {fault_type.name}"`；`priority = 请求 priority ?? fault_type.default_priority`；`is_downtime` 取请求值（默认 false）；`source_fault_code = null`。
-  - 优先级由请求或 `fault_type.default_priority` 唯一决定；通知里的“报修人”在 `reporter_id` 为空时按 [SLA、通知与报表口径](operations-rules.md) 2.1 的告警建单规则取设备所属车间操作工。
+  - 优先级由请求或 `fault_type.default_priority` 唯一决定；通知为后续未实现功能，当前只写审计（v14 口径中通知里的“报修人”在 `reporter_id` 为空时取设备所属车间操作工，不适用当前实现）。
 - `active_dedup_key` 生成列：`case when status in ('pending_dispatch','assigned','accepted','in_progress','paused','pending_acceptance','returned') then dedup_key else null end`，唯一索引；MySQL 8.4 用生成列，无 `stored` 关键字（默认虚拟列）。
 - 已完成修正不再放本表字段，改由 `work_order_correction` 表承载。
 - `due_response_at = created_at + 响应时限`；`due_resolve_at = created_at + 修复时限`（建单事务内按创建时配置冻结写入；后续调参只影响新单）。简化 SLA 的响应/修复结果写入 `response_sla_result`/`resolve_sla_result`（`pending`/`met`/`breached`），按 `elapsed <= 目标时长` 为 `met`、`> 目标` 为 `breached`；修复计时扣除全部 `work_order_pause` 暂停区间，响应不扣暂停；接单/首次提交各判定一次，其余由每分钟扫描在严格超时后置 `breached`，终值不改；旧数据 `due_*` 为空则跳过且不进报表。详见 [SLA、通知与报表口径](operations-rules.md) §1、§3。
@@ -101,8 +101,8 @@
 - 取消：当前打开暂停闭合、明细保留作历史；不开新的删除或状态字段。
 
 #### repair_cycle（维修周期，方案 B）
-`id`、`work_order_id`、`cycle_no`、`started_at`（**该周期**进入维修中的时间；返工周期为自己重新开工的时间，不是工单首次开工时间）、`ended_at`（该周期进入待验收的时间）、`pause_seconds`（累加，暂停→恢复时累加）、`is_rework`、`created_at`。唯一约束 `(work_order_id, cycle_no)`。
-规则：一个周期代表一次完整维修尝试；**暂停不结束周期**，`pause_seconds` 累加，恢复后继续同一周期；**周期只以进入“待验收”结束**（`ended_at` = 该次进入 `pending_acceptance` 的时间；不存在其他结束原因，取消仅允许无周期的工单）；从“已接单→暂停”首次恢复进入“维修中”创建 `cycle_no=1`；返工重新进入“维修中”创建新周期 `is_rework=true`。
+`id`、`work_order_id`、`cycle_no`、`started_at`（**该周期**进入维修中的时间；返工周期为自己重新开工的时间，不是工单首次开工时间）、`ended_at`（该周期进入待验收的时间）、`pause_seconds`（已有周期在暂停→恢复时累加；`accepted` 首次暂停后新建周期按现行实现为 0）、`is_rework`、`created_at`。唯一约束 `(work_order_id, cycle_no)`。
+规则：一个周期代表一次完整维修尝试；**暂停不结束周期**，已有周期恢复时累加 `pause_seconds`，恢复后继续同一周期；**周期只以进入“待验收”结束**（`ended_at` = 该次进入 `pending_acceptance` 的时间；不存在其他结束原因，取消仅允许无周期的工单）；从“已接单→暂停”首次恢复进入“维修中”创建 `cycle_no=1`、`pause_seconds=0`（该次暂停秒数不回填，属已记录的低优先级偏差）；返工重新进入“维修中”创建新周期 `is_rework=true`。
 
 #### repair_record（维修记录）
 `id`、`work_order_id`、`repair_cycle_id`（唯一）、`cause`（故障原因，text，必填）、`measures`（维修措施，text，必填）、`test_result`（测试结果，text，必填）、`labor_hours`（`decimal(6,2)`，≥0，必填）、`submitted_by`、`submitted_at`、`created_at`、`updated_at`。

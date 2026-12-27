@@ -12,7 +12,7 @@
 | `operator` 操作工 | 现场发现异常、报修、验收 | 手机 H5 |
 | `technician` 维修工 | 接单、安全确认、开始/暂停/恢复维修、维修记录、申请备件、提交验收 | 手机 H5 |
 | `supervisor` 维修主管 | 派单、疑似重复裁决、安全许可审批、关单、取消、代报修、AI `audit` 查看、SLA 超时率报表（转单审批、更正、AI 复核为后续未实现） | 电脑 Web |
-| `storekeeper` 备件员 | 库存、确认发料、退库、补货入库、看库存/流水/备件消耗 | 电脑 Web |
+| `storekeeper` 备件员 | 库存、确认发料、退库、补货入库、看库存/流水（备件消耗报表后续未实现） | 电脑 Web |
 
 二期：`production_manager`、`admin`。一期一个账号只有一个角色。
 
@@ -126,7 +126,7 @@
 
 - **要求 `Idempotency-Key` 的接口**：除 `POST /api/auth/login`、`POST /api/auth/logout`、`POST /api/integrations/alarms` 与 `POST /api/integrations/alarms/recovery`（来源事件天然幂等）外，**现行业务写接口**（POST/PUT/PATCH/DELETE）一律要求，包括：创建工单、派单、接单、提交安全确认、安全许可审批、开始维修、暂停、恢复维修、保存维修记录、提交验收、操作工验收、关单、取消、疑似重复裁决、预占、发料、退库、释放预占、补货入库、触发 AI 建议（可选 query）、后台模拟告警。以下 v14 设计项**后续未实现**：上传附件（multipart 哈希含 owner/文件 sha256/MIME/大小）、转单申请/审批、更正、通知标记已读、AI 复核、AI 复核重开（`reopen`）；`GET /api/attachments/{id}` 同样未实现。
 - 作用域：`(操作人, 接口, Idempotency-Key)`；保留 24 小时。`REPLAY` 返回前执行当前权限/数据范围校验钩子，防止调岗/降权后旧幂等键回放敏感内容（不改变作用域）。
-- 相同 key + 相同请求体 → 回放第一次的响应（状态码与 body 相同，响应头 `Idempotent-Replay: true`），不重复生效。**例外**：安全许可审批在 claim 前对最新版已决定项的非法请求可返回 400（不增加 claim）；AI 建议的旧键回放须核对原运行绑定与当前快照，快照不一致/无法确认时返回 409 `INVALID_TRANSITION`，不回放历史正文、不带成功回放头（详见设计文档 §6.4）。
+- 相同 key + 相同请求体 → 回放第一次的响应（状态码与 body 相同，响应头 `Idempotent-Replay: true`），不重复生效。**例外**：安全许可审批在 claim 前对最新版已决定项的非法请求可返回 400（不增加 claim）；AI 建议的旧键回放须核对原运行绑定与当前快照，快照不一致/无法确认时返回 409 `INVALID_TRANSITION`，不回放历史正文、不带成功回放头（详见 [AI 辅助诊断](ai-assistant.md) §2/§5）。
 - 相同 key + 不同请求体 → `409 IDEMPOTENCY_KEY_CONFLICT`。
 - 同一 key 并发处理中（5 分钟租约内）→ `409 IDEMPOTENCY_IN_PROGRESS`；只缓存 2xx 响应，失败删除记录允许同 key 重试；AI 失败/降级走 HTTP 200 时仍按成功记录保存，原请求同键回放原状态码与响应。
 - 租约到期后允许接管（更换所有者令牌）；原请求晚到提交时因令牌不匹配整体回滚并返回 `409 IDEMPOTENCY_OWNER_LOST`，不会双写。

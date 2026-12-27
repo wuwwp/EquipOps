@@ -1,6 +1,6 @@
 # 第一阶段核心契约冻结决策（#01~#05）
 
-> 状态：已冻结（2026-12-19）。适用于第一阶段核心闭环实现与门一/门二/门四资产。
+> 状态：已冻结（2026-12-19）；2026-12-27 仅同步与现行实现冲突的 `work_order.paused` / `resumed` / `cancelled` 审计字段与取消不自动退库语义，其余决策保持第一阶段冻结口径。适用于第一阶段核心闭环实现与门一/门二/门四资产。
 > 基线：`docs/domain-model.md` v14、`docs/api.md` v14、`docs/testing.md` v14、`docs/archive/research/core-architecture.md`。
 > 历史口径说明：本文记录第一阶段冻结时点（36 operations / 20 个幂等写 / 无状态 JWT）的决策与审计过程；其中 JWT、`JWT_SECRET`、20 个幂等写等计数属于历史基线，不代表现行实现。现行认证（服务端会话 Cookie + Header-only CSRF + Actor 一致性）、45 operations / 21 个业务幂等写 / 23 个 CSRF 写 / 38 权限码 / 41 业务权限 Handler（2026-12-27 v10 精简重构后）以 [api.md](../api.md)、[permissions.md](../permissions.md)、[session-auth-design.md](../session-auth-design.md) 与 `openapi/equipops-v1.yaml` 为准；日志禁止项中的“JWT”扩展为“原始会话 ID/令牌/密钥”。
 
@@ -58,14 +58,14 @@
 | `work_order.safety_reviewed` | `{permit_version, permit_result}` | `{permit_version, permit_result, decisions:[{check_code, decision}], review_comment}` |
 | `work_order.start_rejected` | `{status}` | `{attempted_action:"start", expected_from:"accepted/returned", to_status:null, error_code:<原错误码>, expected_permit_version, latest_permit_version, permit_result}`（`object_type="work_order"`、`object_id=work_order_id`；无许可时 `permit_result=null`；仅在许可闸门返回 `SAFETY_PERMIT_NOT_RELEASED`/`PERMIT_VERSION_CONFLICT` 时于业务事务回滚后独立写入） |
 | `work_order.started` | `{status}` | `{status:"in_progress", repair_cycle_id, cycle_no, is_rework, permit_version, start_repair_at}` |
-| `work_order.paused` | `{status}` | `{status:"paused", paused_from_status, pause_reason, pause_note, pause_started_at, pause_id}` |
-| `work_order.resumed` | `{status:"paused"}` | `{status:"in_progress", pause_ended_at, cycle_no, pause_seconds, start_repair_at}` |
+| `work_order.paused` | `{status}` | `{status:"paused", paused_from_status, pause_reason, pause_note, pause_started_at, pause_id, parts:[{part_id, part_code, part_name, unit, required_quantity}]}` |
+| `work_order.resumed` | `{status:"paused"}` | `{status:"in_progress", pause_id, confirmed_by, conditions_unchanged:true, permit_version, pause_ended_at, cycle_no, pause_seconds, start_repair_at}`，有缺料明细时附 `parts_fulfilled:[{part_id, part_code, required_quantity, issued_quantity}]` |
 | `work_order.repair_record_saved` | `null` 或旧记录字段 | `{repair_record_id, repair_cycle_id, cycle_no, cause, measures, test_result, labor_hours}` |
 | `work_order.submitted_for_acceptance` | `{status:"in_progress"}` | `{status:"pending_acceptance", repair_cycle_id, submit_acceptance_at, first_submitted_at}` |
 | `work_order.acceptance_passed` | `{status:"pending_acceptance"}` | `{status:"pending_close", acceptance_record_id, result:"passed", comment, accepted_acceptance_at, downtime_ended, equipment_status}` |
 | `work_order.acceptance_rejected` | `{status:"pending_acceptance"}` | `{status:"returned", acceptance_record_id, result:"rejected", comment, rework_reason, new_permit_version, accepted_acceptance_at, equipment_status}` |
 | `work_order.closed` | `{status:"pending_close"}` | `{status:"completed", closed_at, closed_by}` |
-| `work_order.cancelled` | `{status}` | `{status:"cancelled", cancel_reason, pause_closed, released_reservation_ids, auto_returned:[{reservation_id, quantity}], downtime_result, equipment_status}` |
+| `work_order.cancelled` | `{status}` | `{status:"cancelled", cancel_reason, pause_closed, released_reservation_ids, pending_returns:[{reservation_id, part_id, part_code, part_name, unit, quantity}], downtime_result, equipment_status}` |
 | `work_order.transition_rejected` | `{status}` | `{attempted_action, expected_from, to_status:null, error_code:"INVALID_TRANSITION"}` |
 | `spare_part.received` | `null` 或库存前值 | `{part_id, quantity, note, movement_id, on_hand_quantity, reserved_quantity, available_quantity, issued_quantity, returned_quantity}` |
 | `spare_part.reserved` | 库存前值 | 库存后值 + `{part_id, reservation_id, quantity, reservation_status:"active"}` |
@@ -75,7 +75,7 @@
 
 库存前后值固定为 `{on_hand_quantity, reserved_quantity, available_quantity, issued_quantity, returned_quantity}`；预占侧字段（2026-12-21 第二轮审计 F-07 冻结）统一加 `reservation_` 前缀（`reservation_issued_quantity`、`reservation_returned_quantity`、`reservation_released_quantity`、`reservation_status`），不得覆盖同名库存累计字段。
 
-取消工单时的自动释放/退库：同事务额外写对应的 `spare_part.released` / `spare_part.returned` 审计，并写一条 `work_order.cancelled` 汇总。
+取消工单闭环（第二阶段起）：同事务只对仍有剩余预占的预占写 `spare_part.released` 审计（不写 `spare_part.returned`/自动 `return` 流水），并写一条 `work_order.cancelled` 汇总（after 含 `released_reservation_ids` 与 `pending_returns`，不含 `auto_returned`）；已发未退数量由备件员通过正常退库/待退库任务核销。
 
 ## 4. 时间戳更新语义（#04）
 

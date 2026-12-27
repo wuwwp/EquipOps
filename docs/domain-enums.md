@@ -118,7 +118,7 @@
 `low_evidence`、`no_evidence`、`evidence_conflict`、`tool_failure`、`input_redaction`、`license_violation` 及 `agent_review.status`（`pending`/`approved`/`rejected`/`needs_more_evidence`）均为后续未建表设计，当前无 `agent_review` 表与接口。
 
 ### SLA 结果 `work_order.response_sla_result` / `resolve_sla_result`（简化实现已落地）
-`pending`（未结束）、`met`（按时达成）、`breached`（超时）。建单写入 `due_response_at`/`due_resolve_at`；接单（或 30 分钟响应期限到达时由扫描）即时判定响应结果，首次提交验收（或修复期限到达时由扫描）即时判定修复结果，判定后终值不改；响应计时不扣暂停，修复计时扣除首次提交前全部暂停区间；严格超时（已用时长 > 目标）才判 `breached`；旧数据空 `due_*` 跳过且不计入 SLA 报表。详见 [operations-rules.md](operations-rules.md) §1、§3。
+`pending`（未结束）、`met`（按时达成）、`breached`（超时）。建单写入 `due_response_at`/`due_resolve_at`；接单时判定响应结果，首次提交验收时判定修复结果；对应结束点尚未发生但已用时长严格超过目标时，由每分钟扫描兜底置 `breached`；判定后终值不改；响应计时不扣暂停，修复计时扣除首次提交前全部暂停区间；严格超时（已用时长 > 目标）才判 `breached`；旧数据空 `due_*` 跳过且不计入 SLA 报表。详见 [operations-rules.md](operations-rules.md) §1、§3。
 
 ### 许可三态 `rag_document.license_status` / `license_tag`
 `license_status`：`confirmed` / `review_required` / `local_only`；`license_tag`：`external_ok` / `local_only`。

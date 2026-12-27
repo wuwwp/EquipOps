@@ -39,7 +39,7 @@ Docker Compose 共 11 个服务（9 个常驻 + 2 个一次性任务），仅 `f
 1. 扫码 / 手工报修 / 模拟告警 / 外部告警写 `equipment_event` 与 `work_order_source_event`，按 `(equipment_id, fault_type_code)` 生成或并入开放工单；持续告警进入 `alarm_episode` 周期聚合。
 2. 主管派单 → 维修工接单 → A/B 类 5 项阻断+2 项审批、C 类仅 LOTO → 主管审批放行（放行版本绑定当前上海班次有效期 `[valid_from, valid_until)`）→ 开工（创建 `repair_cycle`）；`accepted`/`returned`/`paused`/`in_progress` 可重新确认或审批许可，跨班旧票失效后需当班重提。
 3. 保存维修记录、申请备件预占；备件员按预占发料/补货/退库；暂停必须带缺料明细；恢复需最新有效 `RELEASE` 许可、`expected_pause_id` 匹配当前唯一打开暂停、`conditions_unchanged=true` 且缺料逐项满足；暂停中可重新确认/审批许可但不改变暂停状态与缺料基线。
-4. 提交验收 → 操作工通过/退回 → 主管关单/取消。取消只释放剩余预占、不自动退库，已发未退形成待退库任务。简化 SLA 在建单写入 `due_*`，接单/首次提交即时判定响应/修复结果，每分钟扫描严格超时；`GET /api/reports/sla` 按上海时区 `[from, to)` 汇总超时率（不扣暂停、取消排除、旧空 `due_*` 跳过）。
+4. 提交验收 → 操作工通过/退回 → 主管关单/取消。取消只释放剩余预占、不自动退库，已发未退形成待退库任务。简化 SLA 在建单写入 `due_*`，接单/首次提交即时判定响应/修复结果，每分钟扫描严格超时；`GET /api/reports/sla` 按上海时区 `[from, to)` 汇总超时率（响应不扣暂停、修复扣全部暂停；取消排除、旧空 `due_*` 跳过）。
 5. 全写操作（除登录、登出、告警接收/恢复外）要求 `Idempotency-Key`；幂等记录带 5 分钟租约与 owner fencing；事务写路径统一锁顺序与 1213/1205 重试。浏览器认证使用 HttpOnly 会话 Cookie（`user_session` 存 SHA-256 哈希）与 Header-only CSRF，业务写另带 `X-EquipOps-Actor-Id` 身份一致性 Header；调度清理任务删除过期/已吊销超 7 天会话。
 
 ### 3.2 只读 AI 诊断

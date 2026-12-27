@@ -1,6 +1,6 @@
 # 只读 AI 辅助诊断（现行实现）
 
-> 状态：2026-12-26 按代码核对。第三阶段已落地“只读 AI 诊断 + 检索 + 生成前充分性裁判 + 生成端降级 + 备件建议”；不含 `agent_review` 复核队列、通知、工单重开或任何写操作。
+> 状态：2026-12-27 按代码核对（v10 复审修复后）。第三阶段已落地“只读 AI 诊断 + 检索 + 生成前充分性裁判 + 生成端降级 + 备件建议”；不含 `agent_review` 复核队列、通知、工单重开或任何写操作。
 > **P0 修复与 P3–P5 权限收口（已完成，2026-12-26）**：`getRun` 已补发起人 `requested_by` 全文资格、`causes`/`steps` 从 `agent_run.output` JSON 读取、`advise` 旧键回放绑定原运行与当前快照（不一致返回 409 `INVALID_TRANSITION`），由 `AgentAdviceServiceTest` 单元测试覆盖；真实 MySQL 集成测试 `AgentAdviceMySqlIntegrationTest` 覆盖相似历史过滤与预算一致性、Python 请求、`context_summary` 与 `agent_run` 三视图精确字段白名单。P4 起 AI 发起/收尾受派判断复用 `WorkOrderAccessPolicy.isAssignedTo`；P5 将无查看资格（发起与 `getRun`）改用 `AgentErrors.outOfScope()`（外部仍 404 `NOT_FOUND`“资源不存在”，内部标记 `OUT_OF_SCOPE` 供拒绝日志使用），原运行缺失等普通 404 保持 `NOT_FOUND`。P5 当时 VM 全量 716 用例/77 测试类；v10 精简重构（WP1–WP5）及复审修复后当前基线为 **801 用例 / 91 测试类**（见 [testing.md](testing.md)）；Python Agent 61 单测通过；拒绝指标未启用（后置独立验收）。
 > 配套：[系统架构](architecture.md)、[API 契约](api.md) §4.5/§5、[充分性裁判](ai-sufficiency-judge.md)、[AI 评测](ai-evaluation.md)、[数据与许可](data-license.md)、[可观测性](observability.md)。
 > v14 全量设计与评审记录已归档：[archive/design/ai-assistant-mvp-design-v14-2026-12-23.md](archive/design/ai-assistant-mvp-design-v14-2026-12-23.md)。
@@ -79,7 +79,7 @@ Java 侧关键约束：
 ## 8. 可观测性与验证
 
 - 指标（与 `docs/observability.md` §3.3 和 `agent/app/observability.py` 一致）：`equipops_agent_advice_runs_total{status,evidence_label}`、`equipops_agent_model_calls_total{purpose,model,role,outcome}`、`equipops_agent_stage_duration_seconds{stage}`、`equipops_agent_judge_results_total{verdict,valid,fallback_used}`、`equipops_agent_http_request_duration_seconds{method,endpoint}`、`equipops_agent_index_ready`、`equipops_agent_allowlist_ready` 等；Grafana AI Diagnostics 看板 11 面板；告警规则含失败率、P95、降级占比、`JUDGE_INVALID`、索引未就绪。
-- 测试：Python 61 单测（含充分性裁判、生成降级、语义/结构校验、可观测性、评测计分）；后端 `Agent*` 单测/集成覆盖输出校验、脱敏、降级、落库/审计、相似历史与预算一致性，`AgentAdviceServiceTest` 覆盖其他维修工、报修人非受派等发起前置条件，`AgentAdviceMySqlIntegrationTest` 覆盖 `agent_run` 三视图投影与跨用户读取越界。`POST /api/work-orders/{id}/advice` 与 `GET /api/agent-runs/{id}` 已纳入 `AuthorizationMatrixFixture`，由 `PermissionGateHttpIntegrationTest` 覆盖 40 个 operation × 4 角色权限矩阵；`AuthzDenialHttpIntegrationTest` 覆盖越界 404 脱敏日志与普通 404 不记日志。Playwright 覆盖维修工真实 AI 诊断卡与失败展示。
+- 测试：Python 61 单测（含充分性裁判、生成降级、语义/结构校验、可观测性、评测计分）；后端 `Agent*` 单测/集成覆盖输出校验、脱敏、降级、落库/审计、相似历史与预算一致性，`AgentAdviceServiceTest` 覆盖其他维修工、报修人非受派等发起前置条件，`AgentAdviceMySqlIntegrationTest` 覆盖 `agent_run` 三视图投影与跨用户读取越界。`POST /api/work-orders/{id}/advice` 与 `GET /api/agent-runs/{id}` 已纳入 `AuthorizationMatrixFixture`，由 `PermissionGateHttpIntegrationTest` 覆盖 41 个 operation × 4 角色权限矩阵；`AuthzDenialHttpIntegrationTest` 覆盖越界 404 脱敏日志与普通 404 不记日志。Playwright 覆盖维修工真实 AI 诊断卡与失败展示。
 - 评测基线与复跑方法见 [ai-evaluation.md](ai-evaluation.md)；充分性裁判口径见 [ai-sufficiency-judge.md](ai-sufficiency-judge.md)。
 
 ## 9. 当前边界

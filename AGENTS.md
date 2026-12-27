@@ -59,7 +59,7 @@
 
 ### 本机工具路径（Windows / PowerShell）
 
-- 仓库：`D:\AIProject\EquipOps`；主分支 `main`；远端 `origin=https://github.com/wuwwp/EquipOps.git`。
+- 仓库：`D:\AIProject\EquipOps`；主分支 `main`，当前工作分支 `refactor/wp1-mybatis-compat`；远端 `origin=https://github.com/wuwwp/EquipOps.git`。
 - Node/npm：`D:\nodejs\node.exe`、`D:\nodejs\npm.cmd`；前端命令前可 `$env:Path='D:\nodejs;' + $env:Path`。
 - Git：`D:\Git\cmd\git.exe`；push：`git -c http.proxy=http://127.0.0.1:7890 push origin main`。
 - SSH：`ssh user-center-vm`（`192.168.216.128`，用户 `wwp`，密钥 `~/.ssh/id_ed25519`）。
@@ -84,7 +84,7 @@
 ### 前端与验证命令
 
 - 前端目录 `D:\AIProject\EquipOps\frontend`；`npm run typecheck`、`npm run test`（Vitest 45 用例）、`npm run build`、`npm run test:e2e`。
-- Playwright：`frontend/e2e` 共 7 spec / 25 tests，2026-12-27 v10 重构后 VM Docker Compose 干净栈 + 本机 Chrome 经 SSH 隧道全量 **25 passed (2.7m)**（含监控 UI 4 条与真实 AI 诊断 1 条，无 skipped/未执行）。全量前重建干净库并设置 `E2E_BASE_URL`、`E2E_DEMO_PASSWORD`、`E2E_SCAN_TOKEN`、`E2E_SCAN_TOKEN_OPEN`、`PROMETHEUS_E2E_URL`、`ALERTMANAGER_E2E_URL`、`GRAFANA_E2E_URL`、`GRAFANA_ADMIN_PASSWORD`；命令与环境说明见 `docs/testing.md` §2–§3。
+- Playwright：`frontend/e2e` 共 7 spec / 25 tests，2026-12-27 v10 重构验收提交 `a97664e` 在 VM Docker Compose 干净栈 + 本机 Chrome 经 SSH 隧道全量 **25 passed (2.7m)**（含监控 UI 4 条与真实 AI 诊断 1 条，无 skipped/未执行）；复审修复 `e2be47f` 未重跑 E2E（只改后台扫描异常隔离与分析页北京时间输入换算，已通过后端全量、前端 45 单测与 build）。全量前重建干净库并设置 `E2E_BASE_URL`、`E2E_DEMO_PASSWORD`、`E2E_SCAN_TOKEN`、`E2E_SCAN_TOKEN_OPEN`、`PROMETHEUS_E2E_URL`、`ALERTMANAGER_E2E_URL`、`GRAFANA_E2E_URL`、`GRAFANA_ADMIN_PASSWORD`；命令与环境说明见 `docs/testing.md` §2–§3。
 - 后端：`backend` 下 `.\mvnw.cmd -q test`（本机 801 tests，91 个测试类，无 Docker 时 104 个 MySQL/探针用例 skip；Linux VM 真实 MySQL 全量 **801 tests / 0 fail / 0 error / 3 skipped**，3 skipped 为已单独 3/3 通过的 WP1 探针）；Python：`agent` 下 `.\.venv\Scripts\python.exe -m unittest discover -s tests` → 61 tests OK。前端：`frontend` 下 `npm run test` → 45 tests + `npm run build`。E2E 与最近验收数字见 `docs/testing.md`。
 - 文档/契约校验：仓库根运行 `D:\nodejs\node.exe tooling/context-check/check.mjs` 与 `D:\nodejs\node.exe tooling/contract-check\check.mjs`；增删改文档标题或文件后先运行 `node tooling/docs/build-index.mjs` 重建 `docs/INDEX.md`，再运行 `node tooling/docs/check-links.mjs`、`node --test tooling/docs/tools.test.mjs` 与 `tooling/context-check/check.mjs`。已完成的实施方案归档到 `docs/archive/plans/`，一次性审计/报告归档到 `docs/archive/reports/`，归档后从现行文档移除并更新链接。
 - `.scratch/` 是未跟踪草稿区，不提交；提交时显式列路径，禁止 `git add .`。

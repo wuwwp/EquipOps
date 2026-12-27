@@ -1,6 +1,6 @@
 # 工业数据接入与实时推送（第二阶段）
 
-> 状态：已实施并通过本地 / VM 真实 MySQL 与 Mosquitto 真实链路验证（2026-12-23）；**2026-12-26 会话认证改造后** WebSocket 握手改为有效会话 Cookie + 精确 `Origin` 白名单（`WS_ALLOWED_ORIGINS`）+ `telemetry:read` 权限，拒绝遗留 `?token=`（400），PENDING→ACTIVE 注册、`afterCommit` 即时关闭与 60 秒复核，关闭码 `4401`/`4403`/`1011`（见 [session-auth-design.md](session-auth-design.md) §7）。当前机器契约为 45 operations / 20 个 JSON 请求体路由，迁移 V1–V13 共 28 张表（V13 仅加 `safety_permit` 有效期列），当前测试基线见 [testing.md](testing.md) 与 [README](../README.md)；第二阶段实施当时的 41 operations / 413 tests 历史快照已归档到 [industrial-iot-implementation-history-2026-12-23.md](archive/reports/industrial-iot-implementation-history-2026-12-23.md)。
+> 状态：已实施并通过本地 / VM 真实 MySQL 与 Mosquitto 真实链路验证（2026-12-23）；**2026-12-26 会话认证改造后** WebSocket 握手改为有效会话 Cookie + 精确 `Origin` 白名单（`WS_ALLOWED_ORIGINS`）+ `telemetry:read` 权限，拒绝遗留 `?token=`（400），PENDING→ACTIVE 注册、`afterCommit` 即时关闭与 60 秒复核，关闭码 `4401`/`4403`/`1011`（见 [session-auth-design.md](session-auth-design.md) §7）。当前机器契约为 45 operations / 20 个 JSON 请求体路由，迁移 V1–V13 共 28 张表（V13 给 `safety_permit` 增加可空有效期列与成对 CHECK，不加表），当前测试基线见 [testing.md](testing.md) 与 [README](../README.md)；第二阶段实施当时的 41 operations / 413 tests 历史快照已归档到 [industrial-iot-implementation-history-2026-12-23.md](archive/reports/industrial-iot-implementation-history-2026-12-23.md)。
 > 范围：模拟空压机 MQTT 遥测、后端阈值判定与告警联动、WebSocket 实时推送、前端实时监控大屏。真实 PLC/SCADA、OPC UA、Modbus TCP 不在本阶段，所有模拟数据在接口与界面明确标注为“模拟遥测”。
 
 ## 1. 整体链路
@@ -132,7 +132,7 @@ python3 simulator/equipops_simulator.py --host 127.0.0.1 --port 1883 \
 
 - MQTT broker 仅本地/内网演示，生产需独立内网、认证与 TLS；后端 MQTT 入站不走 `X-Alarm-Key`（broker 侧隔离）。
 - WebSocket 握手凭据由 HttpOnly 会话 Cookie 自动携带，且必须精确匹配 `Origin` 白名单；不再使用 URL 查询参数凭证。生产必须 HTTPS/WSS（`frontend/nginx.prod.conf.example` 提供 TLS 入口示例）；`frontend/nginx.conf` 使用 `noquery` 日志格式避免查询串落日志。
-- 恢复事件不自动关单/不复位设备状态；维修闭环仍由主管关单或取消；AI 辅助诊断已单独落地（见 [ai-assistant.md](ai-assistant.md)），附件/转单/更正/通知/SLA 等仍后置。
+- 恢复事件不自动关单/不复位设备状态；维修闭环仍由主管关单或取消；AI 辅助诊断已单独落地（见 [ai-assistant.md](ai-assistant.md)），精简 SLA 与 SLA 超时率报表也已落地（见 [operations-rules.md](operations-rules.md)），附件/转单/更正/通知等仍后置。
 - 不引入 Redis/消息队列：MQTT 消费直接落 MySQL，WebSocket 为单实例内存会话；明确单实例边界。
 
 ## 9. 测试与验收
