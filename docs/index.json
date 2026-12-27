@@ -3961,120 +3961,128 @@
     {
       "path": "docs/deployment.md",
       "kind": "current",
-      "summary": "容器栈、启动顺序、配置矩阵、日常操作、监控访问、验收排障与本机/VM 开发环境手册。",
+      "summary": "容器栈、启动顺序、配置矩阵、日常操作、监控访问、验收排障、公网演示部署与本机/VM 开发环境手册。",
       "tags": [
         "deployment",
         "docker",
         "vm",
-        "operations"
+        "operations",
+        "public-demo"
       ],
-      "lines": 188,
-      "bytes": 21326,
+      "lines": 198,
+      "bytes": 23492,
       "sections": [
         {
           "heading": "1. 前置条件与范围",
           "level": 2,
-          "line": 11,
-          "endLine": 17,
+          "line": 13,
+          "endLine": 19,
           "bytes": 831
         },
         {
           "heading": "2. 容器清单",
           "level": 2,
-          "line": 18,
-          "endLine": 37,
+          "line": 20,
+          "endLine": 39,
           "bytes": 2345
         },
         {
           "heading": "3. 启动顺序",
           "level": 2,
-          "line": 38,
-          "endLine": 45,
+          "line": 40,
+          "endLine": 47,
           "bytes": 1145
         },
         {
           "heading": "4. 配置矩阵（`.env`，模板 `.env.example`）",
           "level": 2,
-          "line": 46,
-          "endLine": 83,
+          "line": 48,
+          "endLine": 85,
           "bytes": 6478
         },
         {
           "heading": "5. 日常操作",
           "level": 2,
-          "line": 84,
-          "endLine": 109,
+          "line": 86,
+          "endLine": 111,
           "bytes": 1245
         },
         {
           "heading": "6. 监控三件套访问",
           "level": 2,
-          "line": 110,
-          "endLine": 128,
+          "line": 112,
+          "endLine": 130,
           "bytes": 1071
         },
         {
           "heading": "7. 验收检查清单",
           "level": 2,
-          "line": 129,
-          "endLine": 137,
+          "line": 131,
+          "endLine": 139,
           "bytes": 1374
         },
         {
           "heading": "8. 常见问题",
           "level": 2,
-          "line": 138,
-          "endLine": 146,
+          "line": 140,
+          "endLine": 148,
           "bytes": 1572
         },
         {
           "heading": "9. 边界",
           "level": 2,
-          "line": 147,
-          "endLine": 150,
+          "line": 149,
+          "endLine": 152,
           "bytes": 402
         },
         {
           "heading": "10. 本机与 VM 开发环境",
           "level": 2,
-          "line": 151,
-          "endLine": 188,
-          "bytes": 4036
+          "line": 153,
+          "endLine": 191,
+          "bytes": 4037
         },
         {
           "heading": "本机工具路径（Windows / PowerShell）",
           "level": 3,
-          "line": 155,
-          "endLine": 162,
+          "line": 157,
+          "endLine": 164,
           "bytes": 698
         },
         {
           "heading": "VM 全套执行环境与临时验收目录",
           "level": 3,
-          "line": 163,
-          "endLine": 168,
+          "line": 165,
+          "endLine": 170,
           "bytes": 620
         },
         {
           "heading": "VM 演示栈（`/home/wwp/equipops-ai`，Compose 项目 `-p equipops-ai`）",
           "level": 3,
-          "line": 169,
-          "endLine": 179,
+          "line": 171,
+          "endLine": 181,
           "bytes": 1541
         },
         {
           "heading": "演示账号与登录约束",
           "level": 3,
-          "line": 180,
-          "endLine": 184,
+          "line": 182,
+          "endLine": 186,
           "bytes": 414
         },
         {
           "heading": "前端与 E2E 运行提示",
           "level": 3,
-          "line": 185,
-          "endLine": 188,
-          "bytes": 553
+          "line": 187,
+          "endLine": 191,
+          "bytes": 554
+        },
+        {
+          "heading": "11. 公网演示部署（腾讯云轻量，备案期间）",
+          "level": 2,
+          "line": 192,
+          "endLine": 198,
+          "bytes": 2083
         }
       ]
     },
@@ -6392,35 +6400,35 @@
         "contracts",
         "evidence"
       ],
-      "lines": 49,
-      "bytes": 6791,
+      "lines": 50,
+      "bytes": 7483,
       "sections": [
         {
           "heading": "1. 当前已实现范围",
           "level": 2,
           "line": 11,
-          "endLine": 19,
-          "bytes": 2574
+          "endLine": 20,
+          "bytes": 3266
         },
         {
           "heading": "2. 契约与测试基线",
           "level": 2,
-          "line": 20,
-          "endLine": 36,
+          "line": 21,
+          "endLine": 37,
           "bytes": 2487
         },
         {
           "heading": "3. 当前实现边界",
           "level": 2,
-          "line": 37,
-          "endLine": 44,
+          "line": 38,
+          "endLine": 45,
           "bytes": 722
         },
         {
           "heading": "4. 验证口径与复跑入口",
           "level": 2,
-          "line": 45,
-          "endLine": 49,
+          "line": 46,
+          "endLine": 50,
           "bytes": 485
         }
       ]

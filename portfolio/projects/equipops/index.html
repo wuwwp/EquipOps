@@ -1,0 +1,245 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>EquipOps · 设备故障应急台 | 个人作品集</title>
+  <meta name="description" content="EquipOps 设备故障应急台：设备故障维修工单系统的项目介绍、技术架构、工程细节与功能截图。">
+  <link rel="icon" type="image/svg+xml" href="../../assets/favicon.svg">
+  <link rel="stylesheet" href="../../assets/css/style.css">
+</head>
+<body>
+  <header class="site-header">
+    <div class="container nav">
+      <a class="brand" href="../../index.html" aria-label="返回个人作品集首页">wuwwp<span>.</span></a>
+      <nav class="nav-links" aria-label="主导航">
+        <a href="../../index.html#projects">项目</a>
+        <a href="../../index.html#about">关于</a>
+        <a href="https://github.com/wuwwp" target="_blank" rel="noopener nofollow">GitHub</a>
+      </nav>
+    </div>
+  </header>
+
+  <main>
+    <section class="project-hero">
+      <div class="container">
+        <a class="back-link" href="../../index.html">← 返回个人作品集</a>
+        <div class="project-kicker">项目 01 · 个人项目</div>
+        <h1>EquipOps · 设备故障应急台</h1>
+        <p class="project-lede">
+          面向中小制造工厂空压机运维的设备故障维修工单系统。从报修与告警建单、派单接单、安全许可、
+          备件预占，到维修记录、验收与关单，形成可追溯的完整闭环。
+        </p>
+        <ul class="tag-row">
+          <li class="tag">Java 21</li>
+          <li class="tag">Spring Boot 4</li>
+          <li class="tag">MyBatis-Plus</li>
+          <li class="tag">MySQL 8.4</li>
+          <li class="tag">Vue 3 + TypeScript</li>
+          <li class="tag">Python FastAPI</li>
+          <li class="tag">MQTT / WebSocket</li>
+          <li class="tag">Prometheus + Grafana</li>
+        </ul>
+      </div>
+    </section>
+
+    <div class="project-body">
+      <div class="container">
+        <div class="meta-strip" aria-label="项目信息">
+          <div class="meta-card">
+            <span>项目角色</span>
+            <strong>独立完成：业务建模、后端、前端、部署与测试</strong>
+          </div>
+          <div class="meta-card">
+            <span>业务领域</span>
+            <strong>制造车间空压机故障维修与备件管理</strong>
+          </div>
+          <div class="meta-card">
+            <span>核心形态</span>
+            <strong>桌面管理端 + 移动现场端 + 实时监控大屏</strong>
+          </div>
+          <div class="meta-card">
+            <span>代码仓库</span>
+            <strong><a href="https://github.com/wuwwp/EquipOps" target="_blank" rel="noopener nofollow">GitHub · wuwwp/EquipOps</a></strong>
+          </div>
+        </div>
+
+        <section class="project-section">
+          <p class="kicker">Overview</p>
+          <h2>项目简介</h2>
+          <p>
+            设备维修不是简单地拖动状态：安全许可是否放行、备件是否可用、工单处于哪个维修周期，
+            彼此相互制约。EquipOps 把这些约束放进同一套流程里：报修或告警先建单并做去重复核，
+            主管派单后维修工接单，按设备关键度与故障等级提交安全确认与审批，许可放行后才能开始维修。
+          </p>
+          <p>
+            维修过程中支持备件预占、发料、退库与释放分离记账；维修记录提交后进入验收与关单。
+            所有关键写操作保留幂等键、状态变更和审计记录，方便追踪问题；只读诊断助手只提供参考建议，
+            不修改工单、库存或安全许可。
+          </p>
+        </section>
+
+        <section class="project-section">
+          <p class="kicker">Flow</p>
+          <h2>核心流程</h2>
+          <div class="flow-grid">
+            <article class="flow-item">
+              <div class="flow-num">01</div>
+              <div>
+                <h3>受理建单</h3>
+                <p>操作工移动端报修，或模拟告警自动建单；重复来源进入复核队列，由主管确认合并或判定为不同问题。</p>
+              </div>
+            </article>
+            <article class="flow-item">
+              <div class="flow-num">02</div>
+              <div>
+                <h3>派单与接单</h3>
+                <p>主管按设备、故障类型与优先级派单，维修工在移动端接收任务并进入维修前检查。</p>
+              </div>
+            </article>
+            <article class="flow-item">
+              <div class="flow-num">03</div>
+              <div>
+                <h3>安全许可闸门</h3>
+                <p>按 A/B/C 分级生成阻断检查项与审批项；许可版本化并绑定班次有效期，过期或跨班需重新确认。</p>
+              </div>
+            </article>
+            <article class="flow-item">
+              <div class="flow-num">04</div>
+              <div>
+                <h3>维修、备件与闭环</h3>
+                <p>开始维修后可预占备件，发料、退库、释放分别记账；填写维修记录后提交验收，验收通过并关单。</p>
+              </div>
+            </article>
+          </div>
+        </section>
+
+        <section class="project-section">
+          <p class="kicker">Architecture</p>
+          <h2>技术架构</h2>
+          <p>分层职责清晰：前端负责多角色工作台，后端承载业务状态与权限校验，只读诊断服务和遥测链路独立部署，监控三件套统一采集运行指标。</p>
+          <div class="arch-board" aria-label="EquipOps 技术架构示意">
+            <div class="arch-row">
+              <div class="arch-box"><strong>桌面管理端</strong><span>主管 / 备件员工作台</span></div>
+              <div class="arch-box"><strong>移动 H5 现场端</strong><span>操作工 / 维修工现场操作</span></div>
+            </div>
+            <div class="arch-flow">↓</div>
+            <div class="arch-row">
+              <div class="arch-box accent"><strong>Nginx 入口</strong><span>静态资源 · API 反向代理 · WebSocket 转发</span></div>
+              <div class="arch-box accent"><strong>Vue 3 + TypeScript</strong><span>角色路由 · 输入校验 · 状态展示</span></div>
+            </div>
+            <div class="arch-flow">↓</div>
+            <div class="arch-row three">
+              <div class="arch-box accent"><strong>Spring Boot 4 服务</strong><span>认证与 CSRF · 工单状态机 · 许可校验 · 备件预占 · 幂等与审计</span></div>
+              <div class="arch-box accent"><strong>Python 只读诊断服务</strong><span>FTS5 / BM25 检索 · 资料充分性裁判 · 引用校验 · 受控降级</span></div>
+              <div class="arch-box accent"><strong>MQTT 遥测模拟与告警</strong><span>周期聚合 · 阈值判定 · 工单联动 · WebSocket 推送</span></div>
+            </div>
+            <div class="arch-flow">↓</div>
+            <div class="arch-row three">
+              <div class="arch-box"><strong>MySQL 8.4</strong><span>业务数据 · 服务端会话 · 审计记录</span></div>
+              <div class="arch-box"><strong>Prometheus / Grafana / Alertmanager</strong><span>指标采集 · 看板 · 告警规则</span></div>
+              <div class="arch-box"><strong>Docker Compose</strong><span>多服务编排 · 健康检查 · 一键启动</span></div>
+            </div>
+          </div>
+        </section>
+
+        <section class="project-section">
+          <p class="kicker">Engineering</p>
+          <h2>工程细节</h2>
+          <div class="highlight-grid">
+            <article class="highlight-card">
+              <h3>安全许可版本化</h3>
+              <p>阻断检查与审批项按版本留存；许可放行绑定上海班次有效期，跨班旧票失效并允许重提，避免用旧许可继续高风险作业。</p>
+            </article>
+            <article class="highlight-card">
+              <h3>备件预占与流水分离</h3>
+              <p>预占、发料、退库、释放分别记录；取消工单只释放剩余预占，不自动退库，已发未退进入待退库任务，库存数量与流水可核对。</p>
+            </article>
+            <article class="highlight-card">
+              <h3>幂等与审计</h3>
+              <p>写操作使用幂等键防重复提交，重复请求返回同一结果；关键状态流转保留操作者、时间线与来源事件，问题可追溯。</p>
+            </article>
+            <article class="highlight-card">
+              <h3>只读诊断与受控降级</h3>
+              <p>诊断前先做资料检索与充分性裁判，输出只引用可外发资料片段并标注编号；资料不足或模型不可用时明确提示人工复核，不绕过安全许可。</p>
+            </article>
+            <article class="highlight-card">
+              <h3>实时遥测与告警联动</h3>
+              <p>模拟空压机通过 MQTT 周期性上报温度、压力、振动与电流；后端做阈值判定与告警周期聚合，再通过 WebSocket 推送到监控大屏。</p>
+            </article>
+            <article class="highlight-card">
+              <h3>可观测性</h3>
+              <p>后端 Actuator 指标与 Python 服务 /metrics 统一接入 Prometheus，配套 Grafana 两个看板和 Alertmanager 规则，接口延迟、异常率、连接池与诊断调用可观测。</p>
+            </article>
+          </div>
+        </section>
+
+        <section class="project-section" id="screenshots">
+          <p class="kicker">Screenshots</p>
+          <h2>功能截图</h2>
+          <p class="gallery-note">功能截图，仅静态展示 · 画面来自个人部署环境</p>
+          <div class="masonry">
+            <figure class="shot">
+              <img src="../../assets/screenshots/equipops-dashboard.png" alt="EquipOps 工厂设备监控大屏" width="1440" height="900">
+              <figcaption><strong>监控大屏</strong>：实时遥测曲线、设备状态分布、开放工单与告警流入口。</figcaption>
+            </figure>
+            <figure class="shot">
+              <img src="../../assets/screenshots/equipops-work-orders.png" alt="EquipOps 工单管理列表" width="1440" height="900">
+              <figcaption><strong>工单管理</strong>：按状态、设备、故障类型、维修工和 SLA 筛选，并显示重复来源复核队列。</figcaption>
+            </figure>
+            <figure class="shot">
+              <img src="../../assets/screenshots/equipops-work-order-progress.png" alt="EquipOps 工单详情、安全许可与处理时间线" width="1440" height="900">
+              <figcaption><strong>工单详情与安全许可</strong>：许可版本、上锁挂牌凭证、维修周期和处理时间线同屏可见。</figcaption>
+            </figure>
+            <figure class="shot">
+              <img src="../../assets/screenshots/equipops-spare-parts.png" alt="EquipOps 备件管理台账" width="1440" height="900">
+              <figcaption><strong>备件管理</strong>：库存台账、现有与预占数量、低库存提示和待退库任务。</figcaption>
+            </figure>
+            <figure class="shot narrow">
+              <img src="../../assets/screenshots/equipops-diagnosis.png" alt="EquipOps 诊断建议结果截图" width="390" height="1402">
+              <figcaption><strong>诊断建议</strong>：给出可能原因、排查步骤、备件建议，并为每条结论标注手册引用编号（C1–C5）。</figcaption>
+            </figure>
+            <figure class="shot narrow">
+              <img src="../../assets/screenshots/equipops-mobile-technician.png" alt="EquipOps 移动端维修工现场台" width="780" height="1688">
+              <figcaption><strong>移动现场端</strong>：维修工查看待接单、维修中与暂停等工单队列。</figcaption>
+            </figure>
+            <figure class="shot narrow">
+              <img src="../../assets/screenshots/equipops-mobile-work-order.png" alt="EquipOps 移动端工单详情与安全确认" width="780" height="1688">
+              <figcaption><strong>安全确认</strong>：按工单等级展示需要确认的阻断项，并记录凭证或说明。</figcaption>
+            </figure>
+            <figure class="shot">
+              <img src="../../assets/screenshots/equipops-analytics.png" alt="EquipOps 运维分析页面" width="1440" height="900">
+              <figcaption><strong>运维分析</strong>：设备状态、工单状态、故障类型分布与备件库存概况。</figcaption>
+            </figure>
+            <figure class="shot">
+              <img src="../../assets/screenshots/equipops-observability.png" alt="EquipOps Grafana 可观测性看板" width="1600" height="1000">
+              <figcaption><strong>可观测性看板</strong>：Prometheus 抓取目标、接口延迟、JVM、连接池与诊断调用指标。</figcaption>
+            </figure>
+          </div>
+        </section>
+
+        <section class="project-section">
+          <div class="closing-card">
+            <div>
+              <h2>代码与联系方式</h2>
+              <p>完整源码、启动方式和设计文档见 GitHub 仓库；如对项目有疑问，可通过邮箱联系我。</p>
+            </div>
+            <div class="closing-actions">
+              <a class="btn btn-outline" href="https://github.com/wuwwp/EquipOps" target="_blank" rel="noopener nofollow">代码托管在 GitHub</a>
+              <a class="btn btn-outline" href="mailto:wwp678678@163.com">发送邮件</a>
+            </div>
+          </div>
+        </section>
+      </div>
+    </div>
+  </main>
+
+  <footer class="site-footer">
+    <div class="container footer-inner">
+      <p>© 2026 wuwwp · 个人作品集</p>
+      <p><a href="../../index.html">返回首页</a></p>
+      <!-- 备案通过后在此补充 ICP 备案号及工信部备案系统链接 -->
+    </div>
+  </footer>
+</body>
+</html>

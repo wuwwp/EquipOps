@@ -16,6 +16,7 @@ tags: status, baseline, tests, contracts, evidence
 - **v10 精简重构（WP1–WP5 已完成）**：核心仓储迁移为 MyBatis-Plus 3.5.19 + Mapper XML；许可放行绑定上海班次有效期 `[valid_from, valid_until)`，跨班旧票失效并允许在 `accepted`/`returned`/`paused`/`in_progress` 重提确认/审批；复工要求 `expected_pause_id` 与 `conditions_unchanged=true`；简化 SLA（建单写 `due_*`、接单/首次提交即时判定、每分钟扫描严格超时、修复扣全部暂停、终值不改）与主管只读超时率报表已落地。规则见 [operations-rules.md](operations-rules.md)。
 - **工业数据、前端与只读 AI**：MQTT 遥测 → 告警周期/工单联动 → WebSocket 实时大屏；桌面端（主管/备件员）与移动 H5（操作工/维修工）；FastAPI + SQLite FTS5/BM25 + allowlist 前置/后置门禁 + 生成前充分性裁判 + 生成端降级 + 危险词过滤；上线模型为 `qwen3.8-flash`，调用异常降级一次 `qwen3.7-flash`。详见 [industrial-iot.md](industrial-iot.md)、[frontend-design.md](frontend-design.md)、[ai-assistant.md](ai-assistant.md)、[ai-sufficiency-judge.md](ai-sufficiency-judge.md)。
 - **部署与可观测性**：Docker Compose 11 服务（9 常驻 + `seed`/`rag-index` 一次性任务）；Actuator/Micrometer + Agent `/metrics` + 统一 `X-Trace-Id`；Prometheus 规则 + Alertmanager（`record-only`）+ Grafana 两个 provisioning 看板。详见 [deployment.md](deployment.md)、[observability.md](observability.md)。
+- **公网演示（备案期间暂停）**：腾讯云轻量（广州）已部署全套 Compose 栈，但已在腾讯云轻量防火墙关闭 80/443 入站，**当前公网不可访问、不可作为在线 Demo 链接**；Nginx/Compose 保持原配置，仅服务器本机可自测。备案通过后 `https://wuwwp.cn` 只提供只读静态个人作品集（源文件 `portfolio/`，含 EquipOps 项目页与运行截图），真实交互系统不公开挂出、按需私发临时演示；恢复公网需维护者在腾讯云控制台放行，域名备案通过并明确确认前不使用域名。详见 [deployment.md §11](deployment.md#11-公网演示部署腾讯云轻量备案期间)。
 
 ## 2. 契约与测试基线
 

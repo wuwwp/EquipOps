@@ -1,8 +1,10 @@
 # EquipOps 部署与运维手册（Docker Compose）
 
 <!-- doc-meta
-summary: 容器栈、启动顺序、配置矩阵、日常操作、监控访问、验收排障与本机/VM 开发环境手册。
-tags: deployment, docker, vm, operations
+summary: 容器栈、启动顺序、配置矩阵、日常操作、监控访问、验收排障、公网演示部署与本机/VM 开发环境手册。
+tags: deployment, docker, vm, operations, public-demo
+owner: EquipOps 维护者
+reviewed: 2026-12-27
 -->
 
 > 状态：2026-12-27 按 `compose.yaml`、`.env.example`、`scripts/compose-up.sh`、V13 迁移与 VM 干净栈实测核对。历史部署设计与逐日验收记录归档在 [archive/design/deployment-design-and-acceptance-2026-12-25.md](archive/design/deployment-design-and-acceptance-2026-12-25.md)。
@@ -186,3 +188,11 @@ ssh -N -o ExitOnForwardFailure=yes \
 
 - 前端目录 `frontend`：`npm run typecheck`、`npm run test`、`npm run build`、`npm run test:e2e`；E2E 矩阵见 [testing.md](testing.md) §2，最近一次结果见 [status.md](status.md)。
 - 全量 E2E 前在 VM 重建干净库，并按 `docs/testing.md` §2 设置 `E2E_BASE_URL`、`E2E_DEMO_PASSWORD`、`E2E_SCAN_TOKEN`、`E2E_SCAN_TOKEN_OPEN`、`PROMETHEUS_E2E_URL`、`ALERTMANAGER_E2E_URL`、`GRAFANA_E2E_URL`、`GRAFANA_ADMIN_PASSWORD`；监控 UI 与真实 AI 诊断用例需监控栈与模型已配置。
+
+## 11. 公网演示部署（腾讯云轻量，备案期间）
+
+- 主机与目录：腾讯云轻量广州（Ubuntu 24.04，2C/3.6GB），部署目录 `/opt/equipops`，Compose 项目 `equipops-ai`；系统 Nginx 接管 80/443，`/api`、`/ws` 反代到 `127.0.0.1:18081`，其余反代前端容器 `127.0.0.1:18080`；监控三件套仅绑定 `127.0.0.1`。
+- **当前公网访问已关闭（2026-12-27）**：备案期间已在腾讯云轻量防火墙关闭 80/443 入站，公网访问 `http://175.178.245.44/` 实测连接超时，不可作为在线 Demo 链接；服务器上的 Nginx 与 Compose 栈保持原配置，仅服务器本机/SSH 隧道可自测。云防火墙规则在腾讯云控制台，不在服务器系统内，SSH 无法修改；恢复公网访问必须由维护者在控制台重新放行 80/443。
+- 域名与作品集：`wuwwp.cn` / `www.wuwwp.cn` 的 DNS 解析与 TrustAsia DV 证书已配好，但域名在中国大陆服务器且正在 ICP 备案，腾讯云未备案拦截会阻断域名访问（HTTP 302 到 `webblock.html`、HTTPS 握手被重置）。备案通过后 `https://wuwwp.cn` 根站只提供只读静态个人作品集（源文件 `portfolio/`，含 EquipOps 项目页与运行截图；不放登录、表单、IP 或 Demo 入口），真实 EquipOps 交互系统不公开挂出，需要实机演示时由维护者临时私发并限时开启；**域名备案通过且维护者明确确认前不使用域名、不开放公网**。
+- 当前公网栈采用 `SPRING_PROFILES_ACTIVE=demo`（Cookie `equipops_session` / `XSRF-TOKEN`、`SESSION_COOKIE_SECURE=false`）以支持 IP HTTP 访问；备案通过后如切回生产安全配置：非 `demo`/`dev` profile、`__Host-equipops_session`、`__Host-XSRF-TOKEN`、`SESSION_COOKIE_SECURE=true`、`WS_ALLOWED_ORIGINS` 仅保留 HTTPS 域名，并用对应 `VITE_XSRF_COOKIE_NAME` 重建前端镜像。
+- 服务器 `.env` 仅在服务器维护（权限 600，不入库）；演示密码取服务器 `.env` 的 `DEMO_PASSWORD`；`LLM_API_KEY` 当前留空，AI 诊断按设计降级为本地检索。

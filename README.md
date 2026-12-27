@@ -9,6 +9,26 @@
 - 已实现：工单/许可/备件/停机核心闭环；v10 精简重构（MyBatis-Plus 仓储、许可班次有效期、暂停 ID 防误恢复、简化 SLA 与超时率报表）；服务端会话 Cookie + CSRF + WebSocket Origin 鉴权；四角色权限与数据范围；MQTT 遥测与实时大屏；只读 AI 诊断 + 充分性裁判 + 备件建议；Docker Compose 演示栈与可观测性三件套。
 - 后续未实现：附件、转单、已完成更正、通知中心、其他 SLA/MTTR 报表、设备履历、`agent_review` 复核队列、真实 PLC/SCADA、生产 HTTPS/WSS、MQTT 认证/TLS、外部告警通知。
 
+## 公网演示与作品集（备案期间）
+
+- 部署地址：`http://175.178.245.44/`（腾讯云轻量，2026-12-27 部署）。**当前公网访问已关闭**：备案期间已在腾讯云轻量防火墙关闭 80/443 入站，公网不可访问，请勿作为在线 Demo 链接；服务器上的 Nginx 与 Compose 栈保持原配置，仅服务器本机/SSH 隧道可自测。
+- `wuwwp.cn` / `www.wuwwp.cn` 正在办理 ICP 备案，域名当前不可用。备案通过后 `https://wuwwp.cn` 只提供**只读静态个人作品集**（源文件 `portfolio/`，包含 EquipOps 项目介绍、架构图与运行截图；不放登录、表单、IP 或 Demo 入口）；真实交互系统不公开挂出，需要实机演示时由维护者临时私发并限时开启。
+- 恢复公网访问必须由维护者在腾讯云控制台放行 80/443；备案期间不修改防火墙、DNS 解析与安全组。演示账号：`operator1`（操作工）、`technician1`（维修工）、`supervisor1`（维修主管）、`storekeeper1`（备件员）；演示密码由服务器 `.env` 维护，不写入仓库。
+
+## 功能截图
+
+> 截图来自个人部署环境的实际运行画面；完整项目展示见只读作品集（`portfolio/`）。
+
+| 监控大屏 | 工单管理 |
+|---|---|
+| ![监控大屏](docs/assets/screenshots/dashboard.png) | ![工单管理](docs/assets/screenshots/work-orders.png) |
+
+| 安全许可与维修周期 | 诊断建议 |
+|---|---|
+| ![安全许可与维修周期](docs/assets/screenshots/work-order-progress.png) | ![诊断建议](docs/assets/screenshots/diagnosis.png) |
+
+![可观测性看板](docs/assets/screenshots/observability.png)
+
 ## 能力概览
 
 - **设备与扫码**：一机一档、二维码 token、主管模拟告警、扫码页按当前用户过滤可见开放工单。

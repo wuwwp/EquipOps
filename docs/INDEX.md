@@ -40,7 +40,7 @@
 | [canonicalization.md](contracts/canonicalization.md) `docs/contracts/canonicalization.md` | JSON/文本/查询规范化、请求哈希与 golden vectors 校验规范。 | contracts, canonicalization, hashing | 9.2 KB |
 | [phase1-decisions.md](contracts/phase1-decisions.md) `docs/contracts/phase1-decisions.md` | 第一阶段冻结决策：equipment_type 建模、规范化 JSON、审计 action、时间戳与工单投影 DTO。 | contracts, decisions, audit | 13.8 KB |
 | [data-license.md](data-license.md) `docs/data-license.md` | 语料许可矩阵、许可证据 manifest、索引 allowlist 设计、脱敏边界与禁止事项。 | ai, license, corpus, allowlist | 7.9 KB |
-| [deployment.md](deployment.md) `docs/deployment.md` | 容器栈、启动顺序、配置矩阵、日常操作、监控访问、验收排障与本机/VM 开发环境手册。 | deployment, docker, vm, operations | 20.8 KB |
+| [deployment.md](deployment.md) `docs/deployment.md` | 容器栈、启动顺序、配置矩阵、日常操作、监控访问、验收排障、公网演示部署与本机/VM 开发环境手册。 | deployment, docker, vm, operations, public-demo | 22.9 KB |
 | [design.md](design.md) `docs/design.md` | 一期设计基线：范围、角色、工单状态机与业务规则、AI 边界、技术栈、放行门与范围裁剪。 | design, work-order, rules, baseline | 64.2 KB |
 | [domain-enums.md](domain-enums.md) `docs/domain-enums.md` | 领域枚举值清单与状态取值说明。 | domain, enums, reference | 12.6 KB |
 | [domain-model.md](domain-model.md) `docs/domain-model.md` | 领域数据表与字段定义、锁顺序与命名约束约定。 | domain, data-model, mysql | 72.5 KB |
@@ -51,7 +51,7 @@
 | [operations-rules.md](operations-rules.md) `docs/operations-rules.md` | 安全许可班次有效期、精简 SLA 时限与判定口径、报表口径与后续未实现报表参考。 | sla, safety-permit, operations, reports | 6.4 KB |
 | [permissions.md](permissions.md) `docs/permissions.md` | 角色权限矩阵、认证与 HTTP 状态码、幂等约定、数据范围与权限测试要求。 | permissions, auth, scope | 26.5 KB |
 | [session-auth-design.md](session-auth-design.md) `docs/session-auth-design.md` | 服务端会话 Cookie、CSRF、WebSocket 鉴权、前端认证生命周期与测试上线回滚设计。 | auth, session, csrf, websocket | 25.6 KB |
-| [status.md](status.md) `docs/status.md` | 当前实现范围、契约/测试基线、已知边界与证据入口（全局状态的唯一事实源）。 | status, baseline, tests, contracts, evidence | 6.6 KB |
+| [status.md](status.md) `docs/status.md` | 当前实现范围、契约/测试基线、已知边界与证据入口（全局状态的唯一事实源）。 | status, baseline, tests, contracts, evidence | 7.3 KB |
 | [testing.md](testing.md) `docs/testing.md` | 测试分层、Playwright 干净库 E2E 矩阵、本地/VM 命令、测试数据隔离与提交质量门。 | testing, e2e, playwright, mysql, quality-gate | 10.5 KB |
 
 ## 指南与协议
