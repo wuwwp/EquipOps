@@ -5,6 +5,7 @@ import {
   formatQuantity,
   isDecimalString,
   isLowStock,
+  shanghaiInputValue,
   toOffsetIsoString,
 } from '@/utils/format'
 
@@ -70,5 +71,16 @@ describe('toOffsetIsoString', () => {
 
   it('非法日期返回空字符串', () => {
     expect(toOffsetIsoString(new Date('invalid'))).toBe('')
+  })
+})
+
+describe('shanghaiInputValue', () => {
+  it('按北京时间输出日期时间输入值，跨日边界正确', () => {
+    expect(shanghaiInputValue(new Date('2026-12-17T15:59:00Z'))).toBe('2026-12-17T23:59')
+    expect(shanghaiInputValue(new Date('2026-12-17T16:05:00Z'))).toBe('2026-12-18T00:05')
+  })
+
+  it('非法日期返回空字符串', () => {
+    expect(shanghaiInputValue(new Date('invalid'))).toBe('')
   })
 })

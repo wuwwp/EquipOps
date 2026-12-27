@@ -66,7 +66,7 @@ backend Actuator/Micrometer 暴露 `/actuator/prometheus` 并生成结构化日�
 | `agent/evals/` | 评测集：`in_index_50.jsonl`、`holdout_20.jsonl`、`locked_10.jsonl`、`calibration_20.jsonl`、`calibration_20_v2.jsonl`、`hard_negatives_15.jsonl`、`fixed_parts_catalog.json` |
 | `agent/corpus/` | `corpus_registry.json`、`external/aws/`（2 份 MIT-0）、`synthetic/`（7 份）、`holdout/`（2 份，不建索引） |
 | `frontend/src/` | Vue 3 + Vite + TS：`pages/desktop`、`pages/mobile`、`pages/ScanPage.vue`、`pages/HomeRedirect.vue`、`components/AgentAdviceCard.vue`、`layouts/`、`composables/`、`router/`、`stores/`、`api/`、`utils/`；页面细节见 [frontend-pages.md](frontend-pages.md) |
-| `frontend/tests/`、`frontend/e2e/` | Vitest 43 用例；7 个 Playwright spec / 25 用例（见 [testing.md](testing.md)） |
+| `frontend/tests/`、`frontend/e2e/` | Vitest 45 用例；7 个 Playwright spec / 25 用例（见 [testing.md](testing.md)） |
 | `observability/` | Prometheus 配置/规则、Alertmanager 配置、Grafana provisioning 与两个看板 |
 | `openapi/equipops-v1.yaml` | 唯一机器契约：45 个 operation（20 读 + 25 写；23 个 Cookie 写操作、21 个幂等写操作、27 个错误码；`cookieAuth` + 2 个 `alarmKey` 机器接口） |
 | `scripts/` | `compose-up.sh`（首启生成 `.env`/校验/启动/等待）、`seed`、`check-openapi`（OpenAPI lint + 契约检查 + 后端路由一致性测试）、`verify_hash_vectors.mjs`（跨语言规范化哈希向量） |

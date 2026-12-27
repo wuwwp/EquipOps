@@ -18,6 +18,7 @@ import {
   formatDateTimeWithSeconds,
   formatQuantity,
   isLowStock,
+  shanghaiInputValue,
 } from '@/utils/format'
 import {
   EQUIPMENT_STATUS_LABELS,
@@ -78,11 +79,6 @@ const slaFrom = ref('')
 const slaTo = ref('')
 const slaLoading = ref(false)
 
-function formatLocalMinute(date: Date): string {
-  const pad = (value: number) => String(value).padStart(2, '0')
-  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}T${pad(date.getHours())}:${pad(date.getMinutes())}`
-}
-
 function toShanghaiIso(value: string): string {
   return value.length === 16 ? `${value}:00+08:00` : `${value}+08:00`
 }
@@ -96,8 +92,8 @@ function initSlaRange(): void {
   if (slaFrom.value && slaTo.value) return
   const now = new Date()
   const from = new Date(now.getTime() - 30 * 24 * 60 * 60 * 1000)
-  slaFrom.value = formatLocalMinute(from)
-  slaTo.value = formatLocalMinute(now)
+  slaFrom.value = shanghaiInputValue(from)
+  slaTo.value = shanghaiInputValue(now)
 }
 
 async function loadSlaSection(): Promise<void> {

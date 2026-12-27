@@ -32,6 +32,25 @@ export function localInputValue(date = new Date()): string {
   return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}T${pad(date.getHours())}:${pad(date.getMinutes())}`
 }
 
+const shanghaiMinuteFormatter = new Intl.DateTimeFormat('en-US', {
+  timeZone: 'Asia/Shanghai',
+  year: 'numeric',
+  month: '2-digit',
+  day: '2-digit',
+  hour: '2-digit',
+  minute: '2-digit',
+  hourCycle: 'h23',
+})
+
+export function shanghaiInputValue(date = new Date()): string {
+  if (Number.isNaN(date.getTime())) return ''
+  const parts: Record<string, string> = {}
+  for (const part of shanghaiMinuteFormatter.formatToParts(date)) {
+    if (part.type !== 'literal') parts[part.type] = part.value
+  }
+  return `${parts.year}-${parts.month}-${parts.day}T${parts.hour}:${parts.minute}`
+}
+
 export function toOffsetIsoString(value: Date | string): string {
   const date = typeof value === 'string' ? new Date(value) : value
   if (Number.isNaN(date.getTime())) return ''

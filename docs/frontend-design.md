@@ -73,7 +73,7 @@ frontend/
 │  ├─ composables/         # useIdempotentAction（幂等提交）、useExpectedActorId（页面预期用户 ID）
 │  ├─ utils/               # 时间/展示格式化、幂等键、中文标签与错误码文案、旧 token 清理
 │  └─ styles/              # 主题变量与桌面/H5 样式
-├─ tests/                  # Vitest 单元测试（6 文件 / 43 用例）
+├─ tests/                  # Vitest 单元测试（6 文件 / 45 用例）
 └─ e2e/                    # Playwright 7 spec / 25 用例
 ```
 
@@ -232,7 +232,7 @@ H5 路由：
 
 ### 8.1 自动化测试
 
-- 单元/组件测试（Vitest，`frontend/tests/` 共 43 用例）：API 错误体解析、十进制/分换算与时间偏移格式化、幂等键与 `useIdempotentAction` 生命周期、`StatusPill` 与角色/状态标签映射、`telemetrySocket` 连接与有限退避重连（含无 token 连接、关闭码 4401/4403 不重试）、认证 store/session 生命周期（`authEpoch`、本地失效、旧 token 清理保留 QR token、CSRF/Actor 请求头与被动 Header）。
+- 单元/组件测试（Vitest，`frontend/tests/` 共 45 用例）：API 错误体解析、十进制/分换算与时间偏移格式化、分析页北京时间输入值转换、幂等键与 `useIdempotentAction` 生命周期、`StatusPill` 与角色/状态标签映射、`telemetrySocket` 连接与有限退避重连（含无 token 连接、关闭码 4401/4403 不重试）、认证 store/session 生命周期（`authEpoch`、本地失效、旧 token 清理保留 QR token、CSRF/Actor 请求头与被动 Header）。
 - E2E（Playwright，2026-12-26 会话认证后 VM Docker Compose 干净栈，本地 Chrome 经 SSH 隧道执行）：`frontend/e2e/` 共 **7 个 spec / 25 用例**，全量 **25 passed (3.3m)**，无 skipped、无未执行（含登录/退出/路由守卫/核心闭环、桌面端、移动端、扫码、WebSocket 大屏、Prometheus/Alertmanager/Grafana 监控 UI 与真实 AI 诊断）；历史改造前基线为 25 passed (2.7m)；命令、环境变量与本次结果见 [testing.md](testing.md) §2。
 
 ### 8.2 验收标准
@@ -246,4 +246,4 @@ H5 路由：
 ### 8.3 阶段实施记录
 
 - 阶段实施历史（F0–F7：骨架、设备/工单、主管端、H5、备件、大屏/分析、实时遥测、Compose/Nginx、全项目 E2E）已归档到 [frontend-implementation-history-2026-12-25.md](archive/reports/frontend-implementation-history-2026-12-25.md)。
-- 当前验证基线：`vue-tsc --noEmit`、`vite build` 通过；Vitest 43 用例通过；Playwright 7 spec / 25 用例（会话认证改造后复验结果见 [testing.md](testing.md)）；自动化矩阵见 [testing.md](testing.md)。
+- 当前验证基线：`vue-tsc --noEmit`、`vite build` 通过；Vitest 45 用例通过；Playwright 7 spec / 25 用例（会话认证改造后复验结果见 [testing.md](testing.md)）；自动化矩阵见 [testing.md](testing.md)。

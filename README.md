@@ -14,7 +14,7 @@
 - **可观测性**：backend Actuator/Micrometer + Agent `/metrics` + 统一 `X-Trace-Id` 与 `authz_denied` 结构化拒绝日志（权限拒绝/越界每请求至多一条、字段白名单），Prometheus 9 条规则 + Alertmanager（`record-only`，不接外部通知）+ Grafana 两个 provisioning 看板（Overview 13 面板、AI Diagnostics 11 面板）。
 - **一键部署**：`compose.yaml` 11 服务（9 常驻 + `seed`/`rag-index` 两个一次性任务）；仅 Nginx 发布宿主 HTTP 端口，监控三件套只绑定 `127.0.0.1`。详见 [部署手册](docs/deployment.md)。
 
-**验证基线（2026-12-27）**：后端 **800 用例**（90 个测试类；本机 696 executed / 104 skipped / 0 failure / 0 error；Linux VM 真实 MySQL 8.4 全量 **800 tests / 0 failures / 0 errors / 3 skipped**，3 skipped 为已单独 3/3 通过的 WP1 探针）；Python 61 tests OK；前端 Vitest **43 tests** + `npm run build` 通过；VM Docker Compose 干净栈上本地 Playwright **25 passed (2.7m)**（7 spec 全量，含监控 UI 4 条与真实 AI 诊断 1 条，无 skipped/未执行，详见 [测试策略](docs/testing.md) §2）；WP2 旧新仓储固定夹具对比 40/40 通过；`context-check`、`contract-check`（45 operations / 23 Cookie 写操作 / 21 幂等写操作 / 4 角色投影 / 27 错误码）、文档链接检查通过。
+**验证基线（2026-12-27）**：后端 **801 用例**（91 个测试类；本机 697 executed / 104 skipped / 0 failure / 0 error；Linux VM 真实 MySQL 8.4 全量 **801 tests / 0 failures / 0 errors / 3 skipped**，3 skipped 为已单独 3/3 通过的 WP1 探针）；Python 61 tests OK；前端 Vitest **45 tests** + `npm run build` 通过；VM Docker Compose 干净栈上本地 Playwright **25 passed (2.7m)**（7 spec 全量，含监控 UI 4 条与真实 AI 诊断 1 条，无 skipped/未执行，详见 [测试策略](docs/testing.md) §2）；WP2 旧新仓储固定夹具对比 40/40 通过；`context-check`、`contract-check`（45 operations / 23 Cookie 写操作 / 21 幂等写操作 / 4 角色投影 / 27 错误码）、文档链接检查通过。
 
 ## 能力概览
 

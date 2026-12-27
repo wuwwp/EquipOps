@@ -456,7 +456,7 @@
 
 | 标题原文 | 锚点 | 起止行 | 一句话用途 | 何时读 / 何时不读 |
 |---|---|---|---|---|
-| 1. 测试分层与当前基线 | `docs/testing.md#1. 测试分层与当前基线` | 6–18 | 2026-12-27 基线：后端 90 类 800 用例（本机 696 executed/104 skipped，VM 800/0/0/3 skipped）、Python 61、前端 43、Playwright 7 spec/25 用例全量 25 passed、契约 45 ops/38 权限码 | 读：进入该主题前按需；不读：与当前任务无关的小节 |
+| 1. 测试分层与当前基线 | `docs/testing.md#1. 测试分层与当前基线` | 6–18 | 2026-12-27 基线：后端 91 类 801 用例（本机 697 executed/104 skipped，VM 801/0/0/3 skipped）、Python 61、前端 45、Playwright 7 spec/25 用例全量 25 passed、契约 45 ops/38 权限码 | 读：进入该主题前按需；不读：与当前任务无关的小节 |
 | 2. Playwright 全项目 E2E（干净库基准） | `docs/testing.md#2. Playwright 全项目 E2E（干净库基准）` | 19–43 | 2026-12-27 v10 重构后 VM Docker Compose 干净栈 + 本地 Playwright 全量 25 passed (2.7m)，含监控 UI 4 条与真实 AI 诊断 1 条 | 读：进入该主题前按需；不读：与当前任务无关的小节 |
 | 3. 本地与 VM 运行命令 | `docs/testing.md#3. 本地与 VM 运行命令` | 44–82 | 后端（Windows 无 Docker 时 MySQL 集成用例会 skip） | 读：进入该主题前按需；不读：与当前任务无关的小节 |
 | 4. 测试数据与隔离原则 | `docs/testing.md#4. 测试数据与隔离原则` | 83–89 | 后端测试默认用内存/H2 风格替身与 HTTP 集成测试；MySQL 语义（排序规则、行锁、生成列、迁移幂等、真实事务）由 *MySqlInte… | 读：进入该主题前按需；不读：与当前任务无关的小节 |

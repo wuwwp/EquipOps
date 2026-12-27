@@ -127,9 +127,13 @@ public class SlaService {
                 Long.class);
         int updated = 0;
         for (Long id : ids) {
-            Integer count = scanTransaction.execute(status -> scanOne(id, t));
-            if (count != null) {
-                updated += count;
+            try {
+                Integer count = scanTransaction.execute(status -> scanOne(id, t));
+                if (count != null) {
+                    updated += count;
+                }
+            } catch (RuntimeException exception) {
+                log.error("SLA scan failed for work order {}", id, exception);
             }
         }
         return updated;

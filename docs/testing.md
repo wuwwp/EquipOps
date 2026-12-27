@@ -7,14 +7,14 @@
 
 | 层 | 位置 | 当前规模/结果（2026-12-26） | 说明 |
 |---|---|---|---|
-| 后端单元/HTTP 集成 | `backend/src/test/java` | **90 个测试类、800 个用例**；本机 696 executed / 104 skipped / 0 failure / 0 error；Linux VM 真实 MySQL 8.4 全量 **800 tests / 0 failures / 0 errors / 3 skipped**（3 skipped 为需外部探针容器的 WP1 兼容测试，已单独 3/3 通过） | 104 个本机跳过 = 20 个 MySQL 集成测试类（18 个 `*MySqlIntegrationTest` + `CoreDatabaseIntegrationTest` + `PauseBaselineMigrationUpgradeTest`，共 101 个用例）+ `Wp1MyBatisCompatibilityTest` 3 个探针；v10 新增 `SafetyShiftPropertiesTest`、`SafetyPermitGateTest`、`SlaMySqlIntegrationTest`，并扩展许可有效期/跨班重提、暂停 `pause_id` 防误恢复、SLA 建单/接单/首次提交/扫描/报表真实 MySQL 用例；既有权限、会话、AI 用例保留 |
+| 后端单元/HTTP 集成 | `backend/src/test/java` | **91 个测试类、801 个用例**；本机 697 executed / 104 skipped / 0 failure / 0 error；Linux VM 真实 MySQL 8.4 全量 **801 tests / 0 failures / 0 errors / 3 skipped**（3 skipped 为需外部探针容器的 WP1 兼容测试，已单独 3/3 通过） | 104 个本机跳过 = 20 个 MySQL 集成测试类（18 个 `*MySqlIntegrationTest` + `CoreDatabaseIntegrationTest` + `PauseBaselineMigrationUpgradeTest`，共 101 个用例）+ `Wp1MyBatisCompatibilityTest` 3 个探针；v10 新增 `SafetyShiftPropertiesTest`、`SafetyPermitGateTest`、`SlaServiceTest`（扫描逐单异常隔离）、`SlaMySqlIntegrationTest`，并扩展许可有效期/跨班重提、暂停 `pause_id` 防误恢复、SLA 建单/接单/首次提交/扫描/报表真实 MySQL 用例；既有权限、会话、AI 用例保留 |
 | Python Agent | `agent/tests` | **61 tests OK**（6.28s，2026-12-27 复跑） | 检索/建库/裁判/生成/结构校验/可观测性/评测计分；不调用真实模型 |
-| 前端单元/组件 | `frontend/tests` | **43 tests**（6 个文件，2026-12-27 复跑通过） | Vitest + Vue Test Utils；含会话生命周期/CSRF/Actor/HTTP 错误/WebSocket 等认证改造用例；路由守卫由 Playwright `auth-and-navigation.spec.ts` 覆盖 |
+| 前端单元/组件 | `frontend/tests` | **45 tests**（6 个文件，2026-12-27 复跑通过） | Vitest + Vue Test Utils；含会话生命周期/CSRF/Actor/HTTP 错误/WebSocket 等认证改造用例、分析页北京时间输入值转换用例；路由守卫由 Playwright `auth-and-navigation.spec.ts` 覆盖 |
 | 前端构建与类型 | `frontend/` | `npm run build`（`vue-tsc --noEmit` + `vite build`）通过（2026-12-27，16.90s） | 生产构建由 Nginx 容器承载 |
 | Playwright E2E | `frontend/e2e` | **7 spec / 25 tests**；2026-12-27 当前代码（V13）重建 VM Compose 干净栈后全量 **25 passed (2.7m)**，0 skipped、0 未执行 | 覆盖登录/退出/路由守卫/核心闭环/桌面端/移动端/扫码/WebSocket 大屏、监控三件套 UI 与真实 AI 诊断；已同步分析页 SLA 两张超时率卡、待接入 4 项与继续维修确认弹窗交互，详见 §2 |
 | 契约/文档校验 | `tooling/context-check`、`tooling/contract-check`、`tooling/docs`、`scripts/check-openapi` | 通过（文档索引重建后复跑） | 文档锚点/INDEX（`build-index.mjs` / `check-links.mjs`）、OpenAPI 路由、45 operations / 23 个 Cookie 写操作 / 21 个幂等写操作 / 38 权限码 / 27 错误码 / 4 角色投影检查 |
 
-说明：2026-12-27 后端总数为 800（90 个测试类；本机 696 executed + 104 skipped；VM 800 tests、0 fail/error、3 skipped 为外部探针 WP1，已另跑 3/3；总计 797 个业务/集成用例在 VM 通过）。真实 MySQL 语义由 Testcontainers `mysql:8.4` 在 VM 上全量执行；WP1 三组 MyBatis 兼容探针在同 VM 临时 MySQL 8.4 容器上 3/3 通过并已清理容器。
+说明：2026-12-27 复审修复后后端总数为 801（91 个测试类；本机 697 executed + 104 skipped；VM 801 tests、0 fail/error、3 skipped 为外部探针 WP1，已另跑 3/3；总计 798 个业务/集成用例在 VM 通过）。真实 MySQL 语义由 Testcontainers `mysql:8.4` 在 VM 上全量执行；WP1 三组 MyBatis 兼容探针在同 VM 临时 MySQL 8.4 容器上 3/3 通过并已清理容器。
 
 ## 2. Playwright 全项目 E2E（干净库基准）
 
@@ -90,7 +90,7 @@ Pop-Location
 ## 5. 质量门与边界
 
 - 合并前必须通过：后端单元/HTTP 测试（涉及 MySQL 的改动加 VM 真实 MySQL 全量）、Python 61 单测、前端 43 单测 + `npm run build`、Playwright 受改动影响的 spec（全项目页面变更按 §2 跑全量并如实记录 skip/未执行项）、`context-check`、`contract-check`、`tooling/docs/check-links.mjs`、`tooling/docs/tools.test.mjs`（修改标题或文件后先运行 `build-index.mjs` 再跑 `context-check`）。
-- 2026-12-27 v10 重构验收已执行：VM 真实 MySQL 8.4 后端全量 **800 tests / 0 failures / 0 errors / 3 skipped**（3 skipped 为需外部探针容器的 WP1 兼容测试，已单独 3/3 通过）；Windows 本机 **696 executed / 104 skipped / 0 failure / 0 error**；WP2 旧 JDBC 与 MyBatis 固定夹具对比 40/40 通过（见 `.scratch/equipops-full-refactor/wp2-comparison-report.md`，不提交）；Python **61 OK**；前端 **43 passed** + build 通过；VM Docker Compose 干净栈上本地 Playwright 全量 **25 passed (2.7m)**，无 skipped/未执行；`contract-check` 通过（45 operations、23 个 Cookie 写操作、21 个幂等写操作、4 角色投影、27 错误码），文档索引/链接/context-check 复跑通过；真实 MySQL 升级→回滚→再升级演练历史结果见 [会话认证设计](session-auth-design.md) §10.2。
+- 2026-12-27 v10 重构验收及复审修复后已执行：VM 真实 MySQL 8.4 后端全量 **801 tests / 0 failures / 0 errors / 3 skipped**（3 skipped 为需外部探针容器的 WP1 兼容测试，已单独 3/3 通过）；Windows 本机 **697 executed / 104 skipped / 0 failure / 0 error**；WP2 旧 JDBC 与 MyBatis 固定夹具对比 40/40 通过（见 `.scratch/equipops-full-refactor/wp2-comparison-report.md`，不提交）；Python **61 OK**；前端 **45 passed** + build 通过；VM Docker Compose 干净栈上本地 Playwright 全量 **25 passed (2.7m)**，无 skipped/未执行；`contract-check` 通过（45 operations、23 个 Cookie 写操作、21 个幂等写操作、4 角色投影、27 错误码），文档索引/链接/context-check 复跑通过；真实 MySQL 升级→回滚→再升级演练历史结果见 [会话认证设计](session-auth-design.md) §10.2。
 - 当前 Playwright 覆盖所有用户可访问 UI 入口（桌面、移动、登录/403/404/扫码、Prometheus/Alertmanager/Grafana 与真实 AI 诊断）；后续复跑监控 UI 与 AI 诊断用例时需保持监控栈与 LLM 密钥已配置。
 - 未覆盖/后续：真实 HTTPS/WSS 与公网入口、真实 MQTT 认证/TLS、多实例 WebSocket、后续阶段的附件/转单/更正/通知中心/MTTR 等其他报表/复核队列接口（这些功能本身尚未实现）。
 
