@@ -51,7 +51,7 @@
 | [operations-rules.md](operations-rules.md) `docs/operations-rules.md` | 安全许可班次有效期、精简 SLA 时限与判定口径、报表口径与后续未实现报表参考。 | sla, safety-permit, operations, reports | 6.4 KB |
 | [permissions.md](permissions.md) `docs/permissions.md` | 角色权限矩阵、认证与 HTTP 状态码、幂等约定、数据范围与权限测试要求。 | permissions, auth, scope | 26.5 KB |
 | [session-auth-design.md](session-auth-design.md) `docs/session-auth-design.md` | 服务端会话 Cookie、CSRF、WebSocket 鉴权、前端认证生命周期与测试上线回滚设计。 | auth, session, csrf, websocket | 25.6 KB |
-| [status.md](status.md) `docs/status.md` | 当前实现范围、契约/测试基线、已知边界与证据入口（全局状态的唯一事实源）。 | status, baseline, tests, contracts, evidence | 6.4 KB |
+| [status.md](status.md) `docs/status.md` | 当前实现范围、契约/测试基线、已知边界与证据入口（全局状态的唯一事实源）。 | status, baseline, tests, contracts, evidence | 6.6 KB |
 | [testing.md](testing.md) `docs/testing.md` | 测试分层、Playwright 干净库 E2E 矩阵、本地/VM 命令、测试数据隔离与提交质量门。 | testing, e2e, playwright, mysql, quality-gate | 10.5 KB |
 
 ## 指南与协议
