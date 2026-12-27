@@ -111,7 +111,7 @@ Python `agent/app/observability.py` 使用 `prometheus-client` 暴露 `/metrics`
 | `EquipOpsBackendHighLatencyP95` | 非 advice 请求 P95 >2s 持续 5m | warning | 后端接口延迟异常 |
 | `EquipOpsBackendHeapHigh` | JVM 堆使用率 >90% 持续 10m | warning | 内存压力 |
 | `EquipOpsAgentHighFailureRate` | `status="failed"` 的业务结果比例 >20% 持续 5m | warning | Agent 生成/裁判失败升高 |
-| `EquipOpsAgentHighLatencyP95` | `/advise` HTTP P95 >20s 持续 10m | warning | 诊断端到端延迟异常 |
+| `EquipOpsAgentHighLatencyP95` | `/advise` HTTP P95 >20s（10 分钟速率窗口），持续 5m 触发 | warning | 诊断端到端延迟异常 |
 | `EquipOpsModelFallbackHigh` | fallback 模型调用占比 >10% 持续 5m | warning | 主模型异常触发降级 |
 | `EquipOpsJudgeInvalid` | 10m 内 `valid="false"` 的裁判结果 >0 | warning | 裁判校验失败，需查 `agent_run.sufficiency_judge` |
 | `EquipOpsAgentIndexNotReady` | 索引或 allowlist Gauge 为 0 持续 5m | critical | 检索/授权门不可用 |

@@ -48,7 +48,7 @@ python scripts/eval_locked_ab.py --arm strong_with_judge
 ```
 
 - 含模型调用的脚本会读取 `LLM_API_BASE`/`LLM_API_KEY` 与 `.env` 语义环境变量；不要在仓库或日志中写入真实密钥。
-- 评测产物写入 `agent/data/`，属于验证产物，不提交源码仓库；对外引用时注明日期、数据集与配置。
+- 评测产物写入 `agent/data/`；已作为基线引用的评测报告与结果（如 `build_report.json`、`retrieval_report.json`、`*_runtime_20261225_*_report.json` 与对应 `*_results.jsonl`）随仓库保存，供复核；新增/复跑产物按是否作为基线决定是否入库，不写入密钥，对外引用时注明日期、数据集与配置。
 
 ## 4. 人工语义对齐
 

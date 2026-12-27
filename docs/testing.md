@@ -12,7 +12,7 @@
 | 前端单元/组件 | `frontend/tests` | **45 tests**（6 个文件，2026-12-27 复跑通过） | Vitest + Vue Test Utils；含会话生命周期/CSRF/Actor/HTTP 错误/WebSocket 等认证改造用例、分析页北京时间输入值转换用例；路由守卫由 Playwright `auth-and-navigation.spec.ts` 覆盖 |
 | 前端构建与类型 | `frontend/` | `npm run build`（`vue-tsc --noEmit` + `vite build`）通过（2026-12-27，16.90s） | 生产构建由 Nginx 容器承载 |
 | Playwright E2E | `frontend/e2e` | **7 spec / 25 tests**；2026-12-27 v10 重构验收提交 `a97664e`（V13）重建 VM Compose 干净栈后全量 **25 passed (2.7m)**，0 skipped、0 未执行；复审修复 `e2be47f` 未重跑 E2E（见 §2 说明） | 覆盖登录/退出/路由守卫/核心闭环/桌面端/移动端/扫码/WebSocket 大屏、监控三件套 UI 与真实 AI 诊断；已同步分析页 SLA 两张超时率卡、待接入 4 项与继续维修确认弹窗交互，详见 §2 |
-| 契约/文档校验 | `tooling/context-check`、`tooling/contract-check`、`tooling/docs`、`scripts/check-openapi` | 通过（文档索引重建后复跑） | 文档锚点/INDEX（`build-index.mjs` / `check-links.mjs`）、OpenAPI 路由、45 operations / 23 个 Cookie 写操作 / 21 个幂等写操作 / 38 权限码 / 27 错误码 / 4 角色投影检查 |
+| 契约/文档校验 | `tooling/context-check`、`tooling/contract-check`、`tooling/docs`、`scripts/check-openapi` | 通过（文档索引重建后复跑） | 文档锚点/INDEX（`build-index.mjs` / `check-links.mjs`）、OpenAPI 路由、45 operations / 23 个 Cookie 写操作 / 21 个幂等写操作 / 27 错误码 / 4 角色投影检查；38 个权限码与 4 角色映射另由后端 `PermissionRegistryContractTest` 校验（不在 `scripts/check-openapi` 中执行） |
 
 说明：2026-12-27 复审修复后后端总数为 801（91 个测试类；本机 697 executed + 104 skipped；VM 801 tests、0 fail/error、3 skipped 为外部探针 WP1，已另跑 3/3；总计 798 个业务/集成用例在 VM 通过）。真实 MySQL 语义由 Testcontainers `mysql:8.4` 在 VM 上全量执行；WP1 三组 MyBatis 兼容探针在同 VM 临时 MySQL 8.4 容器上 3/3 通过并已清理容器。
 
@@ -99,46 +99,57 @@ Pop-Location
 
 > 以下标题仅保留给既有 Context Pack 的锚点引用；v14 详细用例表与 2026-12-20~25 历次验收日志已归档至 [archive/design/testing-design-v14-and-acceptance-2026-12-25.md](archive/design/testing-design-v14-and-acceptance-2026-12-25.md)。当前实现以 §1–§5、[api.md](api.md) 与 OpenAPI 为准。
 
+<!-- index:skip -->
 ### 3. 时钟注入
 
 历史 v14 时钟注入说明见归档文档对应章节；当前实现通过 `Clock` 注入与 HTTP 测试中的显式时间控制验证时间窗、登录锁定与幂等租约。
 
+<!-- index:skip -->
 ### 4. 并发测试（唯一预期）
 
 历史唯一预期并发口径见归档文档；当前并发/锁语义由 `IdempotencyMySqlIntegrationTest`、库存/工单 MySQL 集成测试与 `TransactionLockRetry` 相关测试覆盖。
 
+<!-- index:skip -->
 ### 5. 端到端场景（固定数据）
 
 历史 v14 固定数据场景见归档文档；当前用户可访问场景由 §2 的 7 个 Playwright spec / 25 用例覆盖。
 
+<!-- index:skip -->
 ### 6.1 状态机、维修周期与返工
 
 历史 v14 状态机测试表见归档文档；当前状态机实现见 [domain-model.md](domain-model.md) 与 `WorkOrder*` 测试。
 
+<!-- index:skip -->
 ### 6.11 人工报修事件与取消闭环
 
 历史人工报修/取消细则见归档文档；当前取消不退库、待退库与缺料暂停由 core-flow 与后端测试覆盖。
 
+<!-- index:skip -->
 ### 6.4 备件、库存不变量与并发
 
 历史库存不变量测试见归档文档；当前实现与测试见 [domain-model.md](domain-model.md) §2.4 与 `inventory` 测试。
 
+<!-- index:skip -->
 ### 6.5 维修记录、验收、附件、更正
 
 注意：附件与已完成更正属于后续阶段，当前未实现；维修记录与验收由当前状态机测试覆盖，历史 v14 附件/更正设计仅作归档参考。
 
+<!-- index:skip -->
 ### 6.8 幂等（全写操作，租约 + fencing）
 
 历史幂等测试矩阵见归档文档；当前规则见 [api.md](api.md) §3，测试见 `Idempotency*`。
 
+<!-- index:skip -->
 ### 6.9 登录、JWT 与权限
 
 历史标题保留用于既有 Context Pack 锚点；该标题下的旧 JWT 测试矩阵已归档，当前认证规则为 MySQL 服务端会话 Cookie + Header-only CSRF + Actor 一致性，见 [api.md](api.md) §2、[permissions.md](permissions.md) §3 与 [session-auth-design.md](session-auth-design.md)。当前会话/权限测试覆盖见 §1 与 `Session*`、`Auth*`、`Permission*`、`Telemetry*` 测试类。
 
+<!-- index:skip -->
 ### 7. 故障注入（Agent/工具）与状态唯一断言
 
 历史 v14 Agent 故障注入方案见归档文档；当前 AI 失败/降级/`JUDGE_INVALID` 语义见 [ai-assistant.md](ai-assistant.md) 与 [ai-sufficiency-judge.md](ai-sufficiency-judge.md)，模型失败与降级单测位于 `agent/tests` 与后端 `Agent*` 测试。
 
+<!-- index:skip -->
 ### 9. 总体通过标准（验收门槛，待执行）
 
 历史 v14 放行门槛见归档文档；当前已执行并通过的门槛见 §1、§2 与 [deployment.md](deployment.md)。

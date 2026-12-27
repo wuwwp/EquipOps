@@ -47,7 +47,7 @@
 | thinking | `LLM_JUDGE_ENABLE_THINKING=false` | 默认关闭 |
 | Prompt | `judge-v3-2026-12-24` | 不返回 Markdown/解释 |
 
-降级只发生在模型调用层；充分性判定结果不因降级而放宽。裁判校验失败时记 `error_code=JUDGE_INVALID`，整体 `status=failed`、`evidence_label=manual_review_required`，对外按 `display_reason=MODEL_FAILED` 展示，保留本地摘录并写审计。
+降级只发生在模型调用层；充分性判定结果不因降级而放宽。裁判校验失败时记 `error_code=JUDGE_INVALID`，整体 `status` 取 `degraded`（有 `local_excerpts`）或 `failed`（无 `local_excerpts`）、`evidence_label=manual_review_required`，对外按 `display_reason=MODEL_FAILED` 展示，保留本地摘录并写审计。
 
 ## 4. 与生成链路的区别
 
