@@ -17,7 +17,7 @@
 | [backend-api.md](playbooks/backend-api.md) `docs/playbooks/backend-api.md` | 新增或修改后端 HTTP 接口、OpenAPI、错误码、幂等与事务并发约定时的最小上下文。 | playbook, backend, api, openapi, contract, idempotency | 2.3 KB |
 | [backend-domain.md](playbooks/backend-domain.md) `docs/playbooks/backend-domain.md` | 修改工单状态机、领域表、暂停/停机/维修周期或重工/返修规则前的最小上下文与验证步骤。 | playbook, backend, domain, work-order, state-machine | 2.4 KB |
 | [deployment-vm.md](playbooks/deployment-vm.md) `docs/playbooks/deployment-vm.md` | 部署 Compose 栈、切换本机/VM 环境、更新演示栈或排查运行问题时读本文的 Context Pack 与操作约束。 | playbook, deployment, vm, docker, compose, environment | 2.4 KB |
-| [docs-governance.md](playbooks/docs-governance.md) `docs/playbooks/docs-governance.md` | 新增/删除/修改/合并/拆分/归档文档、重建索引或校验锚点与 Context Pack 预算时读本文。 | playbook, docs, governance, index, progressive-disclosure, archive | 3.2 KB |
+| [docs-governance.md](playbooks/docs-governance.md) `docs/playbooks/docs-governance.md` | 新增/删除/修改/合并/拆分/归档文档、重建索引或校验锚点与 Context Pack 预算时读本文。 | playbook, docs, governance, index, progressive-disclosure, archive | 4.2 KB |
 | [frontend.md](playbooks/frontend.md) `docs/playbooks/frontend.md` | 修改 Vue 前端页面、路由/状态、API 适配或 Playwright E2E 前的最小上下文。 | playbook, frontend, vue, e2e, playwright | 2.2 KB |
 | [observability.md](playbooks/observability.md) `docs/playbooks/observability.md` | 修改指标、埋点、日志/trace 关联、Prometheus 规则、Alertmanager 或 Grafana 看板前的最小上下文与强约束。 | playbook, observability, prometheus, grafana, metrics, tracing | 2.4 KB |
 | [overview.md](playbooks/overview.md) `docs/playbooks/overview.md` | 新任务先建立系统全貌：运行时组件、核心数据流、代码地图与实现边界。执行前先读本文 Context Pack。 | playbook, overview, architecture, routing | 1.7 KB |

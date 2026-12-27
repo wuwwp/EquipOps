@@ -42,6 +42,24 @@ tags: playbook, docs, governance, index, progressive-disclosure, archive
 - **归档**：历史设计/审计/验收移到 `docs/archive/` 对应子目录，补归档头与 `docs/archive/README.md` 登记；现行文档移除历史主体并留归档链接；归档内相对链接需按新位置修正。
 - **工具**：`find.mjs` 查文档，`INDEX.md` 仅人读/`index.json` 仅脚本读；`.scratch/` 不提交；提交显式 `git add` 路径。
 
+## 定期语义审计
+
+`context-check` 只校验结构，不能发现过期、重复或互相矛盾的内容。以下情况必须做一次语义审计：
+
+- 重构文档体系、批量增删改或归档文档后；
+- 修改全局基线、契约数量、测试命令或重要业务规则后；
+- 发现两个现行文档对同一事实说法不一致时。
+
+检查清单：
+
+- 根 `AGENTS.md` 与路径级 `AGENTS.md` 是否仍只放常驻规则/路由，有无膨胀或与 Playbook 重复。
+- 同一基线、命令、契约数量、状态是否只写在 `docs/status.md`，其他文档只链接。
+- 日期、命令、路径、权限码/错误码数量、环境说明是否与代码、OpenAPI、迁移一致。
+- 各 Playbook 的必读/按需分级是否仍覆盖任务所需，有无过期或互相矛盾的规则。
+- 归档文档是否只作历史追溯，未被现行文档当作现状依据。
+
+审计发现的问题应同步修正，并在当次提交说明或 `docs/archive/reports/` 归档报告中记录结论。
+
 ## 验证
 
 ```powershell

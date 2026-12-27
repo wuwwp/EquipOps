@@ -107,7 +107,7 @@
         "reading-protocol"
       ],
       "lines": 44,
-      "bytes": 3721,
+      "bytes": 3727,
       "sections": [
         {
           "heading": "1. 三层渐进披露",
@@ -5341,8 +5341,8 @@
         "progressive-disclosure",
         "archive"
       ],
-      "lines": 58,
-      "bytes": 3291,
+      "lines": 76,
+      "bytes": 4315,
       "sections": [
         {
           "heading": "适用任务",
@@ -5387,10 +5387,17 @@
           "bytes": 1518
         },
         {
-          "heading": "验证",
+          "heading": "定期语义审计",
           "level": 2,
           "line": 45,
-          "endLine": 58,
+          "endLine": 62,
+          "bytes": 1023
+        },
+        {
+          "heading": "验证",
+          "level": 2,
+          "line": 63,
+          "endLine": 76,
           "bytes": 546
         }
       ]
