@@ -26,6 +26,8 @@ __pycache__/
 *.sqlite3
 uploads/
 corpus/private/
+# 索引重建时自动保留的上一版 allowlist 回滚备份
+agent/data/allowlist.prev.json
 
 # 未跟踪草稿区（不提交；提交必须显式列路径，禁止 git add .）
 .scratch/
