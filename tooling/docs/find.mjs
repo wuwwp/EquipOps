@@ -132,7 +132,7 @@ for (const item of candidates.slice(0, limit)) {
       `  小节 L${item.sec.line}-L${item.sec.endLine} (${formatSize(item.sec.bytes)}) | 文档 ${formatSize(doc.bytes)} [${doc.kind}]`,
     );
     if (item.sec.bytes > MAX_SECTION_BYTES) {
-      console.log('  ⚠ 该标题整节超过 12KB（含子标题）；不要整读，请搜索更具体的 H3/H4 标题');
+      console.log('  ⚠ 该标题整节超过 12,000 字节（含子标题）；不要整读，请搜索更具体的 H3/H4 标题');
     }
   } else {
     console.log(`${item.anchor}`);

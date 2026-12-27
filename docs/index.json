@@ -12,7 +12,7 @@
         "governance"
       ],
       "lines": 14,
-      "bytes": 1127,
+      "bytes": 1132,
       "sections": []
     },
     {
@@ -5344,7 +5344,7 @@
         "writing-checklist"
       ],
       "lines": 90,
-      "bytes": 6499,
+      "bytes": 6803,
       "sections": [
         {
           "heading": "适用任务",
@@ -5386,7 +5386,7 @@
           "level": 2,
           "line": 34,
           "endLine": 44,
-          "bytes": 1518
+          "bytes": 1626
         },
         {
           "heading": "语义审计",
@@ -5400,7 +5400,7 @@
           "level": 2,
           "line": 64,
           "endLine": 76,
-          "bytes": 1861
+          "bytes": 2057
         },
         {
           "heading": "验证",

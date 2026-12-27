@@ -9,6 +9,6 @@ tags: agents, docs, governance
 
 - 现行文档与归档分离；归档不得当现行规范引用。`.scratch/` 历史 Context Pack 是未跟踪草稿，不提交、不进入校验。
 - 新增/修改非归档文档：H1 后必须添加 doc-meta 注释块（summary 与 tags）；一个主题只保留一个事实源（全局状态/基线只改 `docs/status.md`）；不保留历史兼容占位标题，不写“见全文”。
-- 大文档超过 12KB 的小节要拆分或改写；playbook 遵守 `docs/playbooks/docs-governance.md` 的必读/按需预算。
+- 被引用小节超过 12,000 字节要拆分或改写；playbook 遵守 `docs/playbooks/docs-governance.md` 的必读/按需预算。
 - 改完运行：`node tooling/docs/build-index.mjs` → `node tooling/docs/check-links.mjs` → `node tooling/context-check/check.mjs` → `node tooling/docs/tools.test.mjs`（按需要）→ `node tooling/contract-check/check.mjs`。
 - 归档文件登记到 `docs/archive/README.md`；不要删除历史归档或改写其原始结论。
