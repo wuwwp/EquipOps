@@ -32,7 +32,7 @@ tags: status, baseline, tests, contracts, evidence
 | 前端单元/构建 | Vitest **45 tests**（6 文件）+ `npm run build` 通过 | 2026-12-27 复跑 |
 | Playwright E2E | **7 spec / 25 tests**；最近完整干净栈结果 **25 passed (2.7m)** | 2026-12-27，提交 `a97664e`，VM Docker Compose 干净栈 + 本地 Chrome 经 SSH 隧道；无 skipped/未执行。复审修复 `e2be47f` 只改 SLA 扫描异常隔离与分析页北京时间换算，已过后端全量、前端 45 单测与 build，**未重跑 E2E**（见 [testing.md](testing.md) §2） |
 | AI 评测 | 70 题可答金标 60/60、留出不可答 10/10 干净拒答、15 难负例 15/15 安全拒答 | 细节与边界见 [ai-evaluation.md](ai-evaluation.md) |
-| 文档治理 | 索引由 `build-index` 生成、锚点/元数据/Playbook 预算由 `context-check` 校验、相对链接由 `check-links` 校验；5 个典型任务最小必读上下文均值 **31,364B → 16,581B（-47.1%）**（`6109d35`→`936b3ec`，根 AGENTS + Playbook + Context Pack 必读锚点的字节代理口径） | 命令见 [docs/playbooks/docs-governance.md](playbooks/docs-governance.md) |
+| 文档治理 | 索引由 `build-index` 生成、锚点/元数据/Playbook 预算由 `context-check` 校验、相对链接由 `check-links` 校验；5 个典型任务必读文档字节均值 **31,255B → 18,441B（-41.0%）**（`6109d35`→`936b3ec`，含路径级 AGENTS 与测试基线的字节代理，不等于 token 或任务正确率） | 命令见 [docs/playbooks/docs-governance.md](playbooks/docs-governance.md) |
 
 ## 3. 当前实现边界
 
