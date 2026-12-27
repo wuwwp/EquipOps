@@ -5,7 +5,7 @@ summary: AI 读取文档的三层入口、锚点读取法、Context Pack 预算�
 tags: guide, progressive-disclosure, context-pack, reading-protocol
 -->
 
-> 目标：让 AI 用尽可能少的高信号上下文完成后续任务，减少 token 与注意力污染；文档是事实来源，但只在需要的小节读取。
+> 目标：在能完成任务的前提下，用尽可能少的高信号上下文，减少 token 占用与上下文污染；文档是事实来源，但只在需要的小节读取。
 
 ## 1. 三层渐进披露
 
