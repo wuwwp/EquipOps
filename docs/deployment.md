@@ -1,5 +1,10 @@
 # EquipOps 部署与运维手册（Docker Compose）
 
+<!-- doc-meta
+summary: 容器栈、启动顺序、配置矩阵、日常操作、监控访问、验收排障与本机/VM 开发环境手册。
+tags: deployment, docker, vm, operations
+-->
+
 > 状态：2026-12-27 按 `compose.yaml`、`.env.example`、`scripts/compose-up.sh`、V13 迁移与 VM 干净栈实测核对。历史部署设计与逐日验收记录归档在 [archive/design/deployment-design-and-acceptance-2026-12-25.md](archive/design/deployment-design-and-acceptance-2026-12-25.md)。
 > 定位：单机 Docker Compose 一键演示栈（本地 / 内网面试演示），不是生产高可用方案。组件与端口总览见 [architecture.md](architecture.md)，监控细节见 [observability.md](observability.md)，测试见 [testing.md](testing.md)。
 
@@ -128,7 +133,7 @@ ssh -N -o ExitOnForwardFailure=yes \
 3. 模拟遥测落库并驱动 `/ws/telemetry`（同源会话 Cookie + 精确 `Origin`，无 `?token=`）；`overheat` 场景触发告警→工单→恢复后活跃告警归零（WebSocket 日志不记录凭证/查询串）。
 4. `bash scripts/compose-up.sh` 幂等重启后账号与数据保留；`docker stats --no-stream` 各容器低于内存上限。
 5. Prometheus targets UP、规则 9 条、`promtool check config/rules` 与 `amtool check-config` 通过；Grafana 两个看板可读；真实 `/advice` 的 `X-Trace-Id` 可在 Java/Python 日志与 `audit_log` 关联。
-6. 2026-12-27 v10 重构验收（提交 `a97664e`，VM Docker Compose 干净栈、V13）全项目 Playwright **25 passed (2.7m)**（7 spec / 25 用例含监控 UI 4 条与真实 AI 诊断 1 条，无 skipped/未执行；复审修复 `e2be47f` 未重跑 E2E，见 [testing.md](testing.md) §2）；`node tooling/context-check/check.mjs`、`node tooling/contract-check/check.mjs`、文档链接检查与 OpenAPI lint 通过。
+6. 自动化验收结果统一记录在 [status.md](status.md) §2（含最近一次 E2E 结果及未复跑项）；部署验收同时运行 `node tooling/context-check/check.mjs`、`node tooling/contract-check/check.mjs`、文档链接检查与 OpenAPI lint。
 
 ## 8. 常见问题
 
@@ -142,3 +147,42 @@ ssh -N -o ExitOnForwardFailure=yes \
 ## 9. 边界
 
 演示栈为 HTTP 明文、内网匿名 MQTT、单实例 WebSocket；演示 `nginx.conf` 不包含 TLS，生产需按 `frontend/nginx.prod.conf.example` 提供 TLS/WSS 证书入口并设置生产 Cookie/Origin 配置；未做 MQTT 认证/ACL、镜像 digest 固定、多实例会话共享、备份自动化与外部告警通知。历史部署验收数据与交付证据见归档文档。
+
+## 10. 本机与 VM 开发环境
+
+> 从根 `AGENTS.md` 迁入的运行手册（2026-12-27 文档重构）。只记录环境操作，不复制测试/契约基线；基线统一见 [status.md](status.md)。
+
+### 本机工具路径（Windows / PowerShell）
+
+- 仓库：`D:\AIProject\EquipOps`；主分支 `main`，v10 重构工作分支 `refactor/wp1-mybatis-compat`；远端 `origin=https://github.com/wuwwp/EquipOps.git`。
+- Node/npm：`D:\nodejs\node.exe`、`D:\nodejs\npm.cmd`；前端命令前可设置 `$env:Path='D:\nodejs;' + $env:Path`。
+- Git：`D:\Git\cmd\git.exe`；如本机代理已开启，推送可加 `-c http.proxy=http://127.0.0.1:7890`。
+- SSH：`ssh user-center-vm`（`192.168.216.128`，用户 `wwp`，密钥 `~/.ssh/id_ed25519`）。
+- 本机无 Docker/MySQL；涉及 MySQL 语义的测试用 VM。不要用代理环境列表里的 Linux 云主机 `vm` 代替 `user-center-vm`。
+
+### VM 全套执行环境与临时验收目录
+
+- VM 有完整工具链：JDK `/opt/jdk-21`、Maven `/opt/maven/bin/mvn`、Node `/opt/node22`、Docker 29.9（可直接跑 Testcontainers MySQL 8.4 后端全量测试）；无 `unzip`，可用 `python3 -m zipfile -e`。
+- 临时验收目录示例 `/tmp/equipops-wp`（或 `/tmp/equipops-old`）：`cd /tmp/equipops-wp/backend && JAVA_HOME=/opt/jdk-21 /opt/maven/bin/mvn test`。
+- 不要覆盖 VM 演示仓库 `/home/wwp/equipops-ai` 的 `.env`、`backups/` 与语料原始字节；保留语料原始字节与 LF 换行，否则 `rag-index` 会报 `file_hash mismatch`。
+
+### VM 演示栈（`/home/wwp/equipops-ai`，Compose 项目 `-p equipops-ai`）
+
+- 入口 `http://192.168.216.128:18080`（`HTTP_PORT=18080`）；9 个常驻服务 `mysql`/`mosquitto`/`backend`/`agent`/`frontend`/`simulator`/`prometheus`/`alertmanager`/`grafana`，加一次性 `seed`/`rag-index` 任务。
+- 监控端口只绑定 `127.0.0.1`（Prometheus 13000 / Alertmanager 19090 / Grafana 19093）。
+- `.env` 只在 VM（权限 600，不入库）：包含演示密码、`GRAFANA_ADMIN_PASSWORD`、模型 Key 与模型配置（生成/裁判、降级模型与超时以 VM `.env` 为准）。凭据只从 VM `.env` 读取，不写入仓库或回复正文。
+- 同步源码到 VM 时排除 `.git`、`.scratch`、`backend/target`、`frontend/node_modules`、`frontend/dist`、`frontend/test-results`；不要覆盖 `.env`、`backups/` 与语料原始字节。
+- 重建：改 `agent` 后 `docker compose -p equipops-ai build rag-index && docker compose -p equipops-ai up -d --no-build agent`；改后端/前端分别 `up -d --build backend` / `up -d --build frontend`。
+- 重置演示库（清空卷）：`docker compose -p equipops-ai down -v --remove-orphans && docker compose -p equipops-ai up -d`；重置后需重查 `qr_token` active token。备份放 `/home/wwp/equipops-ai/backups/`。
+- 监控隧道：`ssh -N -o ExitOnForwardFailure=yes -L 13000:127.0.0.1:13000 -L 19090:127.0.0.1:19090 -L 19093:127.0.0.1:19093 user-center-vm`；验证后只关闭带该转发参数的 ssh 进程。
+- 部署/配置完整表见本文 §2–§9。
+
+### 演示账号与登录约束
+
+- 账号：`operator1`（操作工）、`technician1`（维修工）、`supervisor1`（维修主管）、`storekeeper1`（备件员）；密码取 VM `.env` 的 `DEMO_PASSWORD`。
+- 登录限流：用户名+IP 每 60 秒最多 10 次；连续 5 次失败后第 6 次起锁定 15 分钟（429 `AUTH_ACCOUNT_LOCKED`）；反复失败会触发 429，测试不要故意输错密码。
+
+### 前端与 E2E 运行提示
+
+- 前端目录 `frontend`：`npm run typecheck`、`npm run test`、`npm run build`、`npm run test:e2e`；E2E 矩阵见 [testing.md](testing.md) §2，最近一次结果见 [status.md](status.md)。
+- 全量 E2E 前在 VM 重建干净库，并按 `docs/testing.md` §2 设置 `E2E_BASE_URL`、`E2E_DEMO_PASSWORD`、`E2E_SCAN_TOKEN`、`E2E_SCAN_TOKEN_OPEN`、`PROMETHEUS_E2E_URL`、`ALERTMANAGER_E2E_URL`、`GRAFANA_E2E_URL`、`GRAFANA_ADMIN_PASSWORD`；监控 UI 与真实 AI 诊断用例需监控栈与模型已配置。

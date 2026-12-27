@@ -1,6 +1,11 @@
 # 工业数据接入与实时推送（第二阶段）
 
-> 状态：已实施并通过本地 / VM 真实 MySQL 与 Mosquitto 真实链路验证（2026-12-23）；**2026-12-26 会话认证改造后** WebSocket 握手改为有效会话 Cookie + 精确 `Origin` 白名单（`WS_ALLOWED_ORIGINS`）+ `telemetry:read` 权限，拒绝遗留 `?token=`（400），PENDING→ACTIVE 注册、`afterCommit` 即时关闭与 60 秒复核，关闭码 `4401`/`4403`/`1011`（见 [session-auth-design.md](session-auth-design.md) §7）。当前机器契约为 45 operations / 20 个 JSON 请求体路由，迁移 V1–V13 共 28 张表（V13 给 `safety_permit` 增加可空有效期列与成对 CHECK，不加表），当前测试基线见 [testing.md](testing.md) 与 [README](../README.md)；第二阶段实施当时的 41 operations / 413 tests 历史快照已归档到 [industrial-iot-implementation-history-2026-12-23.md](archive/reports/industrial-iot-implementation-history-2026-12-23.md)。
+<!-- doc-meta
+summary: MQTT 遥测契约、阈值告警联动、WebSocket 推送协议、HTTP 查询、前端大屏与安全边界。
+tags: iot, mqtt, websocket, alerts
+-->
+
+> 状态：已实施并通过本地 / VM 真实 MySQL 与 Mosquitto 真实链路验证（2026-12-23）；**2026-12-26 会话认证改造后** WebSocket 握手改为有效会话 Cookie + 精确 `Origin` 白名单（`WS_ALLOWED_ORIGINS`）+ `telemetry:read` 权限，拒绝遗留 `?token=`（400），PENDING→ACTIVE 注册、`afterCommit` 即时关闭与 60 秒复核，关闭码 `4401`/`4403`/`1011`（见 [session-auth-design.md](session-auth-design.md) §7）。当前契约/迁移/测试基线统一见 [status.md](status.md)；第二阶段实施当时的历史快照已归档到 [industrial-iot-implementation-history-2026-12-23.md](archive/reports/industrial-iot-implementation-history-2026-12-23.md)。
 > 范围：模拟空压机 MQTT 遥测、后端阈值判定与告警联动、WebSocket 实时推送、前端实时监控大屏。真实 PLC/SCADA、OPC UA、Modbus TCP 不在本阶段，所有模拟数据在接口与界面明确标注为“模拟遥测”。
 
 ## 1. 整体链路
@@ -139,5 +144,5 @@ python3 simulator/equipops_simulator.py --host 127.0.0.1 --port 1883 \
 
 - 单元/HTTP：遥测 payload 校验、重复/冲突、阈值触发/滞回恢复、无活跃周期不写 orphan、WebSocket 握手 400/401/403/101 与帧格式、latest/history 接口权限与参数校验；`TelemetryHandshakeInterceptorTest`（7）与 `TelemetryWebSocketHubTest`（8）覆盖 Origin 单值/非 null/精确匹配、demo 通配符、无效会话、无权限、DB 异常 500、PENDING 并发吊销无首帧、4401/4403/1011 关闭、广播仅 ACTIVE 与 remove 后停止广播。
 - 真实 MySQL：`TelemetryMySqlIntegrationTest` 验证 telemetry 事件落库、重复唯一键、latest/history 查询、阈值建单/周期聚合/恢复与 V9 索引。
-- OpenAPI 契约：当前机器契约为 45 operations（本阶段新增 latest/history 两个 GET，当时为 41；现由 `tooling/contract-check` 校验 45 operations / 23 CSRF 写 / 21 幂等写 / 27 错误码）。
+- OpenAPI 契约：当前机器契约及写操作/幂等/错误码计数见 [status.md](status.md)，由 `tooling/contract-check` 校验。
 - 真实链路验收（2026-12-23，VM）：自解包 Mosquitto 2.0.18 + Python 3 模拟器 + 演示后端 `MQTT_ENABLED=true`（Flyway V9，Paho 订阅 `equipops/telemetry/+`）+ Vite/Chrome 经隧道访问。45 条 `cycle` 遥测验证 WebSocket 收到 `snapshot=1`、`telemetry=45`、`alarm=18`（`triggered=3`、`aggregated=12`、`recovered=3`）；MySQL `alarm_episode` 3 个周期均 `recovered` 且 `occurrence_count=5`，对应 3 张 `pending_dispatch` 工单，无 orphan recovery。Chrome 大屏显示 `实时推送已连接`、`模拟设备遥测（MQTT）`、实时参数与折线图；独立超温→恢复演示中告警流依次展示触发/持续聚合/告警恢复，恢复后 `活跃告警 0 条`。

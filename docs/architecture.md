@@ -1,5 +1,10 @@
 # EquipOps 系统架构与代码地图（现行）
 
+<!-- doc-meta
+summary: 系统定位、运行时组件、核心数据流、代码地图与当前实现边界。
+tags: architecture, overview, code-map
+-->
+
 > 状态：2026-12-27 核对代码后的现行总览（含权限体系重构 P0–P5、会话认证改造与 v10 精简重构 WP2–WP5：MyBatis-Plus 仓储、许可有效期/班次、简化 SLA 报表）。业务规则见 [design.md](design.md)、[domain-model.md](domain-model.md) 与 [domain-enums.md](domain-enums.md)；接口与权限见 [api.md](api.md)、[permissions.md](permissions.md)；部署与运行见 [deployment.md](deployment.md)；测试见 [testing.md](testing.md)；AI 见 [ai-assistant.md](ai-assistant.md)、[ai-sufficiency-judge.md](ai-sufficiency-judge.md)、[ai-evaluation.md](ai-evaluation.md)；可观测性见 [observability.md](observability.md)。
 > 历史设计与一次性报告已移至 [docs/archive](archive/README.md)。
 
@@ -68,7 +73,7 @@ backend Actuator/Micrometer 暴露 `/actuator/prometheus` 并生成结构化日�
 | `frontend/src/` | Vue 3 + Vite + TS：`pages/desktop`、`pages/mobile`、`pages/ScanPage.vue`、`pages/HomeRedirect.vue`、`components/AgentAdviceCard.vue`、`layouts/`、`composables/`、`router/`、`stores/`、`api/`、`utils/`；页面细节见 [frontend-pages.md](frontend-pages.md) |
 | `frontend/tests/`、`frontend/e2e/` | Vitest 45 用例；7 个 Playwright spec / 25 用例（见 [testing.md](testing.md)） |
 | `observability/` | Prometheus 配置/规则、Alertmanager 配置、Grafana provisioning 与两个看板 |
-| `openapi/equipops-v1.yaml` | 唯一机器契约：45 个 operation（20 读 + 25 写；23 个 Cookie 写操作、21 个幂等写操作、27 个错误码；`cookieAuth` + 2 个 `alarmKey` 机器接口） |
+| `openapi/equipops-v1.yaml` | 唯一机器契约（操作数、写操作、幂等/错误码与权限码等计数基线见 [status.md](status.md)；`cookieAuth` + 2 个 `alarmKey` 机器接口） |
 | `scripts/` | `compose-up.sh`（首启生成 `.env`/校验/启动/等待）、`seed`、`check-openapi`（OpenAPI lint + 契约检查 + 后端路由一致性测试）、`verify_hash_vectors.mjs`（跨语言规范化哈希向量） |
 | `tooling/context-check/`、`tooling/contract-check/`、`tooling/docs/` | 文档锚点与契约一致性校验、INDEX 生成（`build-index.mjs`）与全量 Markdown 相对链接检查（`check-links.mjs`） |
 

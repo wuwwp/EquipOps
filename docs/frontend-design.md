@@ -1,8 +1,13 @@
 # EquipOps 前端设计（v1）
 
+<!-- doc-meta
+summary: 前端技术栈与工程结构、角色路由、接口接入约定、组件状态、权限安全与测试验收。
+tags: frontend, vue, design
+-->
+
 > 状态：第一阶段前端设计基线；第二阶段 MQTT/WebSocket 实时遥测大屏与 Docker Compose Nginx 生产化部署已实施（2026-12-23）；第三阶段只读 AI 辅助诊断卡片已实施（2026-12-24 已接入生成前充分性裁判）；会话认证前端改造已实施（2026-12-26：HttpOnly Cookie 会话 + Header-only CSRF + `authEpoch` + Actor/passive Header + WS Cookie/Origin，无本地 token；见 [session-auth-design.md](session-auth-design.md) §8）；v10 精简重构前端更新已实施（2026-12-27：继续维修确认弹窗、分析页 SLA 超时率两张卡与待接入指标区、北京时间日期输入值统一换算）。
 > 依据：[设计基线](design.md)、[API 契约](api.md)、[角色权限矩阵](permissions.md)、[领域数据模型](domain-model.md)、[工业数据接入与实时推送](industrial-iot.md)、[OpenAPI 契约](../openapi/equipops-v1.yaml)、[测试策略](testing.md)、[AI 辅助诊断](ai-assistant.md)。
-> 范围：桌面端管理界面与手机 H5；第一阶段历史基线覆盖 36 个 OpenAPI operation，第二阶段已同步暂停缺料明细/继续维修缺料提示、取消不自动退库提示、备件页待退库任务，以及 MQTT 实时遥测与 WebSocket 大屏；当前机器契约 45 个 operation / 20 个 JSON 请求体路由；第三阶段 AI 辅助诊断只读卡片已落地（见 [frontend-pages.md](frontend-pages.md) §2.2 AI 辅助诊断）；精简版重构新增移动端继续维修确认弹窗与分析页 SLA 超时率/待接入指标区。
+> 范围：桌面端管理界面与手机 H5；第一阶段历史设计、第二/三阶段扩展（MQTT 实时遥测大屏、只读 AI 辅助诊断卡片、待退库任务等）与 v10 精简重构前端更新（继续维修确认弹窗、分析页 SLA 超时率与待接入指标区、北京时间输入换算）均已落地；当前契约/测试基线统一见 [status.md](status.md)。
 
 ## 1. 目标与边界
 
@@ -74,7 +79,7 @@ frontend/
 │  ├─ utils/               # 时间/展示格式化、幂等键、中文标签与错误码文案、旧 token 清理
 │  └─ styles/              # 主题变量与桌面/H5 样式
 ├─ tests/                  # Vitest 单元测试（6 文件 / 45 用例）
-└─ e2e/                    # Playwright 7 spec / 25 用例
+└─ e2e/                    # Playwright E2E（矩阵见 docs/testing.md §2）
 ```
 
 ### 2.3 构建与部署
@@ -232,8 +237,8 @@ H5 路由：
 
 ### 8.1 自动化测试
 
-- 单元/组件测试（Vitest，`frontend/tests/` 共 45 用例）：API 错误体解析、十进制/分换算与时间偏移格式化、分析页北京时间输入值转换、幂等键与 `useIdempotentAction` 生命周期、`StatusPill` 与角色/状态标签映射、`telemetrySocket` 连接与有限退避重连（含无 token 连接、关闭码 4401/4403 不重试）、认证 store/session 生命周期（`authEpoch`、本地失效、旧 token 清理保留 QR token、CSRF/Actor 请求头与被动 Header）。
-- E2E（Playwright，2026-12-27 v10 重构验收提交 `a97664e`，VM Docker Compose 干净栈，本地 Chrome 经 SSH 隧道执行）：`frontend/e2e/` 共 **7 个 spec / 25 用例**，全量 **25 passed (2.7m)**，无 skipped、无未执行（含登录/退出/路由守卫/核心闭环、桌面端、移动端、扫码、WebSocket 大屏、Prometheus/Alertmanager/Grafana 监控 UI 与真实 AI 诊断）；会话认证改造后基线为 25 passed (3.3m)；复审修复 `e2be47f` 未重跑 E2E（仅改后台 SLA 扫描异常隔离与分析页北京时间输入换算，已通过前端 45 单测与 build）；命令、环境变量与验收结果见 [testing.md](testing.md) §2。
+- 单元/组件测试（Vitest，`frontend/tests/`）：API 错误体解析、十进制/分换算与时间偏移格式化、分析页北京时间输入值转换、幂等键与 `useIdempotentAction` 生命周期、`StatusPill` 与角色/状态标签映射、`telemetrySocket` 连接与有限退避重连（含无 token 连接、关闭码 4401/4403 不重试）、认证 store/session 生命周期（`authEpoch`、本地失效、旧 token 清理保留 QR token、CSRF/Actor 请求头与被动 Header）。
+- E2E（Playwright）：`frontend/e2e/` 覆盖登录/退出/路由守卫/核心闭环、桌面端、移动端、扫码、WebSocket 大屏、监控三件套 UI 与真实 AI 诊断；矩阵见 [testing.md](testing.md) §2，最近一次结果与未复跑说明见 [status.md](status.md) §2。
 
 ### 8.2 验收标准
 
@@ -246,4 +251,4 @@ H5 路由：
 ### 8.3 阶段实施记录
 
 - 阶段实施历史（F0–F7：骨架、设备/工单、主管端、H5、备件、大屏/分析、实时遥测、Compose/Nginx、全项目 E2E）已归档到 [frontend-implementation-history-2026-12-25.md](archive/reports/frontend-implementation-history-2026-12-25.md)。
-- 当前验证基线：`vue-tsc --noEmit`、`vite build` 通过；Vitest 45 用例通过；Playwright 7 spec / 25 用例（v10 重构验收提交 `a97664e` 结果见 [testing.md](testing.md)）；自动化矩阵见 [testing.md](testing.md)。
+- 当前验证入口与最近基线见 [status.md](status.md) §2；自动化矩阵见 [testing.md](testing.md) §2。

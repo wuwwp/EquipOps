@@ -1,10 +1,15 @@
 # EquipOps 领域枚举值（v14 / 现行）
 
+<!-- doc-meta
+summary: 领域枚举值清单与状态取值说明。
+tags: domain, enums, reference
+-->
+
 > 从 [domain-model.md](domain-model.md) §1 拆出；表结构与字段见 [domain-model.md](domain-model.md)，版本与迁移基线见该文开头。
 
 ## 1. 枚举值
 
-### 工单状态 `work_order.status`
+### 工单状态 work_order.status
 | 值 | 中文 | 说明 |
 |---|---|---|
 | `pending_dispatch` | 待派单 | 工单刚创建 |
@@ -73,7 +78,7 @@
 - `work_order.source_fault_code`：原始设备/告警故障码（如 `E057`，可空），只用于展示和追溯。
 - 告警请求里的 `alarm_code` 是原始设备码：写入 `equipment_event.payload.alarm_code` 并快照到 `work_order.source_fault_code`；`fault_type_code` 必须由请求显式给出或由 `alarm_code`/`raw_fault_text` 在 `fault_type.aliases` 中唯一映射得出；映射不到 → 400 `FAULT_TYPE_UNKNOWN`；映射不唯一 → 400 `FAULT_TYPE_AMBIGUOUS`；两种情况都不落库、不建单。
 
-### 备件预占状态 `spare_part_reservation.status`
+### 备件预占状态 spare_part_reservation.status
 `active`（预占中）、`partially_issued`（部分发料，剩余仍预占）、`issued`（已全部发料）、`released`（未发料部分已释放；若发过料则仍有已发料待退）、`returned`（已发料部分已全部退回）。
 状态转换：`active → partially_issued → issued`；`active/partially_issued → released`；`issued/partially_issued/released（仅 issued_quantity>0）→ returned`（全部已发料退回后置 `returned`；部分退回时保持原状态并累加 `returned_quantity`）。剩余预占 = `quantity - issued_quantity - released_quantity`。
 约束：`quantity > 0`（写入时校验）、`issued_quantity + released_quantity <= quantity`、`returned_quantity <= issued_quantity`、各数量字段 ≥ 0。

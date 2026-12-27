@@ -1,5 +1,10 @@
 # EquipOps 数据与许可
 
+<!-- doc-meta
+summary: 语料许可矩阵、许可证据 manifest、索引 allowlist 设计、脱敏边界与禁止事项。
+tags: ai, license, corpus, allowlist
+-->
+
 > 配套：[架构总览](architecture.md)、[领域数据模型](domain-model.md)、[AI 辅助诊断](ai-assistant.md)、[AI 评测](ai-evaluation.md)、[测试策略](testing.md)、[角色权限矩阵](permissions.md)。
 > 现状基准（2026-12-26 核对）：`docs/licenses/manifest.jsonl` 共 **21 条**（12 条 AWS 原始样例清单 + 7 条自编索引语料 + 2 条自编留出语料）；`agent/corpus/corpus_registry.json` 登记 **11 份文档**（9 份 `in_index` + 2 份 `holdout`），`agent/data/build_report.json` 实测 **9 indexed / 2 holdout / 23 父块 / 67 子块 / 23 allowlist / 2 holdout 块**，`tokenizer_version=zh-domain-v2`，`index_version=31d9cbd31e18780c32348dbac0852df52a107a938b1c44bbc795a93af70be043`。已下载的版权/未确认资料未进入索引与 manifest。
 

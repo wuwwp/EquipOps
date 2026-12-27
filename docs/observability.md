@@ -1,5 +1,10 @@
 # 可观测性设计与运行规范（Observability）
 
+<!-- doc-meta
+summary: 可观测性架构、指标规范、日志与 trace 关联、告警看板、部署访问、验证与强约束。
+tags: observability, metrics, prometheus, grafana
+-->
+
 > 状态：2026-12-25 设计并实施，2026-12-26 会话认证改造后复验，2026-12-27 v10 重构验收（提交 `a97664e`）复跑全量 E2E 通过；监控 UI 用例覆盖 3 条、Grafana 看板 1 条。适用对象：Java 后端、Python Agent、Docker Compose 部署栈及后续 AI 开发。
 
 ## 1. 目标与边界
@@ -145,14 +150,24 @@ Python `agent/app/observability.py` 使用 `prometheus-client` 暴露 `/metrics`
 - Agent：单测覆盖 trace 解析/响应头、`/metrics` 暴露、`ObservedModelClient` 调用/token/错误指标、`record_advice_result` 阶段与裁判指标、结构化日志包含 `trace_id` 且不含敏感字段；`unittest discover -s tests -q` 通过。
 - 基础设施：`docker compose config` 校验；VM 上以 `promtool check config` / `check rules` 校验 Prometheus；启动后检查 `/api/v1/targets` 三个目标（`equipops-backend`/`equipops-agent`/`prometheus`）均为 `UP`，Grafana provisioned dashboards 可读，Alertmanager 能显示规则触发记录。
 - 可观测性 UI：`frontend/e2e/observability.spec.ts` 用 Playwright 登录 Grafana，校验两个看板 13/11 面板完整渲染、关键标题、比例卡片口径、无面板错误/控制台错误/失败请求；在 `frontend/` 下配置 `GRAFANA_E2E_URL`、`GRAFANA_ADMIN_PASSWORD`（取 VM `.env`）运行 `npx playwright test e2e/observability.spec.ts`，未配置时自动跳过。
-- 文档：`node tooling/context-check/check.mjs`、`node tooling/contract-check/check.mjs` 通过；`docs/INDEX.md` 同步新增标题行号。
+- 文档：改动后依次运行 `node tooling/docs/build-index.mjs`、`node tooling/docs/check-links.mjs`、`node tooling/context-check/check.mjs` 与 `node tooling/contract-check/check.mjs`。
 - 真实链路：VM 上触发一次真实 `/advise` 或健康请求，验证 Java/Python 日志出现同一 `X-Trace-Id`，Prometheus 查询 `equipops_agent_*` 与 `equipops_backend_*` 有样本，Alertmanager UI 可查看告警状态。
-- 2026-12-25 验收已完成：三 scrape target UP、Grafana Overview 13 面板 / AI Diagnostics 11 面板、Alertmanager record-only 可见、`X-Trace-Id` 贯穿 Java/Agent/审计、监控三件套 Playwright 及 7 spec / 25 用例通过。逐条实测记录（VM 资源占用、首次比率口径修复、监控页面覆盖明细）见 [observability-acceptance-2026-12-25.md](archive/reports/observability-acceptance-2026-12-25.md)。
-- 2026-12-26 会话认证改造后全量复验：VM Docker Compose 干净栈（V12、真实 MySQL 8.4、Agent 真实 LLM Key）上执行 Playwright 7 spec / 25 用例全量 **25 passed (3.3m)**，含 `monitoring-ui.spec.ts` 3 例、`observability.spec.ts` 1 例与真实 AI 诊断 1 例；Prometheus 三 target UP、Grafana 两个看板 13/11 面板无错误、Alertmanager record-only 可见。P5 拒绝日志边界与指标口径不变。
-- 2026-12-27 v10 重构验收（提交 `a97664e`，V13）全量复验：Playwright 7 spec / 25 用例 **25 passed (2.7m)**，含 `monitoring-ui.spec.ts` 3 例、`observability.spec.ts` 1 例与真实 AI 诊断 1 例；监控代码、指标名、规则与看板口径未改，后续 `e2be47f`（扫描异常隔离与分析页北京时间换算）未触及观测层。
+- 实测结果与日期证据统一记录在 [status.md](status.md) §2；逐条历史验收记录见 [observability-acceptance-2026-12-25.md](archive/reports/observability-acceptance-2026-12-25.md)。监控代码、指标名、规则与看板口径自 v10 重构验收以来未改动。
 
 ## 8. 边界与后续
 
 - 当前不提供自动 Span 调用树、集中日志检索、跨主机高可用和外部通知；这些不阻塞当前 Prometheus/Grafana 演示与故障定位。
 - 后续若岗位明确要求 OpenTelemetry/Loki：沿用本文件的低基数标签、trace 协议和独立适配层，新增 Collector/Tempo/Loki 与导出配置；禁止在业务代码里另写一套临时埋点。
-- 模型质量与语义正确性仍由离线 70 题评测、20 条人工语义对齐与 `agent_run` 审计负责，可观测性指标不能替代这些评测。
+- 模型质量与语义正确性仍由离线评测、人工语义对齐与 `agent_run` 审计负责（基线见 [status.md](status.md) 与 [ai-evaluation.md](ai-evaluation.md)），可观测性指标不能替代这些评测。
+
+## 9. 不可违反的观测规范（强约束）
+
+> 从根 `AGENTS.md` 迁入（2026-12-27 文档重构）；修改指标、埋点、告警、看板或部署配置前必须逐条遵守。
+
+1. 所有指标、抓取配置、告警规则、Grafana 数据源/看板必须落在 `observability/` 或独立可观测模块中，配置即代码；禁止只改 Grafana/Prometheus 页面后不回写仓库。
+2. 埋点只允许放在横切适配层或明确边界（`HttpPythonAgentClient`、`ObservedModelClient`、Agent middleware），禁止在业务 Service/Controller 中散落 Timer/Counter、临时 `/metrics` 或临时日志字段。
+3. 指标标签只能使用受控低基数枚举；禁止写入 `work_order_id`、`agent_run_id`、用户名、IP、Prompt、用户问题、维修单原文、模型原始输出、密钥或 Token；请求细节留在日志和 `agent_run` 审计。
+4. Java 调用 Python Agent 必须透传 `X-Trace-Id`；Python 结构化日志带同一 `trace_id`，只记录受控摘要，不记录请求体、Prompt、引用原文或密钥。
+5. 新增/修改指标必须同步 `docs/observability.md`、测试和看板/告警；规则改完跑 `promtool check config`、`promtool check rules`，代码改完跑后端/Agent 测试与文档校验、契约检查。
+6. 当前告警为 record-only（Alertmanager/Grafana 页面可见，不发外部通知）；接入通知渠道只改 `observability/alertmanager/alertmanager.yml`，不在应用代码里发告警。
+7. OTel/Jaeger/Loki 属于后续独立阶段；启用时复用低基数标签、trace 协议和独立适配层，禁止补丁式埋点。

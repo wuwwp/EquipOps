@@ -1,8 +1,13 @@
 # EquipOps 设计基线
 
-> **文档性质**：v14 全量产品设计基线，含未实现的后置能力（转单/附件/更正/通知/其他 SLA 报表/主管 AI 复核队列/真实 PLC）；当前实现范围、端口与边界以 [架构总览](architecture.md)、[API 契约](api.md) 与 [文档索引](INDEX.md) 为准，未在 OpenAPI/V1–V13 迁移中的章节均为后续设计。
+<!-- doc-meta
+summary: 一期设计基线：范围、角色、工单状态机与业务规则、AI 边界、技术栈、放行门与范围裁剪。
+tags: design, work-order, rules, baseline
+-->
 
-> **v10 精简重构注记（2026-12-27）**：WP1–WP5 已完成：四个核心仓储由 JdbcTemplate 迁移为 MyBatis-Plus 3.5.19 + Mapper XML；当前机器契约 **45 operations**（20 读 + 25 写；23 Cookie 写 / 21 幂等写 / 38 权限码 / 27 错误码），迁移至 **V13**（V13 仅加 `safety_permit.valid_from/valid_until` 与成对 CHECK，仍为 **28 张表**）；安全许可绑定上海班次有效期、暂停/在修可重提审批、复工 `expected_pause_id` 防误恢复、简化 SLA（建单写 `due_*`、接单/首提即时判定、每分钟扫描、修复扣暂停）与 `GET /api/reports/sla` 已实现。通知中心、80% 提醒、MTTR/停机/故障排行/备件消耗等其他报表、附件、转单、更正、设备履历、真实 PLC/SCADA 等仍为后续设计；现行规则以 [operations-rules.md](operations-rules.md)、[api.md](api.md)、[permissions.md](permissions.md) 与 [testing.md](testing.md) 为准。本文保留 v14 全量产品设计基线，未实现能力见 [README 当前状态](../README.md)。
+> **文档性质**：v14 全量产品设计基线，含未实现的后置能力（转单/附件/更正/通知/其他 SLA 报表/主管 AI 复核队列/真实 PLC）；当前实现范围、端口与边界以 [status.md](status.md)、[架构总览](architecture.md) 与 [API 契约](api.md) 为准，未在 OpenAPI/V1–V13 迁移中的章节均为后续设计。
+
+> **v10 精简重构注记**：WP1–WP5 已完成：四个核心仓储由 JdbcTemplate 迁移为 MyBatis-Plus 3.5.19 + Mapper XML；安全许可绑定上海班次有效期、暂停/在修可重提审批、复工 `expected_pause_id` 防误恢复、简化 SLA（建单写 `due_*`、接单/首提即时判定、每分钟扫描、修复扣暂停）与 `GET /api/reports/sla` 已实现。通知中心、80% 提醒、MTTR/停机/故障排行/备件消耗等其他报表、附件、转单、更正、设备履历、真实 PLC/SCADA 等仍为后续设计；迁移/契约/测试计数与边界统一见 [status.md](status.md)。现行规则以 [operations-rules.md](operations-rules.md)、[api.md](api.md)、[permissions.md](permissions.md) 与 [testing.md](testing.md) 为准，未实现能力见 [status.md](status.md)。
 >
 > **第三阶段只读 AI MVP 历史注记（2026-12-24）**：已按 [ai-assistant.md](ai-assistant.md) 落地只读 AI 辅助诊断（`agent_run` V10、`agent_run.sufficiency_judge` V11、Python `/advise`、Java 编排、前端只读卡片、Compose `agent`/`rag-index` 服务）；最终 v3 70 题可答金标 60/60、留出不可答干净拒答 10/10。MVP 不实现 `agent_review` 主管复核队列/通知/重开/版本并发，`review_required` 仅页面提示；权限优先重放与快照一致性以 ai-assistant.md 为准。
 >
@@ -206,7 +211,7 @@
 ### 本地开发环境
 - **开发拓扑**：宿主机（Windows）负责 IDE 编码与单元测试（`mvn test` / `pytest`）。
 - 一台 2C4G Linux 虚拟机（或 WSL2）提供 Docker 引擎，运行 Docker Compose 栈（MySQL 8.4、Mosquitto 2、Java 后端、Nginx 前端、Python 模拟器、幂等 seed，见 [部署设计](deployment.md)）；第三阶段加入 Python Agent 容器。
-- **集成测试与 E2E**：Testcontainers 使用带 Docker 的 VM 或外部真实 MySQL 8.4；当前全项目 Playwright 共 7 spec / 25 用例，实测基线见 [testing.md](testing.md)（v14 原计划的 5 个 E2E 场景已扩展到 25 用例）。
+- **集成测试与 E2E**：Testcontainers 使用带 Docker 的 VM 或外部真实 MySQL 8.4；Playwright 覆盖矩阵见 [testing.md](testing.md)，最近实测基线与证据见 [status.md](status.md)（v14 原计划的 5 个 E2E 场景已扩展为当前全项目套件）。
 - 该 VM 同时兼作 2C4G 内存/验收基线：Compose 9 个常驻服务 `limits.memory` 合计 2560 MB（与 §7 同口径），记录启动后实际内存峰值。
 - **共享卷**：只读 allowlist（`RAG_ALLOWLIST_FILE`）与附件目录以命名卷/只读挂载同时提供给 Java 与 Python，保证两侧读到同一份 allowlist。
 - **配置**：开发用 `.env`（不入库，模板见 `.env.example`）提供 `SPRING_PROFILES_ACTIVE`、`SESSION_COOKIE_NAME`、`CSRF_COOKIE_NAME`、`SESSION_COOKIE_SECURE`、`WS_ALLOWED_ORIGINS`、`VITE_XSRF_COOKIE_NAME`、`VITE_XSRF_HEADER_NAME`、`DEMO_PASSWORD`、`RAG_ALLOWLIST_FILE`、`ATTACHMENT_STORAGE_PATH`、`AGENT_INTERNAL_TOKEN`、`ALARM_API_KEY`、可选 `ALARM_API_KEY_PREVIOUS` 与 MySQL 连接项；不再使用 `JWT_SECRET`/`JWT_SECRET_PREVIOUS`。演示数据由 `scripts/seed` 初始化。

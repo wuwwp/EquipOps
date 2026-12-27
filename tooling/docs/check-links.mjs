@@ -19,6 +19,10 @@ if (!fs.existsSync(path.join(root, 'docs'))) {
   process.exit(1);
 }
 
+for (const name of ['backend/AGENTS.md', 'frontend/AGENTS.md', 'agent/AGENTS.md', 'docs/AGENTS.md']) {
+  if (fs.existsSync(path.join(root, name))) targetFiles.push(name);
+}
+
 function walk(dir, out = []) {
   if (!fs.existsSync(dir)) return out;
   for (const e of fs.readdirSync(dir, { withFileTypes: true })) {

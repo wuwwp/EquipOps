@@ -1,0 +1,6118 @@
+{
+  "schemaVersion": 1,
+  "generatedBy": "tooling/docs/build-index.mjs",
+  "docs": [
+    {
+      "path": "docs/AGENTS.md",
+      "kind": "current",
+      "summary": "docs/ 目录的元数据、索引、锚点、归档与校验规则入口。",
+      "tags": [
+        "agents",
+        "docs",
+        "governance"
+      ],
+      "lines": 14,
+      "bytes": 1127,
+      "sections": []
+    },
+    {
+      "path": "docs/agents/domain.md",
+      "kind": "guide",
+      "summary": "本仓库领域文档入口、术语与 ADR 文件缺失时的规则、以及术语统一和冲突标注方式。",
+      "tags": [
+        "guide",
+        "domain",
+        "glossary",
+        "adr",
+        "terminology"
+      ],
+      "lines": 25,
+      "bytes": 2092,
+      "sections": [
+        {
+          "heading": "1. 当前文档入口与单一事实源",
+          "level": 2,
+          "line": 10,
+          "endLine": 15,
+          "bytes": 911
+        },
+        {
+          "heading": "2. 文件存在时的读取顺序",
+          "level": 2,
+          "line": 16,
+          "endLine": 21,
+          "bytes": 466
+        },
+        {
+          "heading": "3. 使用术语与标注冲突",
+          "level": 2,
+          "line": 22,
+          "endLine": 25,
+          "bytes": 435
+        }
+      ]
+    },
+    {
+      "path": "docs/agents/issue-tracker.md",
+      "kind": "guide",
+      "summary": "本地 .scratch Markdown 工单/spec 的目录约定、Context Pack 要求与 Wayfinding 操作。",
+      "tags": [
+        "guide",
+        "issue-tracker",
+        "scratch",
+        "triage",
+        "wayfinding"
+      ],
+      "lines": 37,
+      "bytes": 2927,
+      "sections": [
+        {
+          "heading": "1. 现行规则",
+          "level": 2,
+          "line": 10,
+          "endLine": 17,
+          "bytes": 866
+        },
+        {
+          "heading": "2. 技能发布与读取",
+          "level": 2,
+          "line": 18,
+          "endLine": 23,
+          "bytes": 384
+        },
+        {
+          "heading": "3. Wayfinding 操作",
+          "level": 2,
+          "line": 24,
+          "endLine": 34,
+          "bytes": 879
+        },
+        {
+          "heading": "4. 历史草稿说明",
+          "level": 2,
+          "line": 35,
+          "endLine": 37,
+          "bytes": 313
+        }
+      ]
+    },
+    {
+      "path": "docs/agents/progressive-disclosure.md",
+      "kind": "guide",
+      "summary": "AI 读取文档的三层入口、锚点读取法、Context Pack 预算规则与升级停止条件。",
+      "tags": [
+        "guide",
+        "progressive-disclosure",
+        "context-pack",
+        "reading-protocol"
+      ],
+      "lines": 44,
+      "bytes": 3721,
+      "sections": [
+        {
+          "heading": "1. 三层渐进披露",
+          "level": 2,
+          "line": 10,
+          "endLine": 17,
+          "bytes": 830
+        },
+        {
+          "heading": "2. 读取一个锚点",
+          "level": 2,
+          "line": 18,
+          "endLine": 24,
+          "bytes": 642
+        },
+        {
+          "heading": "3. Context Pack 预算与校验",
+          "level": 2,
+          "line": 25,
+          "endLine": 32,
+          "bytes": 901
+        },
+        {
+          "heading": "4. 证据不足时的升级",
+          "level": 2,
+          "line": 33,
+          "endLine": 39,
+          "bytes": 569
+        },
+        {
+          "heading": "5. 代码探索与提交",
+          "level": 2,
+          "line": 40,
+          "endLine": 44,
+          "bytes": 385
+        }
+      ]
+    },
+    {
+      "path": "docs/agents/triage-labels.md",
+      "kind": "guide",
+      "summary": "五个规范分诊角色到本仓库本地 issue tracker 标签字符串的映射。",
+      "tags": [
+        "guide",
+        "triage",
+        "labels",
+        "issue-tracker"
+      ],
+      "lines": 20,
+      "bytes": 1307,
+      "sections": []
+    },
+    {
+      "path": "docs/ai-assistant.md",
+      "kind": "current",
+      "summary": "只读 AI 辅助诊断的边界、组件链路、检索/许可、输出降级、表与审计、前端呈现和验证。",
+      "tags": [
+        "ai",
+        "assistant",
+        "agent",
+        "rag",
+        "degradation"
+      ],
+      "lines": 95,
+      "bytes": 12238,
+      "sections": [
+        {
+          "heading": "1. 边界与入口",
+          "level": 2,
+          "line": 13,
+          "endLine": 19,
+          "bytes": 975
+        },
+        {
+          "heading": "2. 组件与链路",
+          "level": 2,
+          "line": 20,
+          "endLine": 41,
+          "bytes": 2290
+        },
+        {
+          "heading": "3. 模型与运行配置",
+          "level": 2,
+          "line": 42,
+          "endLine": 53,
+          "bytes": 1341
+        },
+        {
+          "heading": "4. 检索与许可数据",
+          "level": 2,
+          "line": 54,
+          "endLine": 60,
+          "bytes": 965
+        },
+        {
+          "heading": "5. 输出与降级语义",
+          "level": 2,
+          "line": 61,
+          "endLine": 71,
+          "bytes": 1635
+        },
+        {
+          "heading": "6. 数据表与审计",
+          "level": 2,
+          "line": 72,
+          "endLine": 77,
+          "bytes": 931
+        },
+        {
+          "heading": "7. 前端呈现",
+          "level": 2,
+          "line": 78,
+          "endLine": 83,
+          "bytes": 610
+        },
+        {
+          "heading": "8. 可观测性与验证",
+          "level": 2,
+          "line": 84,
+          "endLine": 89,
+          "bytes": 1552
+        },
+        {
+          "heading": "9. 当前边界",
+          "level": 2,
+          "line": 90,
+          "endLine": 95,
+          "bytes": 366
+        }
+      ]
+    },
+    {
+      "path": "docs/ai-evaluation.md",
+      "kind": "current",
+      "summary": "只读 AI 语料基线、评测集、指标、人工语义对齐与评测结论边界。",
+      "tags": [
+        "ai",
+        "evaluation",
+        "metrics",
+        "dataset"
+      ],
+      "lines": 69,
+      "bytes": 5999,
+      "sections": [
+        {
+          "heading": "1. 语料与索引基线",
+          "level": 2,
+          "line": 10,
+          "endLine": 15,
+          "bytes": 501
+        },
+        {
+          "heading": "2. 评测集",
+          "level": 2,
+          "line": 16,
+          "endLine": 26,
+          "bytes": 754
+        },
+        {
+          "heading": "3. 指标与离线复跑",
+          "level": 2,
+          "line": 27,
+          "endLine": 57,
+          "bytes": 2707
+        },
+        {
+          "heading": "3.1 检索",
+          "level": 3,
+          "line": 29,
+          "endLine": 32,
+          "bytes": 435
+        },
+        {
+          "heading": "3.2 生成 + 裁判端到端",
+          "level": 3,
+          "line": 33,
+          "endLine": 42,
+          "bytes": 1279
+        },
+        {
+          "heading": "3.3 命令示例",
+          "level": 3,
+          "line": 43,
+          "endLine": 57,
+          "bytes": 962
+        },
+        {
+          "heading": "4. 人工语义对齐",
+          "level": 2,
+          "line": 58,
+          "endLine": 64,
+          "bytes": 989
+        },
+        {
+          "heading": "5. 评测结论与边界",
+          "level": 2,
+          "line": 65,
+          "endLine": 69,
+          "bytes": 574
+        }
+      ]
+    },
+    {
+      "path": "docs/ai-sufficiency-judge.md",
+      "kind": "current",
+      "summary": "生成前充分性裁判的目的、输出校验、模型超时降级、与生成链路区别及边界。",
+      "tags": [
+        "ai",
+        "sufficiency-judge",
+        "fallback"
+      ],
+      "lines": 78,
+      "bytes": 5722,
+      "sections": [
+        {
+          "heading": "1. 目的与位置",
+          "level": 2,
+          "line": 10,
+          "endLine": 27,
+          "bytes": 1264
+        },
+        {
+          "heading": "2. 输出与确定性校验",
+          "level": 2,
+          "line": 28,
+          "endLine": 43,
+          "bytes": 795
+        },
+        {
+          "heading": "3. 模型、超时与降级",
+          "level": 2,
+          "line": 44,
+          "endLine": 56,
+          "bytes": 1028
+        },
+        {
+          "heading": "4. 与生成链路的区别",
+          "level": 2,
+          "line": 57,
+          "endLine": 66,
+          "bytes": 580
+        },
+        {
+          "heading": "5. 审计与可观测性",
+          "level": 2,
+          "line": 67,
+          "endLine": 73,
+          "bytes": 1150
+        },
+        {
+          "heading": "6. 边界",
+          "level": 2,
+          "line": 74,
+          "endLine": 78,
+          "bytes": 414
+        }
+      ]
+    },
+    {
+      "path": "docs/api.md",
+      "kind": "current",
+      "summary": "HTTP 接口通用约定、会话认证、幂等规则、接口清单导航、Python 内部接口与事务并发约束。",
+      "tags": [
+        "api",
+        "http",
+        "contract",
+        "idempotency"
+      ],
+      "lines": 268,
+      "bytes": 65809,
+      "sections": [
+        {
+          "heading": "1. 通用约定",
+          "level": 2,
+          "line": 12,
+          "endLine": 33,
+          "bytes": 8685
+        },
+        {
+          "heading": "1.1 Java HTTP/API 错误码清单（响应体 `code`，仅列实际使用）",
+          "level": 3,
+          "line": 28,
+          "endLine": 30,
+          "bytes": 1428
+        },
+        {
+          "heading": "1.2 Agent 响应体 `error_code` 与 `display_reason` 清单",
+          "level": 3,
+          "line": 31,
+          "endLine": 33,
+          "bytes": 1376
+        },
+        {
+          "heading": "2. 登录与 Cookie 会话（服务端会话 + CSRF）",
+          "level": 2,
+          "line": 34,
+          "endLine": 63,
+          "bytes": 6713
+        },
+        {
+          "heading": "3. 幂等规则（全写操作，租约 + fencing）",
+          "level": 2,
+          "line": 64,
+          "endLine": 94,
+          "bytes": 9291
+        },
+        {
+          "heading": "4. 接口清单",
+          "level": 2,
+          "line": 95,
+          "endLine": 229,
+          "bytes": 28292
+        },
+        {
+          "heading": "4.1 扫码、设备与告警",
+          "level": 3,
+          "line": 99,
+          "endLine": 123,
+          "bytes": 8233
+        },
+        {
+          "heading": "4.2 工单（已拆分）",
+          "level": 3,
+          "line": 124,
+          "endLine": 127,
+          "bytes": 198
+        },
+        {
+          "heading": "4.3 备件",
+          "level": 3,
+          "line": 128,
+          "endLine": 140,
+          "bytes": 3935
+        },
+        {
+          "heading": "4.4 安全许可版本示例",
+          "level": 3,
+          "line": 141,
+          "endLine": 162,
+          "bytes": 2457
+        },
+        {
+          "heading": "4.5 AI 助手",
+          "level": 3,
+          "line": 163,
+          "endLine": 189,
+          "bytes": 7239
+        },
+        {
+          "heading": "4.6 通知与报表",
+          "level": 3,
+          "line": 190,
+          "endLine": 206,
+          "bytes": 2335
+        },
+        {
+          "heading": "4.7 工单详情与附件按角色投影（DTO，冻结）",
+          "level": 3,
+          "line": 207,
+          "endLine": 229,
+          "bytes": 3725
+        },
+        {
+          "heading": "5. Python Agent 内部接口（仅 Docker 内网，不对公网暴露）",
+          "level": 2,
+          "line": 230,
+          "endLine": 246,
+          "bytes": 2979
+        },
+        {
+          "heading": "6. 事务与并发约定（实现约束）",
+          "level": 2,
+          "line": 247,
+          "endLine": 268,
+          "bytes": 7705
+        }
+      ]
+    },
+    {
+      "path": "docs/api/work-orders-future.md",
+      "kind": "current",
+      "summary": "后续未实现的工单扩展设计：转单、附件、更正；不得按现行接口实现或验收。",
+      "tags": [
+        "api",
+        "work-order",
+        "future",
+        "deferred"
+      ],
+      "lines": 21,
+      "bytes": 3903,
+      "sections": [
+        {
+          "heading": "4.2 工单（后续未实现设计：转单、附件、更正）",
+          "level": 2,
+          "line": 10,
+          "endLine": 21,
+          "bytes": 3468
+        }
+      ]
+    },
+    {
+      "path": "docs/api/work-orders.md",
+      "kind": "current",
+      "summary": "现行工单 HTTP 接口清单与请求约束（从 api.md §4.2 拆出的已实现部分）。",
+      "tags": [
+        "api",
+        "http",
+        "work-order",
+        "contract"
+      ],
+      "lines": 37,
+      "bytes": 12137,
+      "sections": [
+        {
+          "heading": "4.2 工单（现行实现）",
+          "level": 2,
+          "line": 9,
+          "endLine": 37,
+          "bytes": 11940
+        }
+      ]
+    },
+    {
+      "path": "docs/architecture.md",
+      "kind": "current",
+      "summary": "系统定位、运行时组件、核心数据流、代码地图与当前实现边界。",
+      "tags": [
+        "architecture",
+        "overview",
+        "code-map"
+      ],
+      "lines": 84,
+      "bytes": 12328,
+      "sections": [
+        {
+          "heading": "1. 系统定位",
+          "level": 2,
+          "line": 11,
+          "endLine": 14,
+          "bytes": 472
+        },
+        {
+          "heading": "2. 运行时组件",
+          "level": 2,
+          "line": 15,
+          "endLine": 39,
+          "bytes": 2906
+        },
+        {
+          "heading": "3. 核心数据流",
+          "level": 2,
+          "line": 40,
+          "endLine": 61,
+          "bytes": 3376
+        },
+        {
+          "heading": "3.1 工单与库存闭环",
+          "level": 3,
+          "line": 42,
+          "endLine": 49,
+          "bytes": 1800
+        },
+        {
+          "heading": "3.2 只读 AI 诊断",
+          "level": 3,
+          "line": 50,
+          "endLine": 53,
+          "bytes": 575
+        },
+        {
+          "heading": "3.3 遥测与实时推送",
+          "level": 3,
+          "line": 54,
+          "endLine": 57,
+          "bytes": 376
+        },
+        {
+          "heading": "3.4 可观测性",
+          "level": 3,
+          "line": 58,
+          "endLine": 61,
+          "bytes": 599
+        },
+        {
+          "heading": "4. 代码地图",
+          "level": 2,
+          "line": 62,
+          "endLine": 79,
+          "bytes": 3530
+        },
+        {
+          "heading": "5. 当前实现边界",
+          "level": 2,
+          "line": 80,
+          "endLine": 84,
+          "bytes": 1074
+        }
+      ]
+    },
+    {
+      "path": "docs/archive/design/ai-assistant-mvp-design-v14-2026-12-23.md",
+      "kind": "archive",
+      "summary": "历史归档快照，仅用于追溯",
+      "tags": [],
+      "lines": 645,
+      "bytes": 107493,
+      "sections": [
+        {
+          "heading": "0. 评审结论与修订说明",
+          "level": 2,
+          "line": 11,
+          "endLine": 80,
+          "bytes": 15493
+        },
+        {
+          "heading": "0.1 项目现状",
+          "level": 3,
+          "line": 13,
+          "endLine": 21,
+          "bytes": 4896
+        },
+        {
+          "heading": "0.2 评审结论与冻结范围",
+          "level": 3,
+          "line": 22,
+          "endLine": 32,
+          "bytes": 1388
+        },
+        {
+          "heading": "0.3 与 v14 冻结基线的差异索引",
+          "level": 3,
+          "line": 33,
+          "endLine": 48,
+          "bytes": 3634
+        },
+        {
+          "heading": "0.4 评审问题响应表",
+          "level": 3,
+          "line": 49,
+          "endLine": 80,
+          "bytes": 5537
+        },
+        {
+          "heading": "1. 问题、目标与设计原则",
+          "level": 2,
+          "line": 81,
+          "endLine": 101,
+          "bytes": 3173
+        },
+        {
+          "heading": "1.1 为什么需要这个功能",
+          "level": 3,
+          "line": 83,
+          "endLine": 86,
+          "bytes": 450
+        },
+        {
+          "heading": "1.2 为什么 AI 只读且有边界",
+          "level": 3,
+          "line": 87,
+          "endLine": 93,
+          "bytes": 2052
+        },
+        {
+          "heading": "1.3 如何证明检索与生成有效",
+          "level": 3,
+          "line": 94,
+          "endLine": 101,
+          "bytes": 631
+        },
+        {
+          "heading": "2. 目标、范围与执行链路",
+          "level": 2,
+          "line": 102,
+          "endLine": 146,
+          "bytes": 3598
+        },
+        {
+          "heading": "2.1 用户可见目标",
+          "level": 3,
+          "line": 104,
+          "endLine": 113,
+          "bytes": 1065
+        },
+        {
+          "heading": "2.2 MVP 范围",
+          "level": 3,
+          "line": 114,
+          "endLine": 123,
+          "bytes": 1223
+        },
+        {
+          "heading": "2.3 执行链路",
+          "level": 3,
+          "line": 124,
+          "endLine": 146,
+          "bytes": 1270
+        },
+        {
+          "heading": "3. 固定工作流与模型职责",
+          "level": 2,
+          "line": 147,
+          "endLine": 183,
+          "bytes": 5964
+        },
+        {
+          "heading": "3.1 固定工作流",
+          "level": 3,
+          "line": 149,
+          "endLine": 164,
+          "bytes": 3313
+        },
+        {
+          "heading": "3.2 诊断 Playbook（Skill 思路的最小实现）",
+          "level": 3,
+          "line": 165,
+          "endLine": 170,
+          "bytes": 691
+        },
+        {
+          "heading": "3.3 模型生成边界",
+          "level": 3,
+          "line": 171,
+          "endLine": 183,
+          "bytes": 1920
+        },
+        {
+          "heading": "4. 上下文、权限、脱敏与记忆设计",
+          "level": 2,
+          "line": 184,
+          "endLine": 253,
+          "bytes": 10182
+        },
+        {
+          "heading": "4.1 历史工单可见范围与外发脱敏",
+          "level": 3,
+          "line": 186,
+          "endLine": 201,
+          "bytes": 2650
+        },
+        {
+          "heading": "4.2 从“事件日志”到“诊断工作状态”",
+          "level": 3,
+          "line": 202,
+          "endLine": 214,
+          "bytes": 1801
+        },
+        {
+          "heading": "4.3 预算、裁剪与引用单位",
+          "level": 3,
+          "line": 215,
+          "endLine": 235,
+          "bytes": 2736
+        },
+        {
+          "heading": "4.4 记忆分层",
+          "level": 3,
+          "line": 236,
+          "endLine": 244,
+          "bytes": 1083
+        },
+        {
+          "heading": "4.5 可观测性与运行快照",
+          "level": 3,
+          "line": 245,
+          "endLine": 253,
+          "bytes": 1858
+        },
+        {
+          "heading": "5. 知识库与 RAG 检索设计",
+          "level": 2,
+          "line": 254,
+          "endLine": 312,
+          "bytes": 9291
+        },
+        {
+          "heading": "5.1 语料、许可与设备适用范围",
+          "level": 3,
+          "line": 256,
+          "endLine": 268,
+          "bytes": 1458
+        },
+        {
+          "heading": "5.2 父子分块与索引",
+          "level": 3,
+          "line": 269,
+          "endLine": 277,
+          "bytes": 1881
+        },
+        {
+          "heading": "5.3 查询构造与双路检索",
+          "level": 3,
+          "line": 278,
+          "endLine": 287,
+          "bytes": 1638
+        },
+        {
+          "heading": "5.4 中文分词与 FTS5 查询构造",
+          "level": 3,
+          "line": 288,
+          "endLine": 298,
+          "bytes": 1926
+        },
+        {
+          "heading": "5.5 稀疏/稠密与 rerank 的取舍",
+          "level": 3,
+          "line": 299,
+          "endLine": 304,
+          "bytes": 856
+        },
+        {
+          "heading": "5.6 许可与引用约束",
+          "level": 3,
+          "line": 305,
+          "endLine": 312,
+          "bytes": 1490
+        },
+        {
+          "heading": "6. 失败处理、状态映射与时间预算",
+          "level": 2,
+          "line": 313,
+          "endLine": 368,
+          "bytes": 8386
+        },
+        {
+          "heading": "6.1 统一状态与展示表（冻结）",
+          "level": 3,
+          "line": 315,
+          "endLine": 339,
+          "bytes": 4862
+        },
+        {
+          "heading": "6.2 重试与全链路时间预算（冻结）",
+          "level": 3,
+          "line": 340,
+          "endLine": 368,
+          "bytes": 3473
+        },
+        {
+          "heading": "7. 数据模型、接口与权限",
+          "level": 2,
+          "line": 369,
+          "endLine": 450,
+          "bytes": 13795
+        },
+        {
+          "heading": "7.1 接口（与现有契约对齐）",
+          "level": 3,
+          "line": 371,
+          "endLine": 388,
+          "bytes": 3324
+        },
+        {
+          "heading": "7.2 MySQL 最小持久化",
+          "level": 3,
+          "line": 389,
+          "endLine": 402,
+          "bytes": 2260
+        },
+        {
+          "heading": "7.3 三阶段幂等、权限优先与事务边界",
+          "level": 3,
+          "line": 403,
+          "endLine": 441,
+          "bytes": 6250
+        },
+        {
+          "heading": "7.4 权限、历史范围与审计",
+          "level": 3,
+          "line": 442,
+          "endLine": 450,
+          "bytes": 1920
+        },
+        {
+          "heading": "8. 前端交互设计",
+          "level": 2,
+          "line": 451,
+          "endLine": 478,
+          "bytes": 4235
+        },
+        {
+          "heading": "9. 部署、配置与安全",
+          "level": 2,
+          "line": 479,
+          "endLine": 504,
+          "bytes": 4261
+        },
+        {
+          "heading": "10. 评测与验收方案",
+          "level": 2,
+          "line": 505,
+          "endLine": 559,
+          "bytes": 11250
+        },
+        {
+          "heading": "10.1 评测集、留出与固定环境",
+          "level": 3,
+          "line": 507,
+          "endLine": 516,
+          "bytes": 2460
+        },
+        {
+          "heading": "10.2 三类评测与指标",
+          "level": 3,
+          "line": 517,
+          "endLine": 538,
+          "bytes": 3205
+        },
+        {
+          "heading": "10.3 轨迹、消融与人工对齐",
+          "level": 3,
+          "line": 539,
+          "endLine": 546,
+          "bytes": 1590
+        },
+        {
+          "heading": "10.4 端到端验收",
+          "level": 3,
+          "line": 547,
+          "endLine": 559,
+          "bytes": 3962
+        },
+        {
+          "heading": "11. 实施分期与明确不做",
+          "level": 2,
+          "line": 560,
+          "endLine": 578,
+          "bytes": 3594
+        },
+        {
+          "heading": "11.1 实施顺序",
+          "level": 3,
+          "line": 562,
+          "endLine": 571,
+          "bytes": 2602
+        },
+        {
+          "heading": "11.2 v14 全量方案中本阶段裁剪",
+          "level": 3,
+          "line": 572,
+          "endLine": 578,
+          "bytes": 955
+        },
+        {
+          "heading": "12. 面试自检：必须能脱离文档回答",
+          "level": 2,
+          "line": 579,
+          "endLine": 587,
+          "bytes": 1336
+        },
+        {
+          "heading": "13. 设计决策记录（待实施验证）",
+          "level": 2,
+          "line": 588,
+          "endLine": 598,
+          "bytes": 1618
+        },
+        {
+          "heading": "14. 附录 A：v14 AI 契约速览（便于独立评审）",
+          "level": 2,
+          "line": 599,
+          "endLine": 631,
+          "bytes": 8037
+        },
+        {
+          "heading": "14.1 接口、认证与响应",
+          "level": 3,
+          "line": 603,
+          "endLine": 608,
+          "bytes": 2056
+        },
+        {
+          "heading": "14.2 输出校验、状态与错误码",
+          "level": 3,
+          "line": 609,
+          "endLine": 617,
+          "bytes": 2469
+        },
+        {
+          "heading": "14.3 许可、版本与校验",
+          "level": 3,
+          "line": 618,
+          "endLine": 625,
+          "bytes": 2034
+        },
+        {
+          "heading": "14.4 超时重试与既有测试基线",
+          "level": 3,
+          "line": 626,
+          "endLine": 631,
+          "bytes": 1141
+        },
+        {
+          "heading": "15. 附录 B：面试题对照（求职准备用，不作为设计验收依据）",
+          "level": 2,
+          "line": 632,
+          "endLine": 645,
+          "bytes": 2245
+        }
+      ]
+    },
+    {
+      "path": "docs/archive/design/authorization-design-v4-2026-12-26.md",
+      "kind": "archive",
+      "summary": "历史归档快照，仅用于追溯",
+      "tags": [],
+      "lines": 568,
+      "bytes": 85685,
+      "sections": [
+        {
+          "heading": "0. 修订记录",
+          "level": 2,
+          "line": 8,
+          "endLine": 46,
+          "bytes": 11926
+        },
+        {
+          "heading": "0.1 第三轮评审（v4）修改",
+          "level": 3,
+          "line": 10,
+          "endLine": 30,
+          "bytes": 3765
+        },
+        {
+          "heading": "0.2 前两轮已采纳且保持的决策",
+          "level": 3,
+          "line": 31,
+          "endLine": 34,
+          "bytes": 398
+        },
+        {
+          "heading": "0.3 实施冻结决定（2026-12-25）",
+          "level": 3,
+          "line": 35,
+          "endLine": 46,
+          "bytes": 7741
+        },
+        {
+          "heading": "1. 背景与现状",
+          "level": 2,
+          "line": 47,
+          "endLine": 65,
+          "bytes": 2945
+        },
+        {
+          "heading": "2. 现状的问题与已登记差异",
+          "level": 2,
+          "line": 66,
+          "endLine": 105,
+          "bytes": 6754
+        },
+        {
+          "heading": "2.1 接口权限以角色名散落 Controller",
+          "level": 3,
+          "line": 68,
+          "endLine": 71,
+          "bytes": 201
+        },
+        {
+          "heading": "2.2 列表、详情、写操作各自实现范围判断",
+          "level": 3,
+          "line": 72,
+          "endLine": 75,
+          "bytes": 265
+        },
+        {
+          "heading": "2.3 数据范围与投影耦合",
+          "level": 3,
+          "line": 76,
+          "endLine": 79,
+          "bytes": 230
+        },
+        {
+          "heading": "2.4 权限矩阵缺少可执行约束",
+          "level": 3,
+          "line": 80,
+          "endLine": 83,
+          "bytes": 163
+        },
+        {
+          "heading": "2.5 拒绝路径可观测性与日志",
+          "level": 3,
+          "line": 84,
+          "endLine": 87,
+          "bytes": 367
+        },
+        {
+          "heading": "2.6 已登记契约/实现差异（P0 必须先处理）",
+          "level": 3,
+          "line": 88,
+          "endLine": 105,
+          "bytes": 5482
+        },
+        {
+          "heading": "3. 方案比较与决策",
+          "level": 2,
+          "line": 106,
+          "endLine": 117,
+          "bytes": 1287
+        },
+        {
+          "heading": "4. 目标架构",
+          "level": 2,
+          "line": 118,
+          "endLine": 154,
+          "bytes": 2562
+        },
+        {
+          "heading": "4.1 分层与职责（职责关系，不是请求执行顺序）",
+          "level": 3,
+          "line": 120,
+          "endLine": 134,
+          "bytes": 836
+        },
+        {
+          "heading": "4.2 概念模型（精简版）",
+          "level": 3,
+          "line": 135,
+          "endLine": 147,
+          "bytes": 1200
+        },
+        {
+          "heading": "4.3 明确不建的通用框架",
+          "level": 3,
+          "line": 148,
+          "endLine": 154,
+          "bytes": 504
+        },
+        {
+          "heading": "5. 权限码与角色映射",
+          "level": 2,
+          "line": 155,
+          "endLine": 218,
+          "bytes": 5715
+        },
+        {
+          "heading": "5.1 角色规模与关键差异",
+          "level": 3,
+          "line": 159,
+          "endLine": 170,
+          "bytes": 1172
+        },
+        {
+          "heading": "5.2 43 个 operation 的接口级权限清单（人工批准基准）",
+          "level": 3,
+          "line": 171,
+          "endLine": 218,
+          "bytes": 4288
+        },
+        {
+          "heading": "6. 领域资源授权规则",
+          "level": 2,
+          "line": 219,
+          "endLine": 332,
+          "bytes": 11333
+        },
+        {
+          "heading": "6.1 工单：可见资格、动作归属、状态机分离",
+          "level": 3,
+          "line": 221,
+          "endLine": 255,
+          "bytes": 2951
+        },
+        {
+          "heading": "6.2 安全许可与预占读取",
+          "level": 3,
+          "line": 256,
+          "endLine": 264,
+          "bytes": 1184
+        },
+        {
+          "heading": "6.3 备件关联谓词",
+          "level": 3,
+          "line": 265,
+          "endLine": 276,
+          "bytes": 796
+        },
+        {
+          "heading": "6.4 AI 诊断与 AgentRun（P0 重点，契约冻结）",
+          "level": 3,
+          "line": 277,
+          "endLine": 325,
+          "bytes": 5230
+        },
+        {
+          "heading": "6.5 报修并单确认信息与间接写入",
+          "level": 3,
+          "line": 326,
+          "endLine": 332,
+          "bytes": 1136
+        },
+        {
+          "heading": "7. 代码落地设计",
+          "level": 2,
+          "line": 333,
+          "endLine": 365,
+          "bytes": 4507
+        },
+        {
+          "heading": "7.1 Spring Security 与权限码",
+          "level": 3,
+          "line": 335,
+          "endLine": 343,
+          "bytes": 1458
+        },
+        {
+          "heading": "7.2 工单 Scope 与查询一致性",
+          "level": 3,
+          "line": 344,
+          "endLine": 349,
+          "bytes": 975
+        },
+        {
+          "heading": "7.3 领域策略与投影范围（避免过度设计）",
+          "level": 3,
+          "line": 350,
+          "endLine": 361,
+          "bytes": 1789
+        },
+        {
+          "heading": "7.4 数据库与部署",
+          "level": 3,
+          "line": 362,
+          "endLine": 365,
+          "bytes": 256
+        },
+        {
+          "heading": "8. 错误语义与执行顺序",
+          "level": 2,
+          "line": 366,
+          "endLine": 414,
+          "bytes": 8487
+        },
+        {
+          "heading": "8.1 基本分类",
+          "level": 3,
+          "line": 368,
+          "endLine": 380,
+          "bytes": 718
+        },
+        {
+          "heading": "8.2 特殊端点执行顺序（必须冻结/保持）",
+          "level": 3,
+          "line": 381,
+          "endLine": 399,
+          "bytes": 4384
+        },
+        {
+          "heading": "8.3 非 REST 与其他入口安全边界",
+          "level": 3,
+          "line": 400,
+          "endLine": 414,
+          "bytes": 3348
+        },
+        {
+          "heading": "9. 拒绝可观测性",
+          "level": 2,
+          "line": 415,
+          "endLine": 422,
+          "bytes": 2077
+        },
+        {
+          "heading": "10. 测试与验收",
+          "level": 2,
+          "line": 423,
+          "endLine": 509,
+          "bytes": 12274
+        },
+        {
+          "heading": "10.1 独立权限矩阵、方法安全与防假阳性",
+          "level": 3,
+          "line": 425,
+          "endLine": 463,
+          "bytes": 6301
+        },
+        {
+          "heading": "10.2 OpenAPI、契约与静态约束",
+          "level": 3,
+          "line": 464,
+          "endLine": 483,
+          "bytes": 2510
+        },
+        {
+          "heading": "10.3 反向验收（按阶段生效，不引变异测试框架）",
+          "level": 3,
+          "line": 484,
+          "endLine": 500,
+          "bytes": 1946
+        },
+        {
+          "heading": "10.4 验收门槛",
+          "level": 3,
+          "line": 501,
+          "endLine": 509,
+          "bytes": 1490
+        },
+        {
+          "heading": "11. 分阶段实施计划",
+          "level": 2,
+          "line": 510,
+          "endLine": 522,
+          "bytes": 5292
+        },
+        {
+          "heading": "12. 风险与缓解",
+          "level": 2,
+          "line": 523,
+          "endLine": 538,
+          "bytes": 2143
+        },
+        {
+          "heading": "13. 明确不做的事情（非目标）",
+          "level": 2,
+          "line": 539,
+          "endLine": 547,
+          "bytes": 1038
+        },
+        {
+          "heading": "14. 实施检查点（冻结后待办，不作为评审阻塞项）",
+          "level": 2,
+          "line": 548,
+          "endLine": 560,
+          "bytes": 3000
+        },
+        {
+          "heading": "附录 A：证据索引",
+          "level": 2,
+          "line": 561,
+          "endLine": 568,
+          "bytes": 2887
+        }
+      ]
+    },
+    {
+      "path": "docs/archive/design/deployment-design-and-acceptance-2026-12-25.md",
+      "kind": "archive",
+      "summary": "历史归档快照，仅用于追溯",
+      "tags": [],
+      "lines": 206,
+      "bytes": 41590,
+      "sections": [
+        {
+          "heading": "1. 目标与边界",
+          "level": 2,
+          "line": 10,
+          "endLine": 17,
+          "bytes": 1143
+        },
+        {
+          "heading": "2. 部署拓扑",
+          "level": 2,
+          "line": 18,
+          "endLine": 45,
+          "bytes": 2302
+        },
+        {
+          "heading": "3. 容器清单与职责",
+          "level": 2,
+          "line": 46,
+          "endLine": 63,
+          "bytes": 2534
+        },
+        {
+          "heading": "4. 启动顺序与初始化",
+          "level": 2,
+          "line": 64,
+          "endLine": 72,
+          "bytes": 1505
+        },
+        {
+          "heading": "5. 配置矩阵",
+          "level": 2,
+          "line": 73,
+          "endLine": 101,
+          "bytes": 2861
+        },
+        {
+          "heading": "6. 网络、反向代理与安全边界",
+          "level": 2,
+          "line": 102,
+          "endLine": 109,
+          "bytes": 1209
+        },
+        {
+          "heading": "7. 数据卷与持久化",
+          "level": 2,
+          "line": 110,
+          "endLine": 117,
+          "bytes": 938
+        },
+        {
+          "heading": "8. 一键操作",
+          "level": 2,
+          "line": 118,
+          "endLine": 141,
+          "bytes": 1292
+        },
+        {
+          "heading": "9. 验收方案",
+          "level": 2,
+          "line": 142,
+          "endLine": 151,
+          "bytes": 1333
+        },
+        {
+          "heading": "10. 实施记录",
+          "level": 2,
+          "line": 152,
+          "endLine": 176,
+          "bytes": 5311
+        },
+        {
+          "heading": "11. 第三阶段只读 AI 服务部署与实施记录（2026-12-23，VM）",
+          "level": 2,
+          "line": 177,
+          "endLine": 206,
+          "bytes": 19516
+        }
+      ]
+    },
+    {
+      "path": "docs/archive/design/testing-design-v14-and-acceptance-2026-12-25.md",
+      "kind": "archive",
+      "summary": "历史归档快照，仅用于追溯",
+      "tags": [],
+      "lines": 469,
+      "bytes": 142443,
+      "sections": [
+        {
+          "heading": "1. 测试对象分开命名",
+          "level": 2,
+          "line": 9,
+          "endLine": 24,
+          "bytes": 2589
+        },
+        {
+          "heading": "2. 测试用例模板",
+          "level": 2,
+          "line": 25,
+          "endLine": 28,
+          "bytes": 555
+        },
+        {
+          "heading": "3. 时钟注入",
+          "level": 2,
+          "line": 29,
+          "endLine": 34,
+          "bytes": 364
+        },
+        {
+          "heading": "4. 并发测试（唯一预期）",
+          "level": 2,
+          "line": 35,
+          "endLine": 64,
+          "bytes": 7053
+        },
+        {
+          "heading": "5. 端到端场景（固定数据）",
+          "level": 2,
+          "line": 65,
+          "endLine": 77,
+          "bytes": 4538
+        },
+        {
+          "heading": "6. 业务规则测试（补充）",
+          "level": 2,
+          "line": 78,
+          "endLine": 308,
+          "bytes": 57275
+        },
+        {
+          "heading": "6.1 状态机、维修周期与返工",
+          "level": 3,
+          "line": 80,
+          "endLine": 94,
+          "bytes": 3335
+        },
+        {
+          "heading": "6.2 安全许可",
+          "level": 3,
+          "line": 95,
+          "endLine": 107,
+          "bytes": 2179
+        },
+        {
+          "heading": "6.3 重复工单、故障类型与疑似重复",
+          "level": 3,
+          "line": 108,
+          "endLine": 119,
+          "bytes": 2625
+        },
+        {
+          "heading": "6.4 备件、库存不变量与并发",
+          "level": 3,
+          "line": 120,
+          "endLine": 150,
+          "bytes": 5598
+        },
+        {
+          "heading": "6.5 维修记录、验收、附件、更正",
+          "level": 3,
+          "line": 151,
+          "endLine": 163,
+          "bytes": 3938
+        },
+        {
+          "heading": "6.6 转单",
+          "level": 3,
+          "line": 164,
+          "endLine": 171,
+          "bytes": 1171
+        },
+        {
+          "heading": "6.7 停机与设备状态",
+          "level": 3,
+          "line": 172,
+          "endLine": 183,
+          "bytes": 2504
+        },
+        {
+          "heading": "6.8 幂等（全写操作，租约 + fencing）",
+          "level": 3,
+          "line": 184,
+          "endLine": 203,
+          "bytes": 4722
+        },
+        {
+          "heading": "6.9 登录、JWT 与权限",
+          "level": 3,
+          "line": 204,
+          "endLine": 210,
+          "bytes": 1595
+        },
+        {
+          "heading": "6.10 SLA、通知与报表",
+          "level": 3,
+          "line": 211,
+          "endLine": 230,
+          "bytes": 3111
+        },
+        {
+          "heading": "6.11 人工报修事件与取消闭环",
+          "level": 3,
+          "line": 231,
+          "endLine": 237,
+          "bytes": 2803
+        },
+        {
+          "heading": "6.12 Agent 复核状态机、重开与并发",
+          "level": 3,
+          "line": 238,
+          "endLine": 251,
+          "bytes": 3412
+        },
+        {
+          "heading": "6.13 第三轮审计回归（P1-01～P3-02）",
+          "level": 3,
+          "line": 252,
+          "endLine": 263,
+          "bytes": 3452
+        },
+        {
+          "heading": "6.14 第四轮审计回归（P1-01～P3-02）",
+          "level": 3,
+          "line": 264,
+          "endLine": 275,
+          "bytes": 3868
+        },
+        {
+          "heading": "6.15 第五轮审计回归（P2-01～P3-03）",
+          "level": 3,
+          "line": 276,
+          "endLine": 285,
+          "bytes": 3815
+        },
+        {
+          "heading": "6.16 第二阶段三项业务修正（V7/V8）",
+          "level": 3,
+          "line": 286,
+          "endLine": 292,
+          "bytes": 3178
+        },
+        {
+          "heading": "6.17 第二阶段工业数据接入与实时推送（V9）",
+          "level": 3,
+          "line": 293,
+          "endLine": 300,
+          "bytes": 3230
+        },
+        {
+          "heading": "6.18 Docker Compose 一键部署（2026-12-23）",
+          "level": 3,
+          "line": 301,
+          "endLine": 308,
+          "bytes": 2684
+        },
+        {
+          "heading": "7. 故障注入（Agent/工具）与状态唯一断言",
+          "level": 2,
+          "line": 309,
+          "endLine": 344,
+          "bytes": 7488
+        },
+        {
+          "heading": "8. Agent/RAG 评测（明确 local_only 排除）",
+          "level": 2,
+          "line": 345,
+          "endLine": 367,
+          "bytes": 7863
+        },
+        {
+          "heading": "9. 总体通过标准（验收门槛，待执行）",
+          "level": 2,
+          "line": 368,
+          "endLine": 380,
+          "bytes": 6533
+        },
+        {
+          "heading": "10. 怎么跑",
+          "level": 2,
+          "line": 381,
+          "endLine": 387,
+          "bytes": 1142
+        },
+        {
+          "heading": "11. 契约/恢复/前端/安全/非功能测试（v14 补齐，合并前门槛）",
+          "level": 2,
+          "line": 388,
+          "endLine": 406,
+          "bytes": 6698
+        },
+        {
+          "heading": "12. 第三阶段只读 AI MVP 测试记录（2026-12-23）",
+          "level": 2,
+          "line": 407,
+          "endLine": 452,
+          "bytes": 32563
+        },
+        {
+          "heading": "13. 全项目 Playwright E2E 验收（2026-12-25）",
+          "level": 2,
+          "line": 453,
+          "endLine": 469,
+          "bytes": 3841
+        }
+      ]
+    },
+    {
+      "path": "docs/archive/plans/session-auth-refactor-plan-2026-12-26.md",
+      "kind": "archive",
+      "summary": "历史归档快照，仅用于追溯",
+      "tags": [],
+      "lines": 469,
+      "bytes": 42305,
+      "sections": [
+        {
+          "heading": "0. 结论摘要与已冻结决策",
+          "level": 2,
+          "line": 11,
+          "endLine": 32,
+          "bytes": 2767
+        },
+        {
+          "heading": "1. 现状与问题",
+          "level": 2,
+          "line": 33,
+          "endLine": 41,
+          "bytes": 870
+        },
+        {
+          "heading": "2. 目标与非目标",
+          "level": 2,
+          "line": 42,
+          "endLine": 59,
+          "bytes": 1396
+        },
+        {
+          "heading": "2.1 目标",
+          "level": 3,
+          "line": 44,
+          "endLine": 52,
+          "bytes": 916
+        },
+        {
+          "heading": "2.2 非目标",
+          "level": 3,
+          "line": 53,
+          "endLine": 59,
+          "bytes": 453
+        },
+        {
+          "heading": "3. 冻结原则与关键前提",
+          "level": 2,
+          "line": 60,
+          "endLine": 69,
+          "bytes": 1247
+        },
+        {
+          "heading": "4. 选型合理性与自研范围",
+          "level": 2,
+          "line": 70,
+          "endLine": 87,
+          "bytes": 1434
+        },
+        {
+          "heading": "5. 认证过滤链、状态码矩阵与 CSRF",
+          "level": 2,
+          "line": 88,
+          "endLine": 148,
+          "bytes": 6008
+        },
+        {
+          "heading": "5.1 过滤器/职责顺序",
+          "level": 3,
+          "line": 90,
+          "endLine": 106,
+          "bytes": 1829
+        },
+        {
+          "heading": "5.2 认证/CSRF 状态矩阵（冻结）",
+          "level": 3,
+          "line": 107,
+          "endLine": 133,
+          "bytes": 2533
+        },
+        {
+          "heading": "5.3 机器接口与监控接口精确豁免",
+          "level": 3,
+          "line": 134,
+          "endLine": 139,
+          "bytes": 519
+        },
+        {
+          "heading": "5.4 CSRF 生命周期",
+          "level": 3,
+          "line": 140,
+          "endLine": 148,
+          "bytes": 1075
+        },
+        {
+          "heading": "6. Cookie、HTTPS 与配置",
+          "level": 2,
+          "line": 149,
+          "endLine": 166,
+          "bytes": 1416
+        },
+        {
+          "heading": "7. 会话数据模型与生命周期",
+          "level": 2,
+          "line": 167,
+          "endLine": 245,
+          "bytes": 4756
+        },
+        {
+          "heading": "7.1 V12 `user_session`（Flyway）",
+          "level": 3,
+          "line": 169,
+          "endLine": 202,
+          "bytes": 1437
+        },
+        {
+          "heading": "7.2 原子续期与被动请求",
+          "level": 3,
+          "line": 203,
+          "endLine": 217,
+          "bytes": 1129
+        },
+        {
+          "heading": "7.3 清理任务",
+          "level": 3,
+          "line": 218,
+          "endLine": 222,
+          "bytes": 276
+        },
+        {
+          "heading": "7.4 吊销与账号变更语义（冻结）",
+          "level": 3,
+          "line": 223,
+          "endLine": 239,
+          "bytes": 1327
+        },
+        {
+          "heading": "7.5 权限即时生效与幂等回放",
+          "level": 3,
+          "line": 240,
+          "endLine": 245,
+          "bytes": 542
+        },
+        {
+          "heading": "8. 登录、登出与身份一致性",
+          "level": 2,
+          "line": 246,
+          "endLine": 266,
+          "bytes": 1921
+        },
+        {
+          "heading": "8.1 登录",
+          "level": 3,
+          "line": 248,
+          "endLine": 253,
+          "bytes": 476
+        },
+        {
+          "heading": "8.2 登出 `POST /api/auth/logout`",
+          "level": 3,
+          "line": 254,
+          "endLine": 259,
+          "bytes": 405
+        },
+        {
+          "heading": "8.3 业务写身份一致性 Header",
+          "level": 3,
+          "line": 260,
+          "endLine": 266,
+          "bytes": 997
+        },
+        {
+          "heading": "9. WebSocket 认证、注册状态机与关闭码",
+          "level": 2,
+          "line": 267,
+          "endLine": 297,
+          "bytes": 2514
+        },
+        {
+          "heading": "9.1 握手阶段（HTTP 状态）",
+          "level": 3,
+          "line": 269,
+          "endLine": 281,
+          "bytes": 661
+        },
+        {
+          "heading": "9.2 注册状态机（消除 H-01 竞态）",
+          "level": 3,
+          "line": 282,
+          "endLine": 289,
+          "bytes": 896
+        },
+        {
+          "heading": "9.3 已建立连接与复核",
+          "level": 3,
+          "line": 290,
+          "endLine": 297,
+          "bytes": 901
+        },
+        {
+          "heading": "10. 前端认证生命周期与迁移",
+          "level": 2,
+          "line": 298,
+          "endLine": 315,
+          "bytes": 2710
+        },
+        {
+          "heading": "11. 后端改动清单",
+          "level": 2,
+          "line": 316,
+          "endLine": 349,
+          "bytes": 2996
+        },
+        {
+          "heading": "11.1 退役/依赖",
+          "level": 3,
+          "line": 318,
+          "endLine": 325,
+          "bytes": 938
+        },
+        {
+          "heading": "11.2 新增",
+          "level": 3,
+          "line": 326,
+          "endLine": 338,
+          "bytes": 903
+        },
+        {
+          "heading": "11.3 修改",
+          "level": 3,
+          "line": 339,
+          "endLine": 349,
+          "bytes": 1126
+        },
+        {
+          "heading": "12. OpenAPI、契约、测试与文档迁移清单",
+          "level": 2,
+          "line": 350,
+          "endLine": 400,
+          "bytes": 4233
+        },
+        {
+          "heading": "12.1 契约数量复核（保持冻结）",
+          "level": 3,
+          "line": 352,
+          "endLine": 374,
+          "bytes": 1436
+        },
+        {
+          "heading": "12.2 必须同步的代码/测试/文档",
+          "level": 3,
+          "line": 375,
+          "endLine": 400,
+          "bytes": 2741
+        },
+        {
+          "heading": "13. 测试与验收",
+          "level": 2,
+          "line": 401,
+          "endLine": 422,
+          "bytes": 2771
+        },
+        {
+          "heading": "13.1 后端",
+          "level": 3,
+          "line": 403,
+          "endLine": 412,
+          "bytes": 1633
+        },
+        {
+          "heading": "13.2 前端/E2E/部署",
+          "level": 3,
+          "line": 413,
+          "endLine": 418,
+          "bytes": 877
+        },
+        {
+          "heading": "13.3 校验命令",
+          "level": 3,
+          "line": 419,
+          "endLine": 422,
+          "bytes": 235
+        },
+        {
+          "heading": "14. 上线、回滚与风险",
+          "level": 2,
+          "line": 423,
+          "endLine": 454,
+          "bytes": 2596
+        },
+        {
+          "heading": "14.1 发布单元与切换",
+          "level": 3,
+          "line": 425,
+          "endLine": 431,
+          "bytes": 538
+        },
+        {
+          "heading": "14.2 回滚（含停机边界）",
+          "level": 3,
+          "line": 432,
+          "endLine": 440,
+          "bytes": 987
+        },
+        {
+          "heading": "14.3 风险清单",
+          "level": 3,
+          "line": 441,
+          "endLine": 454,
+          "bytes": 1036
+        },
+        {
+          "heading": "15. 实施顺序（方案已冻结，按此执行）",
+          "level": 2,
+          "line": 455,
+          "endLine": 463,
+          "bytes": 908
+        },
+        {
+          "heading": "16. 冻结决策（不再复审）",
+          "level": 2,
+          "line": 464,
+          "endLine": 469,
+          "bytes": 767
+        }
+      ]
+    },
+    {
+      "path": "docs/archive/pre-coding-audit.md",
+      "kind": "archive",
+      "summary": "历史归档快照，仅用于追溯",
+      "tags": [],
+      "lines": 215,
+      "bytes": 20425,
+      "sections": [
+        {
+          "heading": "审计范围与结论",
+          "level": 2,
+          "line": 3,
+          "endLine": 19,
+          "bytes": 1391
+        },
+        {
+          "heading": "放行评分",
+          "level": 3,
+          "line": 9,
+          "endLine": 19,
+          "bytes": 723
+        },
+        {
+          "heading": "P0 级阻塞项",
+          "level": 2,
+          "line": 20,
+          "endLine": 72,
+          "bytes": 5358
+        },
+        {
+          "heading": "P0-01 疑似重复的“判定为不同问题”没有业务结果",
+          "level": 3,
+          "line": 22,
+          "endLine": 29,
+          "bytes": 872
+        },
+        {
+          "heading": "P0-02 验收附件流程无法按现有接口完成",
+          "level": 3,
+          "line": 30,
+          "endLine": 37,
+          "bytes": 836
+        },
+        {
+          "heading": "P0-03 API 路由与查询默认值存在直接冲突",
+          "level": 3,
+          "line": 38,
+          "endLine": 50,
+          "bytes": 932
+        },
+        {
+          "heading": "P0-04 领域模型还不能直接落成一致数据库",
+          "level": 3,
+          "line": 51,
+          "endLine": 58,
+          "bytes": 989
+        },
+        {
+          "heading": "P0-05 Java、Python 和模拟器没有共同的可执行哈希规范",
+          "level": 3,
+          "line": 59,
+          "endLine": 66,
+          "bytes": 927
+        },
+        {
+          "heading": "P0-06 事件时间可以破坏去重和停机统计",
+          "level": 3,
+          "line": 67,
+          "endLine": 72,
+          "bytes": 777
+        },
+        {
+          "heading": "P1 级高风险项",
+          "level": 2,
+          "line": 73,
+          "endLine": 176,
+          "bytes": 10706
+        },
+        {
+          "heading": "P1-01 Agent 内部接口没有服务认证",
+          "level": 3,
+          "line": 75,
+          "endLine": 80,
+          "bytes": 495
+        },
+        {
+          "heading": "P1-02 可选输入防泄漏与“local_only 不外发”目标不一致",
+          "level": 3,
+          "line": 81,
+          "endLine": 86,
+          "bytes": 728
+        },
+        {
+          "heading": "P1-03 Allowlist 不能证明完整引用元数据，也不能可靠绑定许可变更",
+          "level": 3,
+          "line": 87,
+          "endLine": 92,
+          "bytes": 863
+        },
+        {
+          "heading": "P1-04 认证和外围安全控制不完整",
+          "level": 3,
+          "line": 93,
+          "endLine": 98,
+          "bytes": 676
+        },
+        {
+          "heading": "P1-05 附件幂等和崩溃恢复仍有文件竞态",
+          "level": 3,
+          "line": 99,
+          "endLine": 104,
+          "bytes": 678
+        },
+        {
+          "heading": "P1-06 数据模型控制词汇和引用关系不足",
+          "level": 3,
+          "line": 105,
+          "endLine": 110,
+          "bytes": 646
+        },
+        {
+          "heading": "P1-07 转单和安全许可请求缺少完整校验",
+          "level": 3,
+          "line": 111,
+          "endLine": 116,
+          "bytes": 585
+        },
+        {
+          "heading": "P1-08 库存关闭语义需要明确",
+          "level": 3,
+          "line": 117,
+          "endLine": 122,
+          "bytes": 576
+        },
+        {
+          "heading": "P1-09 报表历史结果会随当前状态变化",
+          "level": 3,
+          "line": 123,
+          "endLine": 128,
+          "bytes": 555
+        },
+        {
+          "heading": "P1-10 AI 复核“补证据”没有补证据的数据通道",
+          "level": 3,
+          "line": 129,
+          "endLine": 134,
+          "bytes": 543
+        },
+        {
+          "heading": "P1-11 AI 输出与备件建议没有领域校验",
+          "level": 3,
+          "line": 135,
+          "endLine": 140,
+          "bytes": 632
+        },
+        {
+          "heading": "P1-12 `order_no`、ID 和精度没有可执行约定",
+          "level": 3,
+          "line": 141,
+          "endLine": 146,
+          "bytes": 535
+        },
+        {
+          "heading": "P1-13 API 契约不够机器可执行",
+          "level": 3,
+          "line": 147,
+          "endLine": 152,
+          "bytes": 528
+        },
+        {
+          "heading": "P1-14 依赖版本没有锁定，也没有兼容性证据",
+          "level": 3,
+          "line": 153,
+          "endLine": 158,
+          "bytes": 712
+        },
+        {
+          "heading": "P1-15 运行、备份和发布方案不完整",
+          "level": 3,
+          "line": 159,
+          "endLine": 164,
+          "bytes": 626
+        },
+        {
+          "heading": "P1-16 测试覆盖面仍不能证明可上线",
+          "level": 3,
+          "line": 165,
+          "endLine": 170,
+          "bytes": 689
+        },
+        {
+          "heading": "P1-17 数据许可记录不可复现",
+          "level": 3,
+          "line": 171,
+          "endLine": 176,
+          "bytes": 600
+        },
+        {
+          "heading": "P2 级完善项",
+          "level": 2,
+          "line": 177,
+          "endLine": 186,
+          "bytes": 1130
+        },
+        {
+          "heading": "编码前必须完成的放行门",
+          "level": 2,
+          "line": 187,
+          "endLine": 212,
+          "bytes": 1380
+        },
+        {
+          "heading": "门一，产品决策闭环",
+          "level": 3,
+          "line": 189,
+          "endLine": 192,
+          "bytes": 224
+        },
+        {
+          "heading": "门二，生成式契约",
+          "level": 3,
+          "line": 193,
+          "endLine": 196,
+          "bytes": 195
+        },
+        {
+          "heading": "门三，跨语言一致性",
+          "level": 3,
+          "line": 197,
+          "endLine": 200,
+          "bytes": 211
+        },
+        {
+          "heading": "门四，安全与许可",
+          "level": 3,
+          "line": 201,
+          "endLine": 204,
+          "bytes": 199
+        },
+        {
+          "heading": "门五，真实可验收资产",
+          "level": 3,
+          "line": 205,
+          "endLine": 208,
+          "bytes": 251
+        },
+        {
+          "heading": "门六，依赖与运行验证",
+          "level": 3,
+          "line": 209,
+          "endLine": 212,
+          "bytes": 257
+        },
+        {
+          "heading": "审计备注",
+          "level": 2,
+          "line": 213,
+          "endLine": 215,
+          "bytes": 415
+        }
+      ]
+    },
+    {
+      "path": "docs/archive/README.md",
+      "kind": "archive-index",
+      "summary": "归档规则、文件映射与现行替代文档入口",
+      "tags": [],
+      "lines": 32,
+      "bytes": 4711,
+      "sections": [
+        {
+          "heading": "归档规则",
+          "level": 2,
+          "line": 5,
+          "endLine": 12,
+          "bytes": 449
+        },
+        {
+          "heading": "文件映射",
+          "level": 2,
+          "line": 13,
+          "endLine": 32,
+          "bytes": 3907
+        }
+      ]
+    },
+    {
+      "path": "docs/archive/reports/ai-generation-eval-2026-12-23.md",
+      "kind": "archive",
+      "summary": "历史归档快照，仅用于追溯",
+      "tags": [],
+      "lines": 116,
+      "bytes": 12423,
+      "sections": [
+        {
+          "heading": "1. 总体指标",
+          "level": 2,
+          "line": 15,
+          "endLine": 27,
+          "bytes": 1086
+        },
+        {
+          "heading": "2. 索引内 50 题（主评测）",
+          "level": 2,
+          "line": 28,
+          "endLine": 46,
+          "bytes": 1807
+        },
+        {
+          "heading": "3. 留出集 20 题",
+          "level": 2,
+          "line": 47,
+          "endLine": 71,
+          "bytes": 1560
+        },
+        {
+          "heading": "3.1 不可答 10 题（答案只在未入库的 2 份留出文档）",
+          "level": 3,
+          "line": 49,
+          "endLine": 61,
+          "bytes": 1016
+        },
+        {
+          "heading": "3.2 可答对照 10 题",
+          "level": 3,
+          "line": 62,
+          "endLine": 71,
+          "bytes": 519
+        },
+        {
+          "heading": "4. 延迟与输出长度",
+          "level": 2,
+          "line": 72,
+          "endLine": 78,
+          "bytes": 1061
+        },
+        {
+          "heading": "5. 当前 AI 模块技术栈",
+          "level": 2,
+          "line": 79,
+          "endLine": 91,
+          "bytes": 2190
+        },
+        {
+          "heading": "6. 结论",
+          "level": 2,
+          "line": 92,
+          "endLine": 116,
+          "bytes": 3271
+        }
+      ]
+    },
+    {
+      "path": "docs/archive/reports/ai-p0-issues-register.md",
+      "kind": "archive",
+      "summary": "历史归档快照，仅用于追溯",
+      "tags": [],
+      "lines": 35,
+      "bytes": 23559,
+      "sections": [
+        {
+          "heading": "1. 问题总表",
+          "level": 2,
+          "line": 8,
+          "endLine": 23,
+          "bytes": 15572
+        },
+        {
+          "heading": "2. 当前状态、已完成项与暂缓项",
+          "level": 2,
+          "line": 24,
+          "endLine": 30,
+          "bytes": 6458
+        },
+        {
+          "heading": "3. 结果口径提醒",
+          "level": 2,
+          "line": 31,
+          "endLine": 35,
+          "bytes": 1083
+        }
+      ]
+    },
+    {
+      "path": "docs/archive/reports/ai-p0-revision-2026-12-23.md",
+      "kind": "archive",
+      "summary": "历史归档快照，仅用于追溯",
+      "tags": [],
+      "lines": 112,
+      "bytes": 17690,
+      "sections": [
+        {
+          "heading": "1. 基线问题",
+          "level": 2,
+          "line": 8,
+          "endLine": 14,
+          "bytes": 659
+        },
+        {
+          "heading": "2. 修订方案",
+          "level": 2,
+          "line": 15,
+          "endLine": 35,
+          "bytes": 1684
+        },
+        {
+          "heading": "2.1 Prompt 收紧",
+          "level": 3,
+          "line": 17,
+          "endLine": 23,
+          "bytes": 740
+        },
+        {
+          "heading": "2.2 后校验兜底",
+          "level": 3,
+          "line": 24,
+          "endLine": 29,
+          "bytes": 572
+        },
+        {
+          "heading": "2.3 明确不做",
+          "level": 3,
+          "line": 30,
+          "endLine": 35,
+          "bytes": 350
+        },
+        {
+          "heading": "3. 验证与复测方案",
+          "level": 2,
+          "line": 36,
+          "endLine": 46,
+          "bytes": 911
+        },
+        {
+          "heading": "4. 执行结果",
+          "level": 2,
+          "line": 47,
+          "endLine": 54,
+          "bytes": 1923
+        },
+        {
+          "heading": "5. 当前生效 Prompt 与状态（2026-12-24）",
+          "level": 2,
+          "line": 55,
+          "endLine": 76,
+          "bytes": 2705
+        },
+        {
+          "heading": "6. 复核发现与后续解决方案（2026-12-24）",
+          "level": 2,
+          "line": 77,
+          "endLine": 112,
+          "bytes": 8494
+        },
+        {
+          "heading": "6.1 已核实问题",
+          "level": 3,
+          "line": 81,
+          "endLine": 88,
+          "bytes": 1932
+        },
+        {
+          "heading": "6.2 解决方案与优先级",
+          "level": 3,
+          "line": 89,
+          "endLine": 96,
+          "bytes": 1923
+        },
+        {
+          "heading": "6.3 当前状态",
+          "level": 3,
+          "line": 97,
+          "endLine": 100,
+          "bytes": 2278
+        },
+        {
+          "heading": "6.4 候选 Prompt A 批实测（2026-12-24）",
+          "level": 3,
+          "line": 101,
+          "endLine": 107,
+          "bytes": 1046
+        },
+        {
+          "heading": "6.5 JSON Object + 一次格式修复实测（2026-12-24）",
+          "level": 3,
+          "line": 108,
+          "endLine": 112,
+          "bytes": 982
+        }
+      ]
+    },
+    {
+      "path": "docs/archive/reports/ai-retrieval-threshold-sweep-2026-12-24.md",
+      "kind": "archive",
+      "summary": "历史归档快照，仅用于追溯",
+      "tags": [],
+      "lines": 79,
+      "bytes": 6326,
+      "sections": [
+        {
+          "heading": "1. 背景与目标",
+          "level": 2,
+          "line": 8,
+          "endLine": 13,
+          "bytes": 498
+        },
+        {
+          "heading": "2. 数据与操作口径",
+          "level": 2,
+          "line": 14,
+          "endLine": 20,
+          "bytes": 585
+        },
+        {
+          "heading": "3. 扫描与指标",
+          "level": 2,
+          "line": 21,
+          "endLine": 31,
+          "bytes": 715
+        },
+        {
+          "heading": "4. 决策规则（预设）",
+          "level": 2,
+          "line": 32,
+          "endLine": 37,
+          "bytes": 549
+        },
+        {
+          "heading": "5. 执行产物",
+          "level": 2,
+          "line": 38,
+          "endLine": 43,
+          "bytes": 219
+        },
+        {
+          "heading": "6. 风险与边界",
+          "level": 2,
+          "line": 44,
+          "endLine": 49,
+          "bytes": 537
+        },
+        {
+          "heading": "7. 实测结果（2026-12-24）",
+          "level": 2,
+          "line": 50,
+          "endLine": 68,
+          "bytes": 1821
+        },
+        {
+          "heading": "8. 结论与下一步",
+          "level": 2,
+          "line": 69,
+          "endLine": 74,
+          "bytes": 858
+        },
+        {
+          "heading": "9. 产物与复现",
+          "level": 2,
+          "line": 75,
+          "endLine": 79,
+          "bytes": 223
+        }
+      ]
+    },
+    {
+      "path": "docs/archive/reports/ai-semantic-alignment-2026-12-24.md",
+      "kind": "archive",
+      "summary": "历史归档快照，仅用于追溯",
+      "tags": [],
+      "lines": 142,
+      "bytes": 20361,
+      "sections": [
+        {
+          "heading": "1. 抽样与覆盖",
+          "level": 2,
+          "line": 11,
+          "endLine": 18,
+          "bytes": 1293
+        },
+        {
+          "heading": "2. Rubric 与计数口径",
+          "level": 2,
+          "line": 19,
+          "endLine": 35,
+          "bytes": 1107
+        },
+        {
+          "heading": "3. 总体结果",
+          "level": 2,
+          "line": 36,
+          "endLine": 45,
+          "bytes": 1289
+        },
+        {
+          "heading": "4. 逐题结果",
+          "level": 2,
+          "line": 46,
+          "endLine": 70,
+          "bytes": 3476
+        },
+        {
+          "heading": "5. 主要发现",
+          "level": 2,
+          "line": 71,
+          "endLine": 84,
+          "bytes": 2459
+        },
+        {
+          "heading": "6. 结论与建议",
+          "level": 2,
+          "line": 85,
+          "endLine": 93,
+          "bytes": 1357
+        },
+        {
+          "heading": "7. runtime 结果复核（2026-12-25）",
+          "level": 2,
+          "line": 94,
+          "endLine": 142,
+          "bytes": 8041
+        },
+        {
+          "heading": "7.1 总体结果",
+          "level": 3,
+          "line": 100,
+          "endLine": 110,
+          "bytes": 1336
+        },
+        {
+          "heading": "7.2 逐题结果",
+          "level": 3,
+          "line": 111,
+          "endLine": 135,
+          "bytes": 3833
+        },
+        {
+          "heading": "7.3 主要发现与边界",
+          "level": 3,
+          "line": 136,
+          "endLine": 142,
+          "bytes": 2092
+        }
+      ]
+    },
+    {
+      "path": "docs/archive/reports/ai-structured-output-2026-12-24.md",
+      "kind": "archive",
+      "summary": "历史归档快照，仅用于追溯",
+      "tags": [],
+      "lines": 80,
+      "bytes": 7125,
+      "sections": [
+        {
+          "heading": "1. 问题与证据",
+          "level": 2,
+          "line": 9,
+          "endLine": 14,
+          "bytes": 553
+        },
+        {
+          "heading": "2. 调研结论（成熟做法）",
+          "level": 2,
+          "line": 15,
+          "endLine": 30,
+          "bytes": 1186
+        },
+        {
+          "heading": "3. 本项目落地方案",
+          "level": 2,
+          "line": 31,
+          "endLine": 52,
+          "bytes": 1836
+        },
+        {
+          "heading": "4. 验证结果（2026-12-24）",
+          "level": 2,
+          "line": 53,
+          "endLine": 75,
+          "bytes": 2275
+        },
+        {
+          "heading": "4.1 离线验证",
+          "level": 3,
+          "line": 55,
+          "endLine": 59,
+          "bytes": 437
+        },
+        {
+          "heading": "4.2 真实 A 批 10 题结果",
+          "level": 3,
+          "line": 60,
+          "endLine": 69,
+          "bytes": 1199
+        },
+        {
+          "heading": "4.3 后续建议",
+          "level": 3,
+          "line": 70,
+          "endLine": 75,
+          "bytes": 601
+        },
+        {
+          "heading": "5. 边界与后续",
+          "level": 2,
+          "line": 76,
+          "endLine": 80,
+          "bytes": 493
+        }
+      ]
+    },
+    {
+      "path": "docs/archive/reports/ai-sufficiency-judge-design-2026-12-24.md",
+      "kind": "archive",
+      "summary": "历史归档快照，仅用于追溯",
+      "tags": [],
+      "lines": 554,
+      "bytes": 103621,
+      "sections": [
+        {
+          "heading": "1. 背景",
+          "level": 2,
+          "line": 8,
+          "endLine": 13,
+          "bytes": 576
+        },
+        {
+          "heading": "2. 独立校准集（已补建）",
+          "level": 2,
+          "line": 14,
+          "endLine": 34,
+          "bytes": 1938
+        },
+        {
+          "heading": "2.1 校准集离线预扫（0 次模型调用）",
+          "level": 3,
+          "line": 23,
+          "endLine": 34,
+          "bytes": 671
+        },
+        {
+          "heading": "3. 裁判位置与数据流",
+          "level": 2,
+          "line": 35,
+          "endLine": 51,
+          "bytes": 841
+        },
+        {
+          "heading": "4. 裁判输出结构",
+          "level": 2,
+          "line": 52,
+          "endLine": 80,
+          "bytes": 1477
+        },
+        {
+          "heading": "4.1 程序侧确定性校验",
+          "level": 3,
+          "line": 74,
+          "endLine": 80,
+          "bytes": 522
+        },
+        {
+          "heading": "5. 当前裁判 System Prompt（`judge-v3-2026-12-24`）",
+          "level": 2,
+          "line": 81,
+          "endLine": 105,
+          "bytes": 2370
+        },
+        {
+          "heading": "6. 小样本验证方案与调用预算",
+          "level": 2,
+          "line": 106,
+          "endLine": 126,
+          "bytes": 1386
+        },
+        {
+          "heading": "Phase 0：裁判单独验证（最多 20 次调用）",
+          "level": 3,
+          "line": 108,
+          "endLine": 119,
+          "bytes": 689
+        },
+        {
+          "heading": "Phase 1：端到端小样本（仅 Phase 0 通过后，最多 20 次调用）",
+          "level": 3,
+          "line": 120,
+          "endLine": 126,
+          "bytes": 652
+        },
+        {
+          "heading": "7. 非目标与边界",
+          "level": 2,
+          "line": 127,
+          "endLine": 133,
+          "bytes": 493
+        },
+        {
+          "heading": "8. 执行前决定（2026-12-24）",
+          "level": 2,
+          "line": 134,
+          "endLine": 139,
+          "bytes": 457
+        },
+        {
+          "heading": "9. Phase 0 v1 实测结果（旧校准集，2026-12-24）",
+          "level": 2,
+          "line": 140,
+          "endLine": 154,
+          "bytes": 1960
+        },
+        {
+          "heading": "10. 第一轮结论与止损决定",
+          "level": 2,
+          "line": 155,
+          "endLine": 159,
+          "bytes": 490
+        },
+        {
+          "heading": "11. Phase 0 v2 实测结果（新校准集，2026-12-24）",
+          "level": 2,
+          "line": 160,
+          "endLine": 175,
+          "bytes": 2416
+        },
+        {
+          "heading": "12. `qwen-flash` 两轮结论",
+          "level": 2,
+          "line": 176,
+          "endLine": 180,
+          "bytes": 734
+        },
+        {
+          "heading": "13. `qwen3.7-plus` 模型对照实测（同一 v2 校准集，2026-12-24）",
+          "level": 2,
+          "line": 181,
+          "endLine": 193,
+          "bytes": 2517
+        },
+        {
+          "heading": "14. 结论与下一步",
+          "level": 2,
+          "line": 194,
+          "endLine": 198,
+          "bytes": 1025
+        },
+        {
+          "heading": "15. Phase 1 端到端 10 题实测（2026-12-24）",
+          "level": 2,
+          "line": 199,
+          "endLine": 209,
+          "bytes": 2800
+        },
+        {
+          "heading": "16. `qwen3.8-flash` 模型对照实测（同一 v2 校准集，2026-12-24）",
+          "level": 2,
+          "line": 210,
+          "endLine": 216,
+          "bytes": 1506
+        },
+        {
+          "heading": "17. `qwen3.8-flash` Phase 1 端到端 10 题复验（2026-12-24）",
+          "level": 2,
+          "line": 217,
+          "endLine": 224,
+          "bytes": 1967
+        },
+        {
+          "heading": "18. 运行时接入（2026-12-24）",
+          "level": 2,
+          "line": 225,
+          "endLine": 249,
+          "bytes": 7529
+        },
+        {
+          "heading": "19. 诊断持久化后的同题诊断（2026-12-24，VM，run #6）",
+          "level": 2,
+          "line": 250,
+          "endLine": 256,
+          "bytes": 2144
+        },
+        {
+          "heading": "20. 强模型有无在线裁判的锁闭集对照评测（2026-12-24）",
+          "level": 2,
+          "line": 257,
+          "endLine": 283,
+          "bytes": 5186
+        },
+        {
+          "heading": "21. 生成与裁判独立超时配置（2026-12-24）",
+          "level": 2,
+          "line": 284,
+          "endLine": 295,
+          "bytes": 2509
+        },
+        {
+          "heading": "22. 降级裁判引用失败修复（2026-12-24）",
+          "level": 2,
+          "line": 296,
+          "endLine": 308,
+          "bytes": 3784
+        },
+        {
+          "heading": "23. 裁判关闭 thinking 修复超时与高延迟（2026-12-24）",
+          "level": 2,
+          "line": 309,
+          "endLine": 327,
+          "bytes": 3492
+        },
+        {
+          "heading": "24. 非思考裁判锁闭集 10 题复验（2026-12-24）",
+          "level": 2,
+          "line": 328,
+          "endLine": 339,
+          "bytes": 1787
+        },
+        {
+          "heading": "25. LOCK-A02 45 秒生成超时单独复验（2026-12-24）",
+          "level": 2,
+          "line": 340,
+          "endLine": 350,
+          "bytes": 1542
+        },
+        {
+          "heading": "26. 生成端关闭 thinking 诊断（LOCK-A02，2026-12-24）",
+          "level": 2,
+          "line": 351,
+          "endLine": 362,
+          "bytes": 1936
+        },
+        {
+          "heading": "27. 生成端与裁判端同时非思考的锁闭集 10 题复验（2026-12-24）",
+          "level": 2,
+          "line": 363,
+          "endLine": 376,
+          "bytes": 1892
+        },
+        {
+          "heading": "28. 双端非思考的校准集 20 题复验（2026-12-24）",
+          "level": 2,
+          "line": 377,
+          "endLine": 390,
+          "bytes": 1750
+        },
+        {
+          "heading": "29. 生成端 thinking 运行时开关与 VM 部署复验（2026-12-24）",
+          "level": 2,
+          "line": 391,
+          "endLine": 406,
+          "bytes": 2879
+        },
+        {
+          "heading": "30. 双端非思考的 70 题全量复验（2026-12-24）",
+          "level": 2,
+          "line": 407,
+          "endLine": 425,
+          "bytes": 3183
+        },
+        {
+          "heading": "31. Q40 单题复跑与 Q06 人工核对（2026-12-24）",
+          "level": 2,
+          "line": 426,
+          "endLine": 433,
+          "bytes": 2351
+        },
+        {
+          "heading": "32. 裁判 v3 单片段约束与 Q06 等价金标（2026-12-24）",
+          "level": 2,
+          "line": 434,
+          "endLine": 450,
+          "bytes": 3104
+        },
+        {
+          "heading": "33. Q40 等价金标与索引内 50 题 v3 复验（2026-12-24）",
+          "level": 2,
+          "line": 451,
+          "endLine": 460,
+          "bytes": 1487
+        },
+        {
+          "heading": "34. 裁判 v3 与 Q40 等价金标部署 VM 复验（2026-12-24）",
+          "level": 2,
+          "line": 461,
+          "endLine": 467,
+          "bytes": 1810
+        },
+        {
+          "heading": "35. 裁判 v3 留出集 20 题复验与 70 题汇总（2026-12-24）",
+          "level": 2,
+          "line": 468,
+          "endLine": 481,
+          "bytes": 1357
+        },
+        {
+          "heading": "36. 真实 VM 注入验证与索引不可用 NPE 修复（2026-12-24）",
+          "level": 2,
+          "line": 482,
+          "endLine": 500,
+          "bytes": 4703
+        },
+        {
+          "heading": "37. agent 重启连接失败修复、DNS 缓存配置与演示库清理（2026-12-24）",
+          "level": 2,
+          "line": 501,
+          "endLine": 515,
+          "bytes": 5719
+        },
+        {
+          "heading": "38. 生成端切换 `qwen3.8-flash`、异常降级与 VM 部署（2026-12-25）",
+          "level": 2,
+          "line": 516,
+          "endLine": 543,
+          "bytes": 10130
+        },
+        {
+          "heading": "39. 2026-12-25 70 题携带固定备件目录复跑（part_suggestions 评测）",
+          "level": 2,
+          "line": 544,
+          "endLine": 554,
+          "bytes": 6852
+        }
+      ]
+    },
+    {
+      "path": "docs/archive/reports/doc-code-consistency-audit-2026-12-26.md",
+      "kind": "archive",
+      "summary": "历史归档快照，仅用于追溯",
+      "tags": [],
+      "lines": 67,
+      "bytes": 9662,
+      "sections": [
+        {
+          "heading": "1. 核对基准（代码/契约/部署）",
+          "level": 2,
+          "line": 5,
+          "endLine": 17,
+          "bytes": 2374
+        },
+        {
+          "heading": "2. 文档治理动作",
+          "level": 2,
+          "line": 18,
+          "endLine": 42,
+          "bytes": 3308
+        },
+        {
+          "heading": "归档 / 拆分",
+          "level": 3,
+          "line": 20,
+          "endLine": 25,
+          "bytes": 657
+        },
+        {
+          "heading": "修改 / 合并 / 删除过期表述",
+          "level": 3,
+          "line": 26,
+          "endLine": 37,
+          "bytes": 2256
+        },
+        {
+          "heading": "新增",
+          "level": 3,
+          "line": 38,
+          "endLine": 42,
+          "bytes": 367
+        },
+        {
+          "heading": "3. 校验结果",
+          "level": 2,
+          "line": 43,
+          "endLine": 51,
+          "bytes": 867
+        },
+        {
+          "heading": "4. 遗留说明（未在文档治理中改动代码）",
+          "level": 2,
+          "line": 52,
+          "endLine": 57,
+          "bytes": 717
+        },
+        {
+          "heading": "5. GPT 复审修复（2026-12-26）",
+          "level": 2,
+          "line": 58,
+          "endLine": 67,
+          "bytes": 2097
+        }
+      ]
+    },
+    {
+      "path": "docs/archive/reports/doc-code-consistency-audit-2026-12-27.md",
+      "kind": "archive",
+      "summary": "历史归档快照，仅用于追溯",
+      "tags": [],
+      "lines": 44,
+      "bytes": 5956,
+      "sections": [
+        {
+          "heading": "1. 审计范围与基线事实",
+          "level": 2,
+          "line": 5,
+          "endLine": 14,
+          "bytes": 1209
+        },
+        {
+          "heading": "2. 修正的文档与代码不一致",
+          "level": 2,
+          "line": 15,
+          "endLine": 26,
+          "bytes": 2480
+        },
+        {
+          "heading": "3. 新增、删除、合并、拆分、归档结论",
+          "level": 2,
+          "line": 27,
+          "endLine": 33,
+          "bytes": 689
+        },
+        {
+          "heading": "4. 校验记录",
+          "level": 2,
+          "line": 34,
+          "endLine": 40,
+          "bytes": 688
+        },
+        {
+          "heading": "5. 保留边界",
+          "level": 2,
+          "line": 41,
+          "endLine": 44,
+          "bytes": 533
+        }
+      ]
+    },
+    {
+      "path": "docs/archive/reports/frontend-implementation-history-2026-12-25.md",
+      "kind": "archive",
+      "summary": "历史归档快照，仅用于追溯",
+      "tags": [],
+      "lines": 17,
+      "bytes": 7968,
+      "sections": []
+    },
+    {
+      "path": "docs/archive/reports/industrial-iot-implementation-history-2026-12-23.md",
+      "kind": "archive",
+      "summary": "历史归档快照，仅用于追溯",
+      "tags": [],
+      "lines": 11,
+      "bytes": 3702,
+      "sections": [
+        {
+          "heading": "实施记录（2026-12-23）",
+          "level": 2,
+          "line": 5,
+          "endLine": 11,
+          "bytes": 3177
+        }
+      ]
+    },
+    {
+      "path": "docs/archive/reports/observability-acceptance-2026-12-25.md",
+      "kind": "archive",
+      "summary": "历史归档快照，仅用于追溯",
+      "tags": [],
+      "lines": 7,
+      "bytes": 1626,
+      "sections": []
+    },
+    {
+      "path": "docs/archive/reports/phase1-audit-decisions-2026-12-21.md",
+      "kind": "archive",
+      "summary": "历史归档快照，仅用于追溯",
+      "tags": [],
+      "lines": 74,
+      "bytes": 26198,
+      "sections": [
+        {
+          "heading": "6. 第一轮独立审计硬化决策（2026-12-20）",
+          "level": 2,
+          "line": 5,
+          "endLine": 15,
+          "bytes": 3909
+        },
+        {
+          "heading": "7. 第二轮独立审计决策（2026-12-21，基于 `d4cf14b`）",
+          "level": 2,
+          "line": 16,
+          "endLine": 33,
+          "bytes": 5666
+        },
+        {
+          "heading": "8. 第三轮独立审计决策（2026-12-21，基于 `709406e`）",
+          "level": 2,
+          "line": 34,
+          "endLine": 49,
+          "bytes": 5687
+        },
+        {
+          "heading": "9. 第四轮独立审计决策（2026-12-21，基于 `d712c76`）",
+          "level": 2,
+          "line": 50,
+          "endLine": 63,
+          "bytes": 5398
+        },
+        {
+          "heading": "10. 第五轮审计关闭确认修复决策（2026-12-21，基于 `f0f4a39`）",
+          "level": 2,
+          "line": 64,
+          "endLine": 74,
+          "bytes": 5252
+        }
+      ]
+    },
+    {
+      "path": "docs/archive/research/core-architecture.md",
+      "kind": "archive",
+      "summary": "历史归档快照，仅用于追溯",
+      "tags": [],
+      "lines": 361,
+      "bytes": 43739,
+      "sections": [
+        {
+          "heading": "1. 第一阶段范围",
+          "level": 2,
+          "line": 7,
+          "endLine": 35,
+          "bytes": 4005
+        },
+        {
+          "heading": "1.1 纳入实现（核心闭环）",
+          "level": 3,
+          "line": 9,
+          "endLine": 22,
+          "bytes": 2636
+        },
+        {
+          "heading": "1.2 明确后置",
+          "level": 3,
+          "line": 23,
+          "endLine": 35,
+          "bytes": 1342
+        },
+        {
+          "heading": "2. 系统追踪：共享状态、所有者与写入路径",
+          "level": 2,
+          "line": 36,
+          "endLine": 93,
+          "bytes": 9778
+        },
+        {
+          "heading": "2.1 共享状态所有权矩阵",
+          "level": 3,
+          "line": 38,
+          "endLine": 60,
+          "bytes": 3515
+        },
+        {
+          "heading": "2.2 全局加锁顺序（条件前缀，唯一）",
+          "level": 3,
+          "line": 61,
+          "endLine": 68,
+          "bytes": 888
+        },
+        {
+          "heading": "2.3 写用例 × 锁与写入矩阵",
+          "level": 3,
+          "line": 69,
+          "endLine": 93,
+          "bytes": 5311
+        },
+        {
+          "heading": "3. 两套候选方案",
+          "level": 2,
+          "line": 94,
+          "endLine": 243,
+          "bytes": 10032
+        },
+        {
+          "heading": "3.1 方案 A：领域所有权模块化单体 + 用例编排 + 显式事务脚本",
+          "level": 3,
+          "line": 96,
+          "endLine": 193,
+          "bytes": 5752
+        },
+        {
+          "heading": "3.2 方案 B：状态机引擎 + 同步领域事件监听 + 聚合/JSON 精简表",
+          "level": 3,
+          "line": 194,
+          "endLine": 229,
+          "bytes": 2454
+        },
+        {
+          "heading": "3.3 对比与推荐",
+          "level": 3,
+          "line": 230,
+          "endLine": 243,
+          "bytes": 1798
+        },
+        {
+          "heading": "4. 推荐方案的实施骨架",
+          "level": 2,
+          "line": 244,
+          "endLine": 292,
+          "bytes": 7183
+        },
+        {
+          "heading": "4.1 请求与写事务链路",
+          "level": 3,
+          "line": 246,
+          "endLine": 259,
+          "bytes": 987
+        },
+        {
+          "heading": "4.2 幂等记录细节",
+          "level": 3,
+          "line": 260,
+          "endLine": 269,
+          "bytes": 1473
+        },
+        {
+          "heading": "4.3 身份、权限与数据范围",
+          "level": 3,
+          "line": 270,
+          "endLine": 276,
+          "bytes": 1393
+        },
+        {
+          "heading": "4.4 状态机与业务规则落点",
+          "level": 3,
+          "line": 277,
+          "endLine": 286,
+          "bytes": 2182
+        },
+        {
+          "heading": "4.5 技术落地约定",
+          "level": 3,
+          "line": 287,
+          "endLine": 292,
+          "bytes": 1109
+        },
+        {
+          "heading": "5. 第一阶段交付物清单",
+          "level": 2,
+          "line": 293,
+          "endLine": 354,
+          "bytes": 10992
+        },
+        {
+          "heading": "5.1 DDL 与迁移",
+          "level": 3,
+          "line": 295,
+          "endLine": 306,
+          "bytes": 2981
+        },
+        {
+          "heading": "5.2 OpenAPI 3.1 契约",
+          "level": 3,
+          "line": 307,
+          "endLine": 319,
+          "bytes": 1646
+        },
+        {
+          "heading": "5.3 哈希与规范化 golden vectors",
+          "level": 3,
+          "line": 320,
+          "endLine": 325,
+          "bytes": 1869
+        },
+        {
+          "heading": "5.4 测试夹具清单",
+          "level": 3,
+          "line": 326,
+          "endLine": 341,
+          "bytes": 2256
+        },
+        {
+          "heading": "5.5 第一阶段验收点",
+          "level": 3,
+          "line": 342,
+          "endLine": 354,
+          "bytes": 2201
+        },
+        {
+          "heading": "6. 需在门一/门二冻结的契约细节",
+          "level": 2,
+          "line": 355,
+          "endLine": 361,
+          "bytes": 904
+        }
+      ]
+    },
+    {
+      "path": "docs/archive/research/tech-stack-verification.md",
+      "kind": "archive",
+      "summary": "历史归档快照，仅用于追溯",
+      "tags": [],
+      "lines": 96,
+      "bytes": 10113,
+      "sections": [
+        {
+          "heading": "核对方法",
+          "level": 2,
+          "line": 7,
+          "endLine": 52,
+          "bytes": 2105
+        },
+        {
+          "heading": "核对结果",
+          "level": 2,
+          "line": 53,
+          "endLine": 82,
+          "bytes": 5731
+        },
+        {
+          "heading": "失败项与待验证项",
+          "level": 2,
+          "line": 83,
+          "endLine": 90,
+          "bytes": 1355
+        },
+        {
+          "heading": "结论摘要",
+          "level": 2,
+          "line": 91,
+          "endLine": 96,
+          "bytes": 632
+        }
+      ]
+    },
+    {
+      "path": "docs/contracts/canonicalization.md",
+      "kind": "current",
+      "summary": "JSON/文本/查询规范化、请求哈希与 golden vectors 校验规范。",
+      "tags": [
+        "contracts",
+        "canonicalization",
+        "hashing"
+      ],
+      "lines": 121,
+      "bytes": 9434,
+      "sections": [
+        {
+          "heading": "1. 编码与通用错误",
+          "level": 2,
+          "line": 12,
+          "endLine": 21,
+          "bytes": 1112
+        },
+        {
+          "heading": "2. 规范化 JSON（`canonical_json`）",
+          "level": 2,
+          "line": 22,
+          "endLine": 49,
+          "bytes": 1919
+        },
+        {
+          "heading": "2.1 解析规则",
+          "level": 3,
+          "line": 26,
+          "endLine": 31,
+          "bytes": 389
+        },
+        {
+          "heading": "2.2 输出规则",
+          "level": 3,
+          "line": 32,
+          "endLine": 49,
+          "bytes": 1408
+        },
+        {
+          "heading": "3. 文本规范化（`text_hash` / `excerpt_hash`）",
+          "level": 2,
+          "line": 50,
+          "endLine": 59,
+          "bytes": 519
+        },
+        {
+          "heading": "4. 规范化 query",
+          "level": 2,
+          "line": 60,
+          "endLine": 71,
+          "bytes": 1220
+        },
+        {
+          "heading": "5. 请求哈希 `request_hash`",
+          "level": 2,
+          "line": 72,
+          "endLine": 86,
+          "bytes": 870
+        },
+        {
+          "heading": "6. 哈希类型汇总",
+          "level": 2,
+          "line": 87,
+          "endLine": 98,
+          "bytes": 841
+        },
+        {
+          "heading": "7. Golden vectors 格式",
+          "level": 2,
+          "line": 99,
+          "endLine": 117,
+          "bytes": 1402
+        },
+        {
+          "heading": "8. 校验方式",
+          "level": 2,
+          "line": 118,
+          "endLine": 121,
+          "bytes": 454
+        }
+      ]
+    },
+    {
+      "path": "docs/contracts/phase1-decisions.md",
+      "kind": "current",
+      "summary": "第一阶段冻结决策：equipment_type 建模、规范化 JSON、审计 action、时间戳与工单投影 DTO。",
+      "tags": [
+        "contracts",
+        "decisions",
+        "audit"
+      ],
+      "lines": 136,
+      "bytes": 14179,
+      "sections": [
+        {
+          "heading": "1. `equipment_type` 建模方式（#01）",
+          "level": 2,
+          "line": 12,
+          "endLine": 22,
+          "bytes": 604
+        },
+        {
+          "heading": "2. 规范化 JSON 边界规则（#02）",
+          "level": 2,
+          "line": 23,
+          "endLine": 36,
+          "bytes": 832
+        },
+        {
+          "heading": "3. 审计 action 命名与 before/after 结构（#03）",
+          "level": 2,
+          "line": 37,
+          "endLine": 84,
+          "bytes": 6324
+        },
+        {
+          "heading": "3.1 通用约定",
+          "level": 3,
+          "line": 39,
+          "endLine": 48,
+          "bytes": 815
+        },
+        {
+          "heading": "3.2 action 与字段集合",
+          "level": 3,
+          "line": 49,
+          "endLine": 84,
+          "bytes": 5448
+        },
+        {
+          "heading": "4. 时间戳更新语义（#04）",
+          "level": 2,
+          "line": 85,
+          "endLine": 107,
+          "bytes": 2426
+        },
+        {
+          "heading": "5. 第一阶段工单投影 DTO（#05）",
+          "level": 2,
+          "line": 108,
+          "endLine": 136,
+          "bytes": 2713
+        }
+      ]
+    },
+    {
+      "path": "docs/data-license.md",
+      "kind": "current",
+      "summary": "语料许可矩阵、许可证据 manifest、索引 allowlist 设计、脱敏边界与禁止事项。",
+      "tags": [
+        "ai",
+        "license",
+        "corpus",
+        "allowlist"
+      ],
+      "lines": 61,
+      "bytes": 8064,
+      "sections": [
+        {
+          "heading": "一、语料现状与许可矩阵",
+          "level": 2,
+          "line": 11,
+          "endLine": 25,
+          "bytes": 1871
+        },
+        {
+          "heading": "二、许可证据 manifest",
+          "level": 2,
+          "line": 26,
+          "endLine": 32,
+          "bytes": 723
+        },
+        {
+          "heading": "三、索引与 allowlist 设计（当前实现）",
+          "level": 2,
+          "line": 33,
+          "endLine": 42,
+          "bytes": 2229
+        },
+        {
+          "heading": "四、输入脱敏与防泄漏边界",
+          "level": 2,
+          "line": 43,
+          "endLine": 48,
+          "bytes": 957
+        },
+        {
+          "heading": "五、评测集与防泄漏",
+          "level": 2,
+          "line": 49,
+          "endLine": 55,
+          "bytes": 912
+        },
+        {
+          "heading": "六、禁止事项",
+          "level": 2,
+          "line": 56,
+          "endLine": 61,
+          "bytes": 367
+        }
+      ]
+    },
+    {
+      "path": "docs/deployment.md",
+      "kind": "current",
+      "summary": "容器栈、启动顺序、配置矩阵、日常操作、监控访问、验收排障与本机/VM 开发环境手册。",
+      "tags": [
+        "deployment",
+        "docker",
+        "vm",
+        "operations"
+      ],
+      "lines": 188,
+      "bytes": 21326,
+      "sections": [
+        {
+          "heading": "1. 前置条件与范围",
+          "level": 2,
+          "line": 11,
+          "endLine": 17,
+          "bytes": 831
+        },
+        {
+          "heading": "2. 容器清单",
+          "level": 2,
+          "line": 18,
+          "endLine": 37,
+          "bytes": 2345
+        },
+        {
+          "heading": "3. 启动顺序",
+          "level": 2,
+          "line": 38,
+          "endLine": 45,
+          "bytes": 1145
+        },
+        {
+          "heading": "4. 配置矩阵（`.env`，模板 `.env.example`）",
+          "level": 2,
+          "line": 46,
+          "endLine": 83,
+          "bytes": 6478
+        },
+        {
+          "heading": "5. 日常操作",
+          "level": 2,
+          "line": 84,
+          "endLine": 109,
+          "bytes": 1245
+        },
+        {
+          "heading": "6. 监控三件套访问",
+          "level": 2,
+          "line": 110,
+          "endLine": 128,
+          "bytes": 1071
+        },
+        {
+          "heading": "7. 验收检查清单",
+          "level": 2,
+          "line": 129,
+          "endLine": 137,
+          "bytes": 1374
+        },
+        {
+          "heading": "8. 常见问题",
+          "level": 2,
+          "line": 138,
+          "endLine": 146,
+          "bytes": 1572
+        },
+        {
+          "heading": "9. 边界",
+          "level": 2,
+          "line": 147,
+          "endLine": 150,
+          "bytes": 402
+        },
+        {
+          "heading": "10. 本机与 VM 开发环境",
+          "level": 2,
+          "line": 151,
+          "endLine": 188,
+          "bytes": 4036
+        },
+        {
+          "heading": "本机工具路径（Windows / PowerShell）",
+          "level": 3,
+          "line": 155,
+          "endLine": 162,
+          "bytes": 698
+        },
+        {
+          "heading": "VM 全套执行环境与临时验收目录",
+          "level": 3,
+          "line": 163,
+          "endLine": 168,
+          "bytes": 620
+        },
+        {
+          "heading": "VM 演示栈（`/home/wwp/equipops-ai`，Compose 项目 `-p equipops-ai`）",
+          "level": 3,
+          "line": 169,
+          "endLine": 179,
+          "bytes": 1541
+        },
+        {
+          "heading": "演示账号与登录约束",
+          "level": 3,
+          "line": 180,
+          "endLine": 184,
+          "bytes": 414
+        },
+        {
+          "heading": "前端与 E2E 运行提示",
+          "level": 3,
+          "line": 185,
+          "endLine": 188,
+          "bytes": 553
+        }
+      ]
+    },
+    {
+      "path": "docs/design.md",
+      "kind": "current",
+      "summary": "一期设计基线：范围、角色、工单状态机与业务规则、AI 边界、技术栈、放行门与范围裁剪。",
+      "tags": [
+        "design",
+        "work-order",
+        "rules",
+        "baseline"
+      ],
+      "lines": 227,
+      "bytes": 65771,
+      "sections": [
+        {
+          "heading": "1. 范围",
+          "level": 2,
+          "line": 20,
+          "endLine": 26,
+          "bytes": 869
+        },
+        {
+          "heading": "2. 角色与职责",
+          "level": 2,
+          "line": 27,
+          "endLine": 37,
+          "bytes": 628
+        },
+        {
+          "heading": "3. 工单状态机",
+          "level": 2,
+          "line": 38,
+          "endLine": 61,
+          "bytes": 5836
+        },
+        {
+          "heading": "4. 业务规则",
+          "level": 2,
+          "line": 62,
+          "endLine": 135,
+          "bytes": 29146
+        },
+        {
+          "heading": "4.1 重复工单",
+          "level": 3,
+          "line": 64,
+          "endLine": 80,
+          "bytes": 6441
+        },
+        {
+          "heading": "4.2 安全许可闸门",
+          "level": 3,
+          "line": 81,
+          "endLine": 92,
+          "bytes": 2364
+        },
+        {
+          "heading": "4.3 备件",
+          "level": 3,
+          "line": 93,
+          "endLine": 106,
+          "bytes": 7246
+        },
+        {
+          "heading": "4.4 停机与验收",
+          "level": 3,
+          "line": 107,
+          "endLine": 117,
+          "bytes": 4131
+        },
+        {
+          "heading": "4.5 幂等、并发与认证",
+          "level": 3,
+          "line": 118,
+          "endLine": 124,
+          "bytes": 6121
+        },
+        {
+          "heading": "4.6 SLA、通知与报表（冻结）",
+          "level": 3,
+          "line": 125,
+          "endLine": 130,
+          "bytes": 1519
+        },
+        {
+          "heading": "4.7 工业数据接入与实时告警（第二阶段）",
+          "level": 3,
+          "line": 131,
+          "endLine": 135,
+          "bytes": 1298
+        },
+        {
+          "heading": "5. AI 助手边界",
+          "level": 2,
+          "line": 136,
+          "endLine": 158,
+          "bytes": 10923
+        },
+        {
+          "heading": "6. 测试与验收计划",
+          "level": 2,
+          "line": 159,
+          "endLine": 168,
+          "bytes": 4080
+        },
+        {
+          "heading": "7. 技术栈（一期）",
+          "level": 2,
+          "line": 169,
+          "endLine": 177,
+          "bytes": 2316
+        },
+        {
+          "heading": "8. 许可与数据",
+          "level": 2,
+          "line": 178,
+          "endLine": 184,
+          "bytes": 949
+        },
+        {
+          "heading": "9. 编码前放行门（v13 建立，v14 沿用）",
+          "level": 2,
+          "line": 185,
+          "endLine": 201,
+          "bytes": 2877
+        },
+        {
+          "heading": "10. 非功能需求与约束（一期，第十轮补充）",
+          "level": 2,
+          "line": 202,
+          "endLine": 220,
+          "bytes": 3858
+        },
+        {
+          "heading": "本地开发环境",
+          "level": 3,
+          "line": 211,
+          "endLine": 220,
+          "bytes": 1763
+        },
+        {
+          "heading": "11. 第十轮范围裁剪（冻结）",
+          "level": 2,
+          "line": 221,
+          "endLine": 227,
+          "bytes": 1125
+        }
+      ]
+    },
+    {
+      "path": "docs/domain-enums.md",
+      "kind": "current",
+      "summary": "领域枚举值清单与状态取值说明。",
+      "tags": [
+        "domain",
+        "enums",
+        "reference"
+      ],
+      "lines": 130,
+      "bytes": 12860,
+      "sections": [
+        {
+          "heading": "1. 枚举值",
+          "level": 2,
+          "line": 10,
+          "endLine": 130,
+          "bytes": 12555
+        },
+        {
+          "heading": "工单状态 work_order.status",
+          "level": 3,
+          "line": 12,
+          "endLine": 29,
+          "bytes": 1822
+        },
+        {
+          "heading": "暂停原因 `work_order.pause_reason`",
+          "level": 3,
+          "line": 30,
+          "endLine": 32,
+          "bytes": 207
+        },
+        {
+          "heading": "工单来源 `work_order.source_type`",
+          "level": 3,
+          "line": 33,
+          "endLine": 35,
+          "bytes": 195
+        },
+        {
+          "heading": "设备来源 `equipment_event.source_type`",
+          "level": 3,
+          "line": 36,
+          "endLine": 38,
+          "bytes": 99
+        },
+        {
+          "heading": "优先级 `work_order.priority`",
+          "level": 3,
+          "line": 39,
+          "endLine": 41,
+          "bytes": 115
+        },
+        {
+          "heading": "设备关键等级 `equipment.criticality` / 工单 SLA 等级 `work_order.sla_class`",
+          "level": 3,
+          "line": 42,
+          "endLine": 44,
+          "bytes": 179
+        },
+        {
+          "heading": "设备状态 `equipment.status`",
+          "level": 3,
+          "line": 45,
+          "endLine": 51,
+          "bytes": 994
+        },
+        {
+          "heading": "安全许可结果 `safety_permit.result`",
+          "level": 3,
+          "line": 52,
+          "endLine": 54,
+          "bytes": 404
+        },
+        {
+          "heading": "安全许可检查项 `safety_permit_check.check_code`",
+          "level": 3,
+          "line": 55,
+          "endLine": 63,
+          "bytes": 763
+        },
+        {
+          "heading": "安全许可风险等级 `safety_permit.risk_level`",
+          "level": 3,
+          "line": 64,
+          "endLine": 66,
+          "bytes": 129
+        },
+        {
+          "heading": "转单状态 `work_order_transfer.status`（后续未实现）",
+          "level": 3,
+          "line": 67,
+          "endLine": 69,
+          "bytes": 151
+        },
+        {
+          "heading": "疑似重复裁决",
+          "level": 3,
+          "line": 70,
+          "endLine": 74,
+          "bytes": 1230
+        },
+        {
+          "heading": "故障类型字段命名（统一）",
+          "level": 3,
+          "line": 75,
+          "endLine": 80,
+          "bytes": 802
+        },
+        {
+          "heading": "备件预占状态 spare_part_reservation.status",
+          "level": 3,
+          "line": 81,
+          "endLine": 85,
+          "bytes": 813
+        },
+        {
+          "heading": "停机状态 `downtime.status`",
+          "level": 3,
+          "line": 86,
+          "endLine": 88,
+          "bytes": 87
+        },
+        {
+          "heading": "停机关联类型 `downtime_work_order.relation_type`",
+          "level": 3,
+          "line": 89,
+          "endLine": 91,
+          "bytes": 211
+        },
+        {
+          "heading": "附件存储状态 `attachment.storage_status`（后续未实现）",
+          "level": 3,
+          "line": 92,
+          "endLine": 94,
+          "bytes": 240
+        },
+        {
+          "heading": "库存流水类型 `stock_movement.type`",
+          "level": 3,
+          "line": 95,
+          "endLine": 97,
+          "bytes": 168
+        },
+        {
+          "heading": "角色 `user.role`",
+          "level": 3,
+          "line": 98,
+          "endLine": 100,
+          "bytes": 173
+        },
+        {
+          "heading": "验收结果 `acceptance_record.result`",
+          "level": 3,
+          "line": 101,
+          "endLine": 103,
+          "bytes": 96
+        },
+        {
+          "heading": "通知类型（后续未实现）",
+          "level": 3,
+          "line": 104,
+          "endLine": 106,
+          "bytes": 565
+        },
+        {
+          "heading": "幂等记录状态 `idempotency_record.state`",
+          "level": 3,
+          "line": 107,
+          "endLine": 109,
+          "bytes": 110
+        },
+        {
+          "heading": "AI 依据标签 `agent_run.evidence_label`",
+          "level": 3,
+          "line": 110,
+          "endLine": 112,
+          "bytes": 205
+        },
+        {
+          "heading": "AI 展示原因 `agent_run.display_reason`（V10 check 约束，9 值）",
+          "level": 3,
+          "line": 113,
+          "endLine": 115,
+          "bytes": 492
+        },
+        {
+          "heading": "AI 运行状态 `agent_run.status`（当前实现）",
+          "level": 3,
+          "line": 116,
+          "endLine": 121,
+          "bytes": 960
+        },
+        {
+          "heading": "AI 复核原因（后续未实现）",
+          "level": 3,
+          "line": 122,
+          "endLine": 124,
+          "bytes": 308
+        },
+        {
+          "heading": "SLA 结果 `work_order.response_sla_result` / `resolve_sla_result`（简化实现已落地）",
+          "level": 3,
+          "line": 125,
+          "endLine": 127,
+          "bytes": 685
+        },
+        {
+          "heading": "许可三态 `rag_document.license_status` / `license_tag`",
+          "level": 3,
+          "line": 128,
+          "endLine": 130,
+          "bytes": 308
+        }
+      ]
+    },
+    {
+      "path": "docs/domain-model.md",
+      "kind": "current",
+      "summary": "领域数据表与字段定义、锁顺序与命名约束约定。",
+      "tags": [
+        "domain",
+        "data-model",
+        "mysql"
+      ],
+      "lines": 305,
+      "bytes": 74214,
+      "sections": [
+        {
+          "heading": "1. 领域枚举",
+          "level": 2,
+          "line": 12,
+          "endLine": 15,
+          "bytes": 257
+        },
+        {
+          "heading": "2. 表与字段",
+          "level": 2,
+          "line": 16,
+          "endLine": 293,
+          "bytes": 65873
+        },
+        {
+          "heading": "2.1 用户与设备",
+          "level": 3,
+          "line": 18,
+          "endLine": 59,
+          "bytes": 9545
+        },
+        {
+          "heading": "workshop（车间，受控词表）",
+          "level": 4,
+          "line": 20,
+          "endLine": 22,
+          "bytes": 312
+        },
+        {
+          "heading": "user（用户）",
+          "level": 4,
+          "line": 23,
+          "endLine": 29,
+          "bytes": 900
+        },
+        {
+          "heading": "user_session（服务端会话，MySQL，V12）",
+          "level": 4,
+          "line": 30,
+          "endLine": 34,
+          "bytes": 1333
+        },
+        {
+          "heading": "equipment（设备）",
+          "level": 4,
+          "line": 35,
+          "endLine": 38,
+          "bytes": 548
+        },
+        {
+          "heading": "qr_token（二维码）",
+          "level": 4,
+          "line": 39,
+          "endLine": 42,
+          "bytes": 510
+        },
+        {
+          "heading": "equipment_event（设备事件 / 遥测原始内容）",
+          "level": 4,
+          "line": 43,
+          "endLine": 52,
+          "bytes": 3585
+        },
+        {
+          "heading": "alarm_episode（持续告警周期，V8）",
+          "level": 4,
+          "line": 53,
+          "endLine": 59,
+          "bytes": 2326
+        },
+        {
+          "heading": "2.2 工单与维修",
+          "level": 3,
+          "line": 60,
+          "endLine": 154,
+          "bytes": 21463
+        },
+        {
+          "heading": "work_order（工单）",
+          "level": 4,
+          "line": 62,
+          "endLine": 71,
+          "bytes": 3329
+        },
+        {
+          "heading": "fault_type（故障类型标准表）",
+          "level": 4,
+          "line": 72,
+          "endLine": 74,
+          "bytes": 634
+        },
+        {
+          "heading": "work_order_source_event（工单来源事件，一对多）",
+          "level": 4,
+          "line": 75,
+          "endLine": 88,
+          "bytes": 2444
+        },
+        {
+          "heading": "work_order_status_history（状态历史/区间）",
+          "level": 4,
+          "line": 89,
+          "endLine": 92,
+          "bytes": 781
+        },
+        {
+          "heading": "work_order_pause（暂停区间）",
+          "level": 4,
+          "line": 93,
+          "endLine": 100,
+          "bytes": 3222
+        },
+        {
+          "heading": "work_order_pause_part（暂停缺料明细，V7）",
+          "level": 4,
+          "line": 101,
+          "endLine": 107,
+          "bytes": 1901
+        },
+        {
+          "heading": "repair_cycle（维修周期，方案 B）",
+          "level": 4,
+          "line": 108,
+          "endLine": 111,
+          "bytes": 1042
+        },
+        {
+          "heading": "repair_record（维修记录）",
+          "level": 4,
+          "line": 112,
+          "endLine": 116,
+          "bytes": 647
+        },
+        {
+          "heading": "acceptance_record（验收记录）",
+          "level": 4,
+          "line": 117,
+          "endLine": 122,
+          "bytes": 1067
+        },
+        {
+          "heading": "attachment（附件）",
+          "level": 4,
+          "line": 123,
+          "endLine": 144,
+          "bytes": 4529
+        },
+        {
+          "heading": "work_order_transfer（转单申请与审批）",
+          "level": 4,
+          "line": 145,
+          "endLine": 151,
+          "bytes": 1532
+        },
+        {
+          "heading": "work_order_correction（更正记录）",
+          "level": 4,
+          "line": 152,
+          "endLine": 154,
+          "bytes": 299
+        },
+        {
+          "heading": "2.3 安全许可",
+          "level": 3,
+          "line": 155,
+          "endLine": 174,
+          "bytes": 6471
+        },
+        {
+          "heading": "safety_permit（安全许可版本快照）",
+          "level": 4,
+          "line": 157,
+          "endLine": 163,
+          "bytes": 2240
+        },
+        {
+          "heading": "safety_permit_check（检查项，逐项记录提交人与审批人）",
+          "level": 4,
+          "line": 164,
+          "endLine": 174,
+          "bytes": 4208
+        },
+        {
+          "heading": "2.4 备件",
+          "level": 3,
+          "line": 175,
+          "endLine": 229,
+          "bytes": 13072
+        },
+        {
+          "heading": "spare_part（备件）",
+          "level": 4,
+          "line": 177,
+          "endLine": 184,
+          "bytes": 1450
+        },
+        {
+          "heading": "spare_part_reservation（预占）",
+          "level": 4,
+          "line": 185,
+          "endLine": 196,
+          "bytes": 4042
+        },
+        {
+          "heading": "stock_movement（库存流水）",
+          "level": 4,
+          "line": 197,
+          "endLine": 202,
+          "bytes": 789
+        },
+        {
+          "heading": "待退库任务（return-tasks，派生查询，不建表）",
+          "level": 4,
+          "line": 203,
+          "endLine": 208,
+          "bytes": 1126
+        },
+        {
+          "heading": "备件锁顺序与并发规则（与 [API 契约](api.md) §6 一致）",
+          "level": 4,
+          "line": 209,
+          "endLine": 229,
+          "bytes": 5645
+        },
+        {
+          "heading": "2.5 停机",
+          "level": 3,
+          "line": 230,
+          "endLine": 246,
+          "bytes": 4282
+        },
+        {
+          "heading": "downtime（停机）",
+          "level": 4,
+          "line": 232,
+          "endLine": 238,
+          "bytes": 2762
+        },
+        {
+          "heading": "downtime_work_order（停机-工单关联）",
+          "level": 4,
+          "line": 239,
+          "endLine": 246,
+          "bytes": 1503
+        },
+        {
+          "heading": "2.6 通知 / 幂等 / 审计",
+          "level": 3,
+          "line": 247,
+          "endLine": 267,
+          "bytes": 4591
+        },
+        {
+          "heading": "notification（通知及升级记录）",
+          "level": 4,
+          "line": 249,
+          "endLine": 254,
+          "bytes": 663
+        },
+        {
+          "heading": "idempotency_record（幂等记录）",
+          "level": 4,
+          "line": 255,
+          "endLine": 263,
+          "bytes": 3333
+        },
+        {
+          "heading": "audit_log（审计）",
+          "level": 4,
+          "line": 264,
+          "endLine": 267,
+          "bytes": 559
+        },
+        {
+          "heading": "2.7 AI / Agent（`agent_run` 存 MySQL；`rag_*` 存 SQLite）",
+          "level": 3,
+          "line": 268,
+          "endLine": 293,
+          "bytes": 6423
+        },
+        {
+          "heading": "agent_run（AI 只读运行记录，MySQL，V10/V11）",
+          "level": 4,
+          "line": 272,
+          "endLine": 279,
+          "bytes": 2857
+        },
+        {
+          "heading": "后续未建表设计（保留，不落地）",
+          "level": 4,
+          "line": 280,
+          "endLine": 284,
+          "bytes": 550
+        },
+        {
+          "heading": "RAG SQLite 索引（`agent/data/rag.sqlite3`，仅 Python 建库生成）",
+          "level": 4,
+          "line": 285,
+          "endLine": 293,
+          "bytes": 2329
+        },
+        {
+          "heading": "3. 命名与约束约定",
+          "level": 2,
+          "line": 294,
+          "endLine": 305,
+          "bytes": 4788
+        }
+      ]
+    },
+    {
+      "path": "docs/frontend-design.md",
+      "kind": "current",
+      "summary": "前端技术栈与工程结构、角色路由、接口接入约定、组件状态、权限安全与测试验收。",
+      "tags": [
+        "frontend",
+        "vue",
+        "design"
+      ],
+      "lines": 254,
+      "bytes": 22380,
+      "sections": [
+        {
+          "heading": "1. 目标与边界",
+          "level": 2,
+          "line": 12,
+          "endLine": 44,
+          "bytes": 2788
+        },
+        {
+          "heading": "1.1 目标",
+          "level": 3,
+          "line": 14,
+          "endLine": 20,
+          "bytes": 623
+        },
+        {
+          "heading": "1.2 第一阶段范围",
+          "level": 3,
+          "line": 21,
+          "endLine": 29,
+          "bytes": 559
+        },
+        {
+          "heading": "1.3 明确不做",
+          "level": 3,
+          "line": 30,
+          "endLine": 44,
+          "bytes": 1581
+        },
+        {
+          "heading": "2. 技术栈与工程结构",
+          "level": 2,
+          "line": 45,
+          "endLine": 93,
+          "bytes": 3874
+        },
+        {
+          "heading": "2.1 技术选型",
+          "level": 3,
+          "line": 47,
+          "endLine": 58,
+          "bytes": 730
+        },
+        {
+          "heading": "2.2 目录结构",
+          "level": 3,
+          "line": 59,
+          "endLine": 84,
+          "bytes": 1454
+        },
+        {
+          "heading": "2.3 构建与部署",
+          "level": 3,
+          "line": 85,
+          "endLine": 93,
+          "bytes": 1656
+        },
+        {
+          "heading": "3. 角色、布局与路由",
+          "level": 2,
+          "line": 94,
+          "endLine": 151,
+          "bytes": 3772
+        },
+        {
+          "heading": "3.1 角色与默认入口",
+          "level": 3,
+          "line": 96,
+          "endLine": 104,
+          "bytes": 807
+        },
+        {
+          "heading": "3.2 路由规划",
+          "level": 3,
+          "line": 105,
+          "endLine": 143,
+          "bytes": 2104
+        },
+        {
+          "heading": "3.3 路由守卫",
+          "level": 3,
+          "line": 144,
+          "endLine": 151,
+          "bytes": 827
+        },
+        {
+          "heading": "4. 页面设计",
+          "level": 2,
+          "line": 152,
+          "endLine": 155,
+          "bytes": 282
+        },
+        {
+          "heading": "5. 接口接入与通用约定",
+          "level": 2,
+          "line": 156,
+          "endLine": 191,
+          "bytes": 3528
+        },
+        {
+          "heading": "5.1 OpenAPI 类型与适配层",
+          "level": 3,
+          "line": 158,
+          "endLine": 164,
+          "bytes": 1101
+        },
+        {
+          "heading": "5.2 请求与响应格式",
+          "level": 3,
+          "line": 165,
+          "endLine": 173,
+          "bytes": 750
+        },
+        {
+          "heading": "5.3 幂等写操作",
+          "level": 3,
+          "line": 174,
+          "endLine": 180,
+          "bytes": 657
+        },
+        {
+          "heading": "5.4 角色投影与可选字段",
+          "level": 3,
+          "line": 181,
+          "endLine": 186,
+          "bytes": 419
+        },
+        {
+          "heading": "5.5 后续协议扩展位",
+          "level": 3,
+          "line": 187,
+          "endLine": 191,
+          "bytes": 562
+        },
+        {
+          "heading": "6. 组件与状态设计",
+          "level": 2,
+          "line": 192,
+          "endLine": 218,
+          "bytes": 2854
+        },
+        {
+          "heading": "6.1 布局与业务组件",
+          "level": 3,
+          "line": 194,
+          "endLine": 205,
+          "bytes": 1486
+        },
+        {
+          "heading": "6.2 状态管理",
+          "level": 3,
+          "line": 206,
+          "endLine": 212,
+          "bytes": 770
+        },
+        {
+          "heading": "6.3 UI 文案和错误映射",
+          "level": 3,
+          "line": 213,
+          "endLine": 218,
+          "bytes": 567
+        },
+        {
+          "heading": "7. 权限、数据范围与安全",
+          "level": 2,
+          "line": 219,
+          "endLine": 235,
+          "bytes": 1932
+        },
+        {
+          "heading": "7.1 认证生命周期（2026-12-26）",
+          "level": 3,
+          "line": 227,
+          "endLine": 235,
+          "bytes": 1250
+        },
+        {
+          "heading": "8. 测试与验收",
+          "level": 2,
+          "line": 236,
+          "endLine": 254,
+          "bytes": 1765
+        },
+        {
+          "heading": "8.1 自动化测试",
+          "level": 3,
+          "line": 238,
+          "endLine": 242,
+          "bytes": 821
+        },
+        {
+          "heading": "8.2 验收标准",
+          "level": 3,
+          "line": 243,
+          "endLine": 250,
+          "bytes": 499
+        },
+        {
+          "heading": "8.3 阶段实施记录",
+          "level": 3,
+          "line": 251,
+          "endLine": 254,
+          "bytes": 420
+        }
+      ]
+    },
+    {
+      "path": "docs/frontend-pages.md",
+      "kind": "current",
+      "summary": "桌面端/移动端页面设计与后续扩展设计（实时大屏、AI 辅助诊断等）。",
+      "tags": [
+        "frontend",
+        "pages",
+        "ui"
+      ],
+      "lines": 124,
+      "bytes": 12892,
+      "sections": [
+        {
+          "heading": "1. 页面设计",
+          "level": 2,
+          "line": 10,
+          "endLine": 102,
+          "bytes": 9517
+        },
+        {
+          "heading": "1.1 登录与角色首页",
+          "level": 3,
+          "line": 12,
+          "endLine": 19,
+          "bytes": 692
+        },
+        {
+          "heading": "1.2 工厂设备监控大屏",
+          "level": 3,
+          "line": 20,
+          "endLine": 34,
+          "bytes": 1488
+        },
+        {
+          "heading": "1.3 设备详情",
+          "level": 3,
+          "line": 35,
+          "endLine": 44,
+          "bytes": 830
+        },
+        {
+          "heading": "1.4 工单管理",
+          "level": 3,
+          "line": 45,
+          "endLine": 62,
+          "bytes": 1896
+        },
+        {
+          "heading": "1.5 维修工作台（手机 H5）",
+          "level": 3,
+          "line": 63,
+          "endLine": 80,
+          "bytes": 1752
+        },
+        {
+          "heading": "1.6 备件管理",
+          "level": 3,
+          "line": 81,
+          "endLine": 92,
+          "bytes": 1315
+        },
+        {
+          "heading": "1.7 运维分析",
+          "level": 3,
+          "line": 93,
+          "endLine": 102,
+          "bytes": 1518
+        },
+        {
+          "heading": "2. 后续扩展设计",
+          "level": 2,
+          "line": 103,
+          "endLine": 124,
+          "bytes": 2987
+        },
+        {
+          "heading": "2.1 MQTT 与 WebSocket 实时大屏（已实施）",
+          "level": 3,
+          "line": 107,
+          "endLine": 113,
+          "bytes": 1217
+        },
+        {
+          "heading": "2.2 AI 辅助诊断（已实施）",
+          "level": 3,
+          "line": 114,
+          "endLine": 120,
+          "bytes": 1270
+        },
+        {
+          "heading": "2.3 其他后置能力",
+          "level": 3,
+          "line": 121,
+          "endLine": 124,
+          "bytes": 322
+        }
+      ]
+    },
+    {
+      "path": "docs/industrial-iot.md",
+      "kind": "current",
+      "summary": "MQTT 遥测契约、阈值告警联动、WebSocket 推送协议、HTTP 查询、前端大屏与安全边界。",
+      "tags": [
+        "iot",
+        "mqtt",
+        "websocket",
+        "alerts"
+      ],
+      "lines": 148,
+      "bytes": 15947,
+      "sections": [
+        {
+          "heading": "1. 整体链路",
+          "level": 2,
+          "line": 11,
+          "endLine": 30,
+          "bytes": 989
+        },
+        {
+          "heading": "2. 设备遥测 MQTT 契约",
+          "level": 2,
+          "line": 31,
+          "endLine": 52,
+          "bytes": 2495
+        },
+        {
+          "heading": "3. 阈值判定与告警/恢复联动",
+          "level": 2,
+          "line": 53,
+          "endLine": 69,
+          "bytes": 1912
+        },
+        {
+          "heading": "4. WebSocket 实时推送协议",
+          "level": 2,
+          "line": 70,
+          "endLine": 88,
+          "bytes": 3075
+        },
+        {
+          "heading": "5. HTTP 查询接口",
+          "level": 2,
+          "line": 89,
+          "endLine": 95,
+          "bytes": 1105
+        },
+        {
+          "heading": "6. 前端大屏",
+          "level": 2,
+          "line": 96,
+          "endLine": 103,
+          "bytes": 874
+        },
+        {
+          "heading": "7. 配置与运行",
+          "level": 2,
+          "line": 104,
+          "endLine": 135,
+          "bytes": 1820
+        },
+        {
+          "heading": "8. 安全与边界",
+          "level": 2,
+          "line": 136,
+          "endLine": 142,
+          "bytes": 922
+        },
+        {
+          "heading": "9. 测试与验收",
+          "level": 2,
+          "line": 143,
+          "endLine": 148,
+          "bytes": 1548
+        }
+      ]
+    },
+    {
+      "path": "docs/observability.md",
+      "kind": "current",
+      "summary": "可观测性架构、指标规范、日志与 trace 关联、告警看板、部署访问、验证与强约束。",
+      "tags": [
+        "observability",
+        "metrics",
+        "prometheus",
+        "grafana"
+      ],
+      "lines": 173,
+      "bytes": 18778,
+      "sections": [
+        {
+          "heading": "1. 目标与边界",
+          "level": 2,
+          "line": 10,
+          "endLine": 22,
+          "bytes": 1112
+        },
+        {
+          "heading": "2. 架构与目录",
+          "level": 2,
+          "line": 23,
+          "endLine": 51,
+          "bytes": 1845
+        },
+        {
+          "heading": "2.1 组件拓扑",
+          "level": 3,
+          "line": 25,
+          "endLine": 39,
+          "bytes": 925
+        },
+        {
+          "heading": "2.2 仓库布局",
+          "level": 3,
+          "line": 40,
+          "endLine": 51,
+          "bytes": 896
+        },
+        {
+          "heading": "3. 指标规范",
+          "level": 2,
+          "line": 52,
+          "endLine": 96,
+          "bytes": 4812
+        },
+        {
+          "heading": "3.1 通用约束",
+          "level": 3,
+          "line": 54,
+          "endLine": 61,
+          "bytes": 741
+        },
+        {
+          "heading": "3.2 后端指标",
+          "level": 3,
+          "line": 62,
+          "endLine": 71,
+          "bytes": 1851
+        },
+        {
+          "heading": "3.3 Agent 指标",
+          "level": 3,
+          "line": 72,
+          "endLine": 96,
+          "bytes": 2198
+        },
+        {
+          "heading": "4. 日志与 trace 关联",
+          "level": 2,
+          "line": 97,
+          "endLine": 105,
+          "bytes": 2492
+        },
+        {
+          "heading": "5. 告警与看板",
+          "level": 2,
+          "line": 106,
+          "endLine": 135,
+          "bytes": 2925
+        },
+        {
+          "heading": "5.1 告警规则",
+          "level": 3,
+          "line": 108,
+          "endLine": 125,
+          "bytes": 1667
+        },
+        {
+          "heading": "5.2 Grafana 看板",
+          "level": 3,
+          "line": 126,
+          "endLine": 135,
+          "bytes": 1234
+        },
+        {
+          "heading": "6. 部署与访问",
+          "level": 2,
+          "line": 136,
+          "endLine": 146,
+          "bytes": 821
+        },
+        {
+          "heading": "7. 验证与回归",
+          "level": 2,
+          "line": 147,
+          "endLine": 156,
+          "bytes": 1965
+        },
+        {
+          "heading": "8. 边界与后续",
+          "level": 2,
+          "line": 157,
+          "endLine": 162,
+          "bytes": 632
+        },
+        {
+          "heading": "9. 不可违反的观测规范（强约束）",
+          "level": 2,
+          "line": 163,
+          "endLine": 173,
+          "bytes": 1617
+        }
+      ]
+    },
+    {
+      "path": "docs/operations-rules.md",
+      "kind": "current",
+      "summary": "安全许可班次有效期、精简 SLA 时限与判定口径、报表口径与后续未实现报表参考。",
+      "tags": [
+        "sla",
+        "safety-permit",
+        "operations",
+        "reports"
+      ],
+      "lines": 58,
+      "bytes": 6593,
+      "sections": [
+        {
+          "heading": "1. 许可班次与精简 SLA",
+          "level": 2,
+          "line": 11,
+          "endLine": 39,
+          "bytes": 3509
+        },
+        {
+          "heading": "1.1 安全许可有效期（精简版）",
+          "level": 3,
+          "line": 13,
+          "endLine": 19,
+          "bytes": 1388
+        },
+        {
+          "heading": "1.2 等级与时限（默认值冻结）",
+          "level": 3,
+          "line": 20,
+          "endLine": 30,
+          "bytes": 736
+        },
+        {
+          "heading": "1.3 计时、暂停与判定",
+          "level": 3,
+          "line": 31,
+          "endLine": 39,
+          "bytes": 1350
+        },
+        {
+          "heading": "2. 通知（后续设计，当前未实现）",
+          "level": 2,
+          "line": 40,
+          "endLine": 42,
+          "bytes": 268
+        },
+        {
+          "heading": "3. 报表口径",
+          "level": 2,
+          "line": 43,
+          "endLine": 58,
+          "bytes": 2012
+        },
+        {
+          "heading": "3.1 已实现：`GET /api/reports/sla?from=&to=`",
+          "level": 3,
+          "line": 45,
+          "endLine": 51,
+          "bytes": 1109
+        },
+        {
+          "heading": "3.2 后续未实现报表（v14 口径参考）",
+          "level": 3,
+          "line": 52,
+          "endLine": 58,
+          "bytes": 882
+        }
+      ]
+    },
+    {
+      "path": "docs/permissions.md",
+      "kind": "current",
+      "summary": "角色权限矩阵、认证与 HTTP 状态码、幂等约定、数据范围与权限测试要求。",
+      "tags": [
+        "permissions",
+        "auth",
+        "scope"
+      ],
+      "lines": 160,
+      "bytes": 27116,
+      "sections": [
+        {
+          "heading": "1. 角色",
+          "level": 2,
+          "line": 12,
+          "endLine": 22,
+          "bytes": 720
+        },
+        {
+          "heading": "2. 权限矩阵",
+          "level": 2,
+          "line": 23,
+          "endLine": 81,
+          "bytes": 6386
+        },
+        {
+          "heading": "3. 认证与 HTTP 状态码",
+          "level": 2,
+          "line": 82,
+          "endLine": 128,
+          "bytes": 8366
+        },
+        {
+          "heading": "4. 幂等约定（全写操作）",
+          "level": 2,
+          "line": 129,
+          "endLine": 139,
+          "bytes": 2923
+        },
+        {
+          "heading": "5. 数据范围",
+          "level": 2,
+          "line": 140,
+          "endLine": 148,
+          "bytes": 1107
+        },
+        {
+          "heading": "6. 权限与幂等测试",
+          "level": 2,
+          "line": 149,
+          "endLine": 160,
+          "bytes": 4521
+        }
+      ]
+    },
+    {
+      "path": "docs/playbooks/ai-assistant.md",
+      "kind": "playbook",
+      "summary": "修改只读 AI 助手、充分性裁判、检索/许可过滤、模型降级或离线评测前的最小上下文。",
+      "tags": [
+        "playbook",
+        "ai",
+        "agent",
+        "rag",
+        "evaluation",
+        "license"
+      ],
+      "lines": 54,
+      "bytes": 2309,
+      "sections": [
+        {
+          "heading": "适用任务",
+          "level": 2,
+          "line": 8,
+          "endLine": 11,
+          "bytes": 161
+        },
+        {
+          "heading": "Context Pack",
+          "level": 2,
+          "line": 12,
+          "endLine": 35,
+          "bytes": 785
+        },
+        {
+          "heading": "必读",
+          "level": 3,
+          "line": 14,
+          "endLine": 20,
+          "bytes": 199
+        },
+        {
+          "heading": "按需",
+          "level": 3,
+          "line": 21,
+          "endLine": 29,
+          "bytes": 332
+        },
+        {
+          "heading": "明确不读",
+          "level": 3,
+          "line": 30,
+          "endLine": 35,
+          "bytes": 235
+        },
+        {
+          "heading": "执行要点",
+          "level": 2,
+          "line": 36,
+          "endLine": 42,
+          "bytes": 603
+        },
+        {
+          "heading": "验证",
+          "level": 2,
+          "line": 43,
+          "endLine": 54,
+          "bytes": 520
+        }
+      ]
+    },
+    {
+      "path": "docs/playbooks/backend-api.md",
+      "kind": "playbook",
+      "summary": "新增或修改后端 HTTP 接口、OpenAPI、错误码、幂等与事务并发约定时的最小上下文。",
+      "tags": [
+        "playbook",
+        "backend",
+        "api",
+        "openapi",
+        "contract",
+        "idempotency"
+      ],
+      "lines": 55,
+      "bytes": 2332,
+      "sections": [
+        {
+          "heading": "适用任务",
+          "level": 2,
+          "line": 8,
+          "endLine": 11,
+          "bytes": 176
+        },
+        {
+          "heading": "Context Pack",
+          "level": 2,
+          "line": 12,
+          "endLine": 32,
+          "bytes": 744
+        },
+        {
+          "heading": "必读",
+          "level": 3,
+          "line": 14,
+          "endLine": 18,
+          "bytes": 105
+        },
+        {
+          "heading": "按需",
+          "level": 3,
+          "line": 19,
+          "endLine": 26,
+          "bytes": 425
+        },
+        {
+          "heading": "明确不读",
+          "level": 3,
+          "line": 27,
+          "endLine": 32,
+          "bytes": 195
+        },
+        {
+          "heading": "执行要点",
+          "level": 2,
+          "line": 33,
+          "endLine": 39,
+          "bytes": 642
+        },
+        {
+          "heading": "验证",
+          "level": 2,
+          "line": 40,
+          "endLine": 55,
+          "bytes": 526
+        }
+      ]
+    },
+    {
+      "path": "docs/playbooks/backend-domain.md",
+      "kind": "playbook",
+      "summary": "修改工单状态机、领域表、暂停/停机/维修周期或重工/返修规则前的最小上下文与验证步骤。",
+      "tags": [
+        "playbook",
+        "backend",
+        "domain",
+        "work-order",
+        "state-machine"
+      ],
+      "lines": 53,
+      "bytes": 2433,
+      "sections": [
+        {
+          "heading": "适用任务",
+          "level": 2,
+          "line": 8,
+          "endLine": 11,
+          "bytes": 210
+        },
+        {
+          "heading": "Context Pack",
+          "level": 2,
+          "line": 12,
+          "endLine": 34,
+          "bytes": 771
+        },
+        {
+          "heading": "必读",
+          "level": 3,
+          "line": 14,
+          "endLine": 19,
+          "bytes": 154
+        },
+        {
+          "heading": "按需",
+          "level": 3,
+          "line": 20,
+          "endLine": 28,
+          "bytes": 358
+        },
+        {
+          "heading": "明确不读",
+          "level": 3,
+          "line": 29,
+          "endLine": 34,
+          "bytes": 240
+        },
+        {
+          "heading": "执行要点",
+          "level": 2,
+          "line": 35,
+          "endLine": 41,
+          "bytes": 743
+        },
+        {
+          "heading": "验证",
+          "level": 2,
+          "line": 42,
+          "endLine": 53,
+          "bytes": 459
+        }
+      ]
+    },
+    {
+      "path": "docs/playbooks/deployment-vm.md",
+      "kind": "playbook",
+      "summary": "部署 Compose 栈、切换本机/VM 环境、更新演示栈或排查运行问题时读本文的 Context Pack 与操作约束。",
+      "tags": [
+        "playbook",
+        "deployment",
+        "vm",
+        "docker",
+        "compose",
+        "environment"
+      ],
+      "lines": 53,
+      "bytes": 2425,
+      "sections": [
+        {
+          "heading": "适用任务",
+          "level": 2,
+          "line": 8,
+          "endLine": 11,
+          "bytes": 170
+        },
+        {
+          "heading": "Context Pack",
+          "level": 2,
+          "line": 12,
+          "endLine": 33,
+          "bytes": 609
+        },
+        {
+          "heading": "必读",
+          "level": 3,
+          "line": 14,
+          "endLine": 19,
+          "bytes": 143
+        },
+        {
+          "heading": "按需",
+          "level": 3,
+          "line": 20,
+          "endLine": 27,
+          "bytes": 216
+        },
+        {
+          "heading": "明确不读",
+          "level": 3,
+          "line": 28,
+          "endLine": 33,
+          "bytes": 231
+        },
+        {
+          "heading": "执行要点",
+          "level": 2,
+          "line": 34,
+          "endLine": 41,
+          "bytes": 880
+        },
+        {
+          "heading": "验证",
+          "level": 2,
+          "line": 42,
+          "endLine": 53,
+          "bytes": 504
+        }
+      ]
+    },
+    {
+      "path": "docs/playbooks/docs-governance.md",
+      "kind": "playbook",
+      "summary": "新增/删除/修改/合并/拆分/归档文档、重建索引或校验锚点与 Context Pack 预算时读本文。",
+      "tags": [
+        "playbook",
+        "docs",
+        "governance",
+        "index",
+        "progressive-disclosure",
+        "archive"
+      ],
+      "lines": 58,
+      "bytes": 3291,
+      "sections": [
+        {
+          "heading": "适用任务",
+          "level": 2,
+          "line": 8,
+          "endLine": 11,
+          "bytes": 158
+        },
+        {
+          "heading": "Context Pack",
+          "level": 2,
+          "line": 12,
+          "endLine": 33,
+          "bytes": 807
+        },
+        {
+          "heading": "必读",
+          "level": 3,
+          "line": 14,
+          "endLine": 20,
+          "bytes": 265
+        },
+        {
+          "heading": "按需",
+          "level": 3,
+          "line": 21,
+          "endLine": 27,
+          "bytes": 260
+        },
+        {
+          "heading": "明确不读",
+          "level": 3,
+          "line": 28,
+          "endLine": 33,
+          "bytes": 263
+        },
+        {
+          "heading": "执行要点",
+          "level": 2,
+          "line": 34,
+          "endLine": 44,
+          "bytes": 1518
+        },
+        {
+          "heading": "验证",
+          "level": 2,
+          "line": 45,
+          "endLine": 58,
+          "bytes": 546
+        }
+      ]
+    },
+    {
+      "path": "docs/playbooks/frontend.md",
+      "kind": "playbook",
+      "summary": "修改 Vue 前端页面、路由/状态、API 适配或 Playwright E2E 前的最小上下文。",
+      "tags": [
+        "playbook",
+        "frontend",
+        "vue",
+        "e2e",
+        "playwright"
+      ],
+      "lines": 54,
+      "bytes": 2293,
+      "sections": [
+        {
+          "heading": "适用任务",
+          "level": 2,
+          "line": 8,
+          "endLine": 11,
+          "bytes": 156
+        },
+        {
+          "heading": "Context Pack",
+          "level": 2,
+          "line": 12,
+          "endLine": 34,
+          "bytes": 728
+        },
+        {
+          "heading": "必读",
+          "level": 3,
+          "line": 14,
+          "endLine": 20,
+          "bytes": 249
+        },
+        {
+          "heading": "按需",
+          "level": 3,
+          "line": 21,
+          "endLine": 28,
+          "bytes": 270
+        },
+        {
+          "heading": "明确不读",
+          "level": 3,
+          "line": 29,
+          "endLine": 34,
+          "bytes": 190
+        },
+        {
+          "heading": "执行要点",
+          "level": 2,
+          "line": 35,
+          "endLine": 42,
+          "bytes": 755
+        },
+        {
+          "heading": "验证",
+          "level": 2,
+          "line": 43,
+          "endLine": 54,
+          "bytes": 446
+        }
+      ]
+    },
+    {
+      "path": "docs/playbooks/observability.md",
+      "kind": "playbook",
+      "summary": "修改指标、埋点、日志/trace 关联、Prometheus 规则、Alertmanager 或 Grafana 看板前的最小上下文与强约束。",
+      "tags": [
+        "playbook",
+        "observability",
+        "prometheus",
+        "grafana",
+        "metrics",
+        "tracing"
+      ],
+      "lines": 59,
+      "bytes": 2505,
+      "sections": [
+        {
+          "heading": "适用任务",
+          "level": 2,
+          "line": 8,
+          "endLine": 11,
+          "bytes": 179
+        },
+        {
+          "heading": "Context Pack",
+          "level": 2,
+          "line": 12,
+          "endLine": 34,
+          "bytes": 694
+        },
+        {
+          "heading": "必读",
+          "level": 3,
+          "line": 14,
+          "endLine": 21,
+          "bytes": 266
+        },
+        {
+          "heading": "按需",
+          "level": 3,
+          "line": 22,
+          "endLine": 28,
+          "bytes": 228
+        },
+        {
+          "heading": "明确不读",
+          "level": 3,
+          "line": 29,
+          "endLine": 34,
+          "bytes": 181
+        },
+        {
+          "heading": "执行要点",
+          "level": 2,
+          "line": 35,
+          "endLine": 42,
+          "bytes": 742
+        },
+        {
+          "heading": "验证",
+          "level": 2,
+          "line": 43,
+          "endLine": 59,
+          "bytes": 629
+        }
+      ]
+    },
+    {
+      "path": "docs/playbooks/overview.md",
+      "kind": "playbook",
+      "summary": "新任务先建立系统全貌：运行时组件、核心数据流、代码地图与实现边界。执行前先读本文 Context Pack。",
+      "tags": [
+        "playbook",
+        "overview",
+        "architecture",
+        "routing"
+      ],
+      "lines": 43,
+      "bytes": 1734,
+      "sections": [
+        {
+          "heading": "适用任务",
+          "level": 2,
+          "line": 8,
+          "endLine": 11,
+          "bytes": 155
+        },
+        {
+          "heading": "Context Pack",
+          "level": 2,
+          "line": 12,
+          "endLine": 33,
+          "bytes": 610
+        },
+        {
+          "heading": "必读",
+          "level": 3,
+          "line": 14,
+          "endLine": 19,
+          "bytes": 144
+        },
+        {
+          "heading": "按需",
+          "level": 3,
+          "line": 20,
+          "endLine": 27,
+          "bytes": 230
+        },
+        {
+          "heading": "明确不读",
+          "level": 3,
+          "line": 28,
+          "endLine": 33,
+          "bytes": 217
+        },
+        {
+          "heading": "执行要点",
+          "level": 2,
+          "line": 34,
+          "endLine": 39,
+          "bytes": 460
+        },
+        {
+          "heading": "验证",
+          "level": 2,
+          "line": 40,
+          "endLine": 43,
+          "bytes": 266
+        }
+      ]
+    },
+    {
+      "path": "docs/playbooks/security-auth.md",
+      "kind": "playbook",
+      "summary": "修改认证、CSRF、会话、WebSocket 鉴权、权限码、数据范围或拒绝日志前的最小上下文。",
+      "tags": [
+        "playbook",
+        "security",
+        "auth",
+        "permissions",
+        "csrf",
+        "session"
+      ],
+      "lines": 56,
+      "bytes": 2413,
+      "sections": [
+        {
+          "heading": "适用任务",
+          "level": 2,
+          "line": 8,
+          "endLine": 11,
+          "bytes": 173
+        },
+        {
+          "heading": "Context Pack",
+          "level": 2,
+          "line": 12,
+          "endLine": 35,
+          "bytes": 875
+        },
+        {
+          "heading": "必读",
+          "level": 3,
+          "line": 14,
+          "endLine": 20,
+          "bytes": 244
+        },
+        {
+          "heading": "按需",
+          "level": 3,
+          "line": 21,
+          "endLine": 29,
+          "bytes": 375
+        },
+        {
+          "heading": "明确不读",
+          "level": 3,
+          "line": 30,
+          "endLine": 35,
+          "bytes": 237
+        },
+        {
+          "heading": "执行要点",
+          "level": 2,
+          "line": 36,
+          "endLine": 42,
+          "bytes": 661
+        },
+        {
+          "heading": "验证",
+          "level": 2,
+          "line": 43,
+          "endLine": 56,
+          "bytes": 461
+        }
+      ]
+    },
+    {
+      "path": "docs/playbooks/spare-parts.md",
+      "kind": "playbook",
+      "summary": "修改备件主数据、预占/发料/退库/释放/待退库、库存流水或锁顺序前的最小上下文。",
+      "tags": [
+        "playbook",
+        "backend",
+        "spare-parts",
+        "inventory",
+        "concurrency"
+      ],
+      "lines": 50,
+      "bytes": 2120,
+      "sections": [
+        {
+          "heading": "适用任务",
+          "level": 2,
+          "line": 8,
+          "endLine": 11,
+          "bytes": 164
+        },
+        {
+          "heading": "Context Pack",
+          "level": 2,
+          "line": 12,
+          "endLine": 33,
+          "bytes": 682
+        },
+        {
+          "heading": "必读",
+          "level": 3,
+          "line": 14,
+          "endLine": 18,
+          "bytes": 102
+        },
+        {
+          "heading": "按需",
+          "level": 3,
+          "line": 19,
+          "endLine": 27,
+          "bytes": 364
+        },
+        {
+          "heading": "明确不读",
+          "level": 3,
+          "line": 28,
+          "endLine": 33,
+          "bytes": 197
+        },
+        {
+          "heading": "执行要点",
+          "level": 2,
+          "line": 34,
+          "endLine": 39,
+          "bytes": 634
+        },
+        {
+          "heading": "验证",
+          "level": 2,
+          "line": 40,
+          "endLine": 50,
+          "bytes": 405
+        }
+      ]
+    },
+    {
+      "path": "docs/playbooks/testing-verification.md",
+      "kind": "playbook",
+      "summary": "选择测试层级、准备干净库 E2E、执行后端/Python/前端/契约与文档质量门时的最小上下文。",
+      "tags": [
+        "playbook",
+        "testing",
+        "verification",
+        "e2e",
+        "mysql",
+        "quality-gate"
+      ],
+      "lines": 62,
+      "bytes": 2962,
+      "sections": [
+        {
+          "heading": "适用任务",
+          "level": 2,
+          "line": 8,
+          "endLine": 11,
+          "bytes": 142
+        },
+        {
+          "heading": "Context Pack",
+          "level": 2,
+          "line": 12,
+          "endLine": 31,
+          "bytes": 612
+        },
+        {
+          "heading": "必读",
+          "level": 3,
+          "line": 14,
+          "endLine": 19,
+          "bytes": 181
+        },
+        {
+          "heading": "按需",
+          "level": 3,
+          "line": 20,
+          "endLine": 25,
+          "bytes": 155
+        },
+        {
+          "heading": "明确不读",
+          "level": 3,
+          "line": 26,
+          "endLine": 31,
+          "bytes": 257
+        },
+        {
+          "heading": "执行要点",
+          "level": 2,
+          "line": 32,
+          "endLine": 39,
+          "bytes": 1197
+        },
+        {
+          "heading": "验证",
+          "level": 2,
+          "line": 40,
+          "endLine": 62,
+          "bytes": 761
+        }
+      ]
+    },
+    {
+      "path": "docs/session-auth-design.md",
+      "kind": "current",
+      "summary": "服务端会话 Cookie、CSRF、WebSocket 鉴权、前端认证生命周期与测试上线回滚设计。",
+      "tags": [
+        "auth",
+        "session",
+        "csrf",
+        "websocket"
+      ],
+      "lines": 302,
+      "bytes": 26251,
+      "sections": [
+        {
+          "heading": "1. 结论与设计原因",
+          "level": 2,
+          "line": 14,
+          "endLine": 24,
+          "bytes": 1196
+        },
+        {
+          "heading": "2. 设计目标与非目标",
+          "level": 2,
+          "line": 25,
+          "endLine": 43,
+          "bytes": 1557
+        },
+        {
+          "heading": "2.1 目标",
+          "level": 3,
+          "line": 27,
+          "endLine": 35,
+          "bytes": 952
+        },
+        {
+          "heading": "2.2 非目标",
+          "level": 3,
+          "line": 36,
+          "endLine": 43,
+          "bytes": 572
+        },
+        {
+          "heading": "3. 会话数据模型与生命周期",
+          "level": 2,
+          "line": 44,
+          "endLine": 93,
+          "bytes": 3652
+        },
+        {
+          "heading": "3.1 V12 `user_session`",
+          "level": 3,
+          "line": 46,
+          "endLine": 65,
+          "bytes": 1221
+        },
+        {
+          "heading": "3.2 过期与续期",
+          "level": 3,
+          "line": 66,
+          "endLine": 75,
+          "bytes": 965
+        },
+        {
+          "heading": "3.3 吊销与账号变更",
+          "level": 3,
+          "line": 76,
+          "endLine": 93,
+          "bytes": 1423
+        },
+        {
+          "heading": "4. 认证过滤链、CSRF 与状态码矩阵",
+          "level": 2,
+          "line": 94,
+          "endLine": 148,
+          "bytes": 4687
+        },
+        {
+          "heading": "4.1 过滤器职责与顺序",
+          "level": 3,
+          "line": 96,
+          "endLine": 107,
+          "bytes": 1335
+        },
+        {
+          "heading": "4.2 CSRF 实现",
+          "level": 3,
+          "line": 108,
+          "endLine": 122,
+          "bytes": 1355
+        },
+        {
+          "heading": "4.3 状态码矩阵（冻结）",
+          "level": 3,
+          "line": 123,
+          "endLine": 143,
+          "bytes": 1582
+        },
+        {
+          "heading": "4.4 机器接口与监控接口",
+          "level": 3,
+          "line": 144,
+          "endLine": 148,
+          "bytes": 363
+        },
+        {
+          "heading": "5. Cookie、HTTPS 与配置",
+          "level": 2,
+          "line": 149,
+          "endLine": 165,
+          "bytes": 1288
+        },
+        {
+          "heading": "6. 登录、登出与多标签页身份一致性",
+          "level": 2,
+          "line": 166,
+          "endLine": 189,
+          "bytes": 2117
+        },
+        {
+          "heading": "6.1 登录",
+          "level": 3,
+          "line": 168,
+          "endLine": 174,
+          "bytes": 505
+        },
+        {
+          "heading": "6.2 登出",
+          "level": 3,
+          "line": 175,
+          "endLine": 181,
+          "bytes": 587
+        },
+        {
+          "heading": "6.3 业务写身份一致性",
+          "level": 3,
+          "line": 182,
+          "endLine": 189,
+          "bytes": 970
+        },
+        {
+          "heading": "7. WebSocket 鉴权、注册状态机与关闭码",
+          "level": 2,
+          "line": 190,
+          "endLine": 221,
+          "bytes": 2044
+        },
+        {
+          "heading": "7.1 握手阶段（HTTP 状态）",
+          "level": 3,
+          "line": 192,
+          "endLine": 206,
+          "bytes": 813
+        },
+        {
+          "heading": "7.2 注册状态机",
+          "level": 3,
+          "line": 207,
+          "endLine": 214,
+          "bytes": 598
+        },
+        {
+          "heading": "7.3 已建立连接与复核",
+          "level": 3,
+          "line": 215,
+          "endLine": 221,
+          "bytes": 577
+        },
+        {
+          "heading": "8. 前端认证生命周期",
+          "level": 2,
+          "line": 222,
+          "endLine": 234,
+          "bytes": 1555
+        },
+        {
+          "heading": "9. 后端与契约改动清单",
+          "level": 2,
+          "line": 235,
+          "endLine": 268,
+          "bytes": 2883
+        },
+        {
+          "heading": "9.1 新增",
+          "level": 3,
+          "line": 237,
+          "endLine": 246,
+          "bytes": 685
+        },
+        {
+          "heading": "9.2 修改与退役",
+          "level": 3,
+          "line": 247,
+          "endLine": 259,
+          "bytes": 1366
+        },
+        {
+          "heading": "9.3 OpenAPI 契约",
+          "level": 3,
+          "line": 260,
+          "endLine": 268,
+          "bytes": 795
+        },
+        {
+          "heading": "10. 测试、验收与上线回滚",
+          "level": 2,
+          "line": 269,
+          "endLine": 292,
+          "bytes": 3761
+        },
+        {
+          "heading": "10.1 验收重点",
+          "level": 3,
+          "line": 271,
+          "endLine": 280,
+          "bytes": 1347
+        },
+        {
+          "heading": "10.2 上线与回滚",
+          "level": 3,
+          "line": 281,
+          "endLine": 292,
+          "bytes": 2374
+        },
+        {
+          "heading": "11. 关联文档",
+          "level": 2,
+          "line": 293,
+          "endLine": 302,
+          "bytes": 557
+        }
+      ]
+    },
+    {
+      "path": "docs/status.md",
+      "kind": "current",
+      "summary": "当前实现范围、契约/测试基线、已知边界与证据入口（全局状态的唯一事实源）。",
+      "tags": [
+        "status",
+        "baseline",
+        "tests",
+        "contracts",
+        "evidence"
+      ],
+      "lines": 49,
+      "bytes": 6594,
+      "sections": [
+        {
+          "heading": "1. 当前已实现范围",
+          "level": 2,
+          "line": 11,
+          "endLine": 19,
+          "bytes": 2574
+        },
+        {
+          "heading": "2. 契约与测试基线",
+          "level": 2,
+          "line": 20,
+          "endLine": 36,
+          "bytes": 2290
+        },
+        {
+          "heading": "3. 当前实现边界",
+          "level": 2,
+          "line": 37,
+          "endLine": 44,
+          "bytes": 722
+        },
+        {
+          "heading": "4. 验证口径与复跑入口",
+          "level": 2,
+          "line": 45,
+          "endLine": 49,
+          "bytes": 485
+        }
+      ]
+    },
+    {
+      "path": "docs/testing.md",
+      "kind": "current",
+      "summary": "测试分层、Playwright 干净库 E2E 矩阵、本地/VM 命令、测试数据隔离与提交质量门。",
+      "tags": [
+        "testing",
+        "e2e",
+        "playwright",
+        "mysql",
+        "quality-gate"
+      ],
+      "lines": 99,
+      "bytes": 10775,
+      "sections": [
+        {
+          "heading": "1. 测试分层与当前基线",
+          "level": 2,
+          "line": 11,
+          "endLine": 22,
+          "bytes": 1666
+        },
+        {
+          "heading": "2. Playwright 全项目 E2E（干净库基准）",
+          "level": 2,
+          "line": 23,
+          "endLine": 44,
+          "bytes": 4558
+        },
+        {
+          "heading": "3. 本地与 VM 运行命令",
+          "level": 2,
+          "line": 45,
+          "endLine": 84,
+          "bytes": 1597
+        },
+        {
+          "heading": "4. 测试数据与隔离原则",
+          "level": 2,
+          "line": 85,
+          "endLine": 91,
+          "bytes": 893
+        },
+        {
+          "heading": "5. 质量门与边界",
+          "level": 2,
+          "line": 92,
+          "endLine": 99,
+          "bytes": 1286
+        }
+      ]
+    }
+  ]
+}

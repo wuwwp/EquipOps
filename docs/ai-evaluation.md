@@ -1,5 +1,10 @@
 # AI 检索、生成与语义对齐评测（现行）
 
+<!-- doc-meta
+summary: 只读 AI 语料基线、评测集、指标、人工语义对齐与评测结论边界。
+tags: ai, evaluation, metrics, dataset
+-->
+
 > 状态：2026-12-25 汇总。原始报告已归档到 `docs/archive/reports/ai-*.md`；本文件只保留评测集、指标口径、复跑命令与当前基线。历史逐次调参、阈值扫描与问题台账见 [archive/README.md](archive/README.md)。
 
 ## 1. 语料与索引基线

@@ -1,5 +1,10 @@
 # EquipOps：SLA 与报表口径（v15 精简实现，2026-12-27）
 
+<!-- doc-meta
+summary: 安全许可班次有效期、精简 SLA 时限与判定口径、报表口径与后续未实现报表参考。
+tags: sla, safety-permit, operations, reports
+-->
+
 > **实现状态**：精简版 SLA 结果已落地：建单写 `due_response_at` / `due_resolve_at`，接单/首次提交验收即时判定，每分钟扫描超时；已实现 `GET /api/reports/sla`（仅维修主管）。站内通知中心、80% 提醒、其他报表（MTTR、停机、故障排行、备件消耗、工作台快照）**未实现**，本文 2 与 3.2–3.7 仅保留后续口径参考。
 > 配套：[设计基线](design.md)、[领域数据模型](domain-model.md)、[API 契约](api.md)、[角色权限矩阵](permissions.md)。
 

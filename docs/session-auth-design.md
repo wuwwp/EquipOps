@@ -1,5 +1,10 @@
 # EquipOps Web 认证与会话安全设计（服务端会话 + CSRF + WebSocket 鉴权）
 
+<!-- doc-meta
+summary: 服务端会话 Cookie、CSRF、WebSocket 鉴权、前端认证生命周期与测试上线回滚设计。
+tags: auth, session, csrf, websocket
+-->
+
 - 状态：**已实施并验收（2026-12-26）**，作为当前实现与验收基线
 - 适用范围：EquipOps 同源 Web/H5 SPA；不包含原生 App/PDA、企业 SSO、离线同步、Redis/多实例会话
 - 依据：已归档方案 `docs/archive/plans/session-auth-refactor-plan-2026-12-26.md`（v3，0 阻断 / 3 高 / 5 中 / 2 低已销项）
@@ -26,7 +31,7 @@
 3. 主动登出、账号安全变更吊销、过期清理、WebSocket 关闭与重连复核形成闭环。
 4. Cookie 模式具备 Spring Security Header-only CSRF 防护；机器告警、健康检查、Prometheus 不受会话或 CSRF 拦截。
 5. 业务 API 路径、JSON 请求体、幂等语义、权限码、数据范围策略、错误信封和 `authz_denied` 日志字段保持不变。
-6. 契约冻结（2026-12-26 会话认证改造时点）：44 operations（19 读 + 25 写）/ 20 JSON 请求体 / 37 权限码 / 40 业务权限 operation / 160 权限矩阵 / 21 幂等业务写 / 2 机器接口 / 23 强制 CSRF 写（21 业务写 + login + logout）/ 5 无请求体写 / 21 业务写身份一致性 Header / 27 错误码。**v10 精简重构后（2026-12-27）当前口径**：45 operations（新增 `GET /api/reports/sla`，20 读 + 25 写）、38 权限码、41 业务权限 Handler、164 权限矩阵；其余不变，见 [api.md](api.md)、[permissions.md](permissions.md)。
+6. 契约冻结（2026-12-26 会话认证改造时点）记录了设计时的接口/权限/幂等/错误码数量；v10 精简重构后的现行计数统一见 [status.md](status.md)，接口与权限以 [api.md](api.md) 与 [permissions.md](permissions.md) 为准。
 
 ### 2.2 非目标
 
@@ -259,7 +264,7 @@
 - `POST /api/auth/logout`：`security: []`，响应 204/400/403 与公共 405/406/415/500，必填 `X-XSRF-TOKEN` Header。
 - 21 个业务写接口：必填 `X-XSRF-TOKEN` 与 `X-EquipOps-Actor-Id` Header；说明 `details.reason=CSRF_INVALID`/`ACTOR_MISMATCH`。
 - 登录响应 schema 移除 `access_token/token_type/expires_in`，仅保留 `user`。
-- 数量冻结（2026-12-26 会话认证改造时点）：44 operations / 20 JSON 请求体 / 37 权限码 / 40 业务权限 operation / 160 权限矩阵 / 21 幂等业务写 / 2 机器接口 / 23 CSRF 写 / 5 无请求体写 / 27 错误码。**当前（v10，2026-12-27）**：45 operations（新增 `GET /api/reports/sla`）/ 38 权限码 / 41 业务权限 Handler / 164 权限矩阵，其余计数不变，见 [api.md](api.md)、[permissions.md](permissions.md)。
+- 会话认证改造时点冻结了当时接口/权限/幂等/错误码数量；当前计数统一见 [status.md](status.md)，接口以 [api.md](api.md) 为准。
 
 ## 10. 测试、验收与上线回滚
 
@@ -283,7 +288,7 @@
   - 升级：旧基线 `73b0edc` 迁移到 V11（27 张业务表 + Flyway 表）并 seed；旧 JWT 登录与 `/api/auth/me` 200 → 切换新后端自动应用 V12（`user_session`，28 张业务表 + Flyway 表）；新登录返回仅 `user`、`equipops_session` HttpOnly Cookie，`user_session.session_hash` 为 64 位 hex，Cookie 会话访问 `/api/auth/me` 200。
   - 回滚：停止新后端后执行 `UPDATE user_session SET revoked_at=UTC_TIMESTAMP(3), revoke_reason='rollback' WHERE revoked_at IS NULL`（有效会话 0）→ 旧基线以**全新 `JWT_SECRET`、清空 `JWT_SECRET_PREVIOUS`**、保留 V12/Flyway 历史启动成功（Flyway 校验 13 条已应用迁移通过，无需删表或额外 future-migration 参数），旧 JWT 登录与 `/me` 200；升级前旧 JWT 因密钥轮换 401，新会话 Cookie 在旧后端 401。
   - 再升级：停止旧后端，启动前断言有效会话 0 → 新后端启动成功（V12 up-to-date）；被吊销会话 Cookie 401、旧 JWT `Authorization: Bearer` 401，重新获取 CSRF 后登录 200 且 `/api/auth/me` 200。
-- **2026-12-26 会话认证后全量 E2E 结果**：将当前代码部署到 VM Docker Compose 干净栈（`down -v` 后重建镜像并 `up -d`，9 常驻健康、`seed`/`rag-index` 退出 0、Flyway V12），由本地 Windows Playwright/Chrome 经 SSH 隧道（18080/13000/19090/19093）执行全量 7 spec / 25 tests：**25 passed (3.3m)**，无 skipped、无未执行，包含监控 UI 4 条与真实 AI 诊断 1 条。会话 Cookie + Header-only CSRF + Actor 一致性在 Nginx 同源、真实 MySQL、Agent/LLM 与监控三件套完整栈下验证通过。本次同时发现并修复 `scripts/compose-up.sh` 未指定 `-p equipops-ai` 导致脚本与文档命令项目名不一致的问题（脚本现固定使用 `COMPOSE_PROJECT=equipops-ai`）。
+- 会话认证改造时点的 E2E 结果与当前最新结果统一见 [status.md](status.md) §2；本次同时发现并修复 `scripts/compose-up.sh` 未指定 `-p equipops-ai` 导致脚本与文档命令项目名不一致的问题（脚本现固定使用 `COMPOSE_PROJECT=equipops-ai`）。
 
 ## 11. 关联文档
 

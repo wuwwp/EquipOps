@@ -1,5 +1,10 @@
 # 生成前充分性裁判（现行实现）
 
+<!-- doc-meta
+summary: 生成前充分性裁判的目的、输出校验、模型超时降级、与生成链路区别及边界。
+tags: ai, sufficiency-judge, fallback
+-->
+
 > 状态：2026-12-25 按代码与 VM 线上配置核对。裁判已接入运行时，不是离线实验；完整实验/调参过程已归档至 [archive/reports/ai-sufficiency-judge-design-2026-12-24.md](archive/reports/ai-sufficiency-judge-design-2026-12-24.md)。
 
 ## 1. 目的与位置

@@ -1,6 +1,11 @@
 # EquipOps 规范化与哈希规范（第一阶段，门二冻结）
 
-> 状态：冻结（对应工单 #08；边界规则依据 `docs/contracts/phase1-decisions.md` §2、§6，2026-12-20 审计硬化补充回写不改变既有向量；哈希输入定义依据 `docs/api.md` §3）。
+<!-- doc-meta
+summary: JSON/文本/查询规范化、请求哈希与 golden vectors 校验规范。
+tags: contracts, canonicalization, hashing
+-->
+
+> 状态：冻结（边界规则依据 `docs/contracts/phase1-decisions.md` §2 与历史审计决策；2026-12-20 审计硬化补充回写不改变既有向量，历史审计见 [phase1-audit-decisions-2026-12-21.md](../archive/reports/phase1-audit-decisions-2026-12-21.md)；哈希输入定义依据 [api.md](../api.md) §3）。
 > 适用：`payload_hash`、`request_hash`（JSON 请求）、`text_hash`、`file_hash`、`excerpt_hash`、`prompt_hash`、`response_hash`。所有哈希统一为 UTF-8 无 BOM 输入的 SHA-256，输出 64 位小写十六进制 `[0-9a-f]{64}`。
 > 机器向量：`tests/fixtures/hash/vectors.jsonl`（25 组基础向量）与 `backend/src/test/resources/canonical/hardening-vectors.jsonl`（12 组硬化向量）。Java 实现位于后端 `com.equipops.shared.canonical`；独立参考校验脚本为 `scripts/verify_hash_vectors.mjs`。
 

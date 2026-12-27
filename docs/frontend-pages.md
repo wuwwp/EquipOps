@@ -1,5 +1,10 @@
 # EquipOps 前端页面与扩展设计（现行）
 
+<!-- doc-meta
+summary: 桌面端/移动端页面设计与后续扩展设计（实时大屏、AI 辅助诊断等）。
+tags: frontend, pages, ui
+-->
+
 > 从 [frontend-design.md](frontend-design.md) 的页面设计章节拆分；跨页面角色路由、接口约定、权限与测试验收见 [frontend-design.md](frontend-design.md)。
 
 ## 1. 页面设计

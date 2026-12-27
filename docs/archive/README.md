@@ -1,6 +1,6 @@
 # 文档归档说明
 
-本目录保存已过期的设计基线、一次性排查/评测报告和历史验收记录，用于追溯决策依据，**不作为当前实现事实来源**。现行实现请从 [文档索引](../INDEX.md) 的“现行文档”进入。
+本目录保存已过期的设计基线、一次性排查/评测报告和历史验收记录，用于追溯决策依据，**不作为当前实现事实来源**。现行文档用 `node tooling/docs/find.mjs "关键词"` 检索，或从 [AGENTS.md](../../AGENTS.md) 的任务路由进入；[文档索引](../INDEX.md) 仅作目录。
 
 ## 归档规则
 
@@ -26,6 +26,7 @@
 | [reports/doc-code-consistency-audit-2026-12-26.md](reports/doc-code-consistency-audit-2026-12-26.md) | 2026-12-26 文档体系治理与代码一致性审计记录 | [docs/INDEX.md](../INDEX.md) 现行文档 |
 | [reports/doc-code-consistency-audit-2026-12-27.md](reports/doc-code-consistency-audit-2026-12-27.md) | 2026-12-27 v10 复审修复后文档体系与代码一致性复审记录 | [docs/INDEX.md](../INDEX.md) 现行文档 |
 | [reports/observability-acceptance-2026-12-25.md](reports/observability-acceptance-2026-12-25.md) | 原 `docs/observability.md` §7 的逐条验收日志 | [docs/observability.md](../observability.md) |
+| [reports/phase1-audit-decisions-2026-12-21.md](reports/phase1-audit-decisions-2026-12-21.md) | 原 `docs/contracts/phase1-decisions.md` §6–§10（第一至第五轮独立审计硬化与关闭确认） | [docs/contracts/phase1-decisions.md](../contracts/phase1-decisions.md) |
 | `pre-coding-audit.md`、`research/*` | 更早期编码前审查/调研 | [docs/design.md](../design.md)、[docs/architecture.md](../architecture.md) |
 
 > 归档文档仅保留历史快照；查阅现行口径请使用上表右列链接或 [文档索引](../INDEX.md)。
